@@ -41,7 +41,7 @@ final class HistoryModel {
 
     init(_ studio: Studio) {
         self.studio = studio
-        viewer = HistoryViewer(store: studio.captures, preferences: studio.preferences)
+        viewer = HistoryViewer(store: studio.captures, preferences: studio.preferences, reader: studio.reader)
         drag = HistoryDrag(store: studio.captures, preferences: studio.preferences.store)
         newDay = NotificationCenter.default.addObserver(
             forName: .NSCalendarDayChanged, object: nil, queue: .main

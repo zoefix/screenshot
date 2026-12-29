@@ -8,7 +8,7 @@ extension SelectionSession {
     /// Returns false when the key means nothing here.
     func keyPressed(_ event: NSEvent) -> Bool {
         let command = event.modifierFlags.contains(.command), shift = event.modifierFlags.contains(.shift)
-        if event.charactersIgnoringModifiers == "?" {
+        if event.charactersIgnoringModifiers == "?", purpose != .text {
             helpKey = event.keyCode
             if let view = view(at: point) { chrome.showKeys(in: view) }
             return true
@@ -59,7 +59,7 @@ extension SelectionSession {
         guard let letter else { return false }
         switch stage {
         case .proposing:
-            guard !command else { return false }
+            guard !command, purpose != .text else { return false }
             switch letter {
             case "c": copyReadout()
             case "m" where !frames.isEmpty:
@@ -87,7 +87,7 @@ extension SelectionSession {
             guard let display = displays.first(where: { $0.frame.contains(point) }) else { return }
             model.select(display.frame)
             stage = .selected
-            complete(.copy)
+            complete(purpose == .text ? .read : .copy)
         }
     }
 

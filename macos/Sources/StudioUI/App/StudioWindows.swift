@@ -106,7 +106,7 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
             let model = HistoryModel(studio)
             return HistoryWindow(model, equip(HistoryView(model: model)))
         case .editor(let id):
-            let model = EditorModel(id, store: studio.captures, preferences: studio.preferences.store)
+            let model = EditorModel(id, store: studio.captures, preferences: studio.preferences.store, reader: studio.reader, pasteboard: studio.pasteboard)
             guard let model else { return nil }
             let other = NSApp.orderedWindows.first { $0 is EditorWindow && $0.isVisible }
             return EditorWindow(model, equip(EditorView(model: model)), beside: other)

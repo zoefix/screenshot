@@ -1,4 +1,5 @@
 import AppKit
+import Canvas
 import ScreenshotKit
 import SwiftUI
 
@@ -41,6 +42,17 @@ final class EditorWindow: NSWindow {
 
     @objc func saveImage(_ sender: Any?) { press("s", code: 1) }
     @objc func copyImage(_ sender: Any?) { press("c", code: 8) }
+    @objc func copyText(_ sender: Any?) { model.toggleText() }
+
+    /// The button that copies the image knows ⌘C as well, but text that is selected comes first.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if let text = firstResponder as? PictureTextView, text.selectedText != nil, modifiers == .command, event.keyCode == 8 {
+            text.copy(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     @objc func zoomIn(_ sender: Any?) { model.zoom = min(model.shownZoom * 1.25, 8) }
     @objc func zoomOut(_ sender: Any?) { model.zoom = max(model.shownZoom / 1.25, 0.05) }
@@ -59,7 +71,7 @@ final class EditorWindow: NSWindow {
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(saveImage(_:)), #selector(copyImage(_:)): model.phase == .ready && model.crop == nil
+        case #selector(saveImage(_:)), #selector(copyImage(_:)), #selector(copyText(_:)): model.phase == .ready && model.crop == nil
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(zoomToActualSize(_:)), #selector(zoomToFit(_:)):
             model.phase == .ready
         default: super.validateMenuItem(item)

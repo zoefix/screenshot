@@ -179,7 +179,7 @@ import Testing
     @Test func aBrokenPictureIsNoSecret() async throws {
         let entry = CaptureEntry(kind: .window, appName: nil, width: 10, height: 10, scale: 1, style: .plain)
         try history.store.add(entry, image: Data([1, 2, 3]), marks: nil, preview: nil)
-        let viewer = HistoryViewer(store: history.store, preferences: history.studio.preferences)
+        let viewer = HistoryViewer(store: history.store, preferences: history.studio.preferences, reader: history.studio.reader)
         viewer.show(entry)
         viewer.room = CGSize(width: 100, height: 100)
         await viewer.load()

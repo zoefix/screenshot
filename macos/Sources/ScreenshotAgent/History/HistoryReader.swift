@@ -37,7 +37,7 @@ final class HistoryReader {
                 let picture = try await decode(Data(contentsOf: store.image(of: id), options: .mappedIfSafe))
                 let area = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
                 let job = ReadJob(region: area, scale: entry.scale, findsCodes: false)
-                let text = try await reader.read(picture, job: job).blocks.map(\.text).joined(separator: "\n")
+                let text = try await reader.read(picture, job: job).text
                 if !text.isEmpty { try store.addText(text, to: id) }
             } catch {
                 Log.app.error("Capture was not read: \(String(describing: error), privacy: .public)")

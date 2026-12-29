@@ -2,7 +2,7 @@ import ScreenshotKit
 
 /// The global shortcuts a user can set, in the order the settings show them.
 nonisolated enum ShortcutSlot: String, CaseIterable, Identifiable, Sendable {
-    case capture, window, screen
+    case capture, text, window, screen
     case lastArea = "repeat"
     case delayed
 
@@ -11,6 +11,7 @@ nonisolated enum ShortcutSlot: String, CaseIterable, Identifiable, Sendable {
     var key: PreferenceKey<HotKey?> {
         switch self {
         case .capture: Key.captureShortcut
+        case .text: Key.textShortcut
         case .window: Key.windowShortcut
         case .screen: Key.screenShortcut
         case .lastArea: Key.repeatShortcut

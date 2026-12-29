@@ -13,6 +13,13 @@ Task { @MainActor in
     case "budget":
         await MemoryCheck().explain()
         exit(0)
+    case "history":
+        do {
+            exit(try await HistoryCheck().run(count: arguments.count > 2 ? Int(arguments[2]) ?? 5000 : 5000) ? 0 : 1)
+        } catch {
+            print("failed:", error)
+            exit(1)
+        }
     case "pictures" where arguments.count > 2:
         do {
             let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
@@ -27,7 +34,7 @@ Task { @MainActor in
             exit(1)
         }
     default:
-        print("usage: ScreenshotProbe memory [rounds] | budget | pictures <folder>")
+        print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | pictures <folder> [app | work | studio]")
         exit(2)
     }
 }

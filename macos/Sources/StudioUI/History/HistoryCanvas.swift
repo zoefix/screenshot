@@ -1,4 +1,5 @@
 import AppKit
+import Canvas
 import ScreenshotKit
 import SwiftUI
 
@@ -56,6 +57,7 @@ final class HistoryCanvasView: NSScrollView {
             page.describe(entry)
         }
         if picture != nil || isFresh { page.show(picture, of: entry) }
+        page.show(viewer.text)
         arrange()
         if isFresh, picture != nil {
             isFresh = false
@@ -111,6 +113,7 @@ final class HistoryCanvasView: NSScrollView {
     @objc func zoomToActualSize(_ sender: Any?) { zoom(to: 1 / fitting) }
     @objc func copy(_ sender: Any?) { model.perform(.copy) }
     @objc func delete(_ sender: Any?) { model.perform(.delete) }
+    @objc override func selectAll(_ sender: Any?) { page.text?.selectAll(sender) }
 
     // MARK: Keyboard
 
@@ -127,7 +130,10 @@ final class HistoryCanvasView: NSScrollView {
         else { return super.keyDown(with: event) }
         let isFirst = !event.isARepeat, page = contentView.bounds.size
         switch event.keyCode {
+        case 53 where self.page.text?.selectedText != nil: self.page.text?.clearSelection()
+        case 53 where model.viewer.text.isLit: model.viewer.text.isLit = false
         case 49, 53: if isFirst { model.endViewing() }
+        case 31: if isFirst { model.perform(.read) }
         case 36, 76: if isFirst { model.perform(.edit) }
         case 51, 117: if isFirst { model.perform(.delete) }
         case 123: step(-1)
@@ -168,6 +174,7 @@ extension HistoryCanvasView: NSMenuItemValidation {
         switch item.action {
         case #selector(zoomIn(_:)): magnification < maxMagnification
         case #selector(zoomOut(_:)): magnification > minMagnification
+        case #selector(selectAll(_:)): page.text?.hasText == true
         default: true
         }
     }

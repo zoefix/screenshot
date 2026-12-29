@@ -71,7 +71,8 @@ fn mends_paragraphs_in_every_language() {
     for (text, width) in [(ENGLISH, 24.0), (TRADITIONAL, 16.0), (SIMPLIFIED, 17.0), (JAPANESE, 15.0), (KOREAN, 16.0)] {
         let lines = paragraph(text, width, 2.0, 3.0);
         assert!(lines.len() > 3, "{text}");
-        let expected = ArrangedBlock { kind: Paragraph, lines: (0..lines.len() as u32).collect(), text: text.into() };
+        let numbers = (0..lines.len() as u32).collect();
+        let expected = ArrangedBlock { kind: Paragraph, cell: None, lines: numbers, text: text.into() };
         assert_eq!(arrange(&lines), [expected]);
     }
 }
@@ -182,6 +183,72 @@ fn reads_a_table_row_by_row() {
 }
 
 #[test]
+fn a_spreadsheet_takes_the_table() {
+    let rows = [
+        [("Name", 0.0), ("Size", 14.0), ("Kind", 24.0)],
+        [("Report.pdf", 0.0), ("2 MB", 17.0), ("PDF document", 24.0)],
+        [("Folder", 0.0), ("", 0.0), ("Folder", 24.0)],
+        [("", 0.0), ("14 MB", 16.5), ("PNG image", 24.0)],
+    ];
+    let mut lines = vec![line("Everything that was saved today, with its size and its kind", 0.0, -4.0)];
+    for (row, cells) in rows.iter().enumerate() {
+        let cells = cells.iter().filter(|cell| !cell.0.is_empty());
+        lines.extend(cells.map(|(text, x)| line(text, *x, row as f64 * 2.2)));
+    }
+    let expected = "Everything that was saved today, with its size and its kind\n\
+                    Name\tSize\tKind\nReport.pdf\t2 MB\tPDF document\nFolder\t\tFolder\n\t14 MB\tPNG image";
+    assert_eq!(transcript(&arrange(&lines)), expected);
+}
+
+#[test]
+fn a_loose_table_has_no_empty_places() {
+    let rows: [&[(&str, f64)]; 5] = [
+        &[("About", 0.0), ("Style", 14.0), ("Plain", 40.0)],
+        &[("The corners are transparent", 14.0)],
+        &[("Corners like those of the system", 14.0)],
+        &[("Radius", 14.0), ("16 pt", 54.0)],
+        &[("Format", 14.0), ("PNG", 54.5)],
+    ];
+    let place = |(row, cells): (usize, &&[(&str, f64)])| {
+        cells.iter().map(|(text, x)| line(text, *x, row as f64 * 2.4)).collect::<Vec<_>>()
+    };
+    let lines: Vec<PlacedLine> = rows.iter().enumerate().flat_map(place).collect();
+    let expected = "About\tStyle\tPlain\nThe corners are transparent\nCorners like those of the system\n\
+                    Radius\t16 pt\nFormat\tPNG";
+    assert_eq!(transcript(&arrange(&lines)), expected);
+}
+
+#[test]
+fn text_without_a_table_has_no_tabs() {
+    let mut lines = vec![sized("Getting started with Screenshot", 0.0, 0.0, 2.0)];
+    lines.extend(paragraph(ENGLISH, 24.0, 0.0, 3.5));
+    assert_eq!(transcript(&arrange(&lines)), format!("Getting started with Screenshot\n{ENGLISH}"));
+    assert_eq!(transcript(&[]), "");
+}
+
+#[test]
+fn the_layout_keeps_every_place() {
+    let page = "total 24        12:30\n  drwxr-xr-x    screens\n\nlet 名稱 = 1;    // 註解\n    return 名稱;";
+    let mut lines = Vec::new();
+    for (row, text) in page.lines().enumerate() {
+        // Every letter has the same width here, and the others are twice as wide.
+        let mut column = 0;
+        for part in text.split("  ") {
+            let own = part.trim_start();
+            let start = column + part.len() - own.len();
+            let width: usize = own.chars().map(|letter| if letters::is_ideographic(letter) { 2 } else { 1 }).sum();
+            if !own.is_empty() {
+                let (x, y) = (30.0 + start as f64 * 9.6, row as f64 * 22.4);
+                lines.push(PlacedLine { text: own.into(), x, y, width: width as f64 * 9.6, height: 17.6 });
+            }
+            column = start + width + 2;
+        }
+    }
+    assert_eq!(layout(&lines), page);
+    assert_eq!(layout(&[]), "");
+}
+
+#[test]
 fn a_sidebar_comes_before_what_is_next_to_it() {
     let sidebar = ["General", "Shortcuts", "Capture", "Style", "Privacy", "About"];
     let content = ["Launch at login", "Show a thumbnail", "On the right", "Six seconds", "Language", "English", "Done"];
@@ -217,7 +284,7 @@ fn a_listing_keeps_its_lines_and_its_indentation() {
 #[test]
 fn puts_the_parts_of_a_line_together() {
     let lines = [line("world", 3.0, 0.02), line("Hello", 0.0, 0.0)];
-    let expected = ArrangedBlock { kind: Button, lines: vec![1, 0], text: "Hello world".into() };
+    let expected = ArrangedBlock { kind: Button, cell: None, lines: vec![1, 0], text: "Hello world".into() };
     assert_eq!(arrange(&lines), [expected]);
 }
 

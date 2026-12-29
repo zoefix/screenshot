@@ -17,6 +17,11 @@ struct EditorToolbar: ToolbarContent {
         ToolbarItem { ZoomMenu(model: model) }
         ToolbarSpacer(.fixed)
         ToolbarItemGroup {
+            Toggle(isOn: Binding { model.text.isReading || model.text.content != nil } set: { _ in model.toggleText() }) {
+                Label(L("history.read"), systemImage: "text.viewfinder")
+            }
+            .help(L("history.read") + " (O)")
+            .disabled(!isIdle)
             button("editor.share", "square.and.arrow.up", action: actions.share).disabled(!isIdle)
             button("action.save", "square.and.arrow.down", action: actions.save).keyboardShortcut("s").disabled(!isIdle)
         }

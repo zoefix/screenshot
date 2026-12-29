@@ -25,6 +25,15 @@ nonisolated struct HistoryPicture: Sendable {
                 height: content.height + padding.top + padding.bottom)
         }
 
+        /// Where the image without the look around it lies, in points.
+        func place(_ look: OutputLook) -> CGRect {
+            CGRect(origin: CGPoint(x: look.padding.left, y: look.padding.top), size: content)
+        }
+
+        func cornerRadius(_ entry: CaptureEntry, _ look: OutputLook) -> CGFloat {
+            entry.isShaped ? OutputLook.systemCornerRadius : look.cornerRadius(forContent: content)
+        }
+
         /// Of the image without the look around it, at its full size.
         func pixels(_ entry: CaptureEntry) -> CGSize {
             let scale = CGFloat(entry.scale)
@@ -39,6 +48,9 @@ nonisolated struct HistoryPicture: Sendable {
     let image: CGImage
     /// At its full size, in points.
     let size: CGSize
+    /// The image without the look around it, in the same points.
+    let place: CGRect
+    let cornerRadius: CGFloat
     /// Of the image without the look around it, at its full size.
     let pixels: CGSize
 
@@ -59,7 +71,9 @@ nonisolated struct HistoryPicture: Sendable {
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, options) else { throw ExportError.unreadable }
-        return HistoryPicture(image: image, size: plan.size, pixels: plan.pixels(entry))
+        return HistoryPicture(
+            image: image, size: plan.size, place: plan.place(settings.look), cornerRadius: plan.cornerRadius(entry, settings.look),
+            pixels: plan.pixels(entry))
     }
 
     /// How many times as many pixels in each direction are enough.
@@ -108,7 +122,8 @@ nonisolated struct HistoryPicture: Sendable {
         // The look may be another one than at that time, and the picture must not be stretched because of it.
         let height = plan.size.width * CGFloat(image.height) / CGFloat(image.width)
         return HistoryPicture(
-            image: image, size: CGSize(width: plan.size.width, height: height), pixels: plan.pixels(entry))
+            image: image, size: CGSize(width: plan.size.width, height: height), place: plan.place(settings.look),
+            cornerRadius: plan.cornerRadius(entry, settings.look), pixels: plan.pixels(entry))
     }
 
     /// Decodes at once and not when the picture is drawn, which would be on the main thread.

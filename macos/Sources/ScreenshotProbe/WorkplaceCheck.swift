@@ -33,6 +33,15 @@ final class WorkplaceCheck {
                 model.select([marked])
                 model.view()
             }
+            // Without the clipboard, which belongs to whoever runs this.
+            try await history("h3-text" + suffix) { model in
+                model.select([marked])
+                model.view()
+                while model.viewer.picture == nil { try? await Task.sleep(for: .milliseconds(20)) }
+                model.viewer.text.isLit = true
+                _ = await model.viewer.readText()
+            }
+            try await editor(marked, "e4-text" + suffix) { _ = await $0.lightText() }
             try await editor(marked, "e1-marks" + suffix) { $0.controller.choose(.arrow) }
             try await editor(marked, "e2-crop" + suffix) { model in
                 model.beginCropping()
@@ -85,23 +94,23 @@ final class WorkplaceCheck {
 
     // MARK: Windows
 
-    private func history(_ name: String, _ act: (HistoryModel) -> Void = { _ in }) async throws {
-        let studio = Studio(preferences: preferences, service: UpdaterClient(), captures: store) { _ in }, model = HistoryModel(studio)
+    private func history(_ name: String, _ act: (HistoryModel) async -> Void = { _ in }) async throws {
+        let studio = Studio(preferences: preferences, service: UpdaterClient(), captures: store, reader: LocalReader()) { _ in }, model = HistoryModel(studio)
         let window = HistoryWindow(model, equip(HistoryView(model: model), studio))
         window.setFrameAutosaveName("")
         try await save(window, name) {
             for _ in 0..<100 where model.days == nil { try? await Task.sleep(for: .milliseconds(20)) }
-            act(model)
+            await act(model)
         }
     }
 
-    private func editor(_ id: String, _ name: String, _ act: (EditorModel) -> Void) async throws {
-        let studio = Studio(preferences: preferences, service: UpdaterClient(), captures: store) { _ in }
-        guard let model = EditorModel(id, store: store, preferences: preferences) else { throw ExportError.unreadable }
+    private func editor(_ id: String, _ name: String, _ act: (EditorModel) async -> Void) async throws {
+        let studio = Studio(preferences: preferences, service: UpdaterClient(), captures: store, reader: LocalReader()) { _ in }
+        guard let model = EditorModel(id, store: store, preferences: preferences, reader: LocalReader()) else { throw ExportError.unreadable }
         try await save(EditorWindow(model, equip(EditorView(model: model), studio), beside: nil), name) {
             for _ in 0..<200 where model.phase == .loading { try? await Task.sleep(for: .milliseconds(20)) }
             try? await Task.sleep(for: .milliseconds(300))
-            act(model)
+            await act(model)
         }
     }
 

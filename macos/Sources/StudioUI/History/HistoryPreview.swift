@@ -21,6 +21,7 @@ struct HistoryPreview: View {
                 }
             }
             .task(id: viewer.request) { await viewer.load() }
+            .task(id: viewer.textRequest) { await viewer.prepareText() }
     }
 }
 

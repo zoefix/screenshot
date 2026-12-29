@@ -7,10 +7,19 @@ import ScreenshotKit
 final class SelectionSession {
     enum Stage { case proposing, drawing, selected }
 
+    enum Purpose {
+        case image
+        /// An image of a whole window.
+        case window
+        /// The text in it. The first area is taken as it is, without any tools.
+        case text
+    }
+
     let preferences: Preferences
     let displays: [Display]
     let windows: [WindowInfo]
     let chrome: SelectionChrome
+    let purpose: Purpose
     private(set) var frames: [Frame]
     private let finder: CandidateFinder
     private let findsElements: Bool
@@ -48,7 +57,7 @@ final class SelectionSession {
 
     init(
         environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], preferences: Preferences,
-        onlyWindows: Bool = false, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
+        purpose: Purpose = .image, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
         onFinish: @escaping (Selection?) -> Void
     ) {
         self.preferences = preferences
@@ -56,6 +65,7 @@ final class SelectionSession {
         self.windows = windows
         self.freeze = freeze
         self.secrets = secrets
+        self.purpose = purpose
         finish = onFinish
         displays = screens.map(\.display)
         style = preferences[Key.outputStyle]
@@ -63,7 +73,7 @@ final class SelectionSession {
         point = environment.pointer()
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, windows: windows)
-        findsElements = preferences[Key.detectElements] && !onlyWindows
+        findsElements = preferences[Key.detectElements] && purpose != .window
         chrome = SelectionChrome(actions: [.read, .pin, .scroll, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
@@ -329,6 +339,7 @@ final class SelectionSession {
         if let original, model.rect != original { chosenWindow = nil }
         stage = model.isEmpty ? .proposing : .selected
         isRelocating = false
+        if purpose == .text, stage == .selected { return complete(.read) }
         refresh()
         if stage == .selected, let size = outputPixels {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -391,7 +402,7 @@ final class SelectionSession {
     func complete(_ action: Selection.Action) {
         guard let rect = model.rect, !model.isEmpty else { return }
         marks?.endTyping()
-        HintCounter.count(preferences)
+        if purpose != .text { HintCounter.count(preferences) }
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let owner = chosenWindow ?? windows.first { $0.frame.contains(center) }
         let drawn = marks.flatMap { $0.isEmpty ? nil : $0.controller.document }

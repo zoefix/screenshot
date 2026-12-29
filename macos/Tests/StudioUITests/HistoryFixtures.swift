@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ScreenshotCore
@@ -14,11 +15,12 @@ final class TemporaryHistory {
     private(set) var shown: [StudioWindow] = []
     private(set) var closed: [StudioWindow] = []
 
-    init() {
+    init(reader: any TextReading = ReaderProcess(), pasteboard: NSPasteboard = .general) {
         let name = "screenshot-history-" + UUID().uuidString
         store = CaptureStore(root: FileManager.default.temporaryDirectory.appending(path: name))
         studio = Studio(
-            preferences: preferences.store, service: ScriptedUpdates(), captures: store, send: outbox.send)
+            preferences: preferences.store, service: ScriptedUpdates(), captures: store, reader: reader, pasteboard: pasteboard,
+            send: outbox.send)
         studio.show = { [weak self] in self?.shown.append($0) }
         studio.close = { [weak self] in self?.closed.append($0) }
     }

@@ -17,7 +17,7 @@ final class HistoryToolbar: NSObject {
         super.init()
         equip(back, L("history.back"), "chevron.backward", #selector(goBack))
         back.isNavigational = true
-        actions = [HistoryAction.delete, .edit, .save, .copy].map { action in
+        actions = [HistoryAction.delete, .edit, .save, .read, .copy].map { action in
             let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(action.rawValue))
             equip(item, action.title, action.symbol, #selector(press))
             if action == .copy { item.style = .prominent }
@@ -52,6 +52,8 @@ final class HistoryToolbar: NSObject {
     func update() {
         let isViewing = model.viewer.entry != nil, wanted = model.filter
         for item in [back] + actions { item.isHidden = !isViewing }
+        let isLit = model.viewer.text.isLit
+        actions.first { $0.itemIdentifier.rawValue == HistoryAction.read.rawValue }?.backgroundTintColor = isLit ? .controlAccentColor : nil
         search.isHidden = isViewing
         filter.isHidden = isViewing
         filter.style = wanted.app == nil ? .plain : .prominent

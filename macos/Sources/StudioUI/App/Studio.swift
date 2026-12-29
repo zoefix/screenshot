@@ -7,6 +7,8 @@ import ScreenshotKit
 final class Studio {
     let preferences: PreferenceModel
     let captures: CaptureStore
+    let reader: any TextReading
+    @ObservationIgnored let pasteboard: NSPasteboard
     let navigation = SettingsNavigation()
     let recorder: ShortcutRecorder
     let updates: UpdateModel
@@ -21,11 +23,14 @@ final class Studio {
 
     init(
         preferences store: Preferences, service: any UpdateService, captures: CaptureStore = CaptureStore(),
+        reader: any TextReading = ReaderProcess(), pasteboard: NSPasteboard = .general,
         send: @escaping (AgentCommand) -> Void
     ) {
         let preferences = PreferenceModel(store: store)
         self.preferences = preferences
         self.captures = captures
+        self.reader = reader
+        self.pasteboard = pasteboard
         self.send = send
         recorder = ShortcutRecorder(preferences: preferences, send: send)
         updates = UpdateModel(preferences: preferences, service: service)

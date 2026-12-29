@@ -26,6 +26,9 @@ extension HistoryModel {
         case .preview: if viewer.entry == nil { view() } else { endViewing() }
         case .edit: for entry in entries { studio.show(.editor(entry.id)) }
         case .copy: run { try await $0.copy(entries) }
+        case .read where viewer.text.isLit: viewer.text.isLit = false
+        case .read where viewer.entry != nil: run { await $0.readPicture() }
+        case .read: run { try await $0.readText(of: entries) }
         case .save: run { try await $0.save(entries) }
         case .reveal: reveal(entries)
         case .stack: run { try await $0.combine(entries, isVertical: true) }
@@ -87,7 +90,7 @@ extension HistoryModel {
 
     /// A single image as such, for every app that takes images, and several as files, like the Finder does it.
     private func copy(_ entries: [CaptureEntry]) async throws {
-        let board = NSPasteboard.general
+        let board = studio.pasteboard
         if entries.count == 1 {
             let png = try await exporter.png(entries[0], settings(for: entries[0]))
             board.clearContents()
@@ -98,6 +101,48 @@ extension HistoryModel {
             board.writeObjects(files as [NSURL])
         }
         notice = HistoryNotice(text: L("thumbnail.copied"), symbol: "checkmark")
+    }
+
+    // MARK: Text
+
+    func copyText(_ text: String) {
+        studio.pasteboard.clearContents()
+        studio.pasteboard.setString(text, forType: .string)
+        notice = HistoryNotice(text: L("read.copied"), symbol: "text.viewfinder")
+    }
+
+    /// All text of the large picture is on the clipboard at once, and lights up, so that a part of it can be selected.
+    private func readPicture() async {
+        let reader = viewer.text
+        reader.isLit = true
+        let outcome = await viewer.readText()
+        if outcome == .found, let text = reader.everything { return copyText(text) }
+        reader.isLit = false
+        if viewer.entry != nil { tell(outcome) }
+    }
+
+    private func readText(of entries: [CaptureEntry]) async throws {
+        var texts: [String] = [], hasFailed = false
+        for (index, entry) in entries.enumerated() {
+            if entries.count > 1 { progress = HistoryProgress(done: index, total: entries.count) }
+            try Task.checkCancellation()
+            // What was found for the search is about the image as it was, also about what is covered by now.
+            if let text = entry.text, !entry.hasMarks {
+                texts.append(text)
+                continue
+            }
+            let reader = PictureReader(studio.reader)
+            let outcome = await reader.read { [store] in try StoredCapture(entry, in: store).finished() }
+            if outcome == .found, let text = reader.everything { texts.append(text) }
+            hasFailed = hasFailed || outcome == .failed
+        }
+        try Task.checkCancellation()
+        if texts.isEmpty { tell(hasFailed ? .failed : .nothing) } else { copyText(texts.joined(separator: "\n\n")) }
+    }
+
+    private func tell(_ outcome: PictureReader.Outcome) {
+        notice = HistoryNotice(
+            text: L(outcome == .failed ? "read.failed" : "read.nothing"), symbol: outcome == .failed ? "exclamationmark.triangle" : "text.viewfinder")
     }
 
     private func save(_ entries: [CaptureEntry]) async throws {

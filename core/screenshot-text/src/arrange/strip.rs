@@ -39,7 +39,7 @@ impl Strip {
     }
 
     /// Whether both share more than half of the lower one's height, as texts on the same line do.
-    fn is_level(&self, other: &Self) -> bool {
+    pub(super) fn is_level(&self, other: &Self) -> bool {
         let common = self.bottom.min(other.bottom) - self.top.max(other.top);
         2.0 * common > (self.bottom - self.top).min(other.bottom - other.top)
     }

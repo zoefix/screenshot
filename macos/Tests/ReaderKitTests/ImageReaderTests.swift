@@ -17,7 +17,7 @@ import Testing
             try context.write("螢幕截圖會留在這台電腦上", x: 60, y: 170, size: 36)
             try context.write("Write to anna@example.com", x: 60, y: 70, size: 36)
         }
-        let result = try await ImageReader.read(page.surface, job: ReadJob(page, findsText: true, findsSecrets: true))
+        let result = try await ImageReader.read(page.surface, job: ReadJob(page, findsText: true, findsWords: true, findsSecrets: true))
         #expect(result.blocks.map(\.text) == [
             "About pictures", "Every picture stays on this Mac until you decide to share it with somebody.",
             "螢幕截圖會留在這台電腦上", "Write to anna@example.com",
@@ -25,6 +25,16 @@ import Testing
         #expect(result.blocks.map(\.lines.count) == [1, 2, 1, 1])
         let title = try #require(result.blocks.first?.area)
         #expect(title.contains(CGPoint(x: 100, y: 80)) && title.maxX > 400 && title.maxY < 130)
+
+        #expect(result.text == result.blocks.map(\.text).joined(separator: "\n"))
+        #expect(result.layout.contains("Mac until you\ndecide to share"))
+
+        // The words in the picture lead to the same words in the text.
+        let words = PictureText(result)
+        let start = try #require(words.place(closestTo: CGPoint(x: 62, y: 80))), end = try #require(words.place(closestTo: CGPoint(x: 226, y: 80)))
+        #expect(words[start..<end] == "About")
+        let dense = try #require(words.areas(of: result.text.utf16Range(of: "截圖")).first)
+        #expect(dense.minX > 110 && dense.maxX < 225 && dense.midY > 300 && dense.midY < 370)
 
         #expect(result.secrets.map(\.kind) == [.email])
         let area = try #require(result.secrets.first?.areas.first)
@@ -55,9 +65,14 @@ import Testing
 
     /// What the system gets ready with.
     @Test func theSampleHasTextInBothScripts() async throws {
-        let sample = try #require(Sample.picture(for: ["en-US", "zh-TW", "ja-JP"]))
+        let texts = Sample.texts(for: ["en-US", "zh-TW", "ja-JP"])
+        #expect(texts.first == ["Screenshot", "螢幕截圖留在這台電腦"] && texts.count == 7 && Set(texts.dropFirst().flatMap(\.self)).count == 6)
+        #expect(Sample.texts(for: ["en-US"]).first == ["Screenshot"] && Sample.texts(for: ["en-US"]).count == 8)
+        let sample = try #require(Sample.picture(of: texts[0]))
         let result = try await ImageReader.read(sample.surface, job: ReadJob(sample, findsText: true))
-        #expect(result.blocks.map(\.text) == ["Screenshot", "螢幕截圖"])
+        #expect(result.blocks.map(\.text) == texts[0])
+        #expect(result.blocks.flatMap(\.lines).allSatisfy { $0.words.isEmpty })
+        #expect(await ImageReader.prepare(step: texts.count), "there is nothing after the last one")
     }
 
     @Test func aCancelledRequestEnds() async throws {

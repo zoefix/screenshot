@@ -12,8 +12,7 @@ private nonisolated struct FakeReader: TextReading {
 
     func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult {
         guard bitmap.width == Int(job.region.width), job.findsText, !job.findsCodes else { return ReadResult() }
-        let blocks = text.split(separator: " ").map { TextBlock(lines: [], text: String($0), area: .zero) }
-        return ReadResult(blocks: blocks)
+        return ReadResult(text: text.replacing(" ", with: "\n"))
     }
 }
 

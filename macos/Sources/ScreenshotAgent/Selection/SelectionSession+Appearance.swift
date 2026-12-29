@@ -28,8 +28,8 @@ extension SelectionSession {
         for view in views { view.update(appearance) }
         if let marks, let rect, !isCandidate { marks.show(rect, cornerRadius: appearance.cornerRadius) }
 
-        showLoupe()
-        guard !isCandidate, let rect, let view = mainView(for: rect), let pixels = outputPixels else {
+        if purpose == .text { showNote() } else { showLoupe() }
+        guard !isCandidate, purpose != .text, let rect, let view = mainView(for: rect), let pixels = outputPixels else {
             chrome.hideSize()
             return chrome.hideBar()
         }
@@ -62,6 +62,10 @@ extension SelectionSession {
         }
         if isInside, let cursor = marks?.controller.cursor(at: point) { return cursor }
         return isInside ? .openHand : marks?.isInUse == true ? .arrow : .crosshair
+    }
+
+    private func showNote() {
+        if let view = view(at: point) { chrome.showNote(at: point, in: view) } else { chrome.hideNote() }
     }
 
     private func showLoupe() {

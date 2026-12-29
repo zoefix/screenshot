@@ -25,7 +25,10 @@ struct EditorView: View {
             .toolbar { EditorToolbar(model: model, actions: EditorActions(copy: copy, save: save, share: share)) }
             .navigationTitle(model.entry.appName ?? L("editor.title"))
             .navigationSubtitle(subtitle)
-            .task { await model.load() }
+            .task {
+                model.onText = { show(EditorNotice(text: $0, symbol: "text.viewfinder")) }
+                await model.load()
+            }
             .alert(L("editor.save.failed"), isPresented: hasFailed, presenting: failure) { _ in
                 Button(L("action.close")) {}
             } message: { Text($0) }

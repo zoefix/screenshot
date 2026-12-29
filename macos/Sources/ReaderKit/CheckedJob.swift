@@ -7,8 +7,8 @@ import ScreenshotKit
 /// What another process has asked for, after a look at every value that could do harm.
 struct CheckedJob: Sendable {
     /// Beyond any long capture.
-    private static let longestSide = 65_500
-    private static let mostPixels: CGFloat = 200_000_000
+    static let longestSide = 65_500
+    static let mostPixels: CGFloat = 200_000_000
     private static let mostLanguages = 20
     /// The longest language tag that BCP 47 tells programs to expect.
     private static let longestLanguage = 35

@@ -14,7 +14,8 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var history = HistoryKeeper(preferences: preferences, store: store, reader: ReaderClient())
     private lazy var opener = ImageOpener(preferences: preferences, history: history)
     private lazy var reader = TextReader(preferences: preferences)
-    private lazy var pins = PinBoard()
+    private lazy var pins = PinBoard(reader: ReaderClient())
+    private lazy var service = TextService(opener)
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
     private lazy var updates = UpdateWatcher(preferences: preferences)
     private var menu: StatusMenu?
@@ -24,6 +25,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         thumbnails.delivery = delivery
         captures.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         captures.onOther = { [weak self] in self?.finish($0, $1) }
+        captures.onText = { [weak self] in self?.reader.warmUp() }
+        opener.onImage = { [weak self] in self?.take($1, for: $0) }
+        NSApp.servicesProvider = service
         pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }
         pins.style = { [preferences] in preferences[Key.outputStyle] }
         shortcuts.onPress = { [weak self] in self?.pressed($0) }
@@ -83,13 +87,14 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         await prepareReading()
     }
 
-    /// The first time after an installation or an update the system needs up to half a minute to get its models ready.
-    /// Better now, in the background, than when somebody waits for the text.
+    /// The first time after an installation or an update, also one of macOS, the system needs a minute or two to get its
+    /// models ready. Better now, in the background, than when somebody waits for the text.
     private func prepareReading() async {
-        guard preferences[Key.readyToRead] != AppIdentity.version else { return }
+        let state = "\(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        guard preferences[Key.readyToRead] != state else { return }
         try? await Task.sleep(for: .seconds(20))
         await ReaderClient().prepare()
-        preferences[Key.readyToRead] = AppIdentity.version
+        preferences[Key.readyToRead] = state
     }
 
     private func pressed(_ slot: ShortcutCenter.Slot) {
@@ -99,6 +104,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .screen, .systemScreen: captures.start(.screen)
         case .lastArea: captures.start(.lastArea)
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
+        case .text: captures.start(.text)
         }
     }
 
@@ -109,6 +115,19 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .read: reader.read(beside: selection.rect) { try await loader.original(of: selection) }
         case .scroll: scrolling.start(selection)
         case .copy, .save: break
+        }
+    }
+
+    /// An image from elsewhere, in the middle of the screen that the user is looking at.
+    private func take(_ image: ImageContent, for purpose: ImageOpener.Purpose) {
+        let area = Desktop.screen(at: Desktop.pointer).map { Desktop.flipped($0.visibleFrame) } ?? .zero, size = image.size
+        let place = CGRect(
+            x: max(area.minX, area.midX - size.width / 2), y: max(area.minY, area.midY - size.height / 2),
+            width: min(size.width, area.width), height: min(size.height, area.height))
+        switch purpose {
+        case .pin: do { try pins.pin(image, at: place.origin) } catch { failed(error) }
+        case .read: reader.read(beside: CGRect(x: area.midX - 190, y: area.minY + area.height / 4, width: 380, height: 0)) { image }
+        case .edit: break
         }
     }
 

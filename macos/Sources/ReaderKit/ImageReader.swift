@@ -19,19 +19,26 @@ enum ImageReader {
         let lines = try await LineFinder(languages: checked.languages).lines(in: pictures).filter { line in
             !codes.contains { 2 * $0.area.intersection(line.area).content >= line.area.content }
         }
-        let blocks = arrangeLines(lines: lines.map { PlacedLine($0) })
+        let found = arrangeLines(lines: lines.map { PlacedLine($0) })
         let secrets = job.findsSecrets
             ? SecretFinder.secrets(
-                in: lines, blocks: blocks, scale: checked.scale, bounds: CGRect(origin: .zero, size: pictures.size))
+                in: lines, blocks: found.blocks, scale: checked.scale, bounds: CGRect(origin: .zero, size: pictures.size))
             : []
+        guard job.findsText else { return ReadResult(codes: codes, secrets: secrets) }
         return ReadResult(
-            blocks: job.findsText ? blocks.map { TextBlock($0, of: lines) } : [], codes: codes, secrets: secrets)
+            blocks: found.blocks.map { TextBlock($0, of: lines, withWords: job.findsWords) }, text: found.text,
+            layout: found.layout, codes: codes, secrets: secrets)
     }
 
-    /// Reads a small picture the way every other one is read, so that the system has its models ready afterwards.
-    static func prepare() async {
-        guard let sample = Sample.picture(for: Locale.preferredLanguages) else { return }
-        _ = try? await read(sample.surface, job: ReadJob(region: CGRect(origin: .zero, size: sample.size), scale: 2))
+    /// Reads a small picture the way every other one is read, so that the system has a model ready afterwards. True
+    /// after the last one.
+    static func prepare(step: Int) async -> Bool {
+        let samples = Sample.texts(for: Locale.preferredLanguages)
+        guard samples.indices.contains(step) else { return true }
+        if let picture = Sample.picture(of: samples[step]) {
+            _ = try? await read(picture.surface, job: ReadJob(region: CGRect(origin: .zero, size: picture.size), scale: 2))
+        }
+        return step == samples.count - 1
     }
 }
 
@@ -43,10 +50,11 @@ extension PlacedLine {
 }
 
 extension TextBlock {
-    fileprivate init(_ block: ArrangedBlock, of seen: [SeenLine]) {
+    fileprivate init(_ block: ArrangedBlock, of seen: [SeenLine], withWords: Bool) {
         let lines = block.lines.map { number -> TextLine in
             let line = seen[Int(number)]
-            return TextLine(text: line.text, area: line.area, confidence: line.confidence)
+            let words = withWords ? line.words().map { TextWord(range: $0.range, area: $0.area) } : []
+            return TextLine(text: line.text, area: line.area, confidence: line.confidence, words: words)
         }
         self.init(kind: Kind(block.kind), lines: lines, text: block.text, area: .around(lines.map(\.area)))
     }

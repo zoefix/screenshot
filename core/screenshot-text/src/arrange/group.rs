@@ -1,7 +1,7 @@
 //! Lines that belong together.
 
 use super::strip::Strip;
-use super::{ArrangedBlock, BlockKind, join, marker};
+use super::{ArrangedBlock, BlockKind, CellPlace, join, marker};
 use crate::letters;
 
 /// The widest distance between the lines of an address or a listing, from center to center in font sizes.
@@ -13,8 +13,8 @@ pub(super) struct Group {
     pub strips: Vec<Strip>,
     /// The lines are separate ones, such as those of an address, and do not run on in the next one.
     is_listing: bool,
-    /// The group is a part of a table.
-    pub is_cell: bool,
+    /// Where the group is when it belongs to a table.
+    pub cell: Option<CellPlace>,
     pub start: f64,
     pub end: f64,
     pub top: f64,
@@ -29,7 +29,7 @@ impl Group {
         let greatest = |value: fn(&Strip) -> f64| strips.iter().map(value).fold(f64::NEG_INFINITY, f64::max);
         Self {
             is_listing: false,
-            is_cell: false,
+            cell: None,
             start: least(|strip| strip.start),
             end: greatest(|strip| strip.end),
             top: least(|strip| strip.top),
@@ -63,7 +63,8 @@ impl Group {
     fn is_joined_by(&self, next: &Self) -> bool {
         let (last, line) = (self.last(), next.first());
         let is_single = next.strips.len() == 1 && (self.strips.len() == 1 || self.is_listing);
-        let is_plain = ![self, next].iter().any(|group| group.is_cell || marker::length(&group.first().text).is_some());
+        let is_plain =
+            ![self, next].iter().any(|group| group.cell.is_some() || marker::length(&group.first().text).is_some());
         let step = (line.center() - last.center()) / self.size;
         let is_below = (0.7..=TIGHT).contains(&step) && last.is_alike(line);
         let is_aligned = (line.start - last.start).abs() <= 0.6 * self.size;
@@ -82,7 +83,7 @@ impl Group {
         // Commands that ask for more end in three dots.
         let is_sentence = letters::ends_sentence(text) && !text.ends_with('…');
         let is_short = self.strips.len() <= 3 && text.chars().count() <= 120 && !text.ends_with(['.', '。']);
-        if self.is_cell {
+        if self.cell.is_some() {
             BlockKind::TableCell
         } else if marker::length(&self.first().text).is_some() {
             BlockKind::ListItem
@@ -99,7 +100,7 @@ impl Group {
     pub(super) fn into_block(self, body: f64, has_gaps: bool) -> ArrangedBlock {
         let text = if self.is_listing { join::listing(&self.strips) } else { join::paragraph(&self.strips, has_gaps) };
         let lines = self.strips.iter().flat_map(|strip| &strip.parts).map(|&index| index as u32).collect();
-        ArrangedBlock { kind: self.kind(&text, body), lines, text }
+        ArrangedBlock { kind: self.kind(&text, body), cell: self.cell, lines, text }
     }
 }
 

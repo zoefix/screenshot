@@ -6,6 +6,7 @@ import ScreenshotCore
 import ScreenshotKit
 import UniformTypeIdentifiers
 @testable import Canvas
+@testable import ReaderKit
 @testable import ScreenshotAgent
 
 /// Writes pictures of every state of the selection and of the thumbnails, for a look at the design. Captures only
@@ -41,6 +42,7 @@ final class PictureCheck {
             stage.drag(session, from: StageScene.selection.origin, to: CGPoint(x: StageScene.selection.maxX, y: StageScene.selection.maxY))
             stage.press(session, 44, "?")
         }
+        try await selection("14-read", pointer: CGPoint(x: 700, y: 330), purpose: .text) { _ in }
         try await marks()
         try await thumbnails()
         try await panels()
@@ -96,10 +98,11 @@ final class PictureCheck {
 
     private func panels() async throws {
         let area = StageScene.selection
-        let text = TextPanel(beside: area)
-        text.show(.found(
-            text: "Connect a project\nPoint Aurora at any folder. It rebuilds only what you touched.",
-            codes: [FoundCode(text: "https://aurora.example/docs", isQR: true, area: .zero)]))
+        let text = TextPanel(beside: area, seconds: 60)
+        text.show(.found(ReadResult(
+            text: "Connect a project\nPoint Aurora at any folder. It rebuilds only what you touched. More at https://aurora.example/start.",
+            layout: "Connect a project\n\nPoint Aurora at any folder.\nIt rebuilds only what you touched.",
+            codes: [FoundCode(text: "https://aurora.example/docs", isQR: true, area: .zero)])))
         try await show(text, "10-text")
         let scroll = ScrollPanel(beside: area)
         scroll.show(.scrolling(StitchProgress(result: .appended, length: 5240, position: 4300)), isHorizontal: false)
@@ -108,6 +111,33 @@ final class PictureCheck {
         if let preview = content.preview(fitting: ScrollPanel.previewPixels) { scroll.show(preview) }
         try await show(scroll, "11-scroll")
         try await show(PinPanel(try content.cut()), "12-pin")
+        try await pinnedText()
+    }
+
+    /// Text that is being read, that was found, and that is selected in a pinned image.
+    private func pinnedText() async throws {
+        let frames = try await stage.source.capture([stage.display], options: CaptureOptions())
+        let content = try ContentLoader(source: stage.source, options: CaptureOptions()).content(of: StageScene.selection, in: frames).cut()
+        let waiting = PinPanel(content), found = PinPanel(content), selected = PinPanel(content)
+        waiting.beginReading()
+        try await show(waiting, "15-pin-reading")
+        let job = ReadJob(region: CGRect(x: 0, y: 0, width: content.region.width, height: content.region.height), scale: content.scale, findsWords: true)
+        let result = try await LocalReader().read(content.picture, job: job)
+        found.beginReading()
+        found.show(PictureText(result))
+        try await show(found, "16-pin-text")
+        selected.beginReading()
+        selected.show(PictureText(result))
+        selected.orderBack(nil)
+        if let view = selected.contentView?.subviews.compactMap({ $0 as? PictureTextView }).first {
+            view.layoutSubtreeIfNeeded()
+            func press(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
+                stage.event(type, at: view.convert(CGPoint(x: x * view.bounds.width, y: y * view.bounds.height), to: nil), in: selected)
+            }
+            view.mouseDown(with: press(.leftMouseDown, 0.08, 0.17))
+            view.mouseDragged(with: press(.leftMouseDragged, 0.3, 0.36))
+        }
+        try await show(selected, "17-pin-selected")
     }
 
     private func show(_ panel: NSPanel, _ name: String) async throws {
@@ -131,14 +161,15 @@ final class PictureCheck {
     }
 
     private func selection(
-        _ name: String, pointer: CGPoint, onFinish: @escaping (Selection?) -> Void = { _ in }, _ act: (SelectionSession) -> Void
+        _ name: String, pointer: CGPoint, purpose: SelectionSession.Purpose = .image, onFinish: @escaping (Selection?) -> Void = { _ in },
+        _ act: (SelectionSession) -> Void
     ) async throws {
         stage.pointer = pointer
         let environment = stage.environment
         let frames = try await stage.source.capture([stage.display], options: CaptureOptions())
         let session = SelectionSession(
             environment: environment, screens: environment.screens(), frames: frames, windows: stage.source.windows(), preferences: preferences,
-            onFinish: onFinish)
+            purpose: purpose, onFinish: onFinish)
         session.begin()
         try await Task.sleep(for: .seconds(0.6))
         act(session)
@@ -171,6 +202,11 @@ final class PictureCheck {
     private func save(_ window: NSWindow, _ name: String) async throws {
         try await WindowPicture.save(window, to: folder.appending(path: name + ".png"))
     }
+}
+
+/// Reads in this process. The service exists only inside of the app.
+nonisolated struct LocalReader: TextReading {
+    func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult { try await ImageReader.read(bitmap.surface, job: job) }
 }
 
 enum WindowPicture {

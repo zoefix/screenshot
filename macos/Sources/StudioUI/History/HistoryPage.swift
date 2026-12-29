@@ -1,4 +1,5 @@
 import AppKit
+import Canvas
 import ScreenshotKit
 
 /// The surface that a large capture lies on. From here it can be dragged into any app.
@@ -11,6 +12,12 @@ final class HistoryPage: NSView {
     private let model: HistoryModel
     private let picture = CALayer()
     private var image: CGImage?
+    /// Where the image is in the picture, as a share of it.
+    private var share = CGRect.zero
+    /// As a share of the width of the picture.
+    private var roundness: CGFloat = 0
+    /// Lies over the image as soon as its text is known.
+    private(set) var text: PictureTextView?
     private var start = CGPoint.zero
     private var isDragging = false
 
@@ -45,6 +52,12 @@ final class HistoryPage: NSView {
         // Without an outline, a white picture would have no visible end.
         let isOutlined = new != nil && entry.style != .transparent
         image = new?.image
+        if let new, new.size.width > 0, new.size.height > 0 {
+            share = CGRect(
+                x: new.place.minX / new.size.width, y: new.place.minY / new.size.height, width: new.place.width / new.size.width,
+                height: new.place.height / new.size.height)
+            roundness = new.cornerRadius / new.size.width
+        }
         withoutAnimation {
             picture.contents = new?.image
             picture.borderWidth = isOutlined ? 0.5 : 0
@@ -52,6 +65,38 @@ final class HistoryPage: NSView {
             picture.shadowOpacity = isOutlined && entry.kind != .long ? 0.28 : 0
         }
         paint()
+    }
+
+    /// Follows what is known about the text.
+    func show(_ reader: PictureReader) {
+        guard reader.content != nil || reader.isReading && reader.isLit else {
+            text?.removeFromSuperview()
+            text = nil
+            return
+        }
+        if reader.content != nil, text?.hasContent == false {
+            text?.removeFromSuperview()
+            text = nil
+        }
+        let view = text ?? PictureTextView(pixels: reader.pixels)
+        if text == nil {
+            view.onCopy = { [model] in model.copyText($0) }
+            view.onUnlit = { reader.isLit = false }
+            addSubview(view)
+            text = view
+            if let content = reader.content { view.show(content) }
+            placeText()
+        }
+        view.isWaiting = reader.isReading
+        view.isLit = reader.isLit
+    }
+
+    private func placeText() {
+        let whole = picture.frame
+        text?.frame = CGRect(
+            x: whole.minX + share.minX * whole.width, y: whole.minY + share.minY * whole.height, width: share.width * whole.width,
+            height: share.height * whole.height)
+        text?.cornerRadius = roundness * whole.width
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -75,6 +120,7 @@ final class HistoryPage: NSView {
             picture.frame = backingAlignedRect(CGRect(origin: corner, size: size), options: .alignAllEdgesNearest)
             picture.shadowPath = CGPath(rect: picture.bounds, transform: nil)
         }
+        placeText()
     }
 
     private func withoutAnimation(_ work: () -> Void) {
@@ -91,6 +137,7 @@ final class HistoryPage: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(enclosingScrollView)
+        text?.clearSelection()
         start = event.locationInWindow
         if event.clickCount == 2 { model.endViewing() }
     }

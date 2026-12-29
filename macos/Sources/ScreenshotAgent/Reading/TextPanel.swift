@@ -1,12 +1,16 @@
 import AppKit
 import ScreenshotKit
 
-/// Shows recognized text next to where it was found. Everything in it can be selected and corrected.
+/// Shows recognized text next to where it was found. The text is on the clipboard already, so the panel leaves the
+/// keyboard to whatever the user was doing and goes away by itself, like a thumbnail. A click into the text keeps it, and
+/// then everything in it can be selected and corrected.
 final class TextPanel: NSPanel {
     enum State {
         case reading, waiting, nothing, failed
-        case found(text: String, codes: [FoundCode])
+        case found(ReadResult)
     }
+
+    private enum Form: Int { case text, layout }
 
     var onClose: (() -> Void)?
     var onCopy: ((String) -> Void)?
@@ -15,18 +19,24 @@ final class TextPanel: NSPanel {
     private static let tallest: CGFloat = 340
 
     private let selection: CGRect
+    /// How long it stays when nobody touches it.
+    private let seconds: Double
     private let heading = NSTextField.plain(size: 13, weight: .semibold)
     private let spinner = NSProgressIndicator()
-    private let text = NSTextView()
+    private let text = PanelTextView()
     private let scroll = NSScrollView()
     private let codes = NSStackView()
-    private let copyButton = NSButton()
+    private let forms = PanelSegments()
+    private let footer = NSStackView()
     private let stack = NSStackView()
     private lazy var textHeight = scroll.heightAnchor.constraint(equalToConstant: 60)
+    private var result = ReadResult()
+    private var leaving: Task<Void, Never>?
 
     /// `selection` is in desktop points.
-    init(beside selection: CGRect) {
+    init(beside selection: CGRect, seconds: Double) {
         self.selection = selection
+        self.seconds = seconds
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -36,6 +46,7 @@ final class TextPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         isMovableByWindowBackground = true
+        becomesKeyOnlyIfNeeded = true
         build()
         show(.reading)
     }
@@ -45,15 +56,23 @@ final class TextPanel: NSPanel {
     func present() {
         place()
         alphaValue = 0
-        makeKeyAndOrderFront(nil)
+        orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.16; animator().alphaValue = 1 }
     }
 
     func dismiss() {
+        leaving?.cancel()
         spinner.stopAnimation(nil)
-        orderOut(nil)
-        contentView = nil
-        close()
+        ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.14 : 0
+            animator().alphaValue = 0
+        } completionHandler: {
+            MainActor.assumeIsolated {
+                self.contentView = nil
+                self.close()
+            }
+        }
     }
 
     func show(_ state: State) {
@@ -63,35 +82,76 @@ final class TextPanel: NSPanel {
         case .waiting: (heading.stringValue, isBusy) = (L("read.waiting"), true)
         case .nothing: (heading.stringValue, isBusy) = (L("read.nothing"), false)
         case .failed: (heading.stringValue, isBusy) = (L("read.failed"), false)
-        case .found(let found, let list):
+        case .found(let result):
             (heading.stringValue, isBusy) = (L("read.copied"), false)
-            show(found, list)
+            show(result)
         }
         spinner.isHidden = !isBusy
         if isBusy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         resize()
+        if !isBusy { leaveLater() }
         if case .reading = state { return }
         NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: heading.stringValue])
     }
 
+    // MARK: Leaving by itself
+
+    private func leaveLater() {
+        leaving?.cancel()
+        guard !isKeyWindow else { return }
+        leaving = Task { [weak self, seconds] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.onClose?()
+        }
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        leaving?.cancel()
+    }
+
+    override func mouseEntered(with event: NSEvent) { leaving?.cancel() }
+    override func mouseExited(with event: NSEvent) { if spinner.isHidden { leaveLater() } }
+
     // MARK: Contents
 
-    private func show(_ found: String, _ list: [FoundCode]) {
-        text.string = found
-        scroll.isHidden = found.isEmpty
-        copyButton.isHidden = found.isEmpty
-        if !found.isEmpty, let layout = text.layoutManager, let container = text.textContainer {
-            layout.ensureLayout(for: container)
-            textHeight.constant = min(Self.tallest, ceil(layout.usedRect(for: container).height) + 8)
-        }
+    private func show(_ result: ReadResult) {
+        self.result = result
+        let isEmpty = result.text.isEmpty
+        scroll.isHidden = isEmpty
+        forms.isHidden = isEmpty || result.layout == result.text
+        footer.isHidden = isEmpty
+        if !isEmpty { show(.text) }
         codes.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for code in list.prefix(4) {
+        for code in result.codes.prefix(4) {
             let row = CodeRow(code) { [weak self] in self?.onCopy?($0) }
             codes.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: codes.widthAnchor).isActive = true
         }
-        codes.isHidden = list.isEmpty
-        makeFirstResponder(found.isEmpty ? nil : text)
+        codes.isHidden = result.codes.isEmpty
+        makeFirstResponder(isEmpty ? nil : text)
+    }
+
+    /// Paragraphs fit into the panel. What is shown as it was on the screen keeps its lines, however long they are.
+    private func show(_ form: Form) {
+        let isLayout = form == .layout, endless = CGFloat.greatestFiniteMagnitude
+        forms.selectedSegment = form.rawValue
+        text.font = isLayout ? .monospacedSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 13)
+        text.isHorizontallyResizable = isLayout
+        text.textContainer?.widthTracksTextView = !isLayout
+        text.textContainer?.size = CGSize(width: isLayout ? endless : Self.width - 32, height: endless)
+        scroll.hasHorizontalScroller = isLayout
+        text.string = isLayout ? result.layout : result.text
+        text.setSelectedRange(NSRange(location: 0, length: 0))
+        for link in WebLinks.links(in: text.string) {
+            text.textStorage?.addAttribute(.link, value: link.url, range: NSRange(link.range))
+        }
+        guard let layout = text.layoutManager, let container = text.textContainer else { return }
+        layout.ensureLayout(for: container)
+        let size = layout.usedRect(for: container).size
+        text.frame.size = CGSize(width: isLayout ? max(ceil(size.width), Self.width - 32) : Self.width - 32, height: ceil(size.height) + 8)
+        textHeight.constant = min(Self.tallest, ceil(size.height) + 8)
     }
 
     private func build() {
@@ -100,7 +160,7 @@ final class TextPanel: NSPanel {
         heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         spinner.style = .spinning
         spinner.controlSize = .small
-        let close = NSButton(
+        let close = PanelButton(
             image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("action.close")) ?? NSImage(), target: self,
             action: #selector(closePanel))
         close.isBordered = false
@@ -111,14 +171,11 @@ final class TextPanel: NSPanel {
         text.isRichText = false
         text.allowsUndo = true
         text.drawsBackground = false
-        text.font = .systemFont(ofSize: 13)
         text.textContainerInset = CGSize(width: 0, height: 4)
-        text.autoresizingMask = .width
         text.isAutomaticQuoteSubstitutionEnabled = false
         text.isAutomaticDashSubstitutionEnabled = false
-        text.textContainer?.widthTracksTextView = true
         text.textContainer?.lineFragmentPadding = 0
-        text.frame.size.width = Self.width - 32
+        text.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = text
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -126,25 +183,35 @@ final class TextPanel: NSPanel {
         scroll.isHidden = true
         textHeight.isActive = true
 
-        copyButton.title = L("action.copy")
-        copyButton.bezelStyle = .glass
-        copyButton.controlSize = .large
-        copyButton.keyEquivalent = "\r"
-        copyButton.target = self
-        copyButton.action = #selector(copyText)
-        copyButton.isHidden = true
         codes.orientation = .vertical
         codes.alignment = .leading
         codes.spacing = 8
         codes.isHidden = true
 
+        forms.segmentCount = 2
+        forms.setLabel(L("read.form.text"), forSegment: Form.text.rawValue)
+        forms.setLabel(L("read.form.layout"), forSegment: Form.layout.rawValue)
+        forms.toolTip = L("read.form.help")
+        forms.controlSize = .small
+        forms.target = self
+        forms.action = #selector(changeForm)
+        let copy = PanelButton(title: L("action.copy"), target: self, action: #selector(copyText))
+        copy.controlSize = .small
+        copy.keyEquivalent = "\r"
+        for view in [forms, NSView(), copy] { footer.addArrangedSubview(view) }
+        footer.isHidden = true
+
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
-        for view in [header, scroll, codes, copyButton] { stack.addArrangedSubview(view) }
-        for view in [header, scroll, codes] { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        for view in [header, scroll, codes, footer] {
+            stack.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
         stack.widthAnchor.constraint(equalToConstant: Self.width - 32).isActive = true
-        contentView = GlassView(stack, insets: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16), cornerRadius: 20, isDark: true)
+        let glass = GlassView(stack, insets: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16), cornerRadius: 20, isDark: true)
+        glass.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        contentView = glass
     }
 
     private func resize() {
@@ -191,6 +258,12 @@ final class TextPanel: NSPanel {
 
     @objc private func closePanel() { onClose?() }
 
+    @objc private func changeForm() {
+        show(Form(rawValue: forms.selectedSegment) ?? .text)
+        resize()
+        copyText()
+    }
+
     /// What is selected, or everything.
     @objc private func copyText() {
         let range = text.selectedRange()
@@ -199,7 +272,21 @@ final class TextPanel: NSPanel {
     }
 }
 
-/// The content of a code. A link opens only after the user has seen where it leads.
+// The panel is not the key window until somebody wants to type, but its controls work at the first click.
+
+private final class PanelButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class PanelSegments: NSSegmentedControl {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class PanelTextView: NSTextView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The text of a code with what can be done with it.
 private final class CodeRow: NSStackView {
     private let code: FoundCode
     private let onCopy: (String) -> Void
@@ -220,25 +307,18 @@ private final class CodeRow: NSStackView {
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         for view in [icon, label] { addArrangedSubview(view) }
-        if link != nil { addArrangedSubview(button(L("read.open"), #selector(open))) }
+        if WebLinks.url(of: code.text) != nil { addArrangedSubview(button(L("read.open"), #selector(open))) }
         addArrangedSubview(button(L("action.copy"), #selector(copyCode)))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    /// Only web pages: other schemes can make apps do things.
-    private var link: URL? {
-        guard let url = URL(string: code.text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host() != nil
-        else { return nil }
-        return url
-    }
-
     private func button(_ title: String, _ action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
+        let button = PanelButton(title: title, target: self, action: action)
         button.controlSize = .small
         return button
     }
 
-    @objc private func open() { if let link { NSWorkspace.shared.open(link) } }
+    @objc private func open() { if let link = WebLinks.url(of: code.text) { NSWorkspace.shared.open(link) } }
     @objc private func copyCode() { onCopy(code.text) }
 }

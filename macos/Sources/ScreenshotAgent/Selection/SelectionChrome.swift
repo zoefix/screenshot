@@ -8,6 +8,7 @@ final class SelectionChrome {
     let badge = SizeBadge()
     let options = MarkOptionsBar()
     private let loupe = Loupe()
+    private var note: NSView?
     private var ruler: Ruler?
     private let hints: KeyHints
     private var caption: KeyHints?
@@ -40,6 +41,35 @@ final class SelectionChrome {
     }
 
     func hideLoupe() { loupe.removeFromSuperview() }
+
+    // MARK: Text
+
+    /// Says next to the pointer that this is about text.
+    func showNote(at point: CGPoint, in view: SelectionView) {
+        let note = note ?? Self.note()
+        self.note = note
+        let position = CGPoint(x: point.x - view.display.frame.minX, y: point.y - view.display.frame.minY)
+        move(note, into: view)
+        withoutAnimation { note.frame.origin = Placement.loupe(size: note.frame.size, at: position, in: view.bounds, distance: 14) }
+    }
+
+    func hideNote() {
+        note?.removeFromSuperview()
+        note = nil
+    }
+
+    private static func note() -> NSView {
+        let icon = NSImageView(image: NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil) ?? NSImage())
+        icon.symbolConfiguration = .init(pointSize: 12.5, weight: .semibold)
+        icon.contentTintColor = .white
+        let label = NSTextField.plain(size: 12, weight: .medium, color: .white)
+        label.stringValue = L("read.hint")
+        let row = NSStackView(views: [icon, label])
+        row.spacing = 6
+        let glass = GlassView(row, insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 12), cornerRadius: 14, isDark: true)
+        glass.frame.size = glass.fittingSize
+        return glass
+    }
 
     // MARK: Ruler
 
@@ -130,6 +160,7 @@ final class SelectionChrome {
 
     func release() {
         loupe.release()
+        hideNote()
         hideRuler()
         hideKeys()
         hideBar()
