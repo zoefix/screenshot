@@ -27,14 +27,15 @@ descendants() {
 
 # Prints what every thread of every process below the given one is waiting for, then ends all of them.
 expose() {
-    local process processes
-    processes="$(descendants "$1")"
-    for process in $processes; do
+    local process
+    for process in $(descendants "$1"); do
         ps -o pid=,etime=,command= -p "$process" || continue
         sample "$process" 1 -mayDie -file /dev/stdout 2>/dev/null \
             | sed -n '/^Call graph/,/^Total number in stack/p' | head -500 || true
     done
-    for process in $processes "$1"; do kill -KILL "$process" 2>/dev/null || true; done
+    # The parent first, or it would start the next bundle of tests.
+    kill -STOP "$1" 2>/dev/null || true
+    for process in $(descendants "$1") "$1"; do kill -KILL "$process" 2>/dev/null || true; done
 }
 
 swift build --package-path "$MACOS_DIR" --build-tests "$@"
