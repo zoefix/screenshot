@@ -29,6 +29,7 @@ final class Diagnosis {
 
     private func report() async {
         print("Screenshot \(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        await checkFormats()
         guard ScreenPermission.isGranted else { return problem("Screen recording is not allowed.") }
         print("Screen recording is allowed.")
         for screen in NSScreen.screens {
@@ -36,6 +37,7 @@ final class Diagnosis {
             print("Display \(display.id): \(Int(pixels.width)) × \(Int(pixels.height)) pixels, \(display.scale)×, \(screen.colorSpace?.localizedName ?? "unknown colors")")
             await check(screen)
         }
+        await checkWindow()
         await measure()
     }
 
@@ -78,6 +80,68 @@ final class Diagnosis {
         } catch {
             problem("Capturing failed: \(error)")
         }
+    }
+
+    /// Writes a picture in every format the encoder service offers and reads it again.
+    private func checkFormats() async {
+        let width = 640, height = 400
+        guard let picture = Bitmap(width: width, height: height, colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!) else {
+            return problem("There is no memory for a picture.")
+        }
+        picture.write { bytes, stride in
+            for y in 0..<height {
+                for x in 0..<width {
+                    bytes.storeBytes(of: 0xFF00_0000 | UInt32(x * 255 / width) << 16 | UInt32(y * 255 / height) << 8, toByteOffset: y * stride + x * 4, as: UInt32.self)
+                }
+            }
+        }
+        var sizes: [String] = []
+        for format in ImageFormat.allCases where format != .png {
+            let job = EncodeJob(format: format, quality: 0.8, pixelsPerPoint: 2, colorProfile: picture.colorSpace.copyICCData() as Data?)
+            do {
+                let data = try await EncoderClient().encode(picture, job: job)
+                if format != .pdf {
+                    guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                          image.width == width, image.height == height else {
+                        problem("The \(format.rawValue) file cannot be read.")
+                        continue
+                    }
+                }
+                sizes.append("\(format.rawValue) \(data.count / 1024) KB")
+            } catch {
+                problem("Writing \(format.rawValue) failed: \(error)")
+            }
+        }
+        if !sizes.isEmpty { print("Formats: \(sizes.joined(separator: ", ")).") }
+    }
+
+    /// Captures a window on its own, which has to come without its corners.
+    private func checkWindow() async {
+        guard let area = NSScreen.main?.visibleFrame else { return }
+        let window = NSWindow(
+            contentRect: CGRect(x: area.maxX - 260, y: area.maxY - 180, width: 240, height: 120), styleMask: .titled, backing: .buffered, defer: false)
+        window.title = "Screenshot"
+        window.level = .floating
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        defer { window.close() }
+        do {
+            try await Task.sleep(for: .milliseconds(400))
+            let picture = try await source.capture(window: CGWindowID(window.windowNumber), options: CaptureOptions()).picture
+            let corner = opacity(of: picture, x: 0, y: 0), center = opacity(of: picture, x: picture.width / 2, y: picture.height / 2)
+            if corner == 0, center == 255 {
+                print("Window: \(picture.width) × \(picture.height) pixels with transparent corners.")
+            } else {
+                problem("The window has an opacity of \(corner) in its corner and \(center) in its center.")
+            }
+        } catch {
+            problem("Capturing a window failed: \(error)")
+        }
+    }
+
+    private func opacity(of picture: Bitmap, x: Int, y: Int) -> UInt8 {
+        picture.read(PixelRect(x: x, y: y, width: 1, height: 1)) { $0.data.load(fromByteOffset: 3, as: UInt8.self) }
     }
 
     /// From the shortcut until an area can be selected, with an overlay that nobody sees.

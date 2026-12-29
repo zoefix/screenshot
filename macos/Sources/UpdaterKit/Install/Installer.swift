@@ -30,7 +30,7 @@ struct Installer: Sendable {
                 throw UpdateError(.checksum, "The archive does not match its checksum")
             }
             try await Unpacker.unpack(in: workspace)
-            try workspace.candidate.check(isVersion: release.version, newerThan: http.version, signedBy: signer)
+            try await workspace.candidate.check(isVersion: release.version, newerThan: http.version, signedBy: signer)
             try Task.checkCancellation()
             try Replacement.takeOver(app: app, workspace: workspace, version: release.version)
         } catch {

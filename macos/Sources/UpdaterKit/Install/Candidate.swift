@@ -6,7 +6,7 @@ import ScreenshotKit
 struct Candidate: Sendable {
     let app: URL
 
-    func check(isVersion version: String, newerThan installed: String, signedBy signer: Signer) throws {
+    func check(isVersion version: String, newerThan installed: String, signedBy signer: Signer) async throws {
         try checkFiles()
         let info = try BundleInfo(of: app)
         guard info.identifier == AppIdentity.bundleID, info.type == "APPL" else {
@@ -21,7 +21,7 @@ struct Candidate: Sendable {
         guard info.runsOnThisSystem else {
             throw UpdateError(.version, "\(version) needs macOS \(info.minimumSystem.prefix(40))")
         }
-        try signer.check(app)
+        try await signer.check(app)
     }
 
     /// Only files, folders and links that lead further down, so that following one never leaves the app.
