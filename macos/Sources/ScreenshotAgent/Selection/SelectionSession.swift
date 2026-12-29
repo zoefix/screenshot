@@ -28,6 +28,8 @@ final class SelectionSession {
     var isRelocating = false
     var isPickingColor = false
     var isMeasuring = false
+    /// The key that shows all keys, while it is held down.
+    var helpKey: UInt16?
     /// Areas selected before the current one, in the order they were drawn.
     private(set) var others: [CGRect] = []
     /// What C copies while nothing is selected: the color under the pointer or what the ruler shows.

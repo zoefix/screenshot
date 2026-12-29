@@ -12,6 +12,7 @@ final class SelectionChrome {
     private let hints: KeyHints
     private var caption: KeyHints?
     private var message: KeyHints?
+    private var sheet: KeySheet?
     private let showsHints: Bool
 
     /// The options, and a little air above them.
@@ -21,7 +22,7 @@ final class SelectionChrome {
         bar = SelectionBar(actions: actions)
         self.showsHints = showsHints
         let named: [SelectionBar.Action] = [.copy, .save, .read, .pin, .cancel]
-        hints = KeyHints(named.filter { $0 == .copy || actions.contains($0) }.map { ($0.key, $0.name) })
+        hints = KeyHints(named.filter { $0 == .copy || actions.contains($0) }.map { ($0.key, $0.name) } + [("?", L("keys.all"))])
         bar.onDescribe = { [weak self] in self?.describe($0) }
         options.onDescribe = { [weak self] in self?.describe($0.map { ("", $0) }) }
         badge.onDescribe = { [weak self] in self?.describe($0) }
@@ -53,6 +54,28 @@ final class SelectionChrome {
     func hideRuler() {
         ruler?.removeFromSuperview()
         ruler = nil
+    }
+
+    // MARK: Keys
+
+    func showKeys(in view: SelectionView) {
+        guard sheet == nil else { return }
+        let sheet = KeySheet()
+        self.sheet = sheet
+        view.addSubview(sheet)
+        let size = sheet.fittingSize, area = view.usableBounds
+        sheet.frame = CGRect(origin: CGPoint(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded()), size: size)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        sheet.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            sheet.animator().alphaValue = 1
+        }
+    }
+
+    func hideKeys() {
+        sheet?.removeFromSuperview()
+        sheet = nil
     }
 
     // MARK: Size
@@ -108,6 +131,7 @@ final class SelectionChrome {
     func release() {
         loupe.release()
         hideRuler()
+        hideKeys()
         hideBar()
         [loupe, badge].forEach { $0.removeFromSuperview() }
     }

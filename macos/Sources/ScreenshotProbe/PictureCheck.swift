@@ -37,6 +37,10 @@ final class PictureCheck {
             stage.press(session, 3, "f")
             stage.press(session, 3, "f")
         }
+        try await selection("13-keys", pointer: CGPoint(x: 700, y: 500)) { session in
+            stage.drag(session, from: StageScene.selection.origin, to: CGPoint(x: StageScene.selection.maxX, y: StageScene.selection.maxY))
+            stage.press(session, 44, "?")
+        }
         try await marks()
         try await thumbnails()
         try await panels()

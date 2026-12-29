@@ -92,7 +92,7 @@ extension SelectionSession {
         return CGSize(width: (rect.width * scale).rounded(), height: (rect.height * scale).rounded())
     }
 
-    private func view(at point: CGPoint) -> SelectionView? { views.first { $0.display.frame.contains(point) } }
+    func view(at point: CGPoint) -> SelectionView? { views.first { $0.display.frame.contains(point) } }
 
     private func mainView(for rect: CGRect) -> SelectionView? {
         views.max { area($0.display.frame.intersection(rect)) < area($1.display.frame.intersection(rect)) }

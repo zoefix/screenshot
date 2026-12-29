@@ -213,6 +213,18 @@ private nonisolated struct FakeReader: TextReading {
         #expect(selection.rect == CGRect(x: 200, y: 200, width: 60, height: 40))
     }
 
+    @Test func theKeysAreShownWhileTheQuestionMarkIsHeld() async throws {
+        let session = try await session()
+        let isShown = { session.views.contains { $0.subviews.contains { $0 is KeySheet } } }
+        _ = session.keyPressed(key(44, "?", .shift))
+        #expect(isShown())
+        // Shift may be released first.
+        session.keyReleased(NSEvent.keyEvent(
+            with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "/",
+            charactersIgnoringModifiers: "/", isARepeat: false, keyCode: 44)!)
+        #expect(!isShown() && !hand.isFinished)
+    }
+
     @Test func theRulerMeasures() async throws {
         let session = try await session()
         hand.point = CGPoint(x: 100, y: 100)

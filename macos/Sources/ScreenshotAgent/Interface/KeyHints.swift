@@ -11,7 +11,8 @@ final class KeyHints: NSStackView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    private static func pair(_ key: String, _ label: String) -> NSView {
+    /// A key as it is on the keyboard.
+    static func cap(_ key: String) -> NSView {
         let cap = NSTextField.plain(size: 10, weight: .semibold, color: .white.withAlphaComponent(0.92))
         cap.stringValue = key
         cap.alignment = .center
@@ -29,6 +30,11 @@ final class KeyHints: NSStackView {
             cap.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 5),
             cap.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -5),
         ])
+        return holder
+    }
+
+    private static func pair(_ key: String, _ label: String) -> NSView {
+        let holder = cap(key)
         let text = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.86))
         text.stringValue = label
         let shadow = NSShadow()

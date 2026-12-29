@@ -8,6 +8,11 @@ extension SelectionSession {
     /// Returns false when the key means nothing here.
     func keyPressed(_ event: NSEvent) -> Bool {
         let command = event.modifierFlags.contains(.command), shift = event.modifierFlags.contains(.shift)
+        if event.charactersIgnoringModifiers == "?" {
+            helpKey = event.keyCode
+            if let view = view(at: point) { chrome.showKeys(in: view) }
+            return true
+        }
         if stage == .selected, let marks, let change = MarkController.Command(event, step: 1 / scale), marks.controller.perform(change) {
             return true
         }
@@ -27,6 +32,10 @@ extension SelectionSession {
 
     func keyReleased(_ event: NSEvent) {
         if Int(event.keyCode) == KeyCode.space { isRelocating = false }
+        if event.keyCode == helpKey {
+            helpKey = nil
+            chrome.hideKeys()
+        }
     }
 
     func modifiersChanged(_ event: NSEvent) {
