@@ -82,7 +82,7 @@ nonisolated enum Texts {
     }
 
     static func load() throws -> [String: [String: String]] {
-        try load("shared").merging(load("studio")) { first, _ in first }
+        try load("shared").merging(load("studio")) { first, _ in first }.merging(load("history")) { first, _ in first }
     }
 }
 

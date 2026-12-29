@@ -39,6 +39,7 @@ nonisolated enum SettingsSearch {
         case .shortcuts: shortcuts
         case .capture: capture
         case .style: style
+        case .history: history
         case .privacy: privacy
         case .about: about
         }
@@ -87,6 +88,16 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.style.scale", texts: ImageScale.allCases.map { "studio.scale.\($0.rawValue)" }),
         Entry(name: "studio.style.colors", texts: ColorProfile.allCases.map { "studio.colors.\($0.rawValue)" }),
         Entry(name: "studio.style.copy"),
+    ]
+
+    private static let history = [
+        Entry(name: "history.pane.keep", texts: ["history.pane.keep.note"]),
+        Entry(name: "history.pane.days", texts: ["history.pane.days.forever", "history.pane.days.year"]),
+        Entry(name: "history.pane.size", texts: ["history.pane.size.none"], words: ["GB"]),
+        Entry(name: "history.pane.text", texts: ["history.pane.text.note"]),
+        Entry(name: "history.pane.excluded", texts: ["history.pane.excluded.note"]),
+        Entry(name: "history.pane.used", texts: ["history.pane.show", "history.pane.deleteAll"]),
+        Entry(name: "history.pane.asks"),
     ]
 
     private static let privacy = [

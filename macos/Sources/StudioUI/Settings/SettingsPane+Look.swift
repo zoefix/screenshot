@@ -10,6 +10,7 @@ extension SettingsPane {
         case .shortcuts: "command"
         case .capture: "viewfinder"
         case .style: "app.shadow"
+        case .history: "clock.fill"
         case .privacy: "hand.raised.fill"
         case .about: "info.circle.fill"
         }
@@ -21,6 +22,7 @@ extension SettingsPane {
         case .shortcuts: .indigo
         case .capture, .privacy: .blue
         case .style: .purple
+        case .history: .teal
         }
     }
 }
