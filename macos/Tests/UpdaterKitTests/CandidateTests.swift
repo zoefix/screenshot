@@ -9,9 +9,9 @@ import Testing
     init() throws { folder = try TemporaryFolder() }
 
     /// Why `app` may not replace version 1.0.0, or `nil` when it may.
-    private func objection(to app: URL, version: String = "2.0.0", signedBy signer: Signer = .local) -> UpdateFailure? {
+    private func objection(to app: URL, version: String = "2.0.0", signedBy signer: Signer = .local) async -> UpdateFailure? {
         do {
-            try Candidate(app: app).check(isVersion: version, newerThan: "1.0.0", signedBy: signer)
+            try await Candidate(app: app).check(isVersion: version, newerThan: "1.0.0", signedBy: signer)
             return nil
         } catch {
             return (error as? UpdateError)?.failure ?? .unknown
@@ -26,63 +26,63 @@ import Testing
     @Test func acceptsASignedNewerApp() async throws {
         let app = try folder.makeApp(version: "2.0.0")
         try await sign(app)
-        #expect(objection(to: app) == nil)
+        #expect(await objection(to: app) == nil)
     }
 
     @Test func refusesAnAppThatChangedAfterSigning() async throws {
         let app = try folder.makeApp(version: "2.0.0")
         try await sign(app)
         try folder.write(Data("{ }".utf8), to: "app/Screenshot.app/Contents/Resources/texts.json")
-        #expect(objection(to: app) == .signature)
+        #expect(await objection(to: app) == .signature)
     }
 
     @Test func refusesAFileAddedAfterSigning() async throws {
         let app = try folder.makeApp(version: "2.0.0")
         try await sign(app)
         try folder.write(Data(), to: "app/Screenshot.app/Contents/Resources/extra")
-        #expect(objection(to: app) == .signature)
+        #expect(await objection(to: app) == .signature)
     }
 
     @Test func refusesUnsignedAndForeignApps() async throws {
         let app = try folder.makeApp(version: "2.0.0")
-        #expect(objection(to: app) == .signature)
+        #expect(await objection(to: app) == .signature)
         try await sign(app)
-        #expect(objection(to: app, signedBy: .developer(team: "ABCDE12345")) == .signature)
+        #expect(await objection(to: app, signedBy: .developer(team: "ABCDE12345")) == .signature)
     }
 
-    @Test func refusesOtherApps() throws {
+    @Test func refusesOtherApps() async throws {
         let app = try folder.makeApp(identifier: "com.apple.screenshot.launcher", version: "2.0.0")
-        #expect(objection(to: app) == .archive)
-        #expect(objection(to: folder.url.appending(path: "missing/Screenshot.app")) == .archive)
+        #expect(await objection(to: app) == .archive)
+        #expect(await objection(to: folder.url.appending(path: "missing/Screenshot.app")) == .archive)
     }
 
-    @Test func refusesVersionsOtherThanTheAnnouncedOne() throws {
+    @Test func refusesVersionsOtherThanTheAnnouncedOne() async throws {
         let app = try folder.makeApp(version: "2.0.1")
-        #expect(objection(to: app) == .version)
+        #expect(await objection(to: app) == .version)
     }
 
-    @Test(arguments: ["1.0.0", "0.9.0", "nonsense"]) func refusesVersionsThatAreNotNewer(version: String) throws {
+    @Test(arguments: ["1.0.0", "0.9.0", "nonsense"]) func refusesVersionsThatAreNotNewer(version: String) async throws {
         let app = try folder.makeApp(version: version)
-        #expect(objection(to: app, version: version) == .version)
+        #expect(await objection(to: app, version: version) == .version)
     }
 
-    @Test(arguments: ["99.0", "26.x", ""]) func refusesVersionsForLaterSystems(system: String) throws {
+    @Test(arguments: ["99.0", "26.x", ""]) func refusesVersionsForLaterSystems(system: String) async throws {
         let app = try folder.makeApp(version: "2.0.0", minimumSystem: system)
-        #expect(objection(to: app) == .version)
+        #expect(await objection(to: app) == .version)
     }
 
     @Test(arguments: ["/etc/hosts", "../../../../outside", "Contents/../../outside"])
-    func refusesLinksThatLeaveTheApp(target: String) throws {
+    func refusesLinksThatLeaveTheApp(target: String) async throws {
         let app = try folder.makeApp(version: "2.0.0")
         try FileManager.default.createSymbolicLink(
             atPath: app.appending(path: "Contents/Resources/link").path, withDestinationPath: target)
-        #expect(objection(to: app) == .archive)
+        #expect(await objection(to: app) == .archive)
     }
 
-    @Test func refusesALinkInPlaceOfTheApp() throws {
+    @Test func refusesALinkInPlaceOfTheApp() async throws {
         let app = try folder.makeApp(version: "2.0.0"), link = folder.url.appending(path: "Screenshot.app")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: app)
-        #expect(objection(to: link) == .archive)
+        #expect(await objection(to: link) == .archive)
     }
 }
 
@@ -97,9 +97,20 @@ import Testing
         #expect(!requirement.contains("\n"))
     }
 
-    @Test func refusesTheSystemsOwnPrograms() {
+    @Test func refusesTheSystemsOwnPrograms() async {
         for signer in [Signer.local, .developer(team: "ABCDE12345")] {
-            #expect(throws: UpdateError.self) { try signer.check(URL(filePath: "/usr/bin/true")) }
+            await #expect(throws: UpdateError.self) { try await signer.check(URL(filePath: "/usr/bin/true")) }
+        }
+    }
+
+    /// Each check waits for work on other threads. Were they to share the threads of all tasks, as many of them as there
+    /// are processors would wait forever.
+    @Test(.timeLimit(.minutes(1))) func manyChecksAtOnceDoNotBlockEachOther() async throws {
+        let folder = try TemporaryFolder(), app = try folder.makeApp(version: "2.0.0")
+        #expect(try await run("/usr/bin/codesign", "--force", "--sign", "-", app.path) == 0)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<ProcessInfo.processInfo.activeProcessorCount * 2 { group.addTask { try await Signer.local.check(app) } }
+            try await group.waitForAll()
         }
     }
 

@@ -41,7 +41,7 @@ struct Replacement: Sendable {
         let signer = try Signer.current()
         try signer.check(source)
         let candidate = workspace.candidate
-        try candidate.check(isVersion: version, newerThan: installed.version, signedBy: signer)
+        try await candidate.check(isVersion: version, newerThan: installed.version, signedBy: signer)
 
         let copies = RunningCopies(of: app)
         let wasRunning = copies.isAppRunning

@@ -52,7 +52,16 @@ enum Signer: Equatable, Sendable {
     }
 
     /// Checks every file, all architectures and the programs inside, as `codesign --verify --deep --strict` does.
-    func check(_ app: URL) throws {
+    ///
+    /// The system hands the files to other threads and waits for them. Tasks share a few threads, and with all of those
+    /// waiting there would be none left for the work. So it waits on a thread of its own.
+    func check(_ app: URL) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(with: Result { try verify(app) }) }
+        }
+    }
+
+    private func verify(_ app: URL) throws {
         var bundle: SecStaticCode?
         var status = SecStaticCodeCreateWithPath(app as CFURL, [], &bundle)
         guard status == errSecSuccess, let code = bundle else {
