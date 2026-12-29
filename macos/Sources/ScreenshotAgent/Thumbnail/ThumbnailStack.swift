@@ -4,6 +4,10 @@ import ScreenshotKit
 /// The thumbnails in the corner of the screen, the newest at the bottom.
 final class ThumbnailStack {
     weak var delivery: ImageDelivery?
+    /// Takes over what needs more than the finished file.
+    var onCapture: ((ThumbnailView.Action, Thumbnail) -> Void)?
+    /// Called when a thumbnail is gone, with the capture it was for.
+    var onGone: ((String) -> Void)?
     private let preferences: Preferences
     private let level: NSWindow.Level
     private var panels: [ThumbnailPanel] = []
@@ -42,11 +46,18 @@ final class ThumbnailStack {
         case .open:
             NSWorkspace.shared.open(panel.thumbnail.savedFile ?? panel.thumbnail.file)
             remove(panel)
+        case .edit, .pin, .read:
+            // Whoever takes over still needs the capture.
+            onCapture?(action, panel.thumbnail)
+            remove(panel, isGone: false)
+        case .share:
+            NSSharingServicePicker(items: [panel.thumbnail.file]).show(relativeTo: .zero, of: panel.content, preferredEdge: .minY)
+        case .reveal: NSWorkspace.shared.activateFileViewerSelecting([panel.thumbnail.savedFile ?? panel.thumbnail.file])
         case .close, .dragged: remove(panel)
         }
     }
 
-    private func remove(_ panel: ThumbnailPanel, after delay: Double = 0) {
+    private func remove(_ panel: ThumbnailPanel, after delay: Double = 0, isGone: Bool = true) {
         guard panels.contains(where: { $0 === panel }) else { return }
         panel.content.stopTimer()
         Task {
@@ -54,6 +65,7 @@ final class ThumbnailStack {
             guard let index = panels.firstIndex(where: { $0 === panel }) else { return }
             panels.remove(at: index)
             panel.leave(toRight: preferences[Key.thumbnailSide] == .right)
+            if isGone, let capture = panel.thumbnail.capture { onGone?(capture) }
             if let area = (panels.first?.screen ?? NSScreen.main)?.visibleFrame { arrange(in: area, entering: nil) }
         }
     }
@@ -61,7 +73,10 @@ final class ThumbnailStack {
     private func arrange(in area: CGRect, entering: ThumbnailPanel?) {
         let frames = ThumbnailLayout.frames(
             for: panels.map { ThumbnailLayout.size(for: $0.thumbnail.size) }, in: area, onRight: preferences[Key.thumbnailSide] == .right)
-        for panel in panels.dropFirst(frames.count) { panel.leave(toRight: preferences[Key.thumbnailSide] == .right) }
+        for panel in panels.dropFirst(frames.count) {
+            panel.leave(toRight: preferences[Key.thumbnailSide] == .right)
+            if let capture = panel.thumbnail.capture { onGone?(capture) }
+        }
         panels = Array(panels.prefix(frames.count))
         for (panel, frame) in zip(panels, frames) {
             let target = frame.insetBy(dx: -ThumbnailLayout.shadow, dy: -ThumbnailLayout.shadow)

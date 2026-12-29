@@ -111,6 +111,6 @@ public struct ImageContent: Sendable {
 }
 
 public enum ExportError: Error, Equatable {
-    case nothingSelected, colors, memory
+    case nothingSelected, colors, memory, unreadable
     case encoder(String)
 }

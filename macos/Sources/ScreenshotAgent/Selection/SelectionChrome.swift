@@ -8,6 +8,7 @@ final class SelectionChrome {
     let badge = SizeBadge()
     let options = MarkOptionsBar()
     private let loupe = Loupe()
+    private var ruler: Ruler?
     private let hints: KeyHints
     private var caption: KeyHints?
     private var warning: KeyHints?
@@ -23,7 +24,7 @@ final class SelectionChrome {
         hints = KeyHints(named.filter { $0 == .copy || actions.contains($0) }.map { ($0.key, $0.name) })
         bar.onDescribe = { [weak self] in self?.describe($0) }
         options.onDescribe = { [weak self] in self?.describe($0.map { ("", $0) }) }
-        badge.onFocusChange = { [weak self] in self?.describe($0 ? ("F", L("action.style")) : nil) }
+        badge.onDescribe = { [weak self] in self?.describe($0) }
     }
 
     // MARK: Loupe
@@ -38,6 +39,21 @@ final class SelectionChrome {
     }
 
     func hideLoupe() { loupe.removeFromSuperview() }
+
+    // MARK: Ruler
+
+    func showRuler(_ frame: Frame, at point: CGPoint, in view: SelectionView) -> CGSize? {
+        let ruler = ruler ?? Ruler()
+        self.ruler = ruler
+        move(ruler, into: view)
+        ruler.frame = view.bounds
+        return ruler.measure(frame, at: point)
+    }
+
+    func hideRuler() {
+        ruler?.removeFromSuperview()
+        ruler = nil
+    }
 
     // MARK: Size
 
@@ -91,6 +107,7 @@ final class SelectionChrome {
 
     func release() {
         loupe.release()
+        hideRuler()
         hideBar()
         [loupe, badge].forEach { $0.removeFromSuperview() }
     }

@@ -24,7 +24,11 @@ final class SelectionSession {
     var point: CGPoint
     var isRelocating = false
     var isPickingColor = false
-    var colorText: String?
+    var isMeasuring = false
+    /// Areas selected before the current one, in the order they were drawn.
+    private(set) var others: [CGRect] = []
+    /// What C copies while nothing is selected: the color under the pointer or what the ruler shows.
+    var readout: String?
     private(set) var marks: SelectionMarks?
     private var pressPoint: CGPoint?
     private var isMarkPressed = false
@@ -58,7 +62,8 @@ final class SelectionSession {
         for panel in panels { panel.content.session = self }
         chrome.bar.onAction = { [weak self] in self?.perform($0) }
         chrome.bar.onTool = { [weak self] in self?.choose($0) }
-        chrome.badge.onPress = { [weak self] in self?.changeStyle() }
+        chrome.badge.onStyle = { [weak self] in self?.changeStyle() }
+        chrome.badge.onSize = { [weak self] in self?.resize(to: $0) }
         chrome.options.onChoose = { [weak self] in self?.marks?.controller.apply($0, $1) }
     }
 
@@ -91,7 +96,8 @@ final class SelectionSession {
 
     func pointerDown(_ event: NSEvent) {
         track()
-        if stage == .selected, isHandledInSelection(clicks: event.clickCount) { return updateCursor() }
+        isMeasuring = false
+        if stage == .selected, isHandledInSelection(clicks: event.clickCount, adds: event.modifierFlags.contains(.shift)) { return updateCursor() }
         pressPoint = point
     }
 
@@ -129,7 +135,7 @@ final class SelectionSession {
     }
 
     /// Returns false when the press begins a new selection.
-    private func isHandledInSelection(clicks: Int) -> Bool {
+    private func isHandledInSelection(clicks: Int, adds: Bool) -> Bool {
         if isPickingColor {
             pickColor()
             return true
@@ -148,6 +154,11 @@ final class SelectionSession {
             complete(.copy)
             return true
         }
+        if adds, !isInside, !isOnHandle, let rect = model.rect {
+            others.append(rect)
+            leaveSelection()
+            return false
+        }
         if model.beginAdjusting(at: point, reach: 12) {
             chrome.hideBar()
             refresh()
@@ -164,6 +175,14 @@ final class SelectionSession {
         if isPickingColor || marks?.controller.perform(.deselect) == true {
             isPickingColor = false
             return refresh()
+        }
+        if isMeasuring {
+            isMeasuring = false
+            return refresh()
+        }
+        if stage == .proposing, let last = others.popLast() {
+            model.select(last)
+            return settle()
         }
         guard stage != .proposing else { return cancel() }
         guard mayLoseMarks() else { return }
@@ -271,14 +290,31 @@ final class SelectionSession {
     func leaveWindow() { chosenWindow = nil }
 
     private func restart() {
-        model.clear()
+        others = []
         marks?.release()
         marks = nil
         hasWarned = false
+        leaveSelection()
+    }
+
+    private func leaveSelection() {
+        model.clear()
         chosenWindow = nil
         stage = .proposing
         level = 0
         chrome.hideBar()
+    }
+
+    /// Follows a size that was typed.
+    private func resize(to input: SizeInput) {
+        guard let rect = model.rect else { return }
+        let scale = displays.first { $0.frame.contains(rect.origin) }?.scale ?? 2
+        let size = input.size(for: rect.size, scale: scale), bounds = model.bounds
+        leaveWindow()
+        model.select(CGRect(
+            x: rect.minX.clamped(bounds.minX, bounds.maxX - size.width), y: rect.minY.clamped(bounds.minY, bounds.maxY - size.height),
+            width: size.width, height: size.height))
+        refresh()
     }
 
     func perform(_ action: SelectionBar.Action) {
@@ -305,9 +341,10 @@ final class SelectionSession {
         HintCounter.count(preferences)
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let drawn = marks.flatMap { $0.isEmpty ? nil : $0.controller.document }
+        let touches: (Display) -> Bool = { display in ([rect] + self.others).contains { display.frame.intersects($0) } }
         end(with: Selection(
-            rect: rect, window: chosenWindow, frames: frames.filter { $0.display.frame.intersects(rect) },
-            displays: displays.filter { $0.frame.intersects(rect) }, style: style, action: action,
+            rect: rect, others: others, window: chosenWindow, frames: frames.filter { touches($0.display) }, displays: displays.filter(touches),
+            style: style, action: action,
             appName: chosenWindow?.appName ?? windows.first { $0.frame.contains(center) }?.appName, marks: drawn))
     }
 

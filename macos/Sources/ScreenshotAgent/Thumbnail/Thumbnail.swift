@@ -14,6 +14,8 @@ struct Thumbnail: Identifiable {
     var settings: ExportSettings
     /// Where on the desktop it was taken.
     var origin: CGRect
+    /// The capture behind it, from which it can be pinned, read and changed.
+    var capture: String?
 }
 
 nonisolated enum ThumbnailLayout {
@@ -30,6 +32,9 @@ nonisolated enum ThumbnailLayout {
         // Buttons need room even on a tiny image.
         return CGSize(width: max(120, (content.width * factor).rounded()), height: max(84, (content.height * factor).rounded()))
     }
+
+    /// Whether there is room for the buttons in the corners. The context menu has all of them in any case.
+    static func hasCorners(_ size: CGSize) -> Bool { size.width >= 190 && size.height >= 120 }
 
     /// Frames from the newest at the bottom upwards, in screen coordinates (y growing up). What does not fit is left out.
     static func frames(for sizes: [CGSize], in area: CGRect, onRight: Bool) -> [CGRect] {

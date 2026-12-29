@@ -7,7 +7,18 @@ extension SelectionSession {
         guard !isOver else { return }
         let isCandidate = stage == .proposing
         let rect = isCandidate ? currentCandidate?.rect : model.rect
-        var appearance = SelectionView.Appearance(rect: rect, hasHandles: stage == .selected, isCandidate: isCandidate)
+        var appearance = SelectionView.Appearance(rect: rect, hasHandles: stage == .selected, isCandidate: isCandidate, others: others)
+        if isMeasuring {
+            // Nothing is dimmed or framed: what is on screen is what is measured.
+            appearance = SelectionView.Appearance(rect: model.bounds, isOutlined: false)
+            for view in views { view.update(appearance) }
+            chrome.hideLoupe()
+            guard let view = view(at: point), let frame = frames.first(where: { $0.display.id == view.display.id }),
+                  let size = chrome.showRuler(frame, at: point, in: view) else { return chrome.hideRuler() }
+            readout = "\(Int(size.width)) × \(Int(size.height))"
+            return
+        }
+        chrome.hideRuler()
         if stage == .selected, let rect {
             appearance.cornerRadius = cornerRadius(for: rect)
         } else if case .window = currentCandidate?.kind, isCandidate {
@@ -58,7 +69,7 @@ extension SelectionSession {
         guard isUseful, let view = view(at: point), let frame = frames.first(where: { $0.display.id == view.display.id }) else {
             return chrome.hideLoupe()
         }
-        colorText = chrome.showLoupe(frame, at: point, in: view, notation: preferences[Key.colorFormat])
+        readout = chrome.showLoupe(frame, at: point, in: view, notation: preferences[Key.colorFormat])
     }
 
     /// 0xRRGGBB
@@ -106,6 +117,8 @@ private extension SelectionModel.Handle {
 }
 
 extension OutputStyle {
+    var name: String { L("style.\(rawValue)") }
+
     var next: OutputStyle {
         let all = OutputStyle.allCases
         return all[(all.firstIndex(of: self)! + 1) % all.count]

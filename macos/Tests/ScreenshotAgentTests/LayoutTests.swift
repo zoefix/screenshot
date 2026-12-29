@@ -55,3 +55,20 @@ import Testing
         #expect(display.snapped(CGPoint(x: -1627.7, y: -35.9)) == CGPoint(x: -1627.5, y: -36))
     }
 }
+
+@Suite struct SizeInputTests {
+    @Test(arguments: ["1280x720", "1280 × 720", " 1280*720 ", "1280,720", "1280X720", "1280 720"]) func readsPixels(text: String) {
+        #expect(SizeInput(text) == .pixels(width: 1280, height: 720))
+    }
+
+    @Test func readsProportions() throws {
+        let input = try #require(SizeInput("16:9"))
+        #expect(input == .ratio(width: 16, height: 9))
+        #expect(input.size(for: CGSize(width: 320, height: 50), scale: 2) == CGSize(width: 320, height: 180))
+        #expect(SizeInput.pixels(width: 100, height: 60).size(for: .zero, scale: 2) == CGSize(width: 50, height: 30))
+    }
+
+    @Test(arguments: ["", "1280", "0x10", "ax10", "1280x720x3", "999999x1"]) func refusesAnythingElse(text: String) {
+        #expect(SizeInput(text) == nil)
+    }
+}

@@ -38,8 +38,9 @@ extension SelectionSession {
     private var scale: CGFloat { displays.first { $0.frame.contains(point) }?.scale ?? 2 }
 
     private func escape() {
-        if isPickingColor || (stage == .selected && marks?.controller.perform(.deselect) == true) {
+        if isPickingColor || isMeasuring || (stage == .selected && marks?.controller.perform(.deselect) == true) {
             isPickingColor = false
+            isMeasuring = false
             return refresh()
         }
         if mayLoseMarks() { cancel() }
@@ -49,8 +50,14 @@ extension SelectionSession {
         guard let letter else { return false }
         switch stage {
         case .proposing:
-            guard letter == "c", !command else { return false }
-            copyColor()
+            guard !command else { return false }
+            switch letter {
+            case "c": copyReadout()
+            case "m" where !frames.isEmpty:
+                isMeasuring.toggle()
+                refresh()
+            default: return false
+            }
         case .drawing: return false
         case .selected:
             if letter == "c" { complete(.copy) } else if letter == "s" { complete(.save) } else if command {
@@ -113,12 +120,13 @@ extension SelectionSession {
         refresh()
     }
 
-    private func copyColor() {
-        guard let colorText else { return }
+    private func copyReadout() {
+        guard let readout else { return }
+        let symbol = isMeasuring ? "ruler" : "eyedropper"
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(colorText, forType: .string)
+        NSPasteboard.general.setString(readout, forType: .string)
         cancel()
-        Toast.show(L("color.copied", colorText), symbol: "eyedropper")
+        Toast.show(L("color.copied", readout), symbol: symbol)
     }
 }
 

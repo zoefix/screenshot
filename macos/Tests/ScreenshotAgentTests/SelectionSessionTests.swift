@@ -174,6 +174,34 @@ import Testing
         #expect(try #require(hand.selection).action == action)
     }
 
+    @Test func shiftAddsAnotherArea() async throws {
+        let session = try await session()
+        drag(session, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 60, y: 60))
+        hand.point = CGPoint(x: 200, y: 200)
+        let shifted = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: .shift, timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+            clickCount: 1, pressure: 1)!
+        session.pointerDown(shifted)
+        hand.point = CGPoint(x: 260, y: 240)
+        session.pointerDragged(mouse(.leftMouseDragged))
+        session.pointerUp(mouse(.leftMouseUp))
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        let selection = try #require(hand.selection)
+        #expect(selection.others == [CGRect(x: 10, y: 10, width: 50, height: 50)])
+        #expect(selection.rect == CGRect(x: 200, y: 200, width: 60, height: 40))
+    }
+
+    @Test func theRulerMeasures() async throws {
+        let session = try await session()
+        hand.point = CGPoint(x: 100, y: 100)
+        session.pointerMoved(mouse(.mouseMoved))
+        #expect(session.keyPressed(key(46, "m")) && session.isMeasuring)
+        // The whole display has one color.
+        #expect(session.readout == "800 × 600")
+        _ = session.keyPressed(key(KeyCode.escape))
+        #expect(!session.isMeasuring && !hand.isFinished)
+    }
+
     @Test func aDoubleClickInsideCopies() async throws {
         let session = try await session()
         click(session, at: CGPoint(x: 100, y: 100))

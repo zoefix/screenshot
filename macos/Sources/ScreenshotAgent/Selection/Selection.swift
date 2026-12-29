@@ -16,6 +16,8 @@ nonisolated struct Selection: Sendable {
 
     /// Desktop points.
     var rect: CGRect
+    /// Further areas, each of which becomes an image of its own.
+    var others: [CGRect] = []
     /// Set when a whole window was chosen, so it can be captured with its own corners.
     var window: WindowInfo?
     /// The frozen pictures the area lies on; empty when the screen was not frozen.
@@ -26,4 +28,13 @@ nonisolated struct Selection: Sendable {
     var appName: String?
     /// What was drawn on it, in desktop points; nil when that is nothing.
     var marks: MarkDocument?
+
+    /// The same decision for another area only.
+    func alone(_ area: CGRect) -> Selection {
+        var selection = self
+        selection.rect = area
+        selection.others = []
+        selection.window = nil
+        return selection
+    }
 }

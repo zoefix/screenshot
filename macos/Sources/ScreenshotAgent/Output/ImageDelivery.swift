@@ -40,23 +40,34 @@ final class ImageDelivery {
         let order = Order(
             style: selection.style, saves: selection.action == .save, copies: selection.action == .copy || preferences[Key.copyWhenSaving],
             kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName, place: selection.rect)
-        deliver(order) { try await loader.load(selection) }
+        // Several areas are several images, in the order they were drawn, but one copy.
+        deliver(order, (selection.others.map(selection.alone) + [selection]).map { part in
+            (part.rect, { try await loader.load(part) })
+        })
     }
 
-    func deliver(_ order: Order, _ load: @escaping @Sendable () async throws -> ImageContent) {
+    func deliver(_ order: Order, _ load: @escaping @Sendable () async throws -> ImageContent) { deliver(order, [(order.place, load)]) }
+
+    private func deliver(_ order: Order, _ parts: [(place: CGRect, load: @Sendable () async throws -> ImageContent)]) {
         let settings = ExportSettings(preferences, style: order.style), saver = FileSaver(preferences)
         let previews = preferences[Key.showThumbnail] ? recent : nil
         let exporter = ImageExporter(settings: settings, encoder: encoder)
         Task {
             do {
-                let content = try await load()
-                let context = FileSaver.Context(
-                    date: Date(), appName: order.appName, width: content.region.width, height: content.region.height, kind: order.kind)
-                let result = try await Self.work(content, exporter, saver, context, saves: order.saves, copies: order.copies, previews: previews)
-                if let png = result.png, order.copies { copy(png) }
-                show(result, size: content.size, context, settings, from: order.place)
+                var copied: [Data] = [], saved: URL?
+                for part in parts {
+                    let content = try await part.load()
+                    let context = FileSaver.Context(
+                        date: Date(), appName: order.appName, width: content.region.width, height: content.region.height, kind: order.kind)
+                    let result = try await Self.work(
+                        content, exporter, saver, context, saves: order.saves, copies: order.copies, previews: previews)
+                    if order.copies, let png = result.png { copied.append(png) }
+                    saved = result.saved ?? saved
+                    show(result, size: content.size, context, settings, from: part.place)
+                }
+                if !copied.isEmpty { copy(copied) }
                 if !preferences[Key.onboardingDone] { preferences[Key.practiceCaptures] += 1 }
-                onDelivered?(.success(result.saved))
+                onDelivered?(.success(saved))
             } catch {
                 report(error, folder: saver.folder)
             }
@@ -80,7 +91,7 @@ final class ImageDelivery {
         let limit = ThumbnailLayout.pixelLimit
         let preview = await client.preview(size: CGSize(width: limit.width, height: limit.width * 8))
         let png = try await client.finish(export, backdrop: backdrop)
-        copy(png)
+        copy([png])
         guard preferences[Key.showThumbnail], let preview else { return }
         let factor = area.width / max(preview.size.width, 1)
         let size = CGSize(width: preview.size.width * factor, height: preview.size.height * factor)
@@ -122,12 +133,16 @@ final class ImageDelivery {
 
     func copy(_ thumbnail: Thumbnail) {
         guard let png = try? Data(contentsOf: thumbnail.file, options: .mappedIfSafe) else { return }
-        copy(png)
+        copy([png])
     }
 
-    private func copy(_ png: Data) {
+    private func copy(_ images: [Data]) {
         pasteboard.clearContents()
-        pasteboard.setData(png, forType: .png)
+        pasteboard.writeObjects(images.map { png in
+            let item = NSPasteboardItem()
+            item.setData(png, forType: .png)
+            return item
+        })
     }
 
     private struct Work: Sendable {

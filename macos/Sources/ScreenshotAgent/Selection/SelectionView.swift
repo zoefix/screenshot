@@ -10,6 +10,9 @@ final class SelectionView: NSView {
         var hasHandles = false
         /// A proposal that a click would select, not a selection yet.
         var isCandidate = false
+        /// Areas that were selected before this one.
+        var others: [CGRect] = []
+        var isOutlined = true
     }
 
     let display: Display
@@ -106,8 +109,8 @@ final class SelectionView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let hole = area.map { RoundedPath.path($0, radius: appearance.cornerRadius, inside: bounds) } ?? CGPath(rect: bounds, transform: nil)
-        set(shade, hole, duration)
-        outline.isHidden = !visible
+        set(shade, adding(appearance.others, to: hole, radius: appearance.cornerRadius), duration)
+        outline.isHidden = !visible || !appearance.isOutlined
         if let area {
             let width: CGFloat = appearance.isCandidate ? 2.5 : 1.5
             outline.lineWidth = width
@@ -119,6 +122,12 @@ final class SelectionView: NSView {
             if let area { layer.position = position(of: handle, on: area, cornerRadius: appearance.cornerRadius) }
         }
         CATransaction.commit()
+    }
+
+    private func adding(_ others: [CGRect], to hole: CGPath, radius: CGFloat) -> CGPath {
+        guard !others.isEmpty, let path = hole.mutableCopy() else { return hole }
+        for other in others { RoundedPath.add(local(other), radius: radius, to: path) }
+        return path
     }
 
     /// On the outline, also where that is round.

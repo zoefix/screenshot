@@ -1,3 +1,4 @@
+import Accelerate
 import CoreVideo
 import IOSurface
 import ScreenshotCore
@@ -41,6 +42,22 @@ public final class Bitmap: @unchecked Sendable {
             }
         }
         return result
+    }
+
+    /// A softened copy, for something to stand in front of it.
+    public func blurred(radius: Int) -> Bitmap? {
+        guard let result = Bitmap(width: width, height: height, colorSpace: colorSpace) else { return nil }
+        let kernel = UInt32(radius * 2 + 1)
+        let status = read { source in
+            result.write { bytes, stride in
+                var input = vImage_Buffer(
+                    data: UnsafeMutableRawPointer(mutating: source.data), height: vImagePixelCount(source.height),
+                    width: vImagePixelCount(source.width), rowBytes: source.stride)
+                var output = vImage_Buffer(data: bytes, height: input.height, width: input.width, rowBytes: stride)
+                return vImageTentConvolve_ARGB8888(&input, &output, nil, 0, 0, kernel, kernel, nil, vImage_Flags(kvImageEdgeExtend))
+            }
+        }
+        return status == kvImageNoError ? result : nil
     }
 
     /// A copy for interfaces that take nothing else.
