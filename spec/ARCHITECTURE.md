@@ -215,7 +215,6 @@ screenshot/
 | `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊；標註與歷史的檔案 |
 | `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體；`screenshot-image` 查詢磁碟剩餘空間 |
 | `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
-| `regex-lite` | MIT／Apache | `screenshot-text` 找出敏感資訊 |
 | `png` | MIT／Apache | 測試時解碼 PNG 作比對 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
 | `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |

@@ -52,12 +52,20 @@ public struct ReadResult: Codable, Sendable, Equatable {
 
 /// Lines that belong together, such as a paragraph, a heading or a cell of a table.
 public struct TextBlock: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
+        case paragraph, heading, item, cell
+        /// A short text on its own, as on a button, on a tab or in a menu.
+        case button
+    }
+
+    public var kind: Kind
     public var lines: [TextLine]
     /// The lines joined the way a person would type them: without breaks that only the width of the page has caused.
     public var text: String
     public var area: CGRect
 
-    public init(lines: [TextLine], text: String, area: CGRect) {
+    public init(kind: Kind = .paragraph, lines: [TextLine], text: String, area: CGRect) {
+        self.kind = kind
         self.lines = lines
         self.text = text
         self.area = area

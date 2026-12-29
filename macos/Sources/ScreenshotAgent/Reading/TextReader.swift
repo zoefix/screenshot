@@ -74,4 +74,4 @@ nonisolated protocol TextReading: Sendable {
     func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult
 }
 
-extension ReaderClient: TextReading {}
+nonisolated extension ReaderClient: TextReading {}

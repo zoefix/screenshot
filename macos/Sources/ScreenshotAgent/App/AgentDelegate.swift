@@ -79,6 +79,16 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         await ScreenPermission.refresh(preferences)
         prepare()
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
+        await prepareReading()
+    }
+
+    /// The first time after an installation or an update the system needs up to half a minute to get its models ready.
+    /// Better now, in the background, than when somebody waits for the text.
+    private func prepareReading() async {
+        guard preferences[Key.readyToRead] != AppIdentity.version else { return }
+        try? await Task.sleep(for: .seconds(20))
+        await ReaderClient().prepare()
+        preferences[Key.readyToRead] = AppIdentity.version
     }
 
     private func pressed(_ slot: ShortcutCenter.Slot) {

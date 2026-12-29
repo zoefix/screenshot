@@ -48,6 +48,18 @@ extension TextBlock {
             let line = seen[Int(number)]
             return TextLine(text: line.text, area: line.area, confidence: line.confidence)
         }
-        self.init(lines: lines, text: block.text, area: .around(lines.map(\.area)))
+        self.init(kind: Kind(block.kind), lines: lines, text: block.text, area: .around(lines.map(\.area)))
+    }
+}
+
+extension TextBlock.Kind {
+    fileprivate init(_ kind: BlockKind) {
+        switch kind {
+        case .paragraph: self = .paragraph
+        case .heading: self = .heading
+        case .listItem: self = .item
+        case .tableCell: self = .cell
+        case .button: self = .button
+        }
     }
 }

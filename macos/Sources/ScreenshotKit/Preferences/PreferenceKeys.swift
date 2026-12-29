@@ -72,6 +72,8 @@ public enum Key {
     public static let onboardingDone = PreferenceKey("state.onboardingDone", false)
     /// Only the resident app can tell: the permission belongs to it, not to Studio.
     public static let screenPermission = PreferenceKey("state.screenPermission", false)
+    /// The version for which the system has its models for reading text ready.
+    public static let readyToRead = PreferenceKey("state.readyToRead", "")
     /// What the last capture attempt during onboarding came to.
     public static let practiceCaptures = PreferenceKey("state.practiceCaptures", 0)
 }
