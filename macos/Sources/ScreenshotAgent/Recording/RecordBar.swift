@@ -12,6 +12,8 @@ final class RecordBar: NSPanel {
     private let caption = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.86))
     private let time = NSTextField.plain(size: 13, weight: .semibold, digits: true, color: .white)
     private let bytes = NSTextField.plain(size: 11.5, digits: true, color: .white.withAlphaComponent(0.72))
+    /// Moves with what the microphone hears.
+    private let wave = NSImageView()
     private let light = CALayer()
     private var pauseButton: BarButton?
     private var toggles: [(key: PreferenceKey<Bool>, button: BarButton)] = []
@@ -69,6 +71,9 @@ final class RecordBar: NSPanel {
         makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.18; animator().alphaValue = 1 }
     }
+
+    /// A ring around the microphone that fills up while it hears something. Nil takes it away.
+    func show(level: Double?) { toggles.first { $0.key.name == Key.recordMicrophone.name }?.button.level = level }
 
     /// Another process may have changed what is shown here.
     func refresh() {
@@ -130,7 +135,10 @@ final class RecordBar: NSPanel {
         dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
         time.setAccessibilityLabel(L("record.time"))
-        let numbers = NSStackView(views: [dot, time, bytes])
+        wave.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        wave.contentTintColor = .white
+        wave.isHidden = true
+        let numbers = NSStackView(views: [dot, time, wave, bytes])
         numbers.spacing = 7
         numbers.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 6)
         numbers.heightAnchor.constraint(equalToConstant: BarButton.side).isActive = true
@@ -148,6 +156,10 @@ final class RecordBar: NSPanel {
     func show(_ progress: RecordProgress, isPaused: Bool) {
         time.stringValue = Self.text(progress.seconds)
         bytes.stringValue = ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file)
+        wave.isHidden = progress.microphoneLevel == nil
+        if let level = progress.microphoneLevel {
+            wave.image = NSImage(systemSymbolName: "waveform", variableValue: level, accessibilityDescription: L("record.microphone"))
+        }
         light.opacity = isPaused ? 0.35 : Int(progress.seconds * 2).isMultiple(of: 2) ? 1 : 0.55
         pauseButton?.show(.symbol(isPaused ? "play.fill" : "pause.fill"))
         pauseButton?.setAccessibilityLabel(isPaused ? L("record.resume") : L("record.pause"))

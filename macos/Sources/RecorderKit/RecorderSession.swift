@@ -6,6 +6,7 @@ import Synchronization
 /// What one connection asks for: a single recording.
 final class RecorderSession: NSObject, RecorderProtocol, Sendable {
     private let recording = Mutex<Recording?>(nil)
+    private let listener = Mutex<MicrophoneListener?>(nil)
     /// Proxies may be called from any thread.
     private nonisolated(unsafe) let observer: (any RecorderObserver)?
 
@@ -15,7 +16,16 @@ final class RecorderSession: NSObject, RecorderProtocol, Sendable {
         AVCaptureDevice.requestAccess(for: .audio, completionHandler: reply)
     }
 
+    func listen(to microphone: String) {
+        let new = MicrophoneListener(microphone) { [self] level in observer?.heard(level) }
+        listener.withLock { listener in
+            listener?.stop()
+            listener = new
+        }
+    }
+
     func start(_ job: Data, reply: @escaping @Sendable (String?) -> Void) {
+        stopListening()
         Task {
             do {
                 try await start(JSONDecoder().decode(RecordJob.self, from: job))
@@ -71,7 +81,17 @@ final class RecorderSession: NSObject, RecorderProtocol, Sendable {
     }
 
     /// Finishes the movie if that has not happened yet.
-    func end() async { _ = try? await current?.stop() }
+    func end() async {
+        stopListening()
+        _ = try? await current?.stop()
+    }
+
+    private func stopListening() {
+        listener.withLock { listener in
+            listener?.stop()
+            listener = nil
+        }
+    }
 
     private var current: Recording? { recording.withLock { $0 } }
 }
