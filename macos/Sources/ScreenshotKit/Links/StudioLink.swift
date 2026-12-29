@@ -1,10 +1,13 @@
 import AppKit
 
-/// A window of Studio, written as `settings`, `settings/style`, `onboarding` or `update`.
+/// A window of Studio, written as `settings`, `settings/style`, `onboarding`, `update`, `history` or `editor/<id>`.
 public enum StudioWindow: Hashable, Sendable {
     case settings(SettingsPane)
     case onboarding
     case update
+    case history
+    /// The editor, with the capture of this identifier.
+    case editor(String)
 
     public init?(text: String) {
         let parts = text.split(separator: "/", maxSplits: 1).map(String.init)
@@ -12,6 +15,11 @@ public enum StudioWindow: Hashable, Sendable {
         case "settings": self = .settings(parts.count > 1 ? SettingsPane(rawValue: parts[1]) ?? .general : .general)
         case "onboarding": self = .onboarding
         case "update": self = .update
+        case "history": self = .history
+        case "editor":
+            // It becomes part of a path, so nothing but an identifier may pass.
+            guard parts.count > 1, let id = UUID(uuidString: parts[1]) else { return nil }
+            self = .editor(id.uuidString)
         default: return nil
         }
     }
@@ -21,12 +29,14 @@ public enum StudioWindow: Hashable, Sendable {
         case .settings(let pane): "settings/" + pane.rawValue
         case .onboarding: "onboarding"
         case .update: "update"
+        case .history: "history"
+        case .editor(let id): "editor/" + id
         }
     }
 }
 
 public enum SettingsPane: String, CaseIterable, Sendable {
-    case general, shortcuts, capture, style, privacy, about
+    case general, shortcuts, capture, style, history, privacy, about
 }
 
 public enum StudioLink {

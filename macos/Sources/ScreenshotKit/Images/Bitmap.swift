@@ -31,6 +31,18 @@ public final class Bitmap: @unchecked Sendable {
         self.init(surface: surface, colorSpace: colorSpace)
     }
 
+    /// A part of the picture, or all of it, in memory of its own. Nil when there is no memory or no such part.
+    public func copy(_ region: PixelRect? = nil) -> Bitmap? {
+        let area = clamped(region)
+        guard let result = Bitmap(width: area.width, height: area.height, colorSpace: colorSpace) else { return nil }
+        read(area) { source in
+            result.write { bytes, stride in
+                for row in 0..<source.height { memcpy(bytes + row * stride, source.data + row * source.stride, source.width * 4) }
+            }
+        }
+        return result
+    }
+
     /// A copy for interfaces that take nothing else.
     public func image() -> CGImage? {
         surface.lock(options: .readOnly, seed: nil)

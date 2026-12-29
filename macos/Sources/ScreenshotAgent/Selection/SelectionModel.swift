@@ -103,8 +103,10 @@ nonisolated struct SelectionModel: Equatable, Sendable {
         if isEmpty { rect = nil }
     }
 
-    func handle(at point: CGPoint, reach: CGFloat) -> Handle? {
+    /// `onlyDots` leaves the edges between the visible dots alone, for drawing close to them.
+    func handle(at point: CGPoint, reach: CGFloat, onlyDots: Bool = false) -> Handle? {
         guard let rect else { return nil }
+        if onlyDots { return Handle.allCases.first { distance(point, position(of: $0, in: rect)) <= reach } }
         let corners: [Handle] = [.topLeft, .topRight, .bottomRight, .bottomLeft]
         if let corner = corners.first(where: { distance(point, position(of: $0, in: rect)) <= reach }) { return corner }
         guard rect.insetBy(dx: -reach / 2, dy: -reach / 2).contains(point) else { return nil }

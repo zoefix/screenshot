@@ -1,8 +1,11 @@
 import AppKit
+import Export
 import ImageIO
 import ScreenCaptureKit
+import ScreenshotCore
 import ScreenshotKit
 import UniformTypeIdentifiers
+@testable import Canvas
 @testable import ScreenshotAgent
 
 /// Writes pictures of every state of the selection and of the thumbnails, for a look at the design. Captures only
@@ -34,8 +37,82 @@ final class PictureCheck {
             stage.press(session, 3, "f")
             stage.press(session, 3, "f")
         }
+        try await marks()
         try await thumbnails()
+        try await panels()
         try await outputs()
+    }
+
+    /// Every tool in use, then the finished image of the same selection to compare with.
+    private func marks() async throws {
+        var finished: [Selection] = []
+        try await selection("8-marks", pointer: CGPoint(x: 700, y: 500), onFinish: { finished += [$0].compactMap { $0 } }) { session in
+            let area = StageScene.selection
+            stage.drag(session, from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
+            stage.press(session, 23, "5")
+            stage.drag(session, from: CGPoint(x: 556, y: 412), to: CGPoint(x: 742, y: 414))
+            stage.press(session, 18, "1")
+            stage.drag(session, from: CGPoint(x: 690, y: 478), to: CGPoint(x: 640, y: 432))
+            stage.press(session, 22, "6")
+            stage.click(session, at: CGPoint(x: 700, y: 490))
+            type("Only what changed", in: session)
+            stage.press(session, 19, "2")
+            stage.drag(session, from: CGPoint(x: 1034, y: 410), to: CGPoint(x: 1072, y: 498))
+            stage.press(session, 26, "7")
+            stage.click(session, at: CGPoint(x: 1053, y: 388))
+            stage.press(session, 28, "8")
+            stage.drag(session, from: CGPoint(x: 296, y: 232), to: CGPoint(x: 470, y: 262))
+            stage.press(session, 18, "1")
+        }
+        try await selection("9-spotlight", pointer: CGPoint(x: 700, y: 500), onFinish: { finished += [$0].compactMap { $0 } }) { session in
+            let area = StageScene.selection
+            stage.drag(session, from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
+            stage.press(session, 25, "9")
+            stage.drag(session, from: CGPoint(x: 292, y: 290), to: CGPoint(x: 720, y: 350))
+            stage.press(session, 29, "0")
+            stage.drag(session, from: CGPoint(x: 1053, y: 450), to: CGPoint(x: 1113, y: 450))
+            stage.press(session, 23, "5")
+            stage.drag(session, from: CGPoint(x: 345, y: 305), to: CGPoint(x: 560, y: 306))
+            stage.press(session, 22, "6")
+        }
+        for (index, selection) in finished.enumerated() {
+            let content = try await ContentLoader(source: stage.source, options: CaptureOptions()).load(selection)
+            let exporter = ImageExporter(settings: ExportSettings(preferences, style: .transparent), encoder: InProcessEncoder())
+            try await exporter.png(exporter.prepare(content)).write(to: folder.appending(path: "output-marks-\(index + 1).png"))
+        }
+    }
+
+    private func type(_ text: String, in session: SelectionSession) {
+        for view in session.views {
+            guard let editor = view.subviews.compactMap({ $0 as? MarkTextEditor }).first else { continue }
+            editor.insertText(text, replacementRange: editor.selectedRange())
+            editor.cancelOperation(nil)
+        }
+    }
+
+    private func panels() async throws {
+        let area = StageScene.selection
+        let text = TextPanel(beside: area)
+        text.show(.found(
+            text: "Connect a project\nPoint Aurora at any folder. It rebuilds only what you touched.",
+            codes: [FoundCode(text: "https://aurora.example/docs", isQR: true, area: .zero)]))
+        try await show(text, "10-text")
+        let scroll = ScrollPanel(beside: area)
+        scroll.show(.scrolling(StitchProgress(result: .appended, length: 5240, position: 4300)), isHorizontal: false)
+        let frames = try await stage.source.capture([stage.display], options: CaptureOptions())
+        let content = try ContentLoader(source: stage.source, options: CaptureOptions()).content(of: StageScene.card, in: frames)
+        if let preview = content.preview(fitting: ScrollPanel.previewPixels) { scroll.show(preview) }
+        try await show(scroll, "11-scroll")
+        try await show(PinPanel(try content.cut()), "12-pin")
+    }
+
+    private func show(_ panel: NSPanel, _ name: String) async throws {
+        panel.level = Stage.level
+        panel.alphaValue = 1
+        panel.orderBack(nil)
+        try await Task.sleep(for: .seconds(0.5))
+        try await save(panel, name)
+        panel.orderOut(nil)
     }
 
     /// Finished images in every style, as they end up on the clipboard.
@@ -48,19 +125,21 @@ final class PictureCheck {
         }
     }
 
-    private func selection(_ name: String, pointer: CGPoint, _ act: (SelectionSession) -> Void) async throws {
+    private func selection(
+        _ name: String, pointer: CGPoint, onFinish: @escaping (Selection?) -> Void = { _ in }, _ act: (SelectionSession) -> Void
+    ) async throws {
         stage.pointer = pointer
         let environment = stage.environment
         let frames = try await stage.source.capture([stage.display], options: CaptureOptions())
         let session = SelectionSession(
-            environment: environment, screens: environment.screens(), frames: frames, windows: stage.source.windows(), preferences: preferences
-        ) { _ in }
+            environment: environment, screens: environment.screens(), frames: frames, windows: stage.source.windows(), preferences: preferences,
+            onFinish: onFinish)
         session.begin()
         try await Task.sleep(for: .seconds(0.6))
         act(session)
         try await Task.sleep(for: .seconds(0.7))
         if let window = session.views.first?.window { try await save(window, name) }
-        session.cancel()
+        if session.marks?.isEmpty == false { session.complete(.copy) } else { session.cancel() }
     }
 
     private func thumbnails() async throws {

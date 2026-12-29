@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotCore
 import ScreenshotKit
 
@@ -8,6 +9,12 @@ nonisolated struct ContentLoader: Sendable {
     let options: CaptureOptions
 
     func load(_ selection: Selection) async throws -> ImageContent {
+        let original = try await original(of: selection)
+        return try selection.marks.map(original.flattened) ?? original
+    }
+
+    /// Without the marks.
+    func original(of selection: Selection) async throws -> ImageContent {
         if let window = selection.window, let content = try await load(window, in: selection) { return content }
         let frames = selection.frames.isEmpty ? try await source.capture(selection.displays, options: options) : selection.frames
         return try content(of: selection.rect, in: frames)
@@ -18,7 +25,8 @@ nonisolated struct ContentLoader: Sendable {
             let shot = try await source.capture(window: window.id, options: options)
             let region = PixelRect(x: 0, y: 0, width: shot.picture.width, height: shot.picture.height)
             let display = selection.displays.first?.id ?? CGMainDisplayID()
-            return ImageContent(picture: shot.picture, region: region, scale: shot.scale, isShaped: true, display: display)
+            return ImageContent(
+                picture: shot.picture, region: region, scale: shot.scale, origin: window.frame.origin, isShaped: true, display: display)
         } catch CaptureError.windowGone where !selection.frames.isEmpty {
             // Closed in the meantime, but the frozen picture still has it.
             return nil
@@ -32,7 +40,9 @@ nonisolated struct ContentLoader: Sendable {
             let area = first.display.pixels(of: rect.intersection(first.display.frame))
             guard area.width >= 1, area.height >= 1 else { throw ExportError.nothingSelected }
             let region = PixelRect(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height))
-            return ImageContent(picture: first.picture, region: region, scale: first.display.scale, display: first.display.id)
+            let origin = CGPoint(
+                x: first.display.frame.minX + area.minX / first.display.scale, y: first.display.frame.minY + area.minY / first.display.scale)
+            return ImageContent(picture: first.picture, region: region, scale: first.display.scale, origin: origin, display: first.display.id)
         }
         return try joined(rect, touched)
     }
@@ -70,6 +80,7 @@ nonisolated struct ContentLoader: Sendable {
             context.flush()
         }
         return ImageContent(
-            picture: result, region: PixelRect(x: 0, y: 0, width: width, height: height), scale: scale, display: sharpest.display.id)
+            picture: result, region: PixelRect(x: 0, y: 0, width: width, height: height), scale: scale, origin: rect.origin,
+            display: sharpest.display.id)
     }
 }

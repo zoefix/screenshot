@@ -2,9 +2,9 @@ import AppKit
 import ImageIO
 import ScreenshotKit
 
-nonisolated enum Wallpaper {
+public enum Wallpaper {
     /// The desktop picture of a display, just large enough to cover the given size.
-    static func picture(for display: CGDirectDisplayID, covering size: (width: Int, height: Int), colorSpace: CGColorSpace) async -> Bitmap? {
+    public static func picture(for display: CGDirectDisplayID, covering size: (width: Int, height: Int), colorSpace: CGColorSpace) async -> Bitmap? {
         let url = await MainActor.run {
             NSScreen.screens.first { $0.displayID == display }.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
         }

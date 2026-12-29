@@ -7,6 +7,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var thumbnails = ThumbnailStack(preferences: preferences)
     private lazy var delivery = ImageDelivery(preferences: preferences, encoder: EncoderClient(), thumbnails: thumbnails)
     private lazy var captures = CaptureController(source: SystemScreenSource(), preferences: preferences, delivery: delivery)
+    private lazy var scrolling = LongCapture(preferences: preferences, delivery: delivery)
+    private lazy var reader = TextReader(preferences: preferences)
+    private lazy var pins = PinBoard()
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
     private lazy var updates = UpdateWatcher(preferences: preferences)
     private var menu: StatusMenu?
@@ -15,8 +18,11 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
         thumbnails.delivery = delivery
         captures.onPermissionMissing = { [weak self] in self?.permissionMissing() }
+        captures.onOther = { [weak self] in self?.finish($0, $1) }
+        pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }
+        pins.style = { [preferences] in preferences[Key.outputStyle] }
         shortcuts.onPress = { [weak self] in self?.pressed($0) }
-        menu = StatusMenu(preferences: preferences, captures: captures, updates: updates)
+        menu = StatusMenu(preferences: preferences, captures: captures, pins: pins, updates: updates)
         observations = [
             preferences.observe { [weak self] in self?.changed($0) },
             AgentLink.observe { [weak self] in self?.perform($0) },
@@ -52,6 +58,23 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .screen, .systemScreen: captures.start(.screen)
         case .lastArea: captures.start(.lastArea)
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
+        }
+    }
+
+    private func finish(_ selection: Selection, _ loader: ContentLoader) {
+        switch selection.action {
+        case .pin:
+            Task {
+                do {
+                    try pins.pin(await loader.load(selection))
+                } catch {
+                    Log.app.error("Pin: \(String(describing: error), privacy: .public)")
+                    Toast.show(L("error.capture"), symbol: "exclamationmark.triangle", seconds: 4)
+                }
+            }
+        case .read: reader.read(selection, using: loader)
+        case .scroll: scrolling.start(selection)
+        case .copy, .save, .edit: break
         }
     }
 

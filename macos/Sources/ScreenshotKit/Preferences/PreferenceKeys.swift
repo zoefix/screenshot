@@ -47,6 +47,17 @@ public enum Key {
     public static let colorProfile = PreferenceKey("output.colorProfile", ColorProfile.srgb)
     public static let copyWhenSaving = PreferenceKey("output.copyWhenSaving", true)
 
+    // History
+    public static let keepsHistory = PreferenceKey("history.enabled", true)
+    /// 0 means forever.
+    public static let historyDays = PreferenceKey("history.days", 30)
+    /// 0 means no limit.
+    public static let historyGigabytes = PreferenceKey("history.gigabytes", 2)
+    /// Reads the text in every capture, to search for it later.
+    public static let historyReadsText = PreferenceKey("history.readsText", false)
+    /// Bundle identifiers of apps whose windows are never kept, one per line.
+    public static let historyExcludedApps = PreferenceKey("history.excludedApps", "")
+
     // Updates
     public static let checkForUpdates = PreferenceKey("updates.automatic", true)
     /// Seconds since 1970.

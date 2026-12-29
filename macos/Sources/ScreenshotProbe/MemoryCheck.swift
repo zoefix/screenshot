@@ -1,5 +1,6 @@
 import AppKit
 import EncoderKit
+import Export
 import ScreenshotKit
 @testable import ScreenshotAgent
 

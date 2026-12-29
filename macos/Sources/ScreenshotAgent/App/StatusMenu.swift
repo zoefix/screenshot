@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// The icon in the menu bar and its menu, built each time it opens.
@@ -6,11 +7,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let preferences: Preferences
     private let captures: CaptureController
+    private let pins: PinBoard
     private let updates: UpdateWatcher
 
-    init(preferences: Preferences, captures: CaptureController, updates: UpdateWatcher) {
+    init(preferences: Preferences, captures: CaptureController, pins: PinBoard, updates: UpdateWatcher) {
         self.preferences = preferences
         self.captures = captures
+        self.pins = pins
         self.updates = updates
         super.init()
         let menu = NSMenu()
@@ -43,6 +46,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         delayed.image = symbol("timer")
         delayed.submenu = delayMenu()
         menu.addItem(delayed)
+        if pins.count > 0 {
+            menu.addItem(.separator())
+            add(L(pins.hasHidden ? "menu.pins.show" : "menu.pins.hide"), pins.hasHidden ? "eye" : "eye.slash", to: menu, #selector(togglePins))
+            add(L("pin.closeAll"), "xmark.square", to: menu, #selector(closePins))
+        }
         menu.addItem(.separator())
         add(L("menu.folder"), "folder", to: menu, #selector(openFolder))
         menu.addItem(.separator())
@@ -90,6 +98,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func captureScreen() { captures.start(.screen) }
     @objc private func captureLastArea() { captures.start(.lastArea) }
     @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
+    @objc private func togglePins() { pins.setHidden(!pins.hasHidden) }
+    @objc private func closePins() { pins.closeAll() }
     @objc private func showSettings() { StudioLink.show(.settings(.general)) }
     @objc private func showUpdate() { StudioLink.show(.update) }
     @objc private func quit() { NSApp.terminate(nil) }

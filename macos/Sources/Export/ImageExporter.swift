@@ -4,24 +4,29 @@ import ScreenshotCore
 import ScreenshotKit
 
 /// Writes formats other than PNG. The app uses the encoder service, checks an encoder in their own process.
-nonisolated protocol ImageEncoding: Sendable {
+public protocol ImageEncoding: Sendable {
     func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data
     func convert(_ image: Data, job: EncodeJob) async throws -> Data
 }
 
 /// Turns content into a finished file. Large buffers live only as long as the calls.
-nonisolated struct ImageExporter: Sendable {
-    let settings: ExportSettings
-    let encoder: any ImageEncoding
+public struct ImageExporter: Sendable {
+    public let settings: ExportSettings
+    public let encoder: any ImageEncoding
+
+    public init(settings: ExportSettings, encoder: any ImageEncoding) {
+        self.settings = settings
+        self.encoder = encoder
+    }
 
     /// Conversions every format needs.
-    func prepare(_ content: ImageContent) throws -> ImageContent {
+    public func prepare(_ content: ImageContent) throws -> ImageContent {
         let reduced = settings.scale == .single ? try content.reduced() : content
         guard settings.colorProfile == .srgb, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return reduced }
         return try reduced.converted(to: sRGB)
     }
 
-    func png(_ content: ImageContent) async throws -> Data {
+    public func png(_ content: ImageContent) async throws -> Data {
         try await withLook(for: content, opaque: false) { look in
             try content.read {
                 try PixelCore.png($0, look: look, colorProfile: profile(of: content), pixelsPerPoint: content.scale)
@@ -29,7 +34,7 @@ nonisolated struct ImageExporter: Sendable {
         }
     }
 
-    func file(_ content: ImageContent) async throws -> Data {
+    public func file(_ content: ImageContent) async throws -> Data {
         guard settings.format != .png else { return try await png(content) }
         let picture = try await withLook(for: content, opaque: !settings.format.hasTransparency) { look in
             let size = try PixelCore.size(contentWidth: content.region.width, contentHeight: content.region.height, look: look)
@@ -44,7 +49,7 @@ nonisolated struct ImageExporter: Sendable {
         return try await encoder.encode(picture, job: job(pixelsPerPoint: content.scale, profile: profile(of: content)))
     }
 
-    func job(pixelsPerPoint: CGFloat, profile: Data?) -> EncodeJob {
+    public func job(pixelsPerPoint: CGFloat, profile: Data?) -> EncodeJob {
         EncodeJob(format: settings.format, quality: settings.quality, pixelsPerPoint: pixelsPerPoint, colorProfile: profile)
     }
 

@@ -1,9 +1,18 @@
 import CoreGraphics
+import ScreenshotCore
 import ScreenshotKit
 
 /// What the user decided on.
 nonisolated struct Selection: Sendable {
-    enum Action: Sendable { case copy, save }
+    enum Action: Sendable {
+        case copy, save, pin
+        /// Text and codes instead of an image.
+        case read
+        /// One long image of everything that scrolls through the area.
+        case scroll
+        /// Continue in the editor.
+        case edit
+    }
 
     /// Desktop points.
     var rect: CGRect
@@ -15,4 +24,6 @@ nonisolated struct Selection: Sendable {
     var style: OutputStyle
     var action: Action
     var appName: String?
+    /// What was drawn on it, in desktop points; nil when that is nothing.
+    var marks: MarkDocument?
 }

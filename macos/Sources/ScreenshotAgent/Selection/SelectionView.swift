@@ -80,6 +80,19 @@ final class SelectionView: NSView {
         shown = appearance
     }
 
+    /// Freezes the display after all, because the user wants to draw on it.
+    func show(_ picture: Bitmap) {
+        layer?.contents = picture.surface
+        layer?.contentsGravity = .resize
+        window?.isOpaque = true
+    }
+
+    /// Marks lie above the picture but below the frame of the selection, their own handles above everything.
+    func insert(marks: CALayer, decoration: CALayer) {
+        layer?.insertSublayer(marks, below: outline)
+        layer?.insertSublayer(decoration, above: handles.last)
+    }
+
     func release() {
         layer?.contents = nil
         session = nil

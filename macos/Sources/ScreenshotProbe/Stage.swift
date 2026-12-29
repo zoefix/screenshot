@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotCore
 import ScreenshotKit
 @testable import ScreenshotAgent
@@ -43,6 +44,13 @@ final class Stage {
             pointer = CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
             session.pointerDragged(event(.leftMouseDragged))
         }
+        session.pointerUp(event(.leftMouseUp))
+    }
+
+    func click(_ session: SelectionSession, at point: CGPoint) {
+        pointer = point
+        session.pointerMoved(event(.mouseMoved))
+        session.pointerDown(event(.leftMouseDown))
         session.pointerUp(event(.leftMouseUp))
     }
 

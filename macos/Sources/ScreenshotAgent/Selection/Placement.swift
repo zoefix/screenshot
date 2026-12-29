@@ -5,12 +5,13 @@ nonisolated enum Placement {
     static let margin: CGFloat = 12
 
     /// Below the area, above it when there is no room, and inside it as a last resort. Never outside of `visible`.
-    static func toolbar(size: CGSize, around area: CGRect, in visible: CGRect, gap: CGFloat = 20) -> CGPoint {
+    /// `extra` is the height of what may follow on the far side of the toolbar.
+    static func toolbar(size: CGSize, extra: CGFloat = 0, around area: CGRect, in visible: CGRect, gap: CGFloat = 20) -> CGPoint {
         let limits = visible.insetBy(dx: margin, dy: margin)
         let x = (area.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
         let below = area.maxY + gap, above = area.minY - gap - size.height
-        if below + size.height <= limits.maxY { return CGPoint(x: x, y: below) }
-        if above >= limits.minY { return CGPoint(x: x, y: above) }
+        if below + size.height + extra <= limits.maxY { return CGPoint(x: x, y: below) }
+        if above - extra >= limits.minY { return CGPoint(x: x, y: above) }
         return CGPoint(x: x, y: min(area.maxY, limits.maxY) - size.height - (area.maxY > limits.maxY ? 0 : gap))
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// What Studio may ask the resident app to do. Nothing here is a secret or a privilege: any app of the user could send
 /// it, so a command only starts what the user could start from the menu.
-public enum AgentCommand: String, Sendable {
+public enum AgentCommand: Hashable, Sendable {
     /// Ask the system for the screen recording permission.
     case requestPermission
     /// Look again whether the permission is there, and publish `Key.screenPermission`.
@@ -14,18 +14,42 @@ public enum AgentCommand: String, Sendable {
     case resumeShortcuts
     /// Quit and open again, for a new language or a new permission.
     case relaunch
+    /// Look at the image with this identifier in `AppPaths.imports` and open it in the editor. Images from elsewhere are
+    /// only ever decoded in the encoder service, which Studio cannot reach.
+    case openImport(String)
+
+    private static let plain: [(String, AgentCommand)] = [
+        ("requestPermission", .requestPermission), ("refreshPermission", .refreshPermission), ("capture", .capture),
+        ("suspendShortcuts", .suspendShortcuts), ("resumeShortcuts", .resumeShortcuts), ("relaunch", .relaunch),
+    ]
+    private static let openImport = "openImport/"
+
+    public init?(text: String) {
+        if let command = Self.plain.first(where: { $0.0 == text })?.1 {
+            self = command
+        } else if text.hasPrefix(Self.openImport), let id = UUID(uuidString: String(text.dropFirst(Self.openImport.count))) {
+            self = .openImport(id.uuidString)
+        } else {
+            return nil
+        }
+    }
+
+    public var text: String {
+        if case .openImport(let id) = self { return Self.openImport + id }
+        return Self.plain.first { $0.1 == self }?.0 ?? ""
+    }
 }
 
 public enum AgentLink {
     private static let name = Notification.Name(AppIdentity.bundleID + ".command")
 
     public static func send(_ command: AgentCommand) {
-        DistributedNotificationCenter.default().postNotificationName(name, object: command.rawValue, userInfo: nil, deliverImmediately: true)
+        DistributedNotificationCenter.default().postNotificationName(name, object: command.text, userInfo: nil, deliverImmediately: true)
     }
 
     public static func observe(_ handler: @escaping @MainActor @Sendable (AgentCommand) -> Void) -> AnyObject {
         DistributedObservation(name) { text in
-            if let command = AgentCommand(rawValue: text) { handler(command) }
+            if let command = AgentCommand(text: text) { handler(command) }
         }
     }
 }

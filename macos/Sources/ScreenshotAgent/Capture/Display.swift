@@ -27,10 +27,6 @@ nonisolated struct Display: Sendable, Equatable {
 }
 
 extension NSScreen {
-    var displayID: CGDirectDisplayID {
-        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
-    }
-
     var display: Display { Display(id: displayID, frame: Desktop.flipped(frame), scale: backingScaleFactor) }
 }
 

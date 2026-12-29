@@ -78,7 +78,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         let stack = NSStackView(views: [copy, save])
         stack.orientation = .vertical
         stack.spacing = 8
-        let close = BarButton(symbol: "xmark", label: L("action.close"), target: self, action: #selector(closeThumbnail))
+        let close = BarButton(.symbol("xmark"), label: L("action.close")) { [weak self] in self?.onAction?(.close) }
         let glass = GlassView(close, insets: NSEdgeInsets(), cornerRadius: BarButton.side / 2)
         for view in [stack, glass] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -162,7 +162,6 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     @objc private func copyImage() { onAction?(.copy) }
     @objc private func saveImage() { onAction?(.save) }
-    @objc private func closeThumbnail() { onAction?(.close) }
 
     /// Replaces the buttons with a short word.
     func confirm(_ text: String) {

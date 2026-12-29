@@ -34,17 +34,20 @@ let package = Package(
         // Drawing marks on an image, in the selection and in the editor. AppKit only, because the resident app uses it.
         .target(name: "Canvas", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/Canvas", swiftSettings: interface),
 
+        // From pixels to a finished file, for the resident app and the editor.
+        .target(name: "Export", dependencies: ["Canvas", "ScreenshotKit", "ScreenshotCore"], path: "Sources/Export"),
+
         // The resident app. AppKit only: SwiftUI would stay in memory for good.
         .target(
             name: "ScreenshotAgent",
-            dependencies: ["Canvas", "ScreenshotKit", "ScreenshotCore"],
+            dependencies: ["Canvas", "Export", "ScreenshotKit", "ScreenshotCore"],
             path: "Sources/ScreenshotAgent",
             swiftSettings: interface
         ),
         .executableTarget(name: "Screenshot", dependencies: ["ScreenshotAgent"], path: "Sources/Screenshot", swiftSettings: interface),
 
         // Settings, onboarding and updates. Quits when its last window closes.
-        .target(name: "StudioUI", dependencies: ["Canvas", "ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
+        .target(name: "StudioUI", dependencies: ["Canvas", "EncoderKit", "Export", "ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
         .executableTarget(name: "ScreenshotStudio", dependencies: ["StudioUI"], path: "Sources/ScreenshotStudio", swiftSettings: interface),
 
         // Checks for, downloads and installs updates. Runs only while it has something to do.
@@ -62,7 +65,7 @@ let package = Package(
         // Development only: memory and interface checks that need no screen recording permission.
         .executableTarget(
             name: "ScreenshotProbe",
-            dependencies: ["ScreenshotAgent", "StudioUI", "EncoderKit"],
+            dependencies: ["Canvas", "ScreenshotAgent", "StudioUI", "EncoderKit"],
             path: "Sources/ScreenshotProbe",
             swiftSettings: interface
         ),

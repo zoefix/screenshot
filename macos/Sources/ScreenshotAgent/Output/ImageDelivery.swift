@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotCore
 import ScreenshotKit
 
@@ -23,37 +24,88 @@ final class ImageDelivery {
         self.recent = recent
     }
 
+    /// What to do with an image, whatever it comes from.
+    struct Order: Sendable {
+        var style: OutputStyle
+        var saves = false
+        var copies = true
+        var kind = FileSaver.Kind.selection
+        var appName: String?
+        /// Desktop points: the thumbnail flies from here to its corner.
+        var place: CGRect
+    }
+
     func deliver(_ selection: Selection, using loader: ContentLoader) {
-        let settings = ExportSettings(preferences, style: selection.style)
-        let saver = FileSaver(preferences)
-        let copies = selection.action == .copy || preferences[Key.copyWhenSaving]
+        let isDisplay = selection.displays.contains { $0.frame == selection.rect }
+        let order = Order(
+            style: selection.style, saves: selection.action == .save, copies: selection.action == .copy || preferences[Key.copyWhenSaving],
+            kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName, place: selection.rect)
+        deliver(order) { try await loader.load(selection) }
+    }
+
+    func deliver(_ order: Order, _ load: @escaping @Sendable () async throws -> ImageContent) {
+        let settings = ExportSettings(preferences, style: order.style), saver = FileSaver(preferences)
         let previews = preferences[Key.showThumbnail] ? recent : nil
         let exporter = ImageExporter(settings: settings, encoder: encoder)
-
         Task {
             do {
-                let content = try await loader.load(selection)
+                let content = try await load()
                 let context = FileSaver.Context(
-                    date: Date(), appName: selection.appName, width: content.region.width, height: content.region.height,
-                    kind: selection.window != nil ? .window : selection.displays.contains { $0.frame == selection.rect } ? .display : .selection)
-                let result = try await Self.work(content, exporter, saver, context, saves: selection.action == .save, copies: copies, previews: previews)
-                if let png = result.png, copies { copy(png) }
-                if let preview = result.preview, let recent = result.recent {
-                    thumbnails.add(Thumbnail(
-                        image: preview, size: content.size, file: recent, savedFile: result.saved, context: context, settings: settings,
-                        origin: selection.rect))
-                }
+                    date: Date(), appName: order.appName, width: content.region.width, height: content.region.height, kind: order.kind)
+                let result = try await Self.work(content, exporter, saver, context, saves: order.saves, copies: order.copies, previews: previews)
+                if let png = result.png, order.copies { copy(png) }
+                show(result, size: content.size, context, settings, from: order.place)
                 if !preferences[Key.onboardingDone] { preferences[Key.practiceCaptures] += 1 }
                 onDelivered?(.success(result.saved))
-            } catch CaptureError.noPermission {
-                StudioLink.show(.onboarding)
-                onDelivered?(.failure(CaptureError.noPermission))
             } catch {
-                Log.output.error("Image was not finished: \(String(describing: error), privacy: .public)")
-                Toast.show(SaveMessage.text(for: error, folder: saver.folder), symbol: "exclamationmark.triangle", seconds: 5)
-                onDelivered?(.failure(error))
+                report(error, folder: saver.folder)
             }
         }
+    }
+
+    /// A long capture, whose pixels only the encoder service has.
+    func deliver(_ selection: Selection, area: CGRect, display: Display, from client: StitchClient) async throws {
+        let settings = ExportSettings(preferences, style: selection.style)
+        let export = StitchExport(
+            look: ExportLook(settings.look, contentSize: area.size),
+            file: EncodeJob(
+                format: .png, quality: 1, pixelsPerPoint: settings.scale == .single ? 1 : display.scale,
+                colorProfile: settings.colorSpace(of: display.id).copyICCData() as Data?),
+            isReduced: settings.scale == .single)
+        var backdrop: Bitmap?
+        if settings.look.backdrop == .wallpaper {
+            let size = (width: Int(display.frame.width * display.scale), height: Int(display.frame.height * display.scale))
+            backdrop = await Wallpaper.picture(for: display.id, covering: size, colorSpace: settings.colorSpace(of: display.id))
+        }
+        let limit = ThumbnailLayout.pixelLimit
+        let preview = await client.preview(size: CGSize(width: limit.width, height: limit.width * 8))
+        let png = try await client.finish(export, backdrop: backdrop)
+        copy(png)
+        guard preferences[Key.showThumbnail], let preview else { return }
+        let factor = area.width / max(preview.size.width, 1)
+        let size = CGSize(width: preview.size.width * factor, height: preview.size.height * factor)
+        let context = FileSaver.Context(
+            date: Date(), appName: selection.appName, width: Int(size.width * display.scale), height: Int(size.height * display.scale),
+            kind: .selection)
+        let name = FileSaver(preferences).name(for: context), recent = recent
+        let file = try await Task.detached { try recent.store(png, name: name) }.value
+        show(Work(saved: nil, recent: file, preview: preview), size: size, context, settings, from: area)
+    }
+
+    private func show(_ work: Work, size: CGSize, _ context: FileSaver.Context, _ settings: ExportSettings, from place: CGRect) {
+        guard let preview = work.preview, let file = work.recent else { return }
+        thumbnails.add(Thumbnail(
+            image: preview, size: size, file: file, savedFile: work.saved, context: context, settings: settings, origin: place))
+    }
+
+    private func report(_ error: any Error, folder: URL) {
+        if case CaptureError.noPermission = error {
+            StudioLink.show(.onboarding)
+        } else {
+            Log.output.error("Image was not finished: \(String(describing: error), privacy: .public)")
+            Toast.show(SaveMessage.text(for: error, folder: folder), symbol: "exclamationmark.triangle", seconds: 5)
+        }
+        onDelivered?(.failure(error))
     }
 
     /// Saves what a thumbnail shows, in the user's format.

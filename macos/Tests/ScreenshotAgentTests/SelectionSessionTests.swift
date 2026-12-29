@@ -46,6 +46,17 @@ import Testing
         session.pointerUp(mouse(.leftMouseUp))
     }
 
+    private func drag(_ session: SelectionSession, from start: CGPoint, to end: CGPoint) {
+        hand.point = start
+        session.pointerDown(mouse(.leftMouseDown))
+        for step in 1...6 {
+            let part = CGFloat(step) / 6
+            hand.point = CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
+            session.pointerDragged(mouse(.leftMouseDragged))
+        }
+        session.pointerUp(mouse(.leftMouseUp))
+    }
+
     @Test func aClickTakesTheWindowAndReturnCopiesIt() async throws {
         let session = try await session()
         click(session, at: CGPoint(x: 100, y: 100))
@@ -111,6 +122,56 @@ import Testing
         _ = session.keyPressed(key(KeyCode.returnKey))
         #expect(try #require(hand.selection).style == .backdrop)
         #expect(store.preferences[Key.outputStyle] == .transparent)
+    }
+
+    @Test func marksComeWithTheSelection() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        #expect(session.keyPressed(key(18, "1")))
+        drag(session, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 180, y: 140))
+        #expect(session.marks?.isEmpty == false)
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        let selection = try #require(hand.selection)
+        #expect(selection.marks?.marks().count == 1 && selection.window == FakeSource.window)
+    }
+
+    @Test func withoutMarksThereIsNoDocument() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(18, "1"))
+        _ = session.keyPressed(key(1, "s"))
+        #expect(try #require(hand.selection).marks == nil)
+    }
+
+    @Test func escapeDoesNotLoseMarksAtOnce() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(18, "1"))
+        drag(session, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 180, y: 140))
+        // The selected mark, then the tool, then the warning, then the end.
+        for _ in 0..<3 {
+            _ = session.keyPressed(key(KeyCode.escape))
+            #expect(!hand.isFinished)
+        }
+        _ = session.keyPressed(key(KeyCode.escape))
+        #expect(hand.isFinished && hand.selection == nil)
+    }
+
+    @Test func aStrayClickKeepsMarks() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(19, "2"))
+        drag(session, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 180, y: 140))
+        click(session, at: CGPoint(x: 350, y: 280))
+        #expect(session.marks?.isEmpty == false)
+    }
+
+    @Test(arguments: [("p", Selection.Action.pin), ("o", .read), ("l", .scroll), ("e", .edit)])
+    func lettersDecide(letter: String, action: Selection.Action) async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        #expect(session.keyPressed(key(0, letter)))
+        #expect(try #require(hand.selection).action == action)
     }
 
     @Test func aDoubleClickInsideCopies() async throws {

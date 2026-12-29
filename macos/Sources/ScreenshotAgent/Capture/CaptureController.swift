@@ -7,6 +7,8 @@ final class CaptureController {
 
     /// Called when a capture failed because macOS does not allow it.
     var onPermissionMissing: (() -> Void)?
+    /// Takes over what becomes neither a copy nor a file.
+    var onOther: ((Selection, ContentLoader) -> Void)?
 
     private let environment: CaptureEnvironment
     private let source: any ScreenSource
@@ -73,8 +75,10 @@ final class CaptureController {
         let frames = isFrozen ? try await source.capture(screens.map(\.display), options: options) : []
         // A display may have gone while the pictures were taken.
         guard screens == environment.screens() else { throw CaptureError.failed("displays changed") }
+        let freeze = { [source, options] in try await source.capture(screens.map(\.display), options: options) }
         let session = SelectionSession(
-            environment: environment, screens: screens, frames: frames, windows: windows, preferences: preferences, onlyWindows: onlyWindows
+            environment: environment, screens: screens, frames: frames, windows: windows, preferences: preferences, onlyWindows: onlyWindows,
+            freeze: freeze
         ) { [weak self] selection in
             guard let self else { return }
             self.session = nil
@@ -114,6 +118,10 @@ final class CaptureController {
 
     private func finish(_ selection: Selection, remembersArea: Bool = true) {
         if remembersArea { lastArea = selection.rect }
-        delivery.deliver(selection, using: ContentLoader(source: source, options: options))
+        let loader = ContentLoader(source: source, options: options)
+        switch selection.action {
+        case .copy, .save: delivery.deliver(selection, using: loader)
+        case .pin, .read, .scroll, .edit: onOther?(selection, loader)
+        }
     }
 }

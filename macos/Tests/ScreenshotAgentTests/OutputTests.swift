@@ -1,4 +1,5 @@
 import CoreGraphics
+import Export
 import Foundation
 import ImageIO
 import ScreenshotCore
@@ -91,6 +92,25 @@ import Testing
         let frames = try await FakeSource().capture([FakeSource.left], options: CaptureOptions())
         let content = try await loader.load(selection(FakeSource.window.frame, window: FakeSource.window, frames: frames))
         #expect(!content.isShaped && content.region.width == 400 && content.region.x == 100)
+    }
+
+    @Test func marksAreInTheFinishedImage() async throws {
+        let marks = MarkDocument()
+        var style = markStyle(tool: .rectangle)
+        style.fill = .solid
+        style.color = 0x00FF00
+        marks.begin(tool: .rectangle, style: style, at: MarkPoint(x: 60, y: 60))
+        marks.drag(to: MarkPoint(x: 100, y: 90), modifiers: MarkModifiers(proportional: false, fromCenter: false))
+        #expect(marks.finish() != nil)
+        var wanted = selection(CGRect(x: 40, y: 40, width: 100, height: 80))
+        wanted.marks = marks
+        let content = try await loader.load(wanted)
+        #expect(content.region.width == 200 && content.region.height == 160)
+        // 80, 75 on the desktop is 40, 35 in the image.
+        #expect(content.picture.color(x: 80, y: 70)! == (0, 255, 0))
+        #expect(content.picture.color(x: 10, y: 10)! == (255, 0, 0))
+        let original = try await loader.original(of: wanted)
+        #expect(original.picture.color(x: original.region.x + 80, y: original.region.y + 70)! == (255, 0, 0))
     }
 
     @Test func savingNeverOverwrites() throws {

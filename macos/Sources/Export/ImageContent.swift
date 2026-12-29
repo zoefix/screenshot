@@ -1,23 +1,55 @@
 import Accelerate
+import Canvas
 import CoreGraphics
 import ScreenshotCore
 import ScreenshotKit
 
 /// The part of a picture that becomes an image, still in the memory it was captured into.
-nonisolated struct ImageContent: Sendable {
-    var picture: Bitmap
-    var region: PixelRect
-    var scale: CGFloat
+public struct ImageContent: Sendable {
+    public var picture: Bitmap
+    public var region: PixelRect
+    public var scale: CGFloat
+    /// Where the region begins on the desktop, in points.
+    public var origin: CGPoint
     /// A window on its own: its transparent corners must not be cut again.
-    var isShaped = false
-    var display: CGDirectDisplayID
+    public var isShaped = false
+    public var display: CGDirectDisplayID
 
-    var size: CGSize { CGSize(width: CGFloat(region.width) / scale, height: CGFloat(region.height) / scale) }
+    public init(
+        picture: Bitmap, region: PixelRect, scale: CGFloat, origin: CGPoint, isShaped: Bool = false, display: CGDirectDisplayID
+    ) {
+        self.picture = picture
+        self.region = region
+        self.scale = scale
+        self.origin = origin
+        self.isShaped = isShaped
+        self.display = display
+    }
 
-    func read<Result>(_ body: (PixelImage) throws -> Result) rethrows -> Result { try picture.read(region, body) }
+    public var size: CGSize { CGSize(width: CGFloat(region.width) / scale, height: CGFloat(region.height) / scale) }
+
+    public func read<Result>(_ body: (PixelImage) throws -> Result) rethrows -> Result { try picture.read(region, body) }
+
+    /// The region alone, in memory of its own, so that the picture it came from can go.
+    public func cut() throws -> ImageContent {
+        guard let result = picture.copy(region) else { throw ExportError.memory }
+        var content = self
+        content.picture = result
+        content.region = PixelRect(x: 0, y: 0, width: result.width, height: result.height)
+        return content
+    }
+
+    /// With marks painted into it for good.
+    public func flattened(_ marks: MarkDocument) throws -> ImageContent {
+        let result = try MarkPainter.flatten(marks, onto: picture, region: region, origin: origin, scale: scale)
+        var content = self
+        content.picture = result
+        content.region = PixelRect(x: 0, y: 0, width: result.width, height: result.height)
+        return content
+    }
 
     /// Converted to another color space, or itself when there is nothing to convert.
-    func converted(to target: CGColorSpace) throws -> ImageContent {
+    public func converted(to target: CGColorSpace) throws -> ImageContent {
         guard !CFEqual(picture.colorSpace, target) else { return self }
         guard var source = Self.format(picture.colorSpace), var destination = Self.format(target) else { throw ExportError.colors }
         var status = kvImageNoError
@@ -29,14 +61,14 @@ nonisolated struct ImageContent: Sendable {
     }
 
     /// One pixel per point.
-    func reduced() throws -> ImageContent {
+    public func reduced() throws -> ImageContent {
         guard scale > 1 else { return self }
         let width = max(1, Int((CGFloat(region.width) / scale).rounded())), height = max(1, Int((CGFloat(region.height) / scale).rounded()))
         return try replaced(width: width, height: height, scale: 1, colorSpace: picture.colorSpace, Self.scale)
     }
 
     /// A small copy for the thumbnail.
-    func preview(fitting limit: CGSize) -> Bitmap? {
+    public func preview(fitting limit: CGSize) -> Bitmap? {
         let factor = min(limit.width / CGFloat(region.width), limit.height / CGFloat(region.height), 1)
         let width = max(1, Int(CGFloat(region.width) * factor)), height = max(1, Int(CGFloat(region.height) * factor))
         return try? replaced(width: width, height: height, scale: scale * factor, colorSpace: picture.colorSpace, Self.scale).picture
@@ -73,11 +105,12 @@ nonisolated struct ImageContent: Sendable {
         }
         guard status == kvImageNoError else { throw ExportError.memory }
         return ImageContent(
-            picture: result, region: PixelRect(x: 0, y: 0, width: width, height: height), scale: scale, isShaped: isShaped, display: display)
+            picture: result, region: PixelRect(x: 0, y: 0, width: width, height: height), scale: scale, origin: origin, isShaped: isShaped,
+            display: display)
     }
 }
 
-nonisolated enum ExportError: Error, Equatable {
+public enum ExportError: Error, Equatable {
     case nothingSelected, colors, memory
     case encoder(String)
 }

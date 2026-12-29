@@ -1,24 +1,29 @@
 import AppKit
+import Canvas
 import ScreenshotKit
 
 /// Everything that floats around the selection: loupe, size, tools and hints.
 final class SelectionChrome {
     let bar: SelectionBar
+    let badge = SizeBadge()
+    let options = MarkOptionsBar()
     private let loupe = Loupe()
-    private let sizeLabel = NSTextField.plain(size: 12.5, weight: .semibold, digits: true, color: .white)
-    private lazy var badge = GlassView(sizeLabel, insets: NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12), cornerRadius: 14)
     private let hints: KeyHints
     private var caption: KeyHints?
+    private var warning: KeyHints?
     private let showsHints: Bool
 
-    init(style: OutputStyle, showsHints: Bool) {
-        bar = SelectionBar(style: style)
+    /// The options, and a little air above them.
+    private static let extra = MarkOptionsBar.height + 8
+
+    init(actions: [SelectionBar.Action], showsHints: Bool) {
+        bar = SelectionBar(actions: actions)
         self.showsHints = showsHints
-        hints = KeyHints([
-            ("↩", L("action.copy")), ("S", L("action.save")), ("F", L("action.style")), ("esc", L("action.cancel")),
-        ])
-        badge.appearance = NSAppearance(named: .darkAqua)
+        let named: [SelectionBar.Action] = [.copy, .save, .read, .pin, .cancel]
+        hints = KeyHints(named.filter { $0 == .copy || actions.contains($0) }.map { ($0.key, $0.name) })
         bar.onDescribe = { [weak self] in self?.describe($0) }
+        options.onDescribe = { [weak self] in self?.describe($0.map { ("", $0) }) }
+        badge.onFocusChange = { [weak self] in self?.describe($0 ? ("F", L("action.style")) : nil) }
     }
 
     // MARK: Loupe
@@ -36,8 +41,8 @@ final class SelectionChrome {
 
     // MARK: Size
 
-    func showSize(_ pixels: CGSize, around area: CGRect, in view: SelectionView) {
-        sizeLabel.stringValue = "\(Int(pixels.width)) × \(Int(pixels.height))"
+    func showSize(_ pixels: CGSize, style: String?, around area: CGRect, in view: SelectionView) {
+        badge.show(pixels, style: style)
         let size = badge.fittingSize
         move(badge, into: view)
         badge.frame = CGRect(origin: Placement.badge(size: size, around: area, in: view.usableBounds), size: size)
@@ -47,11 +52,13 @@ final class SelectionChrome {
 
     // MARK: Tools
 
-    func showBar(around area: CGRect, in view: SelectionView) {
+    func showBar(around area: CGRect, in view: SelectionView, marks: MarkController?, isPickingColor: Bool) {
+        bar.show(marks, isPickingColor: isPickingColor)
         let size = bar.fittingSize, isNew = bar.superview !== view
         move(bar, into: view)
-        let origin = Placement.toolbar(size: size, around: area, in: view.usableBounds)
+        let origin = Placement.toolbar(size: size, extra: Self.extra, around: area, in: view.usableBounds)
         bar.frame = CGRect(origin: origin, size: size)
+        showOptions(marks, isBelow: origin.y >= area.maxY, in: view)
         placeCaption(in: view)
         guard isNew, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         bar.alphaValue = 0
@@ -64,22 +71,41 @@ final class SelectionChrome {
         }
     }
 
-    func hideBar() {
-        bar.removeFromSuperview()
-        caption?.removeFromSuperview()
-        hints.removeFromSuperview()
+    func hideBar() { [bar, options, caption, warning, hints].forEach { $0?.removeFromSuperview() } }
+
+    /// Says for a moment what the next press of a key is about to do.
+    func warn(_ message: String) {
+        warning?.removeFromSuperview()
+        warning = KeyHints([("esc", message)])
+        if let view = bar.superview as? SelectionView { placeCaption(in: view) }
+    }
+
+    func dropWarning() {
+        warning?.removeFromSuperview()
+        warning = nil
     }
 
     func contains(_ point: CGPoint, in view: SelectionView) -> Bool {
-        bar.superview === view && bar.frame.insetBy(dx: -4, dy: -4).contains(point)
+        [bar, options, badge].contains { $0.superview === view && $0.frame.insetBy(dx: -4, dy: -4).contains(point) }
     }
 
     func release() {
         loupe.release()
-        [loupe, badge, bar].forEach { $0.removeFromSuperview() }
+        hideBar()
+        [loupe, badge].forEach { $0.removeFromSuperview() }
     }
 
-    /// The line below the tools names the button under the pointer, and otherwise the keys while they are new.
+    private func showOptions(_ marks: MarkController?, isBelow: Bool, in view: SelectionView) {
+        guard let marks, marks.styledTool != nil else { return options.removeFromSuperview() }
+        options.show(marks)
+        move(options, into: view)
+        let size = options.fittingSize, limits = view.usableBounds.insetBy(dx: Placement.margin, dy: 0)
+        let x = (bar.frame.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
+        options.frame = CGRect(
+            x: x.rounded(), y: isBelow ? bar.frame.maxY + 8 : bar.frame.minY - 8 - size.height, width: size.width, height: size.height)
+    }
+
+    /// The line next to the tools names what is under the pointer, and otherwise the keys while they are new.
     private func describe(_ button: (key: String, label: String)?) {
         caption?.removeFromSuperview()
         caption = button.map { KeyHints([$0]) }
@@ -87,13 +113,17 @@ final class SelectionChrome {
     }
 
     private func placeCaption(in view: SelectionView) {
-        guard let line = caption ?? (showsHints ? hints : nil) else { return }
-        if line !== hints { hints.removeFromSuperview() }
+        let hasOptions = options.superview != nil
+        let line = caption ?? warning ?? (showsHints && !hasOptions ? hints : nil)
+        for other in [caption, warning, hints] where other !== line { other?.removeFromSuperview() }
+        guard let line else { return }
         move(line, into: view)
-        let size = line.fittingSize
-        let below = bar.frame.maxY + 14
-        let y = below + size.height <= view.bounds.maxY - 6 ? below : bar.frame.minY - 14 - size.height
-        line.frame = CGRect(x: (bar.frame.midX - size.width / 2).rounded(), y: y, width: size.width, height: size.height)
+        let size = line.fittingSize, tools = hasOptions ? bar.frame.union(options.frame) : bar.frame
+        let below = tools.maxY + 14
+        let y = below + size.height <= view.bounds.maxY - 6 ? below : tools.minY - 14 - size.height
+        let limits = view.usableBounds.insetBy(dx: Placement.margin, dy: 0)
+        let x = (bar.frame.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
+        line.frame = CGRect(x: x.rounded(), y: y, width: size.width, height: size.height)
     }
 
     private func move(_ item: NSView, into view: SelectionView) {

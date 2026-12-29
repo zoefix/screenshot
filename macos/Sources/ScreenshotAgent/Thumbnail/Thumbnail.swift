@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 struct Thumbnail: Identifiable {

@@ -1,6 +1,6 @@
 import AppKit
 
-/// A quiet line of keys and what they do.
+/// A quiet line of keys and what they do. Without a key only the text is shown.
 final class KeyHints: NSStackView {
     init(_ hints: [(key: String, label: String)]) {
         super.init(frame: .zero)
@@ -35,6 +35,7 @@ final class KeyHints: NSStackView {
         shadow.shadowColor = .black.withAlphaComponent(0.5)
         shadow.shadowBlurRadius = 3
         text.shadow = shadow
+        holder.isHidden = key.isEmpty
         let pair = NSStackView(views: [holder, text])
         pair.spacing = 6
         return pair

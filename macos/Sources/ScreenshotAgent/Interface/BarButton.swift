@@ -1,37 +1,83 @@
 import AppKit
 
-/// A round icon button for glass toolbars. Highlights itself: the glass effect's own reaction is newer than macOS 26.
+/// A round button for glass toolbars. Highlights itself: the glass effect's own reaction is newer than macOS 26.
 final class BarButton: NSButton {
     static let side: CGFloat = 34
+
+    enum Face {
+        case symbol(String)
+        case text(String)
+        /// A dot in the color of the text.
+        case dot(CGFloat)
+        case color(NSColor)
+    }
 
     var isChosen = false { didSet { refresh() } }
     /// Called with true when the pointer enters or the button gets the keyboard focus.
     var onFocusChange: ((Bool) -> Void)?
 
+    private let side: CGFloat
+    private let onPress: () -> Void
     private let backdrop = CALayer()
     private var isHovered = false { didSet { refresh() } }
 
-    init(symbol: String, label: String, target: AnyObject?, action: Selector) {
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
-        self.target = target
-        self.action = action
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
-            .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
-        imagePosition = .imageOnly
+    init(_ face: Face, label: String, side: CGFloat = BarButton.side, onPress: @escaping () -> Void) {
+        self.side = side
+        self.onPress = onPress
+        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        target = self
+        action = #selector(press)
         isBordered = false
         setAccessibilityLabel(label)
         wantsLayer = true
-        backdrop.cornerRadius = Self.side / 2
+        backdrop.cornerRadius = side / 2
         backdrop.cornerCurve = .circular
         layer?.addSublayer(backdrop)
-        widthAnchor.constraint(equalToConstant: Self.side).isActive = true
-        heightAnchor.constraint(equalToConstant: Self.side).isActive = true
+        widthAnchor.constraint(equalToConstant: side).isActive = true
+        heightAnchor.constraint(equalToConstant: side).isActive = true
+        show(face)
         refresh()
     }
+
+    func show(_ face: Face) {
+        title = ""
+        imagePosition = .imageOnly
+        switch face {
+        case .symbol(let name):
+            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: side >= Self.side ? 16 : 13.5, weight: .medium))
+        case .text(let text):
+            imagePosition = .noImage
+            attributedTitle = NSAttributedString(string: text, attributes: [
+                .font: NSFont.systemFont(ofSize: side >= Self.side ? 14 : 12.5, weight: .semibold), .foregroundColor: NSColor.white,
+            ])
+        case .dot(let diameter): image = Self.circle(diameter, .white, isTemplate: true)
+        case .color(let color): image = Self.circle(side >= Self.side ? 19 : 17, color, isTemplate: false)
+        }
+    }
+
+    /// The ring keeps white and black visible on any background.
+    private static func circle(_ diameter: CGFloat, _ color: NSColor, isTemplate: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { area in
+            color.setFill()
+            NSBezierPath(ovalIn: area.insetBy(dx: 0.5, dy: 0.5)).fill()
+            guard !isTemplate else { return true }
+            NSColor.white.withAlphaComponent(0.85).setStroke()
+            let ring = NSBezierPath(ovalIn: area.insetBy(dx: 0.75, dy: 0.75))
+            ring.lineWidth = 1.5
+            ring.stroke()
+            return true
+        }
+        image.isTemplate = isTemplate
+        return image
+    }
+
+    @objc private func press() { onPress() }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override var isHighlighted: Bool { didSet { refresh() } }
+    override var isEnabled: Bool { didSet { refresh() } }
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() { NSBezierPath(ovalIn: bounds).fill() }
@@ -60,8 +106,9 @@ final class BarButton: NSButton {
     }
 
     private func refresh() {
+        alphaValue = isEnabled ? 1 : 0.4
         let color: NSColor = isChosen ? .controlAccentColor : isHighlighted ? .white.withAlphaComponent(0.26)
-            : isHovered ? .white.withAlphaComponent(0.14) : .clear
+            : isHovered && isEnabled ? .white.withAlphaComponent(0.14) : .clear
         effectiveAppearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.12)

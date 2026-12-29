@@ -14,6 +14,12 @@ import Testing
         #expect(inside.y > 0)
     }
 
+    @Test func toolsLeaveRoomForTheirOptions() {
+        let area = CGRect(x: 400, y: 200, width: 600, height: 580)
+        #expect(Placement.toolbar(size: bar, around: area, in: screen).y == 800)
+        #expect(Placement.toolbar(size: bar, extra: 46, around: area, in: screen).y == 136)
+    }
+
     @Test func toolsNeverLeaveTheScreen() {
         for x in stride(from: 0.0, through: 1400, by: 100) {
             for y in stride(from: 0.0, through: 880, by: 80) {

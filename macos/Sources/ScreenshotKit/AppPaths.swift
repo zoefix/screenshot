@@ -4,6 +4,12 @@ public enum AppPaths {
     /// History and other data worth keeping. Readable by the user only.
     public static var support: URL { privateFolder(.applicationSupportDirectory, AppIdentity.name) }
 
+    /// The captures of the history, a folder for each.
+    public static var captures: URL { privateFolder(.applicationSupportDirectory, AppIdentity.name + "/Captures") }
+
+    /// Images from elsewhere on their way to the encoder service, which decodes them.
+    public static var imports: URL { privateFolder(.cachesDirectory, AppIdentity.bundleID + "/Imports") }
+
     /// Full-size images behind the thumbnails that are still on screen.
     public static var recent: URL { privateFolder(.cachesDirectory, AppIdentity.bundleID + "/Recent") }
 
