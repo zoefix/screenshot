@@ -16,6 +16,8 @@ public final class MarkController {
     public var onChange: (() -> Void)?
     /// The user wants to type the text of a mark.
     public var onType: ((UInt64) -> Void)?
+    /// What has been typed so far has to get into the document, because something else is about to change it.
+    public var onInterrupt: (() -> Void)?
     /// Finds the line of text at a point, so that the highlighter can follow it.
     public var textLine: ((CGPoint) -> CGRect?)?
     /// How near a mark or a handle the pointer has to be, in points of the document.
@@ -32,6 +34,8 @@ public final class MarkController {
     }
 
     private let styles: MarkStyles
+    /// The mark whose text is being typed.
+    private var typing: UInt64?
     private var press: Press?
 
     public init(document: MarkDocument = MarkDocument(), styles: MarkStyles) {
@@ -78,7 +82,8 @@ public final class MarkController {
         styles[styledTool] = style
         if let selection = document.selection() {
             document.restyle(style: style)
-            if selection.tool == .text { measure(selection.id) }
+            // While a text is being typed, only its editor knows what it says. It measures again when it hears of the change.
+            if selection.tool == .text, selection.id != typing { measure(selection.id) }
         }
         changed()
     }
@@ -86,12 +91,7 @@ public final class MarkController {
     /// Covers places somebody else has found, in the way the user covers things.
     public func cover(_ places: [CGRect]) {
         guard press == nil, !places.isEmpty else { return }
-        for place in places {
-            document.begin(tool: .redaction, style: styles[.redaction], at: MarkPoint(place.origin))
-            document.drag(to: MarkPoint(CGPoint(x: place.maxX, y: place.maxY)), modifiers: MarkModifiers(proportional: false, fromCenter: false))
-            _ = document.finish()
-        }
-        document.select(id: nil)
+        document.cover(places: places.map { MarkArea($0) }, style: styles[.redaction])
         changed()
     }
 
@@ -199,6 +199,7 @@ public final class MarkController {
 
     private func type(_ id: UInt64) {
         press = nil
+        typing = id
         document.select(id: id)
         changed()
         onType?(id)
@@ -213,6 +214,7 @@ public final class MarkController {
     }
 
     func finishTyping(_ text: String, in id: UInt64) {
+        typing = nil
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text
         let size = TextDrawing.measure(clean, size: document.selection()?.style.size ?? 20)
         document.setText(id: id, text: clean, width: size.width, height: size.height)
@@ -230,6 +232,7 @@ public final class MarkController {
     /// Returns false when there was nothing to do.
     public func perform(_ command: Command) -> Bool {
         guard press == nil else { return false }
+        if typing != nil { onInterrupt?() }
         let selection = document.selection()
         switch command {
         case .undo: guard document.undo() else { return false }

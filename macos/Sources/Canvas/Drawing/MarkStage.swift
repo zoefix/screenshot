@@ -31,7 +31,6 @@ public final class MarkStage {
     public init() {
         content.masksToBounds = true
         content.cornerCurve = .continuous
-        veil.fillRule = .evenOdd
         veil.fillColor = .black
         for layer in [base, redactions, highlights, veil, normal] { content.addSublayer(layer) }
         outline.fillColor = nil
@@ -226,10 +225,7 @@ public final class MarkStage {
     private func updateVeil(_ shown: MarkVeil?) {
         veil.isHidden = shown == nil
         guard let shown else { return }
-        let path = CGMutablePath()
-        path.addRect(content.bounds.insetBy(dx: -1, dy: -1))
-        path.addPath(shown.holes.cgPath)
-        veil.path = path
+        veil.path = shown.path(in: content.bounds.insetBy(dx: -1, dy: -1))
         veil.opacity = Float(shown.opacity)
     }
 

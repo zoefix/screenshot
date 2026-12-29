@@ -8,6 +8,9 @@ public final class MarkHost {
     private let controller: MarkController
     private let stage = MarkStage()
     private var editor: (view: MarkTextEditor, id: UInt64)?
+    /// The size for which the text that is being typed was measured.
+    private var typedSize = 0.0
+    private var isFollowing = false
     private var area = CGRect.zero
     private var frame = CGRect.zero
 
@@ -36,7 +39,19 @@ public final class MarkHost {
 
     public func refresh() {
         stage.update(controller.document)
-        if let editor { editor.view.place(at: textArea(of: editor.id)) }
+        guard let (editor, id) = editor, !isFollowing else { return }
+        if let style = controller.document.selection()?.style {
+            editor.show(size: style.size * zoom, color: textColor(of: id) ?? style.color, alignment: style.alignment)
+            if style.size != typedSize {
+                typedSize = style.size
+                // Tells the document how much room the text takes now, which comes back here once more.
+                isFollowing = true
+                controller.typed(editor.string, in: id)
+                isFollowing = false
+                stage.update(controller.document)
+            }
+        }
+        editor.place(at: textArea(of: id))
     }
 
     public func point(inDocument point: CGPoint) -> CGPoint {
@@ -55,6 +70,7 @@ public final class MarkHost {
         let text = controller.document.text(id: id) ?? "", style = selection.style
         let editor = MarkTextEditor(text: text, size: style.size * zoom, color: textColor(of: id) ?? style.color, alignment: style.alignment)
         self.editor = (editor, id)
+        typedSize = style.size
         editor.onTyped = { [weak self] in self?.controller.typed($0, in: id) }
         editor.onEnd = { [weak self] in self?.endTyping() }
         stage.hidden = id
