@@ -3,7 +3,7 @@ import ScreenshotKit
 
 struct Thumbnail: Identifiable {
     let id = UUID()
-    var image: Picture
+    var image: Bitmap
     /// Points.
     var size: CGSize
     /// The full image, ready to be dragged or copied.

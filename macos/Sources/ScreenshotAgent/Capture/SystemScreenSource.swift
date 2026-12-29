@@ -89,7 +89,7 @@ nonisolated struct SystemScreenSource: ScreenSource {
 
     private static func picture(
         _ filter: SCContentFilter, _ configuration: SCStreamConfiguration, colorSpace: CGColorSpace
-    ) async throws -> Picture {
+    ) async throws -> Bitmap {
         let buffer: CMSampleBuffer
         do {
             buffer = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration)
@@ -102,7 +102,7 @@ nonisolated struct SystemScreenSource: ScreenSource {
             throw CaptureError.failed("no surface")
         }
         // Toll-free bridging needs the detour through AnyObject.
-        return Picture(surface: unsafeDowncast(surface as AnyObject, to: IOSurface.self), colorSpace: colorSpace)
+        return Bitmap(surface: unsafeDowncast(surface as AnyObject, to: IOSurface.self), colorSpace: colorSpace)
     }
 
     private static func isDesktopIcons(_ window: SCWindow) -> Bool {

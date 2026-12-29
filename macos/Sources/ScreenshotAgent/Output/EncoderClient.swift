@@ -4,7 +4,7 @@ import Synchronization
 
 /// Talks to the encoder service. One connection per image, so the service can end right after.
 nonisolated struct EncoderClient: ImageEncoding {
-    func encode(_ picture: Picture, job: EncodeJob) async throws -> Data {
+    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data {
         let description = try JSONEncoder().encode(job)
         return try await call { $0.encode(picture.surface, job: description, reply: $1) }
     }

@@ -1,9 +1,10 @@
 import AppKit
 import ImageIO
+import ScreenshotKit
 
 nonisolated enum Wallpaper {
     /// The desktop picture of a display, just large enough to cover the given size.
-    static func picture(for display: CGDirectDisplayID, covering size: (width: Int, height: Int), colorSpace: CGColorSpace) async -> Picture? {
+    static func picture(for display: CGDirectDisplayID, covering size: (width: Int, height: Int), colorSpace: CGColorSpace) async -> Bitmap? {
         let url = await MainActor.run {
             NSScreen.screens.first { $0.displayID == display }.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
         }
@@ -18,11 +19,11 @@ nonisolated enum Wallpaper {
             kCGImageSourceShouldCacheImmediately: false, kCGImageSourceThumbnailMaxPixelSize: Int((max(width, height) * factor).rounded(.up)),
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              let picture = Picture(width: image.width, height: image.height, colorSpace: colorSpace) else { return nil }
+              let picture = Bitmap(width: image.width, height: image.height, colorSpace: colorSpace) else { return nil }
         let isDrawn = picture.write { bytes, stride in
             guard let context = CGContext(
                 data: bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: stride, space: colorSpace,
-                bitmapInfo: ImageContent.bitmapInfo.rawValue) else { return false }
+                bitmapInfo: Bitmap.info.rawValue) else { return false }
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             return true
         }

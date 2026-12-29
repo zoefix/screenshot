@@ -82,7 +82,7 @@ final class ImageDelivery {
         var png: Data?
         var saved: URL?
         var recent: URL?
-        var preview: Picture?
+        var preview: Bitmap?
     }
 
     @concurrent

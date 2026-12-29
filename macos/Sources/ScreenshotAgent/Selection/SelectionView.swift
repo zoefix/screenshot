@@ -23,7 +23,7 @@ final class SelectionView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    init(display: Display, picture: Picture?) {
+    init(display: Display, picture: Bitmap?) {
         self.display = display
         handles = SelectionModel.Handle.allCases.map { _ in CALayer() }
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))

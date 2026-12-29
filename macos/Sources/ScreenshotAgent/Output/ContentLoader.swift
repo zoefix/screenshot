@@ -1,5 +1,6 @@
 import AppKit
 import ScreenshotCore
+import ScreenshotKit
 
 /// Turns a decision into pixels.
 nonisolated struct ContentLoader: Sendable {
@@ -41,11 +42,11 @@ nonisolated struct ContentLoader: Sendable {
         let sharpest = frames.max { $0.display.scale < $1.display.scale }!
         let scale = sharpest.display.scale
         let width = Int((rect.width * scale).rounded()), height = Int((rect.height * scale).rounded())
-        guard let result = Picture(width: width, height: height, colorSpace: sharpest.picture.colorSpace) else { throw ExportError.memory }
+        guard let result = Bitmap(width: width, height: height, colorSpace: sharpest.picture.colorSpace) else { throw ExportError.memory }
         try result.write { bytes, stride in
             guard let context = CGContext(
                 data: bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: stride, space: result.colorSpace,
-                bitmapInfo: ImageContent.bitmapInfo.rawValue) else { throw ExportError.memory }
+                bitmapInfo: Bitmap.info.rawValue) else { throw ExportError.memory }
             context.clear(CGRect(x: 0, y: 0, width: width, height: height))
             context.interpolationQuality = .high
             for frame in frames {
@@ -61,7 +62,7 @@ nonisolated struct ContentLoader: Sendable {
                     guard let provider = CGDataProvider(dataInfo: nil, data: image.data, size: length, releaseData: { _, _, _ in }),
                           let drawing = CGImage(
                             width: image.width, height: image.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: image.stride,
-                            space: frame.picture.colorSpace, bitmapInfo: ImageContent.bitmapInfo, provider: provider, decode: nil,
+                            space: frame.picture.colorSpace, bitmapInfo: Bitmap.info, provider: provider, decode: nil,
                             shouldInterpolate: true, intent: .defaultIntent) else { return }
                     context.draw(drawing, in: target)
                 }
