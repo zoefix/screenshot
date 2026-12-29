@@ -1,0 +1,105 @@
+import Foundation
+import IOSurface
+
+/// The service that finds text and codes in an image. Vision keeps well over 100 MB for as long as its process lives,
+/// so the service ends after a few idle seconds.
+@objc public protocol ReaderProtocol {
+    /// `job` is a `ReadJob` as JSON. The reply carries a `ReadResult` as JSON or the reason there is none.
+    func read(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
+
+    /// Lets the system prepare its models, which takes up to half a minute the first time after an installation.
+    func prepare(reply: @escaping @Sendable () -> Void)
+}
+
+public struct ReadJob: Codable, Sendable, Equatable {
+    /// The part of the surface to look at, in pixels.
+    public var region: CGRect
+    /// Pixels per point.
+    public var scale: Double
+    public var findsText: Bool
+    public var findsCodes: Bool
+    /// Also reports where e-mail addresses, phone numbers, card numbers and keys are.
+    public var findsSecrets: Bool
+    /// BCP 47, the preferred ones first. Empty lets the system decide.
+    public var languages: [String]
+
+    public init(
+        region: CGRect, scale: Double, findsText: Bool = true, findsCodes: Bool = true, findsSecrets: Bool = false,
+        languages: [String] = []
+    ) {
+        self.region = region
+        self.scale = scale
+        self.findsText = findsText
+        self.findsCodes = findsCodes
+        self.findsSecrets = findsSecrets
+        self.languages = languages
+    }
+}
+
+/// Places are in pixels of the region that was read, from its top left corner.
+public struct ReadResult: Codable, Sendable, Equatable {
+    /// In the order people read them.
+    public var blocks: [TextBlock]
+    public var codes: [FoundCode]
+    public var secrets: [FoundSecret]
+
+    public init(blocks: [TextBlock] = [], codes: [FoundCode] = [], secrets: [FoundSecret] = []) {
+        self.blocks = blocks
+        self.codes = codes
+        self.secrets = secrets
+    }
+}
+
+/// Lines that belong together, such as a paragraph, a heading or a cell of a table.
+public struct TextBlock: Codable, Sendable, Equatable {
+    public var lines: [TextLine]
+    /// The lines joined the way a person would type them: without breaks that only the width of the page has caused.
+    public var text: String
+    public var area: CGRect
+
+    public init(lines: [TextLine], text: String, area: CGRect) {
+        self.lines = lines
+        self.text = text
+        self.area = area
+    }
+}
+
+public struct TextLine: Codable, Sendable, Equatable {
+    public var text: String
+    public var area: CGRect
+    /// 0 to 1.
+    public var confidence: Double
+
+    public init(text: String, area: CGRect, confidence: Double) {
+        self.text = text
+        self.area = area
+        self.confidence = confidence
+    }
+}
+
+/// A QR code or a bar code.
+public struct FoundCode: Codable, Sendable, Equatable {
+    public var text: String
+    public var isQR: Bool
+    public var area: CGRect
+
+    public init(text: String, isQR: Bool, area: CGRect) {
+        self.text = text
+        self.isQR = isQR
+        self.area = area
+    }
+}
+
+/// Something that should not leave this Mac by accident. The text itself is not part of it on purpose.
+public struct FoundSecret: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable, CaseIterable { case email, phone, card, key }
+
+    public var kind: Kind
+    /// One for each line it covers.
+    public var areas: [CGRect]
+
+    public init(kind: Kind, areas: [CGRect]) {
+        self.kind = kind
+        self.areas = areas
+    }
+}

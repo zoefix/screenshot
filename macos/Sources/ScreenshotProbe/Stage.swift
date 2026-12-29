@@ -3,9 +3,6 @@ import ScreenshotCore
 import ScreenshotKit
 @testable import ScreenshotAgent
 
-/// QuickDraw had a type of the same name, and the system still declares it.
-typealias Picture = ScreenshotAgent.Picture
-
 /// A made-up desktop: enough structure for element detection, windows that never existed.
 final class Stage {
     static let size = CGSize(width: 1440, height: 900)
@@ -81,7 +78,7 @@ nonisolated struct StageSource: ScreenSource {
     /// A fresh copy each time, as the system hands out a fresh picture for every capture.
     func capture(_ displays: [Display], options: CaptureOptions) async throws -> [Frame] {
         let width = Int(display.frame.width * display.scale), height = Int(display.frame.height * display.scale)
-        guard let copy = Picture(width: width, height: height, colorSpace: Self.colorSpace) else { throw ExportError.memory }
+        guard let copy = Bitmap(width: width, height: height, colorSpace: Self.colorSpace) else { throw ExportError.memory }
         pixels.withUnsafeBytes { source in
             copy.write { bytes, stride in
                 for row in 0..<height { memcpy(bytes + row * stride, source.baseAddress! + row * width * 4, width * 4) }
@@ -97,14 +94,14 @@ nonisolated struct StageSource: ScreenSource {
     func windows() -> [WindowInfo] { [WindowInfo(id: 1, frame: Self.window, appName: "Aurora", processID: 1)] }
 
     @MainActor
-    private static func draw(_ display: Display) -> Picture {
+    private static func draw(_ display: Display) -> Bitmap {
         let pixels = CGSize(width: display.frame.width * display.scale, height: display.frame.height * display.scale)
         let space = colorSpace
-        let picture = Picture(width: Int(pixels.width), height: Int(pixels.height), colorSpace: space)!
+        let picture = Bitmap(width: Int(pixels.width), height: Int(pixels.height), colorSpace: space)!
         picture.write { bytes, stride in
             let context = CGContext(
                 data: bytes, width: Int(pixels.width), height: Int(pixels.height), bitsPerComponent: 8, bytesPerRow: stride, space: space,
-                bitmapInfo: ImageContent.bitmapInfo.rawValue)!
+                bitmapInfo: Bitmap.info.rawValue)!
             context.translateBy(x: 0, y: pixels.height)
             context.scaleBy(x: display.scale, y: -display.scale)
             NSGraphicsContext.saveGraphicsState()

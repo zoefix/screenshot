@@ -1,10 +1,11 @@
 import Accelerate
 import CoreGraphics
 import ScreenshotCore
+import ScreenshotKit
 
 /// The part of a picture that becomes an image, still in the memory it was captured into.
 nonisolated struct ImageContent: Sendable {
-    var picture: Picture
+    var picture: Bitmap
     var region: PixelRect
     var scale: CGFloat
     /// A window on its own: its transparent corners must not be cut again.
@@ -35,7 +36,7 @@ nonisolated struct ImageContent: Sendable {
     }
 
     /// A small copy for the thumbnail.
-    func preview(fitting limit: CGSize) -> Picture? {
+    func preview(fitting limit: CGSize) -> Bitmap? {
         let factor = min(limit.width / CGFloat(region.width), limit.height / CGFloat(region.height), 1)
         let width = max(1, Int(CGFloat(region.width) * factor)), height = max(1, Int(CGFloat(region.height) * factor))
         return try? replaced(width: width, height: height, scale: scale * factor, colorSpace: picture.colorSpace, Self.scale).picture
@@ -52,17 +53,15 @@ nonisolated struct ImageContent: Sendable {
         return vImageScale_ARGB8888(&input, &output, room, flags)
     }
 
-    static let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-
     private static func format(_ space: CGColorSpace) -> vImage_CGImageFormat? {
-        vImage_CGImageFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorSpace: space, bitmapInfo: bitmapInfo)
+        vImage_CGImageFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorSpace: space, bitmapInfo: Bitmap.info)
     }
 
     private func replaced(
         width: Int, height: Int, scale: CGFloat, colorSpace: CGColorSpace,
         _ work: (inout vImage_Buffer, inout vImage_Buffer) -> vImage_Error
     ) throws -> ImageContent {
-        guard let result = Picture(width: width, height: height, colorSpace: colorSpace) else { throw ExportError.memory }
+        guard let result = Bitmap(width: width, height: height, colorSpace: colorSpace) else { throw ExportError.memory }
         let status = read { pixels in
             result.write { bytes, stride in
                 var input = vImage_Buffer(

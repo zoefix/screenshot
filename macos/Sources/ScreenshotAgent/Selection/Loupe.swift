@@ -15,7 +15,7 @@ final class Loupe: NSView {
     private let swatch = CALayer()
     private let colorLabel = NSTextField.plain(size: 11.5, weight: .semibold, digits: true, color: .white)
     private let positionLabel = NSTextField.plain(size: 10.5, digits: true, color: .white.withAlphaComponent(0.72))
-    private weak var picture: Picture?
+    private weak var picture: Bitmap?
 
     override var isFlipped: Bool { true }
 

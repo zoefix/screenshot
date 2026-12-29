@@ -33,7 +33,7 @@ public enum Backdrop: Sendable, Equatable {
     }
 }
 
-public struct RGB: Sendable, Equatable, Hashable {
+public struct RGB: Codable, Sendable, Equatable, Hashable {
     public var red: UInt8
     public var green: UInt8
     public var blue: UInt8

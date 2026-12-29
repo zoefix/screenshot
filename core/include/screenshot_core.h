@@ -116,4 +116,52 @@ size_t sc_elements_at(const ScElements *elements, int32_t x, int32_t y, ScRect b
 
 void sc_elements_free(ScElements *elements);
 
+// The box of the line of text at a pixel, for a highlighter that follows it. False when there is no text.
+bool sc_text_line_at(const ScImage *screen, double scale, int32_t x, int32_t y, ScRect *line);
+
+// How many pixels to the left, up, right and down look like the one at x, y, for the ruler. tolerance is the largest
+// difference in any channel. False when the pixel is outside of the image.
+bool sc_reach_at(const ScImage *screen, int32_t x, int32_t y, uint8_t tolerance, int32_t reach[4]);
+
+// Redaction: makes a part of an image unreadable for good.
+
+#define SC_REDACT_PIXELATE 0
+#define SC_REDACT_BLUR 1
+#define SC_REDACT_FILL 2
+
+typedef struct {
+    int32_t mode;
+    double strength;  // 0 to 1; even 0 leaves no text of normal size readable
+    double scale;     // pixels per point
+    uint64_t seed;    // disturbs the pixelation; the same seed gives the same result
+    uint32_t color;   // 0xRRGGBB, for SC_REDACT_FILL
+} ScRedaction;
+
+// Overwrites the area, clipped to the image. Only pixels inside of the area have an influence on the result.
+ScStatus sc_redact(const ScImageMut *image, ScRect area, const ScRedaction *redaction);
+
+// Long captures: pictures of an area that scrolls become one long image. Its pixels are in a file, not in memory.
+
+typedef struct ScStitcher ScStitcher;
+
+#define SC_STITCH_APPENDED 0   // there was something new at the end
+#define SC_STITCH_UNCHANGED 1  // nothing moved, or it went back over what is there already
+#define SC_STITCH_LOST 2       // no overlap to rely on: the picture was left out, and the next ones may fit again
+#define SC_STITCH_FULL 3       // the long image has reached the greatest length
+
+typedef struct {
+    int32_t result;
+    size_t length;     // of the long image so far, in pixels along the direction of scrolling
+    size_t position;   // where the last picture that fitted begins in it
+} ScStitchStep;
+
+// path names an empty file that belongs to the stitcher from now on, in UTF-8. All pictures have the given size.
+// NULL when the arguments are invalid or the file cannot be used.
+ScStitcher *sc_stitcher_create(const char *path, size_t width, size_t height, bool horizontal, double scale);
+ScStatus sc_stitcher_add(ScStitcher *stitcher, const ScImage *picture, ScStitchStep *step);
+
+// Puts the parts that did not scroll back in their places and lends the long image, until sc_stitcher_free.
+ScStatus sc_stitcher_finish(ScStitcher *stitcher, ScImage *image);
+void sc_stitcher_free(ScStitcher *stitcher);
+
 #endif

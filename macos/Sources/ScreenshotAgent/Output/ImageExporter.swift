@@ -5,7 +5,7 @@ import ScreenshotKit
 
 /// Writes formats other than PNG. The app uses the encoder service, checks an encoder in their own process.
 nonisolated protocol ImageEncoding: Sendable {
-    func encode(_ picture: Picture, job: EncodeJob) async throws -> Data
+    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data
     func convert(_ image: Data, job: EncodeJob) async throws -> Data
 }
 
@@ -33,7 +33,7 @@ nonisolated struct ImageExporter: Sendable {
         guard settings.format != .png else { return try await png(content) }
         let picture = try await withLook(for: content, opaque: !settings.format.hasTransparency) { look in
             let size = try PixelCore.size(contentWidth: content.region.width, contentHeight: content.region.height, look: look)
-            guard let result = Picture(width: size.width, height: size.height, colorSpace: content.picture.colorSpace) else {
+            guard let result = Bitmap(width: size.width, height: size.height, colorSpace: content.picture.colorSpace) else {
                 throw ExportError.memory
             }
             try content.read { image in

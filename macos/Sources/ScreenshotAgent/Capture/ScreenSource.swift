@@ -1,4 +1,5 @@
 import CoreGraphics
+import ScreenshotKit
 
 nonisolated struct CaptureOptions: Sendable {
     var includesPointer = false
@@ -9,7 +10,7 @@ nonisolated struct CaptureOptions: Sendable {
 /// One display as it looked when the shortcut was pressed.
 nonisolated struct Frame: Sendable {
     var display: Display
-    var picture: Picture
+    var picture: Bitmap
 }
 
 nonisolated struct WindowInfo: Sendable, Equatable {
@@ -21,7 +22,7 @@ nonisolated struct WindowInfo: Sendable, Equatable {
 
 /// A window on its own: its corners are transparent and nothing covers it.
 nonisolated struct WindowShot: Sendable {
-    var picture: Picture
+    var picture: Bitmap
     var scale: CGFloat
 }
 

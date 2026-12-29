@@ -3,8 +3,8 @@ import Foundation
 import ScreenshotKit
 @testable import ScreenshotAgent
 
-nonisolated func solidPicture(_ width: Int, _ height: Int, _ color: UInt32, space: CFString = CGColorSpace.sRGB) -> Picture {
-    let picture = Picture(width: width, height: height, colorSpace: CGColorSpace(name: space)!)!
+nonisolated func solidPicture(_ width: Int, _ height: Int, _ color: UInt32, space: CFString = CGColorSpace.sRGB) -> Bitmap {
+    let picture = Bitmap(width: width, height: height, colorSpace: CGColorSpace(name: space)!)!
     picture.write { bytes, stride in
         for y in 0..<height {
             let row = (bytes + y * stride).assumingMemoryBound(to: UInt32.self)
@@ -38,7 +38,7 @@ nonisolated struct FakeSource: ScreenSource {
 }
 
 nonisolated struct FailingEncoder: ImageEncoding {
-    func encode(_ picture: Picture, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
+    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
     func convert(_ image: Data, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
 }
 

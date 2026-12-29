@@ -3,9 +3,13 @@
 //! Control calls go through UniFFI, pixels through the C ABI in `include/screenshot_core.h`.
 
 mod control;
+mod marks;
 #[cfg(target_vendor = "apple")]
 mod memory;
 mod pixels;
+mod redact;
+mod stitch;
+mod text;
 
 uniffi::setup_scaffolding!("screenshot_core");
 
