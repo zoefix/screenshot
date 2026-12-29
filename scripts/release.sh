@@ -92,6 +92,9 @@ APP="$WORK/Screenshot.app"
 FILES="$WORK/files"
 COMMIT=""
 CERTIFICATE=""
+# GitHub has few machines with the newest macOS, and often none is free. Then its tests run here.
+NEWEST_JOB="macOS 27"
+TEST_HERE=0
 
 is_clean() { [[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ]]; }
 
@@ -120,7 +123,7 @@ check_github() {
         problem "GitHub cannot be used as $OWNER." "Sign in with \"gh auth login\", or put a token into GH_TOKEN."
         return
     fi
-    if ! releases="$(list_releases)" || ! existing="$(tag_commit "$TAG")" || ! result="$(ci_result "$COMMIT")"; then
+    if ! releases="$(list_releases)" || ! existing="$(tag_commit "$TAG")" || ! result="$(ci_result "$COMMIT" "$NEWEST_JOB")"; then
         problem "GitHub did not answer all questions about $REPO."
         return
     fi
@@ -131,8 +134,17 @@ check_github() {
         problem "$newest is already published, and $TAG is older."
     fi
     [[ -z "$existing" || "$existing" == "$COMMIT" ]] || problem "The tag $TAG already stands for another commit."
-    [[ "$result" == "completed success" ]] \
-        || problem "CI has not passed for ${COMMIT:0:12} (${result:-no run})." "https://github.com/$REPO/actions"
+    case "$result" in
+        passed) ;;
+        untested)
+            if [[ "macOS $(sw_vers -productVersion | cut -d. -f1)" == "$NEWEST_JOB" ]]; then
+                TEST_HERE=1
+                info "GitHub had no machine with $NEWEST_JOB. This Mac has it, so the tests run here."
+            else
+                problem "Nobody has tested ${COMMIT:0:12} on $NEWEST_JOB: GitHub had no machine, and this Mac has another version."
+            fi ;;
+        *) problem "CI has not passed for ${COMMIT:0:12} ($result)." "https://github.com/$REPO/actions" ;;
+    esac
     if ((RESUME == 0)) && [[ "$(main_commit)" != "$COMMIT" ]]; then
         problem "This is not the commit that main is at on GitHub."
     fi
@@ -147,6 +159,21 @@ check_apple() {
     has_notary_profile \
         || problem "SCREENSHOT_NOTARY_PROFILE does not name a keychain profile that Apple accepts." \
             "Make one with \"xcrun notarytool store-credentials\"."
+}
+
+# What CI does on the machines of GitHub.
+test_here() {
+    local probe=(--package-path "$REPO_ROOT/macos" --scratch-path "$REPO_ROOT/macos/.build/probe" -c release)
+    step "Testing on macOS $(sw_vers -productVersion)"
+    (cd -- "$REPO_ROOT/core" && cargo test --locked --workspace --quiet) || die "The core does not pass its tests."
+    "$MACOS_SCRIPTS/build-core.sh" --host-only || die "The core cannot be built."
+    "$MACOS_SCRIPTS/test.sh" || die "The app does not pass its tests."
+    swift build "${probe[@]}" --product ScreenshotProbe -Xswiftc -enable-testing || die "The memory cannot be checked."
+    "$(swift build "${probe[@]}" --show-bin-path)/ScreenshotProbe" memory 200 || die "The app keeps too much memory."
+    "$MACOS_SCRIPTS/build-app.sh" --host-only --no-zip --output "$WORK/test" || die "The app cannot be built."
+    "$MACOS_SCRIPTS/test-update.py" --updater "$WORK/test/Screenshot.app/Contents/Helpers/screenshot-updater" \
+        || die "Updating does not work."
+    rm -rf "$WORK/test"
 }
 
 build() {
@@ -237,6 +264,7 @@ fi
 # Keeps the Mac awake for as long as this script runs.
 caffeinate -i -w "$$" &
 
+if ((TEST_HERE && RESUME == 0)); then test_here; fi
 if ((RESUME == 0)); then build; fi
 if ((DRY_RUN)); then
     pack
