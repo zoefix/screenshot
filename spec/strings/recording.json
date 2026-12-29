@@ -21,6 +21,7 @@
   "record.format.mp4": { "zh-Hant": "到處都能播放", "en": "Plays everywhere" },
   "record.format.webp": { "zh-Hant": "動圖，比 GIF 清楚又小，沒有聲音", "en": "Animation, sharper and smaller than GIF, without sound" },
   "record.microphone": { "zh-Hant": "麥克風", "en": "Microphone" },
+  "record.microphone.denied": { "zh-Hant": "沒有麥克風的權限，這次先不錄你的聲音。可以在「系統設定」的「隱私權與安全性」開啟。", "en": "There is no permission for the microphone, so your voice is not recorded. You can allow it in System Settings under Privacy & Security." },
   "record.pause": { "zh-Hant": "暫停", "en": "Pause" },
   "record.pointer": { "zh-Hant": "顯示滑鼠指標", "en": "Show the pointer" },
   "record.rate": { "zh-Hant": "每秒畫面數", "en": "Pictures per second" },
@@ -34,5 +35,15 @@
   "record.systemSound": { "zh-Hant": "電腦的聲音", "en": "Sound of this Mac" },
   "record.time": { "zh-Hant": "已錄時間", "en": "Recorded time" },
   "selection.record": { "zh-Hant": "錄影", "en": "Record" },
+  "studio.pane.recording": { "zh-Hant": "錄影", "en": "Recording" },
+  "studio.recording.clicks.note": { "zh-Hant": "每次點擊都會在影片裡出現一個圓圈。", "en": "Every click shows a ring in the movie." },
+  "studio.recording.copy": { "zh-Hant": "錄完後複製影片", "en": "Copy the movie when it is finished" },
+  "studio.recording.copy.note": { "zh-Hant": "可以直接貼到聊天視窗送出。", "en": "So you can paste it into a chat right away." },
+  "studio.recording.microphone": { "zh-Hant": "使用的麥克風", "en": "Microphone to use" },
+  "studio.recording.microphone.denied": { "zh-Hant": "系統沒有允許使用麥克風。", "en": "The system does not allow the microphone." },
+  "studio.recording.microphone.system": { "zh-Hant": "系統預設", "en": "System default" },
+  "studio.recording.openSettings": { "zh-Hant": "開啟系統設定", "en": "Open System Settings" },
+  "studio.recording.sound": { "zh-Hant": "聲音", "en": "Sound" },
+  "studio.shortcut.record": { "zh-Hant": "錄影", "en": "Record" },
   "thumbnail.trim": { "zh-Hant": "修剪", "en": "Trim" }
 }

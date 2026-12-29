@@ -4,7 +4,7 @@ import ScreenshotKit
 /// The controls of a recording. Before it begins they say what will be in it, afterwards how long it is and how to end
 /// it. Can be moved anywhere and is never part of the movie.
 final class RecordBar: NSPanel {
-    enum Action { case start, cancel, stop, pause, restart, discard }
+    enum Action { case start, cancel, stop, pause, restart, discard, microphone }
 
     var onAction: ((Action) -> Void)?
 
@@ -85,6 +85,7 @@ final class RecordBar: NSPanel {
         let button = BarButton(.symbol(symbol), label: name) { [weak self] in
             guard let self else { return }
             preferences[key].toggle()
+            if key.name == Key.recordMicrophone.name, preferences[key] { onAction?(.microphone) }
             refresh()
         }
         describe(button, name)
@@ -230,18 +231,6 @@ final class RecordBar: NSPanel {
 
     @objc private func begin() { onAction?(.start) }
     @objc private func end() { onAction?(.stop) }
-}
-
-extension RecordFormat {
-    var name: String {
-        switch self {
-        case .mp4: "MP4"
-        case .hevc: "HEVC"
-        case .gif: "GIF"
-        case .webp: "WebP"
-        case .apng: "APNG"
-        }
-    }
 }
 
 /// A word in a bar that opens a menu.

@@ -77,8 +77,16 @@ final class RecordController {
         case (.pause, .running(let isPaused)): setPaused(!isPaused)
         case (.restart, .running): restart()
         case (.discard, .running): discard()
+        case (.microphone, .ready): Task { await requestMicrophone() }
         default: break
         }
+    }
+
+    /// The microphone goes off again when the user does not allow it, so nobody records in silence by mistake.
+    func requestMicrophone() async {
+        guard !(await RecorderClient.requestMicrophone(preferences)) else { return }
+        preferences[Key.recordMicrophone] = false
+        Toast.show(L("record.microphone.denied"), symbol: "mic.slash", seconds: 6)
     }
 
     // MARK: Beginning

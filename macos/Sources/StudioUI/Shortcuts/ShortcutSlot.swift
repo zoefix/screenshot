@@ -4,7 +4,7 @@ import ScreenshotKit
 nonisolated enum ShortcutSlot: String, CaseIterable, Identifiable, Sendable {
     case capture, window, screen
     case lastArea = "repeat"
-    case delayed
+    case delayed, record
 
     var id: Self { self }
 
@@ -15,6 +15,7 @@ nonisolated enum ShortcutSlot: String, CaseIterable, Identifiable, Sendable {
         case .screen: Key.screenShortcut
         case .lastArea: Key.repeatShortcut
         case .delayed: Key.delayedShortcut
+        case .record: Key.recordShortcut
         }
     }
 

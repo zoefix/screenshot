@@ -17,6 +17,15 @@ final class RecorderClient {
 
     private var connection: ServiceConnection<any RecorderProtocol>?
 
+    /// Asks the user when that has not happened yet, and publishes the answer.
+    static func requestMicrophone(_ preferences: Preferences) async -> Bool {
+        let connection = ServiceConnection<any RecorderProtocol>(AppIdentity.recorderBundleID, (any RecorderProtocol).self)
+        defer { connection.close() }
+        let isGranted = (try? await connection.call { (service, answer: SingleAnswer<Bool>) in service.requestMicrophone { answer.succeed($0) } }) ?? false
+        preferences[Key.microphonePermission] = isGranted ? .granted : .denied
+        return isGranted
+    }
+
     func start(_ job: RecordJob) async throws {
         let observer = Observer(
             progress: { [weak self] progress in Task { @MainActor in self?.onProgress?(progress) } },

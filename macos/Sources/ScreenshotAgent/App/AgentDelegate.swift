@@ -169,6 +169,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .requestPermission: ScreenPermission.request()
         case .refreshPermission: Task { await ScreenPermission.refresh(preferences) }
         case .capture: captures.start(.area)
+        case .requestMicrophone: Task { await recorder.requestMicrophone() }
         case .suspendShortcuts: shortcuts.suspend()
         case .resumeShortcuts: shortcuts.resume()
         case .relaunch: Relauncher.relaunch()

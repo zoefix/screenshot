@@ -87,6 +87,8 @@ public enum Key {
     public static let onboardingDone = PreferenceKey("state.onboardingDone", false)
     /// Only the resident app can tell: the permission belongs to it, not to Studio.
     public static let screenPermission = PreferenceKey("state.screenPermission", false)
+    /// Asked for by the resident app when the user wants the microphone in a recording.
+    public static let microphonePermission = PreferenceKey("state.microphonePermission", MicrophonePermission.unknown)
     /// The folder of a recording that is not finished, empty when there is none.
     public static let unfinishedRecording = PreferenceKey("state.unfinishedRecording", "")
     /// What the last capture attempt during onboarding came to.

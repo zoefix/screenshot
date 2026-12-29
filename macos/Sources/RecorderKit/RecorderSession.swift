@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import IOSurface
 import ScreenshotKit
 import Synchronization
@@ -10,6 +10,10 @@ final class RecorderSession: NSObject, RecorderProtocol, Sendable {
     private nonisolated(unsafe) let observer: (any RecorderObserver)?
 
     init(observer: (any RecorderObserver)?) { self.observer = observer }
+
+    func requestMicrophone(reply: @escaping @Sendable (Bool) -> Void) {
+        AVCaptureDevice.requestAccess(for: .audio, completionHandler: reply)
+    }
 
     func start(_ job: Data, reply: @escaping @Sendable (String?) -> Void) {
         Task {

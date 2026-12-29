@@ -33,12 +33,26 @@ public enum ImageFormat: String, CaseIterable, PreferenceValue {
     public var hasTransparency: Bool { self != .jpeg }
 }
 
+/// What the user has said about the microphone.
+public enum MicrophonePermission: String, CaseIterable, PreferenceValue { case unknown, granted, denied }
+
 public enum RecordFormat: String, CaseIterable, PreferenceValue {
     /// H.264, which plays everywhere.
     case mp4
     /// Half the size, for newer devices.
     case hevc
     case gif, webp, apng
+
+    /// The same in every language.
+    public var name: String {
+        switch self {
+        case .mp4: "MP4"
+        case .hevc: "HEVC"
+        case .gif: "GIF"
+        case .webp: "WebP"
+        case .apng: "APNG"
+        }
+    }
 
     public var movie: MovieJob.Format {
         switch self {

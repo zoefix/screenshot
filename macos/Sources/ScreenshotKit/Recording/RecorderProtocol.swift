@@ -5,6 +5,9 @@ import IOSurface
 /// The service that records the screen. Each connection has one recording. The service ends with it and takes its
 /// buffers along.
 @objc public protocol RecorderProtocol {
+    /// Asks the user for the microphone unless that has happened before. The reply says whether it may be used.
+    func requestMicrophone(reply: @escaping @Sendable (Bool) -> Void)
+
     /// `job` is a `RecordJob` as JSON. The reply has the reason if it cannot begin. The movie begins with the first
     /// picture of the screen, a moment later.
     func start(_ job: Data, reply: @escaping @Sendable (String?) -> Void)
