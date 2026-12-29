@@ -31,8 +31,8 @@ final class SelectionBar: NSView {
         let marks = group(tools.map(\.button) + [Hairline(), colorButton, undoButton])
         let others = group(actions.map { button(.symbol($0.symbol), $0) })
         let row = NSStackView(views: [marks, others, copy])
-        row.spacing = 10
-        container.spacing = 10
+        row.spacing = 8
+        container.spacing = 8
         container.contentView = row
         container.translatesAutoresizingMaskIntoConstraints = false
         addSubview(container)
@@ -71,7 +71,7 @@ final class SelectionBar: NSView {
     private func group(_ views: [NSView]) -> NSView {
         let row = NSStackView(views: views)
         row.spacing = 2
-        return GlassView(row, insets: NSEdgeInsets(top: 5, left: 5, bottom: 5, right: 5), cornerRadius: 22)
+        return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2)
     }
 
     private func describe(_ button: BarButton, key: String, _ label: String) {

@@ -9,13 +9,13 @@ Usage: $(basename "$0") [options of swift test]
 Needs macos/scripts/build-core.sh to have run before.
 
 Environment:
-  TEST_LIMIT   Seconds until the tests count as stuck (default: 600).
+  TEST_LIMIT   Seconds until the tests count as stuck (default: 240).
 USAGE
     exit 0
 fi
 
 MACOS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-LIMIT="${TEST_LIMIT:-600}"
+LIMIT="${TEST_LIMIT:-240}"
 
 descendants() {
     local child

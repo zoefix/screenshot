@@ -7,8 +7,8 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
     var onSize: ((SizeInput) -> Void)?
     var onDescribe: (((key: String, label: String)?) -> Void)?
 
-    private let size = NSTextField.plain(size: 12.5, weight: .semibold, digits: true, color: .white)
-    private let style = NSTextField.plain(size: 12, color: .white.withAlphaComponent(0.72))
+    private let size = NSTextField.plain(size: 12, weight: .semibold, digits: true, color: .white)
+    private let style = NSTextField.plain(size: 11.5, color: .white.withAlphaComponent(0.72))
     private let row: NSStackView
     private var shownSize = ""
 
@@ -16,7 +16,7 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
         row = NSStackView(views: [size, style])
         row.spacing = 8
         super.init(frame: .zero)
-        let glass = GlassView(row, insets: NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12), cornerRadius: 14)
+        let glass = GlassView(row, insets: NSEdgeInsets(top: 5, left: 11, bottom: 5, right: 11), cornerRadius: 13)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([

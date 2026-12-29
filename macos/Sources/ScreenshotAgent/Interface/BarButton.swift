@@ -2,7 +2,9 @@ import AppKit
 
 /// A round button for glass toolbars. Highlights itself: the glass effect's own reaction is newer than macOS 26.
 final class BarButton: NSButton {
-    static let side: CGFloat = 34
+    static let side: CGFloat = 28
+    /// Of a piece of glass with buttons in it.
+    static let barHeight: CGFloat = 36
 
     enum Face {
         case symbol(String)
@@ -45,14 +47,14 @@ final class BarButton: NSButton {
         switch face {
         case .symbol(let name):
             image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: side >= Self.side ? 16 : 13.5, weight: .medium))
+                .withSymbolConfiguration(.init(pointSize: side * 0.48, weight: .medium))
         case .text(let text):
             imagePosition = .noImage
             attributedTitle = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: side >= Self.side ? 14 : 12.5, weight: .semibold), .foregroundColor: NSColor.white,
+                .font: NSFont.systemFont(ofSize: side * 0.47, weight: .semibold), .foregroundColor: NSColor.white,
             ])
         case .dot(let diameter): image = Self.circle(diameter, .white, isTemplate: true)
-        case .color(let color): image = Self.circle(side >= Self.side ? 19 : 17, color, isTemplate: false)
+        case .color(let color): image = Self.circle((side * 0.58).rounded(), color, isTemplate: false)
         }
     }
 
@@ -134,19 +136,19 @@ final class ProminentButton: NSButton {
         layer?.insertSublayer(fill, at: 0)
         fill.zPosition = -1
         fill.borderWidth = 0.75
-        fill.shadowOffset = CGSize(width: 0, height: 3)
-        fill.shadowRadius = 8
+        fill.shadowOffset = CGSize(width: 0, height: 2)
+        fill.shadowRadius = 6
         fill.shadowOpacity = 0.35
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
         ])
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .bold))
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11.5, weight: .bold))
         contentTintColor = .white
         imagePosition = .imageLeading
         imageHugsTitle = true
         setAccessibilityLabel(title)
-        heightAnchor.constraint(equalToConstant: 44).isActive = true
-        widthAnchor.constraint(equalToConstant: ceil(attributedTitle.size().width) + 62).isActive = true
+        heightAnchor.constraint(equalToConstant: BarButton.barHeight).isActive = true
+        widthAnchor.constraint(equalToConstant: ceil(attributedTitle.size().width) + 48).isActive = true
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -154,7 +156,7 @@ final class ProminentButton: NSButton {
     override var isHighlighted: Bool { didSet { updateFill() } }
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
     override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 22, yRadius: 22).fill() }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill() }
 
     override func layout() {
         super.layout()

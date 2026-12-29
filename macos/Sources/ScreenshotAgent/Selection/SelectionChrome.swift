@@ -15,7 +15,7 @@ final class SelectionChrome {
     private let showsHints: Bool
 
     /// The options, and a little air above them.
-    private static let extra = MarkOptionsBar.height + 8
+    private static let extra = MarkOptionsBar.height + 6
 
     init(actions: [SelectionBar.Action], showsHints: Bool) {
         bar = SelectionBar(actions: actions)
@@ -119,7 +119,7 @@ final class SelectionChrome {
         let size = options.fittingSize, limits = view.usableBounds.insetBy(dx: Placement.margin, dy: 0)
         let x = (bar.frame.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
         options.frame = CGRect(
-            x: x.rounded(), y: isBelow ? bar.frame.maxY + 8 : bar.frame.minY - 8 - size.height, width: size.width, height: size.height)
+            x: x.rounded(), y: isBelow ? bar.frame.maxY + 6 : bar.frame.minY - 6 - size.height, width: size.width, height: size.height)
     }
 
     /// The line next to the tools names what is under the pointer, and otherwise the keys while they are new.
@@ -136,8 +136,8 @@ final class SelectionChrome {
         guard let line else { return }
         move(line, into: view)
         let size = line.fittingSize, tools = hasOptions ? bar.frame.union(options.frame) : bar.frame
-        let below = tools.maxY + 14
-        let y = below + size.height <= view.bounds.maxY - 6 ? below : tools.minY - 14 - size.height
+        let below = tools.maxY + 12
+        let y = below + size.height <= view.bounds.maxY - 6 ? below : tools.minY - 12 - size.height
         let limits = view.usableBounds.insetBy(dx: Placement.margin, dy: 0)
         let x = (bar.frame.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
         line.frame = CGRect(x: x.rounded(), y: y, width: size.width, height: size.height)

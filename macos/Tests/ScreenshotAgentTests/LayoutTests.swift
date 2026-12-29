@@ -4,11 +4,11 @@ import Testing
 
 @Suite struct LayoutTests {
     private let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    private let bar = CGSize(width: 400, height: 44)
+    private let bar = CGSize(width: 400, height: 36)
 
     @Test func toolsGoBelowThenAboveThenInside() {
-        #expect(Placement.toolbar(size: bar, around: CGRect(x: 400, y: 200, width: 600, height: 300), in: screen) == CGPoint(x: 500, y: 520))
-        #expect(Placement.toolbar(size: bar, around: CGRect(x: 400, y: 200, width: 600, height: 690), in: screen).y == 136)
+        #expect(Placement.toolbar(size: bar, around: CGRect(x: 400, y: 200, width: 600, height: 300), in: screen) == CGPoint(x: 500, y: 516))
+        #expect(Placement.toolbar(size: bar, around: CGRect(x: 400, y: 200, width: 600, height: 690), in: screen).y == 148)
         let inside = Placement.toolbar(size: bar, around: screen, in: screen)
         #expect(inside.y + bar.height <= screen.maxY - Placement.margin)
         #expect(inside.y > 0)

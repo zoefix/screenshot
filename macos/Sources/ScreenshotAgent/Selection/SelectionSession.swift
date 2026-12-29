@@ -12,7 +12,10 @@ final class SelectionSession {
     let chrome: SelectionChrome
     private(set) var frames: [Frame]
     private let finder: CandidateFinder
+    private let findsElements: Bool
     private let panels: [SelectionPanel]
+    /// Displays whose picture is still being taken.
+    private var waiting: [SelectionPanel] = []
     private let environment: CaptureEnvironment
     /// Takes pictures of the displays, for drawing on a screen that was not frozen.
     private let freeze: () async throws -> [Frame]
@@ -52,7 +55,8 @@ final class SelectionSession {
         self.environment = environment
         point = environment.pointer()
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
-        finder = CandidateFinder(displays: displays, frames: preferences[Key.detectElements] && !onlyWindows ? frames : [], windows: windows)
+        finder = CandidateFinder(displays: displays, windows: windows)
+        findsElements = preferences[Key.detectElements] && !onlyWindows
         chrome = SelectionChrome(actions: [.read, .pin, .scroll, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
@@ -69,16 +73,41 @@ final class SelectionSession {
 
     var views: [SelectionView] { panels.map(\.content) }
     var isOver: Bool { finish == nil }
+    /// Every display has its picture and its overlay.
+    var isComplete: Bool { waiting.isEmpty }
 
+    /// Covers the displays there are pictures of, or all of them when the screen is not frozen.
     func begin() {
-        let active = panels.first { $0.content.display.frame.contains(point) } ?? panels.first
-        for panel in panels {
-            environment.present(panel, panel === active)
-            panel.content.fadeIn()
-        }
+        let ready = frames.isEmpty ? panels : panels.filter { panel in frames.contains { $0.display.id == panel.content.display.id } }
+        waiting = panels.filter { panel in !ready.contains { $0 === panel } }
+        let active = ready.first { $0.content.display.frame.contains(point) } ?? ready.first
+        for panel in ready { present(panel, isActive: panel === active) }
         propose()
+        findElements(in: frames)
+    }
+
+    /// The pictures of the other displays, or nothing when there will be none.
+    func add(_ more: [Frame]) {
+        guard !isOver else { return }
+        frames += more
+        for panel in waiting {
+            if let frame = more.first(where: { $0.display.id == panel.content.display.id }) { panel.content.show(frame.picture) }
+            present(panel, isActive: false)
+        }
+        waiting = []
+        refresh()
+        findElements(in: more)
+    }
+
+    private func present(_ panel: SelectionPanel, isActive: Bool) {
+        environment.present(panel, isActive)
+        panel.content.fadeIn()
+    }
+
+    private func findElements(in frames: [Frame]) {
+        guard findsElements, !frames.isEmpty else { return }
         Task { [weak self, finder] in
-            await finder.analyse()
+            await finder.analyse(frames)
             guard let self, !self.isOver, self.stage == .proposing else { return }
             self.propose()
         }
@@ -202,7 +231,8 @@ final class SelectionSession {
 
     /// Chooses a tool, or puts it away when it was chosen already.
     func choose(_ tool: MarkTool) {
-        guard stage == .selected, model.drag == nil else { return }
+        // The marks need every picture there will be.
+        guard stage == .selected, model.drag == nil, isComplete else { return }
         if frames.isEmpty { return freezeFirst(for: tool) }
         if marks == nil {
             let new = SelectionMarks(views: views, frames: frames, preferences: preferences)

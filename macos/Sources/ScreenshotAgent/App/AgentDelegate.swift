@@ -6,7 +6,8 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private let preferences = Preferences.shared
     private lazy var thumbnails = ThumbnailStack(preferences: preferences)
     private lazy var delivery = ImageDelivery(preferences: preferences, encoder: EncoderClient(), thumbnails: thumbnails)
-    private lazy var captures = CaptureController(source: SystemScreenSource(), preferences: preferences, delivery: delivery)
+    private let screens = SystemScreenSource()
+    private lazy var captures = CaptureController(source: screens, preferences: preferences, delivery: delivery)
     private lazy var scrolling = LongCapture(preferences: preferences, delivery: delivery)
     private let store = CaptureStore()
     private lazy var history = HistoryKeeper(preferences: preferences, store: store, reader: ReaderClient())
@@ -64,10 +65,19 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         for file in urls.prefix(10) where file.isFileURL { opener.open(file) }
     }
 
+    public func applicationDidChangeScreenParameters(_ notification: Notification) { prepare() }
+
+    /// Asking without the permission would make the system ask the user.
+    private func prepare() {
+        guard ScreenPermission.isGranted else { return }
+        Task { await screens.prepare() }
+    }
+
     private func start() async {
         await Task.detached(priority: .utility) { RecentFiles().removeOld() }.value
         history.clean()
         await ScreenPermission.refresh(preferences)
+        prepare()
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
     }
 

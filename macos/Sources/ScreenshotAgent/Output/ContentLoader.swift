@@ -24,7 +24,9 @@ nonisolated struct ContentLoader: Sendable {
     /// Without the marks.
     func original(of selection: Selection) async throws -> ImageContent {
         if let window = selection.window, let content = try await load(window, in: selection) { return content }
-        let frames = selection.frames.isEmpty ? try await source.capture(selection.displays, options: options) : selection.frames
+        // Displays that were not frozen are captured as they are now.
+        let missing = selection.displays.filter { display in !selection.frames.contains { $0.display.id == display.id } }
+        let frames = missing.isEmpty ? selection.frames : selection.frames + (try await source.capture(missing, options: options))
         return try content(of: selection.rect, in: frames)
     }
 

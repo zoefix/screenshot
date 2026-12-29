@@ -70,6 +70,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | --- | --- |
 | 啟動後的記憶體 | 15 MB |
 | 連續擷取 200 次 5K 螢幕後的記憶體（與前五次相比） | 沒有比之前多 |
+| 從按下快捷鍵到可以選取範圍（三個螢幕，最高 5K） | 59 ms |
 | 從按下 <kbd>↩</kbd> 到進入剪貼簿、存檔與顯示縮圖（1960 × 1280 像素） | 35 ms |
 | 找出 5K 螢幕上所有元件 | 2.5 ms |
 

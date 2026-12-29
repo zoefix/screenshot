@@ -101,7 +101,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
     }
 
     private func place(_ corner: (symbol: String, name: String, action: Action, x: CGFloat, y: CGFloat), in controls: NSView) {
-        let side: CGFloat = 30, margin: CGFloat = 9
+        let side: CGFloat = 26, margin: CGFloat = 8
         let button = BarButton(.symbol(corner.symbol), label: corner.name, side: side) { [weak self] in self?.onAction?(corner.action) }
         button.toolTip = corner.name
         let glass = GlassView(button, insets: NSEdgeInsets(), cornerRadius: side / 2)

@@ -4,7 +4,7 @@ import ScreenshotKit
 
 /// A row below the toolbar with what can be chosen for the tool in use, and nothing else.
 final class MarkOptionsBar: NSView {
-    static let height: CGFloat = 38
+    static let height: CGFloat = 32
 
     var onChoose: ((MarkOption, String) -> Void)?
     /// The name of the choice under the pointer.
@@ -17,7 +17,7 @@ final class MarkOptionsBar: NSView {
     init() {
         super.init(frame: .zero)
         row.spacing = 2
-        let glass = GlassView(row, insets: NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6), cornerRadius: Self.height / 2)
+        let glass = GlassView(row, insets: NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 5), cornerRadius: Self.height / 2)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([
@@ -48,7 +48,7 @@ final class MarkOptionsBar: NSView {
         for (index, option) in options.enumerated() {
             if index > 0 { row.addArrangedSubview(Hairline()) }
             for choice in option.choices {
-                let button = BarButton(choice.picture.face, label: choice.name, side: 28) { [weak self] in self?.onChoose?(option, choice.id) }
+                let button = BarButton(choice.picture.face, label: choice.name, side: 24) { [weak self] in self?.onChoose?(option, choice.id) }
                 button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? choice.name : nil) }
                 buttons.append((option, choice.id, button))
                 row.addArrangedSubview(button)
@@ -83,10 +83,10 @@ final class Hairline: NSView {
         let line = CALayer()
         line.backgroundColor = NSColor.white.withAlphaComponent(0.2).cgColor
         line.cornerRadius = 0.5
-        line.frame = CGRect(x: 5, y: 0, width: 1, height: 18)
+        line.frame = CGRect(x: 4, y: 0, width: 1, height: 16)
         layer?.addSublayer(line)
-        widthAnchor.constraint(equalToConstant: 11).isActive = true
-        heightAnchor.constraint(equalToConstant: 18).isActive = true
+        widthAnchor.constraint(equalToConstant: 9).isActive = true
+        heightAnchor.constraint(equalToConstant: 16).isActive = true
         setAccessibilityElement(false)
     }
 

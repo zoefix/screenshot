@@ -202,6 +202,46 @@ import Testing
         #expect(!session.isMeasuring && !hand.isFinished)
     }
 
+    @Test func otherDisplaysJoinOnceTheirPicturesAreThere() async throws {
+        let displays = [FakeSource.left, FakeSource.right], hand = hand
+        var covered: [CGDirectDisplayID] = []
+        let environment = CaptureEnvironment(
+            screens: { displays.map { SelectionScreen(display: $0, windowFrame: $0.frame) } }, pointer: { hand.point },
+            present: { panel, _ in covered.append(panel.content.display.id) })
+        let frames = try await FakeSource().capture(displays, options: CaptureOptions())
+        let session = SelectionSession(
+            environment: environment, screens: environment.screens(), frames: [frames[0]], windows: [], preferences: store.preferences
+        ) { hand.selection = $0 }
+        session.begin()
+        #expect(covered == [FakeSource.left.id] && !session.isComplete)
+        session.add([frames[1]])
+        #expect(covered == [FakeSource.left.id, FakeSource.right.id] && session.isComplete)
+        hand.point = CGPoint(x: 300, y: 50)
+        session.pointerDown(mouse(.leftMouseDown))
+        hand.point = CGPoint(x: 500, y: 150)
+        session.pointerDragged(mouse(.leftMouseDragged))
+        session.pointerUp(mouse(.leftMouseUp))
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        #expect(try #require(hand.selection).frames.count == 2)
+    }
+
+    @Test func aDisplayWithoutAPictureIsCoveredAnyway() async throws {
+        let displays = [FakeSource.left, FakeSource.right], hand = hand
+        var covered = 0
+        let environment = CaptureEnvironment(
+            screens: { displays.map { SelectionScreen(display: $0, windowFrame: $0.frame) } }, pointer: { hand.point }, present: { _, _ in covered += 1 })
+        let session = SelectionSession(
+            environment: environment, screens: environment.screens(),
+            frames: try await FakeSource().capture([FakeSource.left], options: CaptureOptions()), windows: [], preferences: store.preferences
+        ) { hand.selection = $0 }
+        session.begin()
+        session.add([])
+        #expect(covered == 2 && session.isComplete)
+        hand.point = CGPoint(x: 500, y: 100)
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        session.cancel()
+    }
+
     @Test func aDoubleClickInsideCopies() async throws {
         let session = try await session()
         click(session, at: CGPoint(x: 100, y: 100))

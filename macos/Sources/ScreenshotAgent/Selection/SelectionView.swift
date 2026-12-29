@@ -33,10 +33,7 @@ final class SelectionView: NSView {
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        if let picture {
-            layer?.contents = picture.surface
-            layer?.contentsGravity = .resize
-        }
+        if let picture { show(picture) }
         shade.fillRule = .evenOdd
         shade.fillColor = NSColor.black.withAlphaComponent(0.46).cgColor
         outline.fillColor = nil
@@ -84,7 +81,7 @@ final class SelectionView: NSView {
         shown = appearance
     }
 
-    /// Freezes the display after all, because the user wants to draw on it.
+    /// For a picture that came later than the view: of another display, or because the user wants to draw after all.
     func show(_ picture: Bitmap) {
         layer?.contents = picture.surface
         layer?.contentsGravity = .resize
