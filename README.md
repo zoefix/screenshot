@@ -116,6 +116,10 @@ open dist/Screenshot.app
 
 The interface is Swift, with AppKit in the menu bar app and SwiftUI in the settings. Everything that touches pixels is a Rust core in [`core/`](core), tested on macOS, Linux and Windows. `swift run --package-path macos ScreenshotProbe pictures <folder>` draws every screen of the app without needing any permission.
 
+## Made by
+
+[zoefix](https://github.com/zoefix) and [Claude](https://claude.com)
+
 ## License
 
 [MIT](LICENSE)

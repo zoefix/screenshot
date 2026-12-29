@@ -116,6 +116,10 @@ open dist/Screenshot.app
 
 インターフェースはSwiftで書かれており、メニューバーアプリにAppKit、設定にSwiftUIを使っています。ピクセルを扱う処理はすべて[`core/`](core)のRustコアにまとめられ、macOS、Linux、Windowsでテストされています。`swift run --package-path macos ScreenshotProbe pictures <folder>`を実行すると、権限なしでアプリのすべての画面を描画できます。
 
+## 制作
+
+[zoefix](https://github.com/zoefix)と[Claude](https://claude.com)
+
 ## ライセンス
 
 [MIT](LICENSE)
