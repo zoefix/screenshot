@@ -102,7 +102,7 @@ final class EditorModel {
 
     private func textLine(at point: CGPoint) -> CGRect? {
         let scale = scale
-        guard let line = picture?.read({ PixelProbe.textLine(in: $0, scale: scale, x: Int(point.x * scale), y: Int(point.y * scale)) })
+        guard let line = picture?.read(nil, { PixelProbe.textLine(in: $0, scale: scale, x: Int(point.x * scale), y: Int(point.y * scale)) })
         else { return nil }
         return CGRect(
             x: CGFloat(line.x) / scale, y: CGFloat(line.y) / scale, width: CGFloat(line.width) / scale, height: CGFloat(line.height) / scale)

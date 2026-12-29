@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Opens images from elsewhere in the editor. Only the encoder service, which can do nothing else, ever decodes them.
 final class ImageOpener {
-    private static let largestFile = 300_000_000
+    private nonisolated static let largestFile = 300_000_000
     private static let kinds = [UTType.png, .tiff, .heic, .jpeg].map { NSPasteboard.PasteboardType($0.identifier) }
     private static let files: [NSPasteboard.ReadingOptionKey: Any] = [
         .urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier],

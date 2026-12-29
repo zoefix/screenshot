@@ -178,8 +178,8 @@ fn is_code(value: &str) -> bool {
     let path = value.split('(').next().unwrap_or_default();
     let is_path = path.chars().all(|letter| letter.is_ascii_alphabetic() || "_.:".contains(letter));
     // Such as `user.newPassword` and `access_token`. A single word has to be the label itself.
-    let is_joined = path.contains(['_', '.', ':'])
-        || (path.starts_with(char::is_lowercase) && path.contains(char::is_uppercase));
+    let is_joined =
+        path.contains(['_', '.', ':']) || (path.starts_with(char::is_lowercase) && path.contains(char::is_uppercase));
     let last = path.rsplit(['.', ':']).next().unwrap_or_default().replace('_', "").to_lowercase();
     let mut names = [PASSWORDS, KEYS, PASSWORD_WORDS].into_iter().flatten();
     let is_name = names.any(|name| if is_joined { last.ends_with(name) } else { last == *name });

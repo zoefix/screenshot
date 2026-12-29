@@ -114,7 +114,7 @@ final class HistoryKeeper {
     /// The thumbnail of the capture is gone, and with it a capture that nobody wants to keep.
     func forget(_ id: String) {
         guard passing.remove(id) != nil else { return }
-        let task = writing[id], store = store
+        let task = writing.removeValue(forKey: id), store = store
         Task.detached(priority: .utility) {
             _ = await task?.value
             try? store.remove([id])

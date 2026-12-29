@@ -83,8 +83,8 @@ private struct OptionsBar: View {
     }
 
     private func pickColor() {
-        NSColorSampler().show { color in
-            guard let color = color.flatMap({ RGB($0.cgColor) }) else { return }
+        Task {
+            guard let color = await NSColorSampler().sample().flatMap({ RGB($0.cgColor) }) else { return }
             model.controller.apply(color: color.value)
         }
     }

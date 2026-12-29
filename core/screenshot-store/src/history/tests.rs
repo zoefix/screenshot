@@ -88,7 +88,7 @@ fn keeps_everything_about_a_capture() {
     history.add(&entry, b"pixels", Some("{\"marks\":[]}"), Some(PNG)).unwrap();
     let kept = HistoryEntry { has_marks: true, ..entry };
     assert_eq!(history.entry(&kept.id), Some(kept.clone()));
-    assert_eq!(history.entries(), [kept.clone()]);
+    assert_eq!(history.entries(), std::slice::from_ref(&kept));
     assert_eq!(fs::read(history.image(&kept.id).unwrap()).unwrap(), b"pixels");
     assert_eq!(history.marks(&kept.id).unwrap(), "{\"marks\":[]}");
     let preview = history.preview(&kept.id).unwrap();

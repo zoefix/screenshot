@@ -129,7 +129,8 @@ final class ScrollPanel: NSPanel {
         spinner.isHidden = true
 
         doneButton.title = L("action.done")
-        doneButton.bezelStyle = .glassProminent
+        doneButton.bezelStyle = .glass
+        doneButton.tintProminence = .primary
         doneButton.keyEquivalent = "\r"
         let cancelButton = NSButton(title: L("action.cancel"), target: self, action: #selector(cancelCapture))
         cancelButton.bezelStyle = .glass

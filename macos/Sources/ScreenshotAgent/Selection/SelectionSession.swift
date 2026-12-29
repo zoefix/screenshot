@@ -1,5 +1,6 @@
 import AppKit
 import Canvas
+import ScreenshotCore
 import ScreenshotKit
 
 /// One selection from the moment the screen freezes until the user decides or gives up.

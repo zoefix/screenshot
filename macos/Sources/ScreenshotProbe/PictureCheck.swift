@@ -82,7 +82,7 @@ final class PictureCheck {
         for (index, selection) in finished.enumerated() {
             let content = try await ContentLoader(source: stage.source, options: CaptureOptions()).load(selection)
             let exporter = ImageExporter(settings: ExportSettings(preferences, style: .transparent), encoder: InProcessEncoder())
-            try await exporter.png(exporter.prepare(content)).write(to: folder.appending(path: "output-marks-\(index + 1).png"))
+            try await exporter.png(exporter.prepare(content.finished())).write(to: folder.appending(path: "output-marks-\(index + 1).png"))
         }
     }
 

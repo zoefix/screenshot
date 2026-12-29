@@ -33,7 +33,7 @@ import Testing
     }
 
     @Test func plainImagesAreExactlyThePixels() async throws {
-        let content = try await loader.load(selection(CGRect(x: 10, y: 10, width: 100, height: 50)))
+        let content = try await loader.original(of: selection(CGRect(x: 10, y: 10, width: 100, height: 50)))
         #expect(content.region.width == 200 && content.region.height == 100)
         let exporter = ImageExporter(settings: ExportSettings(preferences, style: .plain), encoder: FailingEncoder())
         let image = try decoded(try await exporter.png(exporter.prepare(content)))
@@ -42,7 +42,7 @@ import Testing
     }
 
     @Test func theTransparentStyleAddsRoomForTheShadow() async throws {
-        let content = try await loader.load(selection(CGRect(x: 0, y: 0, width: 300, height: 200)))
+        let content = try await loader.original(of: selection(CGRect(x: 0, y: 0, width: 300, height: 200)))
         let exporter = ImageExporter(settings: ExportSettings(preferences, style: .transparent), encoder: FailingEncoder())
         let image = try decoded(try await exporter.png(content))
         #expect(image.width == 600 + 2 * 112 && image.height == 400 + 76 + 148)
@@ -55,7 +55,7 @@ import Testing
     }
 
     @Test func anAreaOverTwoDisplaysIsJoinedAtTheSharperScale() async throws {
-        let content = try await loader.load(selection(CGRect(x: 350, y: 100, width: 100, height: 50)))
+        let content = try await loader.original(of: selection(CGRect(x: 350, y: 100, width: 100, height: 50)))
         #expect(content.scale == 2 && content.region.width == 200 && content.region.height == 100)
         let exporter = ImageExporter(settings: ExportSettings(preferences, style: .plain), encoder: FailingEncoder())
         let image = try decoded(try await exporter.png(content))
@@ -65,7 +65,7 @@ import Testing
 
     @Test func oneXHalvesARetinaImage() async throws {
         preferences[Key.imageScale] = .single
-        let content = try await loader.load(selection(CGRect(x: 0, y: 0, width: 120, height: 80)))
+        let content = try await loader.original(of: selection(CGRect(x: 0, y: 0, width: 120, height: 80)))
         let exporter = ImageExporter(settings: ExportSettings(preferences, style: .plain), encoder: FailingEncoder())
         let image = try decoded(try await exporter.png(exporter.prepare(content)))
         #expect(image.width == 120 && image.height == 80)
@@ -74,7 +74,7 @@ import Testing
 
     @Test func colorsAreConvertedToSRGB() async throws {
         let frame = Frame(display: FakeSource.left, picture: solidPicture(800, 600, 0xFF00_FF00, space: CGColorSpace.displayP3))
-        let content = try await loader.load(selection(CGRect(x: 0, y: 0, width: 50, height: 50), frames: [frame]))
+        let content = try await loader.original(of: selection(CGRect(x: 0, y: 0, width: 50, height: 50), frames: [frame]))
         let exporter = ImageExporter(settings: ExportSettings(preferences, style: .plain), encoder: FailingEncoder())
         let prepared = try exporter.prepare(content)
         #expect(prepared.picture.colorSpace.name == CGColorSpace.sRGB)
@@ -84,13 +84,13 @@ import Testing
     @Test func aWindowKeepsItsOwnCorners() async throws {
         let shot = WindowShot(picture: solidPicture(400, 300, 0xFF11_2233), scale: 2)
         let loader = ContentLoader(source: FakeSource(windowShot: shot), options: CaptureOptions())
-        let content = try await loader.load(selection(FakeSource.window.frame, window: FakeSource.window))
+        let content = try await loader.original(of: selection(FakeSource.window.frame, window: FakeSource.window))
         #expect(content.isShaped && content.region.width == 400)
     }
 
     @Test func aClosedWindowComesFromTheFrozenPicture() async throws {
         let frames = try await FakeSource().capture([FakeSource.left], options: CaptureOptions())
-        let content = try await loader.load(selection(FakeSource.window.frame, window: FakeSource.window, frames: frames))
+        let content = try await loader.original(of: selection(FakeSource.window.frame, window: FakeSource.window, frames: frames))
         #expect(!content.isShaped && content.region.width == 400 && content.region.x == 100)
     }
 
@@ -104,7 +104,7 @@ import Testing
         #expect(marks.finish() != nil)
         var wanted = selection(CGRect(x: 40, y: 40, width: 100, height: 80))
         wanted.marks = marks
-        let content = try await loader.load(wanted)
+        let content = try await loader.load(wanted).finished()
         #expect(content.region.width == 200 && content.region.height == 160)
         // 80, 75 on the desktop is 40, 35 in the image.
         #expect(content.picture.color(x: 80, y: 70)! == (0, 255, 0))

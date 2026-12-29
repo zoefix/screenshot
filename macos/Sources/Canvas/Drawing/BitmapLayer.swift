@@ -4,7 +4,7 @@ import ScreenshotKit
 
 /// Shows a bitmap of any size. Graphics processors take at most 16,384 pixels in one direction, so a longer capture is
 /// shown in pieces.
-final class BitmapLayer: CALayer {
+nonisolated final class BitmapLayer: CALayer {
     private static let limit = 16_384
     private static let piece = 8192
 

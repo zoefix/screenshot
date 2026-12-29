@@ -160,10 +160,12 @@ public nonisolated struct AreaModel: Equatable, Sendable {
             width = width < 0 ? -side : side
             height = height < 0 ? -side : side
         }
-        let area = modifiers.contains(.fromCenter)
+        let isCentered = modifiers.contains(.fromCenter)
+        let area = isCentered
             ? CGRect(x: start.x - abs(width), y: start.y - abs(height), width: abs(width) * 2, height: abs(height) * 2)
             : CGRect(x: min(start.x, start.x + width), y: min(start.y, start.y + height), width: abs(width), height: abs(height))
-        return area.intersection(bounds)
+        guard modifiers.contains(.proportional) else { return area.intersection(bounds) }
+        return fitted(area, around: CGPoint(x: isCentered ? 0.5 : width < 0 ? 1 : 0, y: isCentered ? 0.5 : height < 0 ? 1 : 0))
     }
 
     private func resized(_ original: CGRect, _ handle: Handle, to point: CGPoint, _ modifiers: Modifiers) -> CGRect {
@@ -179,10 +181,26 @@ public nonisolated struct AreaModel: Equatable, Sendable {
             if handle.anchor.y == 1 { top = original.midY * 2 - bottom }
         }
         var area = CGRect(x: min(left, right), y: min(top, bottom), width: abs(right - left), height: abs(bottom - top))
-        if modifiers.contains(.proportional), original.width > 0, original.height > 0 {
-            area = proportional(area, to: original.width / original.height, handle)
+        guard modifiers.contains(.proportional), original.width > 0, original.height > 0 else { return area.intersection(bounds) }
+        area = proportional(area, to: original.width / original.height, handle)
+        let isCentered = modifiers.contains(.fromCenter)
+        return fitted(area, around: isCentered ? CGPoint(x: 0.5, y: 0.5) : CGPoint(x: 1 - handle.anchor.x, y: 1 - handle.anchor.y))
+    }
+
+    /// Makes the area as much smaller as it takes to be inside of the bounds without losing its proportions. `anchor` is the
+    /// point of it that stays where it is, as a fraction.
+    private func fitted(_ area: CGRect, around anchor: CGPoint) -> CGRect {
+        let fixed = CGPoint(x: area.minX + area.width * anchor.x, y: area.minY + area.height * anchor.y)
+        func share(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat, _ part: CGFloat) -> CGFloat {
+            guard length > 0 else { return 1 }
+            let before = part > 0 ? low / (length * part) : .infinity, after = part < 1 ? high / (length * (1 - part)) : .infinity
+            return max(min(before, after), 0)
         }
-        return area.intersection(bounds)
+        let factor = min(
+            1, share(fixed.x - bounds.minX, bounds.maxX - fixed.x, area.width, anchor.x),
+            share(fixed.y - bounds.minY, bounds.maxY - fixed.y, area.height, anchor.y))
+        let width = area.width * factor, height = area.height * factor
+        return CGRect(x: fixed.x - width * anchor.x, y: fixed.y - height * anchor.y, width: width, height: height).intersection(bounds)
     }
 
     private func proportional(_ area: CGRect, to ratio: CGFloat, _ handle: Handle) -> CGRect {
