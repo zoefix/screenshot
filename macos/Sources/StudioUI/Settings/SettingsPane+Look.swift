@@ -1,0 +1,26 @@
+import ScreenshotKit
+import SwiftUI
+
+extension SettingsPane {
+    var title: String { L("studio.pane.\(rawValue)") }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .shortcuts: "command"
+        case .capture: "viewfinder"
+        case .style: "app.shadow"
+        case .privacy: "hand.raised.fill"
+        case .about: "info.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .general, .about: .gray
+        case .shortcuts: .indigo
+        case .capture, .privacy: .blue
+        case .style: .purple
+        }
+    }
+}

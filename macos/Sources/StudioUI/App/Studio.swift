@@ -1,0 +1,50 @@
+import AppKit
+import Observation
+import ScreenshotKit
+
+/// What the windows of Studio share.
+@Observable
+final class Studio {
+    let preferences: PreferenceModel
+    let navigation = SettingsNavigation()
+    let recorder: ShortcutRecorder
+    let updates: UpdateModel
+    let onboarding: OnboardingModel
+    /// Asks the resident app for something.
+    let send: (AgentCommand) -> Void
+    @ObservationIgnored var show: (StudioWindow) -> Void = { _ in }
+    @ObservationIgnored var close: (StudioWindow) -> Void = { _ in }
+
+    /// The texts on screen stay in the language Studio started with.
+    private let startLanguage: AppLanguage
+
+    init(preferences store: Preferences, service: any UpdateService, send: @escaping (AgentCommand) -> Void) {
+        let preferences = PreferenceModel(store: store)
+        self.preferences = preferences
+        self.send = send
+        recorder = ShortcutRecorder(preferences: preferences, send: send)
+        updates = UpdateModel(preferences: preferences, service: service)
+        onboarding = OnboardingModel(preferences: preferences, send: send)
+        startLanguage = preferences[Key.language]
+    }
+
+    var needsRelaunch: Bool { preferences[Key.language] != startLanguage }
+
+    /// Starts the resident app and Studio again, so both use the language just chosen.
+    func relaunch() {
+        send(.relaunch)
+        Task {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            configuration.addsToRecentItems = false
+            configuration.arguments = StudioLink.arguments(for: .settings(.general))
+            do {
+                let app = Bundle.main.bundleURL
+                _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
+                NSApp.terminate(nil)
+            } catch {
+                Log.studio.error("Studio did not start again: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+}
