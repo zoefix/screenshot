@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fixed, so that a new version of Rust brings its new warnings only when this line changes.
+  RUSTUP_TOOLCHAIN: 1.97.1
+
+jobs:
+  scripts:
+    name: Scripts and texts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the shell scripts
+        run: shellcheck --external-sources $(git ls-files '*.sh')
+      - name: Check the texts
+        run: python3 macos/scripts/sync-strings.py --check --allow-missing
+
+  rust:
+    name: Rust
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Check the format
+        working-directory: core
+        run: cargo fmt --all --check
+      - name: Check for warnings
+        working-directory: core
+        run: >
+          cargo clippy --locked --workspace --all-targets
+          --target aarch64-apple-darwin --target x86_64-apple-darwin -- --deny warnings
+
+  macos:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS 26 (Apple silicon)
+            runner: macos-26
+            options: --host-only
+          - name: macOS 26 (Intel)
+            runner: macos-26-intel
+            options: --host-only
+          # The image is named after Xcode. It has the newest SDK, so its app is built like a release.
+          - name: macOS 27
+            runner: xcode-27
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        id: setup
+      - name: Bring back what SwiftPM has built
+        uses: actions/cache@v6
+        with:
+          path: macos/.build
+          key: swift-${{ steps.setup.outputs.tools }}-${{ hashFiles('macos/Package.swift') }}
+          restore-keys: swift-${{ steps.setup.outputs.tools }}-
+      - name: Test the core
+        working-directory: core
+        run: cargo test --locked --workspace
+      - name: Build the core
+        run: macos/scripts/build-core.sh --host-only
+      - name: Build
+        run: swift build --package-path macos
+      - name: Test
+        run: swift test --package-path macos
+      - name: Build the app
+        run: macos/scripts/build-app.sh ${{ matrix.options }}
+      - name: Test updating
+        timeout-minutes: 10
+        run: macos/scripts/test-update.py --updater dist/Screenshot.app/Contents/Helpers/screenshot-updater
+      - name: Hand on the app
+        if: matrix.runner == 'xcode-27'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-app
+          path: dist/Screenshot-macOS.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # Only what has passed everywhere is there to download.
+  app:
+    name: App
+    needs: [scripts, rust, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-app
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Screenshot-macOS.zip
+          archive: false
+          if-no-files-found: error

@@ -1,0 +1,24 @@
+name: Set up
+description: Selects Xcode, installs Rust and brings back what Cargo has built before.
+
+outputs:
+  tools:
+    description: Names the processor and the versions of the tools, for the keys of further caches.
+    value: ${{ steps.install.outputs.tools }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the tools
+      id: install
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/install-tools.sh"'
+    - name: Bring back what Cargo has built
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          core/target
+        key: cargo-${{ github.job }}-${{ steps.install.outputs.tools }}-${{ hashFiles('core/Cargo.lock') }}
+        restore-keys: cargo-${{ github.job }}-${{ steps.install.outputs.tools }}-

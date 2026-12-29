@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Builds Screenshot.app, universal and signed, and packs it into Screenshot-macOS.zip.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+MACOS_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
+REPO_ROOT="$(cd -- "$MACOS_DIR/.." && pwd -P)"
+
+ZIP_NAME="Screenshot-macOS.zip"
+TEMPLATES="$MACOS_DIR/Resources"
+ICONS=("$REPO_ROOT/assets/icon/Assets.car" "$REPO_ROOT/assets/icon/Screenshot.icns")
+SCRATCH_PATH="$MACOS_DIR/.build/app"
+STAGE_DIR="$MACOS_DIR/.build/app-stage"
+PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder)
+SIZE_LIMIT=30000000
+
+usage() {
+    cat <<USAGE
+Usage: $(basename "$0") [options]
+
+Builds the shared core and a release of every program, puts them together as
+Screenshot.app, signs it and packs it into $ZIP_NAME.
+
+Options:
+  --version X.Y.Z   Version of the app (default: the VERSION file).
+  --build N         CFBundleVersion (default: the version).
+  --output DIR      Where the app and the zip go (default: <repo>/dist).
+  --host-only       Build only for this Mac's processor, which is faster.
+  --no-zip          Leave out the zip.
+  -h, --help        Show this help.
+
+Environment:
+  SCREENSHOT_SIGN_IDENTITY   Name or SHA-1 of the signing certificate in the
+                             keychain. Without it the app is signed ad hoc.
+USAGE
+}
+
+if [[ -t 1 ]]; then BOLD=$'\033[1m' BLUE=$'\033[1;34m' RESET=$'\033[0m'; else BOLD="" BLUE="" RESET=""; fi
+if [[ -t 2 ]]; then RED=$'\033[1;31m' ERESET=$'\033[0m'; else RED="" ERESET=""; fi
+
+step() { printf '%s==>%s %s%s%s\n' "$BLUE" "$RESET" "$BOLD" "$*" "$RESET"; }
+info() { printf '    %s\n' "$*"; }
+die() {
+    printf '%serror:%s %s\n' "$RED" "$ERESET" "$1" >&2
+    if [[ $# -gt 1 ]]; then printf '       %s\n' "${@:2}" >&2; fi
+    exit 1
+}
+need_value() {
+    [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "$1 needs a value." "Run with --help for usage."
+}
+
+VERSION=""
+BUILD_NUMBER=""
+OUTPUT_DIR="$REPO_ROOT/dist"
+ARCHS=(arm64 x86_64)
+CORE_FLAGS=()
+MAKE_ZIP=1
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --version) need_value "$@"; VERSION="$2"; shift 2 ;;
+        --build) need_value "$@"; BUILD_NUMBER="$2"; shift 2 ;;
+        --output) need_value "$@"; OUTPUT_DIR="$2"; shift 2 ;;
+        --host-only) ARCHS=("$(uname -m)"); CORE_FLAGS=(--host-only); shift ;;
+        --no-zip) MAKE_ZIP=0; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "Unknown argument: $1" "Run with --help for usage." ;;
+    esac
+done
+
+[[ "$(uname -s)" == "Darwin" ]] || die "This script needs macOS."
+for tool in cargo swift xcrun lipo vtool strip otool codesign plutil ditto python3; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is missing." "Install Xcode and Rust."
+done
+for icon in "${ICONS[@]}"; do
+    [[ -f "$icon" ]] || die "${icon#"$REPO_ROOT/"} is missing." "Create it with assets/icon/generate.sh."
+done
+
+[[ -n "$VERSION" ]] || VERSION="$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")"
+[[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+    || die "\"$VERSION\" is not a version." "Expected three numbers separated by dots, such as 1.2.3."
+BUILD_NUMBER="${BUILD_NUMBER:-$VERSION}"
+[[ "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] \
+    || die "\"$BUILD_NUMBER\" is not a build number." "Expected up to three numbers separated by dots."
+
+IDENTITY="${SCREENSHOT_SIGN_IDENTITY:--}"
+TIMESTAMP="--timestamp"
+[[ "$IDENTITY" != "-" ]] || TIMESTAMP="--timestamp=none"
+
+MIN_MACOS="$(plutil -extract LSMinimumSystemVersion raw "$TEMPLATES/App/Info.plist")"
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)" \
+    || die "The macOS SDK is missing." "Select an Xcode with xcode-select."
+
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR="$(cd -- "$OUTPUT_DIR" && pwd -P)"
+APP="$OUTPUT_DIR/Screenshot.app"
+CONTENTS="$APP/Contents"
+STUDIO="$CONTENTS/Helpers/Screenshot Studio.app"
+UPDATER="$CONTENTS/Helpers/screenshot-updater"
+ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
+ZIP="$OUTPUT_DIR/$ZIP_NAME"
+
+step "Screenshot $VERSION (build $BUILD_NUMBER) for ${ARCHS[*]}"
+
+step "Building the core"
+"$SCRIPT_DIR/build-core.sh" ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"}
+
+step "Building the programs"
+SWIFT_FLAGS=(-c release --package-path "$MACOS_DIR" --scratch-path "$SCRATCH_PATH")
+for arch in "${ARCHS[@]}"; do SWIFT_FLAGS+=(--arch "$arch"); done
+for product in "${PRODUCTS[@]}"; do
+    swift build "${SWIFT_FLAGS[@]}" --product "$product" || die "$product did not build."
+done
+BIN_DIR="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
+
+# Copies a program to the stage, stamped and stripped, after checking what it is made for and what it links.
+prepare() {
+    local product="$1" source="$BIN_DIR/$1" target="$STAGE_DIR/$1" arch found stamp linked strangers log
+    [[ -f "$source" ]] || die "$product is not in $BIN_DIR."
+
+    # macOS gives today's design only to programs stamped with a recent SDK. Depending on the Xcode version SwiftPM
+    # stamps the deployment target instead of the SDK it compiled against.
+    log="$(vtool -set-build-version macos "$MIN_MACOS" "$SDK_VERSION" -replace -output "$target" "$source" 2>&1)" \
+        || die "vtool could not stamp $product." "$log"
+    log="$(strip -S -x "$target" 2>&1)" || die "strip failed for $product." "$log"
+    chmod 755 "$target"
+
+    found=" $(lipo -archs "$target") "
+    for arch in "${ARCHS[@]}"; do
+        [[ "$found" == *" $arch "* ]] || die "$product lacks $arch; it has$found"
+        found="${found/ $arch / }"
+        stamp="$(vtool -arch "$arch" -show-build "$source" | awk '$1 == "minos" { print $2 }')"
+        [[ "$stamp" == "$MIN_MACOS" ]] || die "$product is for macOS ${stamp:-?}, not $MIN_MACOS ($arch)."
+        stamp="$(vtool -arch "$arch" -show-build "$target" | awk '$1 == "sdk" { print $2 }')"
+        [[ "${stamp%.0}" == "${SDK_VERSION%.0}" ]] || die "$product has SDK ${stamp:-?}, not $SDK_VERSION ($arch)."
+    done
+    [[ -z "${found// /}" ]] || die "$product has more than ${ARCHS[*]}:$found"
+
+    linked="$(otool -arch all -L "$target")"
+    strangers="$(awk '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// { print $1 }' <<< "$linked" | sort -u)"
+    [[ -z "$strangers" ]] || die "$product links libraries that are not part of macOS:" "$strangers"
+    # Whatever loads SwiftUI once keeps its memory for good, so only Studio may, which quits with its last window.
+    [[ "$product" == ScreenshotStudio || "$linked" != *SwiftUI* ]] || die "$product links SwiftUI."
+    info "$product: ${ARCHS[*]}, macOS $MIN_MACOS, SDK $SDK_VERSION, $(($(stat -f %z "$target") / 1000)) KB"
+}
+
+step "Checking, stamping and stripping"
+rm -rf "$STAGE_DIR"
+mkdir -p "$STAGE_DIR"
+for product in "${PRODUCTS[@]}"; do prepare "$product"; done
+
+# Fills in a template and leaves no gap.
+write_plist() {
+    sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD_NUMBER/g" "$1" > "$2"
+    if grep -q '__[A-Z]*__' "$2"; then die "${2#"$APP/"} still has placeholders."; fi
+    plutil -lint -s "$2" || die "${2#"$APP/"} is not valid."
+}
+
+step "Assembling Screenshot.app"
+rm -rf "$APP" "$ZIP"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$STUDIO/Contents/MacOS" "$STUDIO/Contents/Resources" \
+    "$ENCODER/Contents/MacOS"
+write_plist "$TEMPLATES/App/Info.plist" "$CONTENTS/Info.plist"
+write_plist "$TEMPLATES/Studio/Info.plist" "$STUDIO/Contents/Info.plist"
+write_plist "$TEMPLATES/Encoder/Info.plist" "$ENCODER/Contents/Info.plist"
+printf 'APPL????' > "$CONTENTS/PkgInfo"
+printf 'APPL????' > "$STUDIO/Contents/PkgInfo"
+install -m 644 "${ICONS[@]}" "$CONTENTS/Resources/"
+install -m 644 "${ICONS[@]}" "$STUDIO/Contents/Resources/"
+cp "$STAGE_DIR/Screenshot" "$CONTENTS/MacOS/Screenshot"
+cp "$STAGE_DIR/ScreenshotStudio" "$STUDIO/Contents/MacOS/ScreenshotStudio"
+cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
+cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
+python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --allow-missing
+rm -rf "$STAGE_DIR"
+
+# Signs one program or bundle; more options may follow its path.
+sign() {
+    local path="$1" name="${1#"$OUTPUT_DIR/"}" log attempt
+    shift
+    for attempt in 1 2 3; do
+        # codesign wants --sign first and may ignore --options otherwise, without a word.
+        if log="$(codesign --sign "$IDENTITY" --force --options runtime "$TIMESTAMP" "$@" "$path" 2>&1)"; then
+            log="$(codesign --display --verbose "$path" 2>&1)"
+            [[ "$log" =~ flags=0x[0-9a-f]+\([a-z,-]*runtime ]] || die "$name has no hardened runtime."
+            return
+        fi
+        # Apple's timestamp server does not always answer.
+        [[ "$log" == *timestamp* ]] || break
+        sleep $((attempt * 3))
+    done
+    # Whose certificate it is belongs in no log.
+    [[ "$IDENTITY" == "-" ]] || log="$(sed -E 's/[A-Za-z ]+: [^:]*\([A-Z0-9]{10}\)/<certificate>/g' \
+        <<< "${log//"$IDENTITY"/<certificate>}")"
+    die "codesign could not sign $name." "$log"
+}
+
+if [[ "$IDENTITY" == "-" ]]; then
+    step "Signing ad hoc"
+else
+    step "Signing with the certificate that SCREENSHOT_SIGN_IDENTITY names"
+fi
+xattr -cr "$APP"
+# From the inside out, because each signature seals what is inside.
+sign "$UPDATER" --identifier io.github.zoefix.screenshot.updater
+sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
+sign "$STUDIO"
+sign "$APP"
+codesign --verify --deep --strict "$APP" || die "The signature is not valid."
+
+SIZE="$(find "$APP" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total + 0 }')"
+((SIZE <= SIZE_LIMIT)) || die "Screenshot.app has $SIZE bytes, more than the $SIZE_LIMIT it may have."
+
+if ((MAKE_ZIP)); then
+    step "Packing $ZIP_NAME"
+    "$SCRIPT_DIR/pack-app.sh" "$APP" "$ZIP"
+fi
+
+step "Done"
+info "$APP ($((SIZE / 1000)) KB)"
+if ((MAKE_ZIP)); then info "$ZIP ($(($(stat -f %z "$ZIP") / 1000)) KB)"; fi
