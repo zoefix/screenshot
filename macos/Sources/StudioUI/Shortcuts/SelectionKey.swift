@@ -11,8 +11,14 @@ nonisolated struct SelectionKey: Identifiable, Sendable {
     static let all = [
         SelectionKey(caps: ["Return"], meaning: "studio.keys.copy"),
         SelectionKey(caps: ["S"], meaning: "action.save"),
-        SelectionKey(caps: ["Esc"], meaning: "action.cancel"),
+        SelectionKey(caps: ["E"], meaning: "selection.edit"),
+        SelectionKey(caps: ["P"], meaning: "selection.pin"),
+        SelectionKey(caps: ["O"], meaning: "selection.read"),
+        SelectionKey(caps: ["L"], meaning: "selection.scroll"),
+        SelectionKey(caps: ["1 – 0"], meaning: "keys.tools"),
         SelectionKey(caps: ["F"], meaning: "action.style"),
+        SelectionKey(caps: ["M"], meaning: "keys.ruler"),
+        SelectionKey(caps: ["Esc"], meaning: "action.cancel"),
         SelectionKey(caps: ["C"], meaning: "studio.keys.color"),
         SelectionKey(caps: ["Tab"], meaning: "studio.keys.level"),
         SelectionKey(caps: [arrows], meaning: "studio.keys.move"),
@@ -21,5 +27,6 @@ nonisolated struct SelectionKey: Identifiable, Sendable {
         SelectionKey(caps: ["Space"], meaning: "studio.keys.relocate"),
         SelectionKey(caps: ["⇧"], meaning: "studio.keys.proportional"),
         SelectionKey(caps: ["⌥"], meaning: "studio.keys.center"),
+        SelectionKey(caps: ["?"], meaning: "keys.all"),
     ]
 }
