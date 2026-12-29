@@ -59,7 +59,7 @@ flowchart LR
 使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 遇到 5120×2880 等高解析度畫面時，固定切 2×2 塊（重疊 96 px）交給 `Vision`（`RecognizeDocumentsRequest`）辨識文字與版面（實測 1.67 秒找齊所有文字列，避開整張漏行），辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。接著在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
 
 ### 長截圖與 GIF
-長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，同時由 `screenshot-codec` 的串流 PNG 邊捲邊寫入磁碟，記憶體內僅留少量邊界比對條帶與預覽縮圖，寫檔完成即結束 `Encoder` 釋放全部像素。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
+長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，像素直接寫進對應到磁碟的暫存檔（檔名一建立就刪除，行程結束即消失），記憶體內僅留比對用的行記號與預覽縮圖；結束捲動後才由 `screenshot-codec` 一次編碼，寫檔完成即結束 `Encoder`。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
 
 ## 4. Rust 核心
 
@@ -71,7 +71,7 @@ flowchart LR
 | `screenshot-image` | 圓角與陰影合成、元素邊界偵測、長截圖拼接、遮蔽、取色 | `Screenshot`、`Screenshot Studio`、`Encoder` |
 | `screenshot-codec` | PNG、WebP、GIF 編碼與串流 PNG | `Screenshot`、`Encoder` |
 | `screenshot-translate` | 文字區塊合併、供應商連線、回應檢查、排版計畫、簡轉繁 | `Reader` |
-| `screenshot-store` | 設定讀寫、歷史索引、檔名範本、清理規則 | `Screenshot`、`Screenshot Studio` |
+| `screenshot-store` | 歷史的檔案規則（每張一個資料夾）、檔名範本、清理規則 | `Screenshot`、`Screenshot Studio` |
 | `screenshot-update` | 版本比較、發布資訊解析、下載網址與校驗碼檢查 | `screenshot-updater` |
 | `screenshot-ffi` | 跨語言橋接（`uniffi` 控制介面與 C ABI 像素介面） | `Screenshot`、`Screenshot Studio`、`Reader`、`Encoder` |
 
@@ -135,9 +135,9 @@ screenshot/
 - 影像像素只在使用當下存在，選取完成、取消或輸出結束後立刻釋放凍結畫面與原圖緩衝。
 - 核心裡 128 KB 以上的記憶體直接向系統借用、用完立刻歸還。系統的配置器會把釋放的大塊留著等下次使用，實測每次截圖因此多佔 40 MB 以上。
 - 縮圖與凍結畫面直接以 `IOSurface` 顯示，不另外複製像素；縮圖上的按鈕等滑鼠移入才建立。
-- 歷史僅存磁碟檔案與資料庫索引，縮圖一律以降採樣讀取，不把原圖常駐於記憶體。
+- 歷史只有磁碟上的檔案，每張截圖一個資料夾（`entry.json`、`image.png`、`marks.json`、預覽圖），不用資料庫：不需要索引、當機不會損壞、也不必常駐。縮圖一律以降採樣讀取，不把原圖常駐於記憶體。
 - 復原與重做只保存指令清單，不保存點陣圖快照。
-- 長截圖邊捲邊以串流 PNG 寫入磁碟，不把完整拼接長圖留在記憶體。
+- 長截圖的像素放在對應到磁碟的暫存檔，不把完整拼接長圖留在記憶體。
 - GIF 與動圖一律先由 `Recorder` 錄成硬體編碼影片檔，再由 `Encoder` 逐格轉換，不將所有影格載入記憶體。
 - 錄影緩衝固定為 4 張 420v（5K 約 84 MB），為系統預設 8 張的一半；不使用 BGRA，同樣張數會多用 2.7 倍記憶體。
 - 貼圖只保留顯示尺寸像素，關閉所有貼圖後立即釋放。
@@ -194,8 +194,8 @@ screenshot/
 
 ### 核心安全規則
 
-- **XPC 雙向簽章互驗**：`NSXPCConnection` 兩端皆以程式碼簽章要求（相同 Team ID 與預期 Bundle ID）互驗，拒絕未授權行程連線。
-- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、資料庫或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。
+- **XPC 雙向簽章互驗**：`NSXPCConnection` 兩端皆以程式碼簽章要求（相同 Team ID 與預期 Bundle ID）互驗，拒絕未授權行程連線。服務端必須對每條連線個別設定，`NSXPCListener.service()` 不支援統一設定，呼叫會使服務閃退。
+- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、歷史記錄或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。
 - **歷史資料夾權限 `0700`**：歷史儲存目錄一律設為 `0700`（僅擁有者可存取），並支援排除指定 App；歷史文字索引預設關閉。
 - **外來圖片獨立解碼**：從檔案或剪貼簿載入的外來圖片一律送入無網路的 `Encoder` 解碼，將解析風險與常駐程式隔離。
 - **不可還原遮蔽**：像素化、模糊與純色遮蔽對目標區域像素做不可逆處理，並於輸出時壓平圖層，不得殘留可還原原圖；另提供自動偵測電子郵件、電話、卡號、金鑰並一鍵遮蔽。
@@ -212,11 +212,12 @@ screenshot/
 | `quantette` | MIT／Apache | `screenshot-codec` 色彩量化 |
 | `zlib-rs` | Zlib | `screenshot-codec` PNG 壓縮 |
 | `crc32fast` | MIT／Apache | `screenshot-codec` PNG 校驗碼 |
-| `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊 |
-| `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體 |
+| `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊；標註與歷史的檔案 |
+| `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體；`screenshot-image` 查詢磁碟剩餘空間 |
+| `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
+| `regex-lite` | MIT／Apache | `screenshot-text` 找出敏感資訊 |
 | `png` | MIT／Apache | 測試時解碼 PNG 作比對 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
-| `rusqlite` | MIT／Apache | `screenshot-store` 歷史索引 |
 | `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |
 | `libwebp`（經 `libwebp-sys`） | BSD（連結套件為 MIT） | `screenshot-codec` WebP 靜態與動圖編碼 |
 | `libvpx` | BSD | `Encoder` WebM（VP9）軟體編碼 |
