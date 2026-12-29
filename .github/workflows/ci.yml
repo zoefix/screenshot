@@ -119,6 +119,10 @@ jobs:
           "$(swift build --package-path macos --scratch-path macos/.build/probe -c release --show-bin-path)/ScreenshotProbe" memory 200
       - name: Build the app
         run: macos/scripts/build-app.sh ${{ matrix.options }}
+      # Real captures, the encoder service and the overlay, in the app as people get it.
+      - name: Let the app check itself
+        timeout-minutes: 5
+        run: dist/Screenshot.app/Contents/MacOS/Screenshot --diagnose
       - name: Test updating
         timeout-minutes: 10
         run: macos/scripts/test-update.py --updater dist/Screenshot.app/Contents/Helpers/screenshot-updater

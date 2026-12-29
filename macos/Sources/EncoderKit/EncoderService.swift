@@ -6,16 +6,18 @@ import Synchronization
 /// The XPC side: accepts only the app itself and ends the process once nobody is connected.
 public final class EncoderService: NSObject, NSXPCListenerDelegate, EncoderProtocol, Sendable {
     private let connections = Mutex(0)
+    private let requirement = PeerRequirement.text(for: AppIdentity.bundleID)
 
     public static func run() -> Never {
         let service = EncoderService(), listener = NSXPCListener.service()
-        listener.setConnectionCodeSigningRequirement(PeerRequirement.text(for: AppIdentity.bundleID))
         listener.delegate = service
         withExtendedLifetime(service) { listener.resume() }
         exit(0)
     }
 
     public func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        // Every connection for itself: the listener of a service cannot do it for all, asking it to ends the process.
+        connection.setCodeSigningRequirement(requirement)
         connection.exportedInterface = NSXPCInterface(with: (any EncoderProtocol).self)
         connection.exportedObject = self
         connection.invalidationHandler = { [weak self] in self?.disconnected() }
