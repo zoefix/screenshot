@@ -273,13 +273,13 @@ final class SelectionSession {
     /// Covers whatever looks like an address, a number or a key. It may miss some, so the user is asked to look again.
     func coverSecrets() {
         guard search == nil, stage == .selected, let rect = model.rect, marks != nil else { return }
-        chrome.say(L("marks.findSecrets.busy"))
+        chrome.say(L("secrets.busy"))
         search = Task { [weak self, secrets, frames] in
             let places = try? await secrets.places(in: rect, of: frames)
             guard let self, !self.isOver, !Task.isCancelled else { return }
             self.search = nil
             if let places { self.marks?.controller.cover(places) }
-            self.chrome.say(places.map { $0.isEmpty ? L("marks.findSecrets.none") : L("marks.findSecrets.done", $0.count) } ?? L("read.failed"))
+            self.chrome.say(places.map { $0.isEmpty ? L("secrets.none") : L("secrets.done", $0.count) } ?? L("read.failed"))
         }
     }
 

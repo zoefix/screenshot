@@ -62,7 +62,7 @@ final class MarkOptionsBar: NSView {
 
 private extension MarkOptionsBar {
     func addFinder() {
-        let name = L("marks.findSecrets")
+        let name = L("secrets.find")
         let button = BarButton(.symbol("text.magnifyingglass"), label: name, side: 24) { [weak self] in self?.onFind?() }
         button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? name : nil) }
         row.addArrangedSubview(Hairline())
