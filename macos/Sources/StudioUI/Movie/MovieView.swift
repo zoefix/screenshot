@@ -1,4 +1,5 @@
 import Export
+import MovieKit
 import ScreenshotKit
 import SwiftUI
 
@@ -157,7 +158,7 @@ struct MovieView: View {
                 return
             } catch {
                 Log.studio.error("Movie was not finished: \(String(describing: error), privacy: .public)")
-                failure = L(String(describing: error).contains("tooLarge") ? "movie.failed.tooLarge" : "movie.failed.export.note")
+                failure = error as? MovieError == .tooLarge ? L("movie.failed.tooLarge") : L("movie.failed.export.note")
             }
         }
     }
