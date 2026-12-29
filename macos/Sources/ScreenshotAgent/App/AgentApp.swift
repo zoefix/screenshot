@@ -3,6 +3,7 @@ import AppKit
 public enum AgentApp {
     public static func run() -> Never {
         ScreenPermission.answerIfAsked()
+        Diagnosis.runIfAsked()
         leaveIfRunning()
         let app = NSApplication.shared, delegate = AgentDelegate()
         app.delegate = delegate

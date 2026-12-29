@@ -5,7 +5,7 @@ nonisolated enum Placement {
     static let margin: CGFloat = 12
 
     /// Below the area, above it when there is no room, and inside it as a last resort. Never outside of `visible`.
-    static func toolbar(size: CGSize, around area: CGRect, in visible: CGRect, gap: CGFloat = 20) -> CGPoint {
+    static func toolbar(size: CGSize, around area: CGRect, in visible: CGRect, gap: CGFloat = 16) -> CGPoint {
         let limits = visible.insetBy(dx: margin, dy: margin)
         let x = (area.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
         let below = area.maxY + gap, above = area.minY - gap - size.height
@@ -15,7 +15,7 @@ nonisolated enum Placement {
     }
 
     /// Above the right end of the area, or just inside of it when the area touches the top.
-    static func badge(size: CGSize, around area: CGRect, in visible: CGRect, gap: CGFloat = 11) -> CGPoint {
+    static func badge(size: CGSize, around area: CGRect, in visible: CGRect, gap: CGFloat = 10) -> CGPoint {
         let limits = visible.insetBy(dx: margin / 2, dy: margin / 2)
         let x = (area.maxX - size.width).clamped(limits.minX, limits.maxX - size.width)
         let above = area.minY - gap - size.height

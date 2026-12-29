@@ -5,8 +5,8 @@ import ScreenshotKit
 final class SelectionChrome {
     let bar: SelectionBar
     private let loupe = Loupe()
-    private let sizeLabel = NSTextField.plain(size: 12.5, weight: .semibold, digits: true, color: .white)
-    private lazy var badge = GlassView(sizeLabel, insets: NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12), cornerRadius: 14)
+    private let sizeLabel = NSTextField.plain(size: 12, weight: .semibold, digits: true, color: .white)
+    private lazy var badge = GlassView(sizeLabel, insets: NSEdgeInsets(top: 5, left: 11, bottom: 5, right: 11), cornerRadius: 13)
     private let hints: KeyHints
     private var caption: KeyHints?
     private let showsHints: Bool
@@ -91,8 +91,8 @@ final class SelectionChrome {
         if line !== hints { hints.removeFromSuperview() }
         move(line, into: view)
         let size = line.fittingSize
-        let below = bar.frame.maxY + 14
-        let y = below + size.height <= view.bounds.maxY - 6 ? below : bar.frame.minY - 14 - size.height
+        let below = bar.frame.maxY + 12
+        let y = below + size.height <= view.bounds.maxY - 6 ? below : bar.frame.minY - 12 - size.height
         line.frame = CGRect(x: (bar.frame.midX - size.width / 2).rounded(), y: y, width: size.width, height: size.height)
     }
 

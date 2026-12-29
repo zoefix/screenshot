@@ -1,0 +1,115 @@
+import AppKit
+import ScreenshotCore
+import ScreenshotKit
+
+/// `Screenshot --diagnose` prints what a report about a problem needs: the system, the displays, and whether capturing
+/// works and how fast it is. The only pixels it looks at are those of a small window of its own.
+///
+///     open -n -W --stdout report.txt /Applications/Screenshot.app --args --diagnose
+///
+/// Started from Terminal directly, the program would use Terminal's permission instead of its own.
+final class Diagnosis {
+    private static let argument = "--diagnose"
+    private static let rounds = 20
+
+    private let source = SystemScreenSource()
+    private var hasProblem = false
+
+    static func runIfAsked() {
+        guard CommandLine.arguments.contains(argument) else { return }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task {
+            let diagnosis = Diagnosis()
+            await diagnosis.report()
+            exit(diagnosis.hasProblem ? 1 : 0)
+        }
+        app.run()
+    }
+
+    private func report() async {
+        print("Screenshot \(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        guard ScreenPermission.isGranted else { return problem("Screen recording is not allowed.") }
+        print("Screen recording is allowed.")
+        for screen in NSScreen.screens {
+            let display = screen.display, pixels = CGSize(width: display.frame.width * display.scale, height: display.frame.height * display.scale)
+            print("Display \(display.id): \(Int(pixels.width)) × \(Int(pixels.height)) pixels, \(display.scale)×, \(screen.colorSpace?.localizedName ?? "unknown colors")")
+            await check(screen)
+        }
+        await measure()
+    }
+
+    /// Shows four colors for a moment and looks for them in a picture of the display.
+    private func check(_ screen: NSScreen) async {
+        let colors: [UInt32] = [0xFF0000, 0x00C040, 0x2060FF, 0xF0F0F0], tile = CGSize(width: 40, height: 30), display = screen.display
+        let place = CGRect(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.maxY - 80, width: tile.width * 4, height: tile.height)
+        let window = NSWindow(contentRect: place, styleMask: .borderless, backing: .buffered, defer: false)
+        window.level = .screenSaver
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        window.contentView = NSImageView(image: NSImage(size: place.size, flipped: false) { _ in
+            for (index, color) in colors.enumerated() {
+                NSColor(srgbRed: CGFloat(color >> 16) / 255, green: CGFloat(color >> 8 & 0xFF) / 255, blue: CGFloat(color & 0xFF) / 255, alpha: 1).setFill()
+                CGRect(x: CGFloat(index) * tile.width, y: 0, width: tile.width, height: tile.height).fill()
+            }
+            return true
+        })
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try? await Task.sleep(for: .milliseconds(250))
+        do {
+            guard let frame = try await source.capture([display], options: CaptureOptions(includesOwnWindows: true)).first else {
+                return problem("There is no picture of this display.")
+            }
+            let expected = Int((display.frame.width * display.scale).rounded())
+            if frame.picture.width != expected { problem("The picture is \(frame.picture.width) pixels wide, not \(expected).") }
+            var worst = 0
+            for (index, color) in colors.enumerated() {
+                let center = Desktop.flipped(CGPoint(x: place.minX + (CGFloat(index) + 0.5) * tile.width, y: place.midY))
+                let pixel = display.pixel(at: center)
+                guard let seen = frame.picture.color(x: pixel.x, y: pixel.y) else { return problem("The test colors are not in the picture.") }
+                let wanted = [color >> 16, color >> 8 & 0xFF, color & 0xFF].map(Int.init)
+                let differences = zip(wanted, [seen.red, seen.green, seen.blue]).map { abs($0 - Int($1)) }
+                worst = max(worst, differences.max() ?? 0)
+            }
+            if worst <= 4 { print("  Test colors: in place, off by \(worst) of 255 at most.") } else { problem("The test colors are off by \(worst) of 255.") }
+        } catch {
+            problem("Capturing failed: \(error)")
+        }
+    }
+
+    /// From the shortcut until an area can be selected, with an overlay that nobody sees.
+    private func measure() async {
+        let suite = "io.github.zoefix.screenshot.diagnosis"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(suite: suite), system = CaptureEnvironment.system
+        let environment = CaptureEnvironment(screens: system.screens, pointer: system.pointer) { panel, _ in
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.orderFrontRegardless()
+        }
+        let delivery = ImageDelivery(preferences: preferences, encoder: EncoderClient(), thumbnails: ThumbnailStack(preferences: preferences))
+        let captures = CaptureController(source: source, preferences: preferences, delivery: delivery, environment: environment)
+        var times: [Double] = []
+        for round in 0...Self.rounds {
+            let start = ContinuousClock.now
+            captures.start(.area)
+            while captures.currentSession == nil {
+                guard ContinuousClock.now - start < .seconds(5) else { return problem("The selection did not open within 5 seconds.") }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+            CATransaction.flush()
+            // The first one loads what stays loaded in the resident app.
+            if round > 0 { times.append((ContinuousClock.now - start) / .milliseconds(1)) }
+            captures.currentSession?.cancel()
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        times.sort()
+        print(String(format: "Shortcut to selection: median %.0f ms, slowest %.0f ms.", times[times.count / 2], times[times.count - 1]))
+    }
+
+    private func problem(_ text: String) {
+        hasProblem = true
+        print("PROBLEM: \(text)")
+    }
+}
