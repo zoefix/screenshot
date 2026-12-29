@@ -85,7 +85,11 @@ final class TextPanel: NSPanel {
             textHeight.constant = min(Self.tallest, ceil(layout.usedRect(for: container).height) + 8)
         }
         codes.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for code in list.prefix(4) { codes.addArrangedSubview(CodeRow(code) { [weak self] in self?.onCopy?($0) }) }
+        for code in list.prefix(4) {
+            let row = CodeRow(code) { [weak self] in self?.onCopy?($0) }
+            codes.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: codes.widthAnchor).isActive = true
+        }
         codes.isHidden = list.isEmpty
         makeFirstResponder(found.isEmpty ? nil : text)
     }
@@ -113,6 +117,7 @@ final class TextPanel: NSPanel {
         text.isAutomaticQuoteSubstitutionEnabled = false
         text.isAutomaticDashSubstitutionEnabled = false
         text.textContainer?.widthTracksTextView = true
+        text.textContainer?.lineFragmentPadding = 0
         text.frame.size.width = Self.width - 32
         scroll.documentView = text
         scroll.drawsBackground = false
@@ -139,7 +144,7 @@ final class TextPanel: NSPanel {
         for view in [header, scroll, codes, copyButton] { stack.addArrangedSubview(view) }
         for view in [header, scroll, codes] { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
         stack.widthAnchor.constraint(equalToConstant: Self.width - 32).isActive = true
-        contentView = GlassView(stack, insets: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16), cornerRadius: 20)
+        contentView = GlassView(stack, insets: NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16), cornerRadius: 20, isDark: true)
     }
 
     private func resize() {
@@ -204,13 +209,16 @@ private final class CodeRow: NSStackView {
         self.onCopy = onCopy
         super.init(frame: .zero)
         spacing = 8
+        distribution = .fill
         let icon = NSImageView(image: NSImage(systemSymbolName: code.isQR ? "qrcode" : "barcode", accessibilityDescription: nil) ?? NSImage())
+        icon.setContentHuggingPriority(.required, for: .horizontal)
         let label = NSTextField.plain(size: 12.5)
         label.stringValue = code.text
         label.isSelectable = true
         label.lineBreakMode = .byTruncatingMiddle
         label.toolTip = code.text
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         for view in [icon, label] { addArrangedSubview(view) }
         if link != nil { addArrangedSubview(button(L("read.open"), #selector(open))) }
         addArrangedSubview(button(L("action.copy"), #selector(copyCode)))

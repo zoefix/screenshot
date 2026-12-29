@@ -19,22 +19,33 @@ public nonisolated enum MarkPainter {
             }
         }
         let lenses = marks.flatMap(\.commands).compactMap { Lens($0, of: background) }
-        try result.write { bytes, stride in
-            guard let context = CGContext(
-                data: bytes, width: result.width, height: result.height, bitsPerComponent: 8, bytesPerRow: stride,
-                space: result.colorSpace, bitmapInfo: Bitmap.info.rawValue) else { throw Failure.memory }
-            context.translateBy(x: 0, y: CGFloat(result.height))
-            context.scaleBy(x: scale, y: -scale)
-            context.translateBy(x: -origin.x, y: -origin.y)
-            context.setLineJoin(.round)
-            context.interpolationQuality = .high
-            let brush = Brush(context: context, scale: scale, lenses: lenses)
+        try paint(on: background, lenses: lenses) { brush in
             marks.filter { $0.level == .highlight }.forEach { brush.paint($0.commands) }
             if let veil { brush.darken(background.frame, veil) }
             marks.filter { $0.level == .normal }.forEach { brush.paint($0.commands) }
-            context.flush()
         }
         return result
+    }
+
+    /// Paints highlights into an image, or any other marks that need nothing but what is there already.
+    static func paint(_ marks: [MarkPicture], on background: MarkBackground) throws {
+        try paint(on: background, lenses: []) { brush in marks.forEach { brush.paint($0.commands) } }
+    }
+
+    private static func paint(on background: MarkBackground, lenses: [Lens], _ body: (Brush) -> Void) throws {
+        let image = background.bitmap, scale = background.scale
+        try image.write { bytes, stride in
+            guard let context = CGContext(
+                data: bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: stride,
+                space: image.colorSpace, bitmapInfo: Bitmap.info.rawValue) else { throw Failure.memory }
+            context.translateBy(x: 0, y: CGFloat(image.height))
+            context.scaleBy(x: scale, y: -scale)
+            context.translateBy(x: -background.origin.x, y: -background.origin.y)
+            context.setLineJoin(.round)
+            context.interpolationQuality = .high
+            body(Brush(context: context, scale: scale, lenses: lenses))
+            context.flush()
+        }
     }
 
     static func redact(_ background: MarkBackground, _ area: CGRect, _ redaction: Redaction) throws {

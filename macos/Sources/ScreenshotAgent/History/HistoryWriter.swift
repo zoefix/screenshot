@@ -38,16 +38,12 @@ nonisolated struct HistoryWriter: Sendable {
         var small: Data?
         if let preview {
             let scale = entry.scale * Double(preview.width) / Double(entry.width)
-            small = try? await exporter.preview(of: Self.beginning(of: preview, scale: scale))
+            let content = ImageContent(
+                picture: preview, region: PixelRect(x: 0, y: 0, width: preview.width, height: preview.height), scale: scale, origin: .zero,
+                display: CGMainDisplayID())
+            small = try? await exporter.preview(of: content.beginning)
         }
         try store.add(entry, image: png, marks: nil, preview: small)
-    }
-
-    /// All of a long image would be nothing but a thin line among others.
-    private static func beginning(of picture: Bitmap, scale: CGFloat) -> ImageContent {
-        let longest = max(1, min(picture.width, picture.height) * 3 / 2)
-        let region = PixelRect(x: 0, y: 0, width: min(picture.width, longest), height: min(picture.height, longest))
-        return ImageContent(picture: picture, region: region, scale: scale, origin: .zero, display: CGMainDisplayID())
     }
 
     /// Pixels. Every PNG has them at the same place, so nothing has to be decoded.

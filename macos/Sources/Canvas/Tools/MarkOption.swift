@@ -102,7 +102,7 @@ public struct MarkOption: Identifiable {
         kind("fill", \.fill, [("none", "square", .none), ("tinted", "square.lefthalf.filled", .tinted), ("solid", "square.fill", .solid)])
     }
     private static var background: MarkOption {
-        kind("background", \.hasBackground, [("none", "a", false), ("filled", "a.square.fill", true)])
+        kind("background", \.hasBackground, [("none", "character", false), ("filled", "character.square.fill", true)])
     }
     private static var alignment: MarkOption {
         kind("alignment", \.alignment, [

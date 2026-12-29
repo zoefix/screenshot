@@ -9,7 +9,7 @@ final class Ruler: NSView {
     private let halo = CAShapeLayer()
     private let lines = CAShapeLayer()
     private let label = NSTextField.plain(size: 12.5, weight: .semibold, digits: true, color: .white)
-    private lazy var badge = GlassView(label, insets: NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10), cornerRadius: 13)
+    private lazy var badge = GlassView(label, insets: NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10), cornerRadius: 13, isDark: true)
 
     override var isFlipped: Bool { true }
 

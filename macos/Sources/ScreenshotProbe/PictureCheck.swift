@@ -113,6 +113,7 @@ final class PictureCheck {
     private func show(_ panel: NSPanel, _ name: String) async throws {
         panel.level = Stage.level
         panel.alphaValue = 1
+        if !NSScreen.screens.contains(where: { $0.frame.contains(panel.frame) }) { panel.setFrameOrigin(CGPoint(x: 120, y: 120)) }
         panel.orderBack(nil)
         try await Task.sleep(for: .seconds(0.5))
         try await save(panel, name)

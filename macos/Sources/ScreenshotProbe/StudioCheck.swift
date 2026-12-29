@@ -8,6 +8,9 @@ final class StudioCheck {
     private let folder: URL
     private let preferences: Preferences
     private let service = ScriptedUpdates()
+    /// Empty: the captures of whoever runs this are none of its business.
+    private let captures = CaptureStore(
+        root: FileManager.default.temporaryDirectory.appending(path: "screenshot-probe-studio-\(getpid())", directoryHint: .isDirectory))
 
     init(folder: URL) {
         self.folder = folder
@@ -17,6 +20,7 @@ final class StudioCheck {
     }
 
     func run() async throws {
+        defer { try? FileManager.default.removeItem(at: captures.root) }
         for look in [NSAppearance.Name.aqua, .darkAqua] {
             NSApp.appearance = NSAppearance(named: look)
             let suffix = look == .aqua ? "" : "-dark"
@@ -27,7 +31,7 @@ final class StudioCheck {
     }
 
     private func settings(_ suffix: String) async throws {
-        let studio = Studio(preferences: preferences, service: service) { _ in }
+        let studio = Studio(preferences: preferences, service: service, captures: captures) { _ in }
         preferences[Key.screenPermission] = true
         for (index, pane) in SettingsPane.allCases.enumerated() {
             studio.navigation.show(pane)
@@ -43,7 +47,7 @@ final class StudioCheck {
 
     private func onboarding(_ suffix: String) async throws {
         preferences[Key.screenPermission] = false
-        let studio = Studio(preferences: preferences, service: service) { _ in }
+        let studio = Studio(preferences: preferences, service: service, captures: captures) { _ in }
         func picture(_ name: String) async throws {
             let window = NSWindow.dialog(equip(OnboardingView(), studio), title: "", size: OnboardingView.size)
             try await save(window, name + suffix)
@@ -61,7 +65,7 @@ final class StudioCheck {
     private func updates(_ suffix: String) async throws {
         for (name, checks, installation) in ScriptedUpdates.stories {
             let service = ScriptedUpdates(checks: checks, installation: installation)
-            let studio = Studio(preferences: preferences, service: service) { _ in }
+            let studio = Studio(preferences: preferences, service: service, captures: captures) { _ in }
             studio.updates.prepareForWindow()
             try await Task.sleep(for: .seconds(0.1))
             if !installation.isEmpty { studio.updates.install() }

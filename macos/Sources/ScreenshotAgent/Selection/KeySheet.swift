@@ -19,7 +19,7 @@ final class KeySheet: NSView {
         let columns = NSStackView(views: [choosing, selected])
         columns.alignment = .top
         columns.spacing = 40
-        let glass = GlassView(columns, insets: NSEdgeInsets(top: 22, left: 28, bottom: 24, right: 30), cornerRadius: 24)
+        let glass = GlassView(columns, insets: NSEdgeInsets(top: 22, left: 28, bottom: 24, right: 30), cornerRadius: 24, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([
@@ -48,6 +48,9 @@ final class KeySheet: NSView {
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 13
+        // The shorter column keeps its lines together.
+        for view in [grid, column] as [NSView] { view.setContentHuggingPriority(.required, for: .vertical) }
+        column.setHuggingPriority(.required, for: .vertical)
         return column
     }
 }

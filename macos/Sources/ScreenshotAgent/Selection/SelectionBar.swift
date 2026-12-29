@@ -71,7 +71,7 @@ final class SelectionBar: NSView {
     private func group(_ views: [NSView]) -> NSView {
         let row = NSStackView(views: views)
         row.spacing = 2
-        return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2)
+        return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2, isDark: true)
     }
 
     private func describe(_ button: BarButton, key: String, _ label: String) {

@@ -31,6 +31,8 @@ private struct ToolBar: View {
     let model: EditorModel
 
     var body: some View {
+        // As above: without this it would not notice when another tool is chosen.
+        let _ = model.revision
         let controller = model.controller
         HStack(spacing: 8) {
             PaletteGroup {
@@ -61,6 +63,7 @@ private struct OptionsBar: View {
     let model: EditorModel
 
     var body: some View {
+        let _ = model.revision
         let controller = model.controller
         PaletteGroup {
             ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
@@ -96,7 +99,7 @@ private struct OptionPicture: View {
     var body: some View {
         switch picture {
         case .symbol(let name): Image(systemName: name).font(.system(size: 11.5, weight: .medium))
-        case .dot(let diameter): Circle().frame(width: diameter, height: diameter)
+        case .dot(let diameter): Image(systemName: "circle.fill").font(.system(size: diameter * 0.82))
         case .text(let text): Text(verbatim: text).font(.system(size: 11.5, weight: .semibold))
         case .color(let hex):
             Circle()

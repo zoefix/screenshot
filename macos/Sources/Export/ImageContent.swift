@@ -75,6 +75,15 @@ public struct ImageContent: Sendable {
         return try replaced(width: width, height: height, scale: scale * factor, colorSpace: picture.colorSpace, Self.scale)
     }
 
+    /// The first part of a long image, half as long again as it is wide. All of it would be nothing but a thin line
+    /// among others.
+    public var beginning: ImageContent {
+        let longest = max(1, min(region.width, region.height) * 3 / 2)
+        var content = self
+        content.region = PixelRect(x: region.x, y: region.y, width: min(region.width, longest), height: min(region.height, longest))
+        return content
+    }
+
     /// A small copy for the thumbnail.
     public func preview(fitting limit: CGSize) -> Bitmap? {
         let factor = min(limit.width / CGFloat(region.width), limit.height / CGFloat(region.height), 1)

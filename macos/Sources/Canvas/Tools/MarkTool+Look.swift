@@ -16,7 +16,7 @@ extension MarkTool {
         case .ellipse: "circle"
         case .pen: "pencil.tip"
         case .highlighter: "highlighter"
-        case .text: "textformat"
+        case .text: "character.textbox"
         case .counter: "1.circle"
         case .redaction: "square.grid.3x3.square"
         case .spotlight: "rays"

@@ -13,9 +13,9 @@ final class ScrollPanel: NSPanel {
     var onAction: ((Action) -> Void)?
 
     /// For displays with two pixels per point.
-    static let previewPixels = CGSize(width: 288, height: 640)
-    private static let width: CGFloat = 176
-    private static let previewLimit = CGSize(width: 144, height: 320)
+    static let previewPixels = CGSize(width: 352, height: 640)
+    private static let width: CGFloat = 212
+    private static let previewLimit = CGSize(width: 176, height: 320)
 
     private let area: CGRect
     private let message = NSTextField.plain(size: 12.5, weight: .medium)
@@ -145,7 +145,7 @@ final class ScrollPanel: NSPanel {
         stack.spacing = 10
         stack.widthAnchor.constraint(equalToConstant: Self.width - 32).isActive = true
         for button in [doneButton, cancelButton] { button.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
-        contentView = GlassView(stack, insets: NSEdgeInsets(top: 16, left: 16, bottom: 14, right: 16), cornerRadius: 22)
+        contentView = GlassView(stack, insets: NSEdgeInsets(top: 16, left: 16, bottom: 14, right: 16), cornerRadius: 22, isDark: true)
     }
 
     /// Right of the area, left of it, or inside of its right edge. Grows downwards while the picture gets longer.

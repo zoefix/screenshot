@@ -104,7 +104,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         let side: CGFloat = 26, margin: CGFloat = 8
         let button = BarButton(.symbol(corner.symbol), label: corner.name, side: side) { [weak self] in self?.onAction?(corner.action) }
         button.toolTip = corner.name
-        let glass = GlassView(button, insets: NSEdgeInsets(), cornerRadius: side / 2)
+        let glass = GlassView(button, insets: NSEdgeInsets(), cornerRadius: side / 2, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         controls.addSubview(glass)
         NSLayoutConstraint.activate([

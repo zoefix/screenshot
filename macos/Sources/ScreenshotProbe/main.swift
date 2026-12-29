@@ -16,8 +16,11 @@ Task { @MainActor in
     case "pictures" where arguments.count > 2:
         do {
             let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
-            try await PictureCheck(folder: folder).run()
-            try await StudioCheck(folder: folder).run()
+            // One of them alone, for a quick look.
+            let part = arguments.dropFirst(3).first { !$0.hasPrefix("-") && !$0.hasPrefix("(") }
+            if part == nil || part == "app" { try await PictureCheck(folder: folder).run() }
+            if part == nil || part == "work" { try await WorkplaceCheck(folder: folder).run() }
+            if part == nil || part == "studio" { try await StudioCheck(folder: folder).run() }
             exit(0)
         } catch {
             print("failed:", error)

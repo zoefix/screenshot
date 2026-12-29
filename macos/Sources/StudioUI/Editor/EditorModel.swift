@@ -162,7 +162,7 @@ final class EditorModel {
         hasChanges = false
         let marks: String? = document.isEmpty() && isUntouched ? nil : document.toJson()
         entry.hasMarks = marks != nil
-        let preview = try? await exporter.preview(of: finished())
+        let preview = try? await self.preview()
         do {
             try store.update(entry, marks: marks, preview: preview)
         } catch {
@@ -189,6 +189,11 @@ final class EditorModel {
     @concurrent
     private nonisolated static func finish(_ original: ImageContent, _ document: MarkDocument) async throws -> ImageContent {
         try original.edited(with: document)
+    }
+
+    private func preview() async throws -> Data {
+        let content = try await finished()
+        return try await exporter.preview(of: entry.kind == .long ? content.beginning : content)
     }
 
     func png() async throws -> Data {
