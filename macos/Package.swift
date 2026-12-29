@@ -35,6 +35,9 @@ let package = Package(
         // Drawing marks on an image, in the selection and in the editor. AppKit only, because the resident app uses it.
         .target(name: "Canvas", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/Canvas", swiftSettings: interface),
 
+        // Writes translations where the original text was. AppKit only, because the resident app uses it.
+        .target(name: "Lettering", dependencies: ["ScreenshotCore"], path: "Sources/Lettering"),
+
         // From pixels to a finished file, for the resident app and the editor.
         .target(name: "Export", dependencies: ["Canvas", "ScreenshotKit", "ScreenshotCore"], path: "Sources/Export"),
 
@@ -90,6 +93,7 @@ let package = Package(
         .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
         .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
         .testTarget(name: "ReaderKitTests", dependencies: ["ReaderKit"], path: "Tests/ReaderKitTests"),
+        .testTarget(name: "LetteringTests", dependencies: ["Lettering"], path: "Tests/LetteringTests"),
         .testTarget(name: "MovieKitTests", dependencies: ["MovieKit"], path: "Tests/MovieKitTests"),
         .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"], path: "Tests/RecorderKitTests"),
         .testTarget(name: "ExportTests", dependencies: ["Export"], path: "Tests/ExportTests"),
