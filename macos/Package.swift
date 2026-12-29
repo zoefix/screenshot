@@ -16,6 +16,7 @@ let package = Package(
         .executable(name: "ScreenshotUpdater", targets: ["ScreenshotUpdater"]),
         .executable(name: "Encoder", targets: ["Encoder"]),
         .executable(name: "Reader", targets: ["Reader"]),
+        .executable(name: "Recorder", targets: ["Recorder"]),
     ],
     targets: [
         // The shared Rust core.
@@ -62,6 +63,10 @@ let package = Package(
         .target(name: "ReaderKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/ReaderKit"),
         .executableTarget(name: "Reader", dependencies: ["ReaderKit"], path: "Sources/Reader"),
 
+        // Records the screen in a process of its own, whose buffers are gone with the recording.
+        .target(name: "RecorderKit", dependencies: ["ScreenshotKit"], path: "Sources/RecorderKit"),
+        .executableTarget(name: "Recorder", dependencies: ["RecorderKit"], path: "Sources/Recorder"),
+
         // Development only: memory and interface checks that need no screen recording permission.
         .executableTarget(
             name: "ScreenshotProbe",
@@ -82,6 +87,7 @@ let package = Package(
         .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
         .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
         .testTarget(name: "ReaderKitTests", dependencies: ["ReaderKit"], path: "Tests/ReaderKitTests"),
+        .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"], path: "Tests/RecorderKitTests"),
         .testTarget(name: "ExportTests", dependencies: ["Export"], path: "Tests/ExportTests"),
         .testTarget(name: "CanvasTests", dependencies: ["Canvas"], path: "Tests/CanvasTests", swiftSettings: interface),
     ]
