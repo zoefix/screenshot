@@ -11,6 +11,8 @@ nonisolated enum ReleaseNotes {
         case code(String)
     }
 
+    /// Headings of the parts that say the same in another language.
+    private static let languages = ["zh-Hant": "繁體中文", "zh-Hans": "简体中文", "en": "English", "ja": "日本語"]
     private static let longest = 20_000
     private static let deepest = 3
 
@@ -18,6 +20,20 @@ nonisolated enum ReleaseNotes {
         var reader = Reader()
         for line in cleaned(markdown).split(separator: "\n", omittingEmptySubsequences: false) { reader.read(line) }
         return reader.finish()
+    }
+
+    /// Only the part in the given language, or else the English one, when the notes have a part for each.
+    static func blocks(from markdown: String, in language: String) -> [Block] {
+        let blocks = blocks(from: markdown)
+        func start(of language: String) -> Int? {
+            blocks.firstIndex { if case .heading(_, let text) = $0 { text == languages[language] } else { false } }
+        }
+        guard let start = start(of: language) ?? start(of: "en") else { return blocks }
+        let part = blocks[(start + 1)...]
+        let end = part.firstIndex {
+            if case .heading(_, let text) = $0 { languages.values.contains(text) } else { false }
+        }
+        return Array(part[..<(end ?? part.endIndex)])
     }
 
     /// Emphasis, code and links within a block.

@@ -8,7 +8,7 @@ struct ReleaseNotesView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let blocks = ReleaseNotes.blocks(from: release.notes)
+        let blocks = ReleaseNotes.blocks(from: release.notes, in: Localization.current)
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 if let title { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }

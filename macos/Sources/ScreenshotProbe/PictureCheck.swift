@@ -27,7 +27,7 @@ final class PictureCheck {
             stage.press(session, KeyCode.tab)
         }
         try await selection("4-selected", pointer: CGPoint(x: 700, y: 500)) { session in
-            stage.drag(session, from: CGPoint(x: 268, y: 168), to: CGPoint(x: 1130, y: 640))
+            stage.drag(session, from: StageScene.selection.origin, to: CGPoint(x: StageScene.selection.maxX, y: StageScene.selection.maxY))
         }
         try await selection("5-plain", pointer: CGPoint(x: 700, y: 500)) { session in
             stage.drag(session, from: CGPoint(x: 780, y: 170), to: CGPoint(x: 1120, y: 570))
@@ -35,6 +35,17 @@ final class PictureCheck {
             stage.press(session, 3, "f")
         }
         try await thumbnails()
+        try await outputs()
+    }
+
+    /// Finished images in every style, as they end up on the clipboard.
+    private func outputs() async throws {
+        let frames = try await stage.source.capture([stage.display], options: CaptureOptions())
+        let content = try ContentLoader(source: stage.source, options: CaptureOptions()).content(of: StageScene.selection, in: frames)
+        for style in OutputStyle.allCases {
+            let exporter = ImageExporter(settings: ExportSettings(preferences, style: style), encoder: InProcessEncoder())
+            try await exporter.png(exporter.prepare(content)).write(to: folder.appending(path: "output-\(style.rawValue).png"))
+        }
     }
 
     private func selection(_ name: String, pointer: CGPoint, _ act: (SelectionSession) -> Void) async throws {
