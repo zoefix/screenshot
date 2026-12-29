@@ -44,14 +44,15 @@ public struct OutputLook: Sendable, Equatable {
         self.padding = padding
     }
 
-    public init(preferences: Preferences) {
+    /// The look the user set up, or the one they picked for a single image.
+    public init(preferences: Preferences, style: OutputStyle? = nil) {
         let shadow: Shadow? = switch preferences[Key.shadow] {
         case .system: .system
         case .soft: .soft
         case .none: nil
         }
         let radius = preferences[Key.followSystemCorners] ? Self.systemCornerRadius : preferences[Key.cornerRadius].clamped(to: 0...64)
-        switch preferences[Key.outputStyle] {
+        switch style ?? preferences[Key.outputStyle] {
         case .plain:
             self.init()
         case .transparent:

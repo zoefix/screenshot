@@ -6,6 +6,9 @@ import IOSurface
 @objc public protocol EncoderProtocol {
     /// `job` is an `EncodeJob` as JSON. The reply carries either the finished file or the reason there is none.
     func encode(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
+
+    /// The same for an image that is already a file.
+    func convert(_ image: Data, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
 }
 
 public struct EncodeJob: Codable, Sendable, Equatable {

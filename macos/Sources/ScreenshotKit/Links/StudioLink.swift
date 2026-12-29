@@ -42,12 +42,15 @@ public enum StudioLink {
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
-        configuration.arguments = [argument, window.text]
+        configuration.arguments = arguments(for: window)
         configuration.addsToRecentItems = false
-        NSWorkspace.shared.openApplication(at: AppPaths.studioApp, configuration: configuration) { _, error in
+        NSWorkspace.shared.openApplication(at: AppPaths.studioApp, configuration: configuration) { @Sendable _, error in
             if let error { Log.studio.error("Studio did not open: \(error.localizedDescription, privacy: .public)") }
         }
     }
+
+    /// What to start Studio with so it opens this window.
+    public static func arguments(for window: StudioWindow) -> [String] { [argument, window.text] }
 
     /// The window Studio was started for.
     public static var launchWindow: StudioWindow {
