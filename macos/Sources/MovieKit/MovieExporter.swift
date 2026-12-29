@@ -26,12 +26,59 @@ public enum MovieExporter {
         progress(1)
     }
 
+    /// About how large the result will be. Goes by a few short parts of it, unless the movie is short itself.
+    public static func estimate(_ movie: URL, _ job: MovieJob) async throws -> Int64 {
+        let source = try await MovieSource(movie, job), start = source.range.start.seconds, length = source.range.duration.seconds
+        let piece = job.format.isAnimation ? 0.8 : 1.5, count = 3
+        guard length > piece * Double(count) * 1.5 else { return try await size(movie, job) }
+        var bytes: Int64 = 0, part = job
+        // The parts have no limit of their own. The whole has, and will not be larger.
+        part.largestSize = nil
+        for index in 0..<count {
+            let middle = start + length * (Double(index) + 0.5) / Double(count)
+            part.start = middle - piece / 2
+            part.end = middle + piece / 2
+            bytes += try await size(movie, part)
+        }
+        let whole = Int64(Double(bytes) * length / (piece * Double(count)))
+        return min(whole, job.largestSize ?? .max)
+    }
+
+    private static func size(_ movie: URL, _ job: MovieJob) async throws -> Int64 {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appendingPathExtension(job.format.fileExtension)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await export(movie, job, to: file)
+        return Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+    }
+
     /// A picture of the movie at a certain second, no larger than `size` in pixels.
     public static func picture(of movie: URL, at second: Double = 0, fitting size: CGSize) async throws -> CGImage {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: movie))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = size
         return try await generator.image(at: CMTime(seconds: second, preferredTimescale: 600)).image
+    }
+}
+
+/// What there is to know about a movie before anything is done with it.
+public struct MovieSummary: Sendable, Equatable {
+    public var seconds: Double
+    public var width: Int
+    public var height: Int
+    public var framesPerSecond: Double
+    public var sounds: Int
+    public var bytes: Int64
+
+    public init(of movie: URL) async throws {
+        let asset = AVURLAsset(url: movie, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw MovieError.badInput }
+        let (size, rate) = try await track.load(.naturalSize, .nominalFrameRate)
+        seconds = try await asset.load(.duration).seconds
+        (width, height) = (Int(size.width), Int(size.height))
+        framesPerSecond = Double(rate)
+        sounds = try await asset.loadTracks(withMediaType: .audio).count
+        bytes = Int64(try movie.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+        guard seconds > 0, width > 0, height > 0 else { throw MovieError.badInput }
     }
 }
 

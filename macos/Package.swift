@@ -48,7 +48,7 @@ let package = Package(
         .executableTarget(name: "Screenshot", dependencies: ["ScreenshotAgent"], path: "Sources/Screenshot", swiftSettings: interface),
 
         // Settings, onboarding and updates. Quits when its last window closes.
-        .target(name: "StudioUI", dependencies: ["Canvas", "EncoderKit", "Export", "ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
+        .target(name: "StudioUI", dependencies: ["Canvas", "EncoderKit", "Export", "MovieKit", "ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
         .executableTarget(name: "ScreenshotStudio", dependencies: ["StudioUI"], path: "Sources/ScreenshotStudio", swiftSettings: interface),
 
         // Checks for, downloads and installs updates. Runs only while it has something to do.
