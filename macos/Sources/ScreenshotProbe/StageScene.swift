@@ -3,6 +3,7 @@ import AppKit
 enum StageScene {
     static let button = CGRect(x: 300, y: 560, width: 150, height: 40)
     static let card = CGRect(x: 800, y: 190, width: 300, height: 360)
+    static let selection = CGRect(x: 268, y: 168, width: 862, height: 472)
 
     static func draw(in area: CGRect, window: CGRect) {
         NSGradient(colors: [color(0x1A2A5C), color(0x4A5AA8), color(0x9C8AD0), color(0xF0B0A4)])!.draw(in: area, angle: 35)

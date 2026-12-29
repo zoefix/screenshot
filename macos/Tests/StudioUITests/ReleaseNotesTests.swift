@@ -27,6 +27,19 @@ import Testing
         ])
     }
 
+    @Test func showsOnlyThePartInTheRightLanguage() {
+        let notes = "Intro\n## English\n- Fast\n### Fixed\n- Bug\n## 繁體中文\n- 很快\n## 日本語\n- 速い"
+        let fast: [ReleaseNotes.Block] = [
+            .item(marker: "•", depth: 0, text: "Fast"), .heading(level: 3, text: "Fixed"),
+            .item(marker: "•", depth: 0, text: "Bug"),
+        ]
+        #expect(ReleaseNotes.blocks(from: notes, in: "zh-Hant") == [.item(marker: "•", depth: 0, text: "很快")])
+        #expect(ReleaseNotes.blocks(from: notes, in: "ja") == [.item(marker: "•", depth: 0, text: "速い")])
+        #expect(ReleaseNotes.blocks(from: notes, in: "en") == fast)
+        #expect(ReleaseNotes.blocks(from: notes, in: "zh-Hans") == fast)
+        #expect(ReleaseNotes.blocks(from: "## New\n- One", in: "ja").count == 2)
+    }
+
     @Test func headingsNeedASpaceAndLoseTheirTail() {
         #expect(ReleaseNotes.blocks(from: "# C#") == [.heading(level: 1, text: "C#")])
         #expect(ReleaseNotes.blocks(from: "### Fixed ###") == [.heading(level: 3, text: "Fixed")])

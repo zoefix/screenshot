@@ -1,0 +1,120 @@
+<div align="center">
+
+<img src="assets/icon/icon-1024.png" width="128" alt="Screenshotアイコン">
+
+# Screenshot
+
+**Appleが作ったようなスクリーンショットを、存在を意識させないアプリで。**<br>
+ネイティブ、オープンソース、待機時は15 MB。
+
+[English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+
+[![リリース](https://img.shields.io/github/v/release/zoefix/screenshot?style=flat-square)](https://github.com/zoefix/screenshot/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/zoefix/screenshot/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/zoefix/screenshot/actions/workflows/ci.yml)
+![macOS 26以降](https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple)
+[![ライセンス：MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+
+<img src="docs/images/select.webp" width="900" alt="画面の一部を選択している様子：周囲は暗くなり、選択範囲の下にツールが浮かぶ">
+
+</div>
+
+## インストール
+
+**macOS 26以降**、AppleシリコンおよびIntel対応。ターミナルに貼り付けて実行します。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh | sh
+```
+
+このスクリプトはGitHubから最新リリースをダウンロードし、SHA-256、Appleの公証、開発者署名を検証したうえでアプリをインストールし、起動します。または[Screenshot-macOS.zip](https://github.com/zoefix/screenshot/releases/latest)をダウンロードして展開し、Screenshotを「アプリケーション」に移動してください。
+
+<details>
+<summary>アンインストール</summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh | sh -s -- --uninstall
+```
+
+`--purge`を付けると、設定とキャッシュも削除されます。
+</details>
+
+## スクリーンショットを撮る
+
+<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>を押すと画面がフリーズし、開いているメニューや動画も止まります。ウインドウ、カード、ボタンをクリックすればそれだけを撮影でき、ドラッグすれば任意の範囲を選べます。<kbd>↩</kbd>でコピーされ、そのままペーストできます。
+
+| キー | 選択中 | キー | 範囲を決めたあと |
+| --- | --- | --- | --- |
+| <kbd>Tab</kbd> / <kbd>⇧</kbd><kbd>Tab</kbd> | ひと回り大きい、または小さい要素 | <kbd>↩</kbd>または<kbd>C</kbd> | コピー |
+| <kbd>C</kbd> | ポインタの下の色をコピー | <kbd>S</kbd> | 保存 |
+| <kbd>↩</kbd> | 画面全体 | <kbd>F</kbd> | スタイルを変更 |
+| ドラッグ中に<kbd>⇧</kbd>、<kbd>⌥</kbd>、<kbd>Space</kbd> | 正方形、中心から広げる、移動 | 矢印キー（<kbd>⇧</kbd>または<kbd>⌘</kbd>と併用） | 1ピクセル移動、10ピクセル移動、サイズ変更 |
+
+撮影後、画面の隅にサムネイルが数秒間表示されます。どのアプリにも直接ドラッグでき、もう一度コピーしたり保存したりできます。
+
+## そのまま送れる仕上がり
+
+| 透明 | 背景付き |
+| --- | --- |
+| <img src="docs/images/output-transparent.webp" alt="透明な背景に角丸と柔らかな影"> | <img src="docs/images/output-backdrop.webp" alt="同じ画像をグラデーション背景に配置"> |
+
+- **システムウインドウそのままの見た目**。角丸と影は実際のmacOSウインドウで実測した値です。同じ連続曲線、同じぼかし・オフセット・濃さ。調整は不要ですが、変えることもできます。
+- **背景付き**。画像をJPEGに変換して透明が失われるアプリ向けです。6種類の内蔵背景、現在の壁紙、または好きな色を選べます。
+- **PNG、JPEG、HEIC、AVIF、WebP、TIFF、PDF**に対応。画面と同じ解像度または標準解像度、sRGBまたはディスプレイの色域そのままのカラーで出力できます。
+- **ファイル名とフォルダ**はテンプレートで決まります。必要ならアプリごとにフォルダを分けることもできます。
+
+## あえて軽く
+
+メニューバーで待機するアプリは、即座に動く必要がある処理だけを担います。設定、エンコード、アップデートはそれぞれ別の小さなプログラムとして動き、終われば終了します。そのため、使ったメモリは溜まらずmacOSに返されます。
+
+| MacBook Pro（M5 Pro）での実測 | |
+| --- | --- |
+| 起動後のメモリ | 15 MB |
+| 5K画面を200回撮影したあとのメモリ（最初の5回との比較） | 以前より増えない |
+| <kbd>↩</kbd>を押してからクリップボード・ファイル・サムネイルに反映されるまで（1960 × 1280ピクセル） | 35 ms |
+| 5K画面上のすべての要素を検出 | 2.5 ms |
+
+メモリチェックは自動テストに組み込まれています。アプリのメモリを増やす変更は取り込まれません。
+
+## プライバシー
+
+- **権限は1つだけ：画面収録とシステムオーディオ録音**。ショートカットを押したときにのみ使用されます。アクセシビリティも入力監視も不要です。
+- **Macの外には何も出ません**。アカウントも、解析も、サーバーもありません。通信するのはGitHubで新しいバージョンを確認するときだけで、オフにすることもできます。
+- **アップデートは検証されます**。ファイルを置き換える前に、リリースのサイズ、SHA-256、インストール済みアプリのApple開発者署名を照合します。
+
+## 設定
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp">
+  <img src="docs/images/settings.webp" width="720" alt="ライブプレビュー付きの出力スタイル設定">
+</picture>
+
+システム標準のコントロールで構成され、English、繁體中文、简体中文、日本語に対応しています。
+
+## 今後の予定
+
+| | |
+| --- | --- |
+| **現在** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル |
+| **次** | 注釈、マスキング、ピン留め画像、履歴、スクロール撮影、文字認識 |
+| **その次** | 音声・カメラ・トリミング対応の画面収録（MP4、MOV、GIF、WebP、APNG、WebM） |
+| **さらにその先** | スクリーンショット内での直接翻訳（デバイス上、または選んだモデルで実行） |
+| **将来** | WindowsおよびLinux対応（同じコアを使用） |
+
+設計の全体像は[`spec/`](spec/DESIGN.md)（繁体字中国語）にあります。
+
+## 自分でビルドする
+
+Xcode 26以降とRustが必要です。
+
+```sh
+git clone https://github.com/zoefix/screenshot.git
+cd screenshot
+macos/scripts/build-app.sh --host-only
+open dist/Screenshot.app
+```
+
+インターフェースはSwiftで書かれており、メニューバーアプリにAppKit、設定にSwiftUIを使っています。ピクセルを扱う処理はすべて[`core/`](core)のRustコアにまとめられ、macOS、Linux、Windowsでテストされています。`swift run --package-path macos ScreenshotProbe pictures <folder>`を実行すると、権限なしでアプリのすべての画面を描画できます。
+
+## ライセンス
+
+[MIT](LICENSE)

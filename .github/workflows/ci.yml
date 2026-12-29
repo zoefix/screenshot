@@ -111,6 +111,11 @@ jobs:
         run: swift build --package-path macos
       - name: Test
         run: swift test --package-path macos
+      - name: Check the memory
+        timeout-minutes: 15
+        run: |
+          swift build --package-path macos --scratch-path macos/.build/probe -c release --product ScreenshotProbe -Xswiftc -enable-testing
+          "$(swift build --package-path macos --scratch-path macos/.build/probe -c release --show-bin-path)/ScreenshotProbe" memory 200
       - name: Build the app
         run: macos/scripts/build-app.sh ${{ matrix.options }}
       - name: Test updating
