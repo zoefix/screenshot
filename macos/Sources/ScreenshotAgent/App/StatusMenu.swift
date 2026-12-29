@@ -1,0 +1,102 @@
+import AppKit
+import ScreenshotKit
+
+/// The icon in the menu bar and its menu, built each time it opens.
+final class StatusMenu: NSObject, NSMenuDelegate {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let preferences: Preferences
+    private let captures: CaptureController
+    private let updates: UpdateWatcher
+
+    init(preferences: Preferences, captures: CaptureController, updates: UpdateWatcher) {
+        self.preferences = preferences
+        self.captures = captures
+        self.updates = updates
+        super.init()
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
+        item.button?.toolTip = AppIdentity.name
+        refreshIcon()
+    }
+
+    /// A dot tells about an update.
+    func refreshIcon() {
+        let name = updates.available == nil ? "viewfinder" : "viewfinder.circle.badge.plus"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: AppIdentity.name) ?? NSImage(systemSymbolName: "viewfinder", accessibilityDescription: AppIdentity.name)
+        image?.isTemplate = true
+        item.button?.image = image
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if let release = updates.available {
+            add(L("menu.update", release.version), "arrow.down.circle", to: menu, #selector(showUpdate))
+            menu.addItem(.separator())
+        }
+        add(L("menu.capture"), "viewfinder", to: menu, #selector(captureArea), preferences[Key.captureShortcut])
+        add(L("menu.window"), "macwindow", to: menu, #selector(captureWindow), preferences[Key.windowShortcut])
+        add(L("menu.screen"), "display", to: menu, #selector(captureScreen), preferences[Key.screenShortcut])
+        add(L("menu.repeat"), "arrow.trianglehead.clockwise", to: menu, #selector(captureLastArea), preferences[Key.repeatShortcut], isEnabled: captures.hasLastArea)
+        let delayed = NSMenuItem(title: L("menu.delayed"), action: nil, keyEquivalent: "")
+        delayed.image = symbol("timer")
+        delayed.submenu = delayMenu()
+        menu.addItem(delayed)
+        menu.addItem(.separator())
+        add(L("menu.folder"), "folder", to: menu, #selector(openFolder))
+        menu.addItem(.separator())
+        add(L("menu.settings"), "gearshape", to: menu, #selector(showSettings), HotKey(keyCode: 43, modifiers: .command))
+        add(L("menu.quit"), "xmark.rectangle", to: menu, #selector(quit), HotKey(keyCode: 12, modifiers: .command))
+    }
+
+    private func delayMenu() -> NSMenu {
+        let menu = NSMenu(), chosen = preferences[Key.captureDelay]
+        menu.autoenablesItems = false
+        for seconds in [3, 5, 10] {
+            let entry = NSMenuItem(title: L("menu.delayed.seconds", seconds), action: #selector(captureDelayed), keyEquivalent: "")
+            entry.target = self
+            entry.tag = seconds
+            if seconds == chosen, let key = preferences[Key.delayedShortcut] { show(key, on: entry) }
+            menu.addItem(entry)
+        }
+        return menu
+    }
+
+    private func add(_ title: String, _ symbolName: String, to menu: NSMenu, _ action: Selector, _ key: HotKey? = nil, isEnabled: Bool = true) {
+        let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        entry.target = self
+        entry.isEnabled = isEnabled
+        entry.image = symbol(symbolName)
+        if let key { show(key, on: entry) }
+        menu.addItem(entry)
+    }
+
+    private func symbol(_ name: String) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil) }
+
+    private func show(_ key: HotKey, on entry: NSMenuItem) {
+        guard let character = key.displayParts.last, character.count == 1 else { return }
+        entry.keyEquivalent = character.lowercased()
+        var flags = NSEvent.ModifierFlags()
+        if key.modifiers.contains(.command) { flags.insert(.command) }
+        if key.modifiers.contains(.shift) { flags.insert(.shift) }
+        if key.modifiers.contains(.option) { flags.insert(.option) }
+        if key.modifiers.contains(.control) { flags.insert(.control) }
+        entry.keyEquivalentModifierMask = flags
+    }
+
+    @objc private func captureArea() { captures.start(.area) }
+    @objc private func captureWindow() { captures.start(.window) }
+    @objc private func captureScreen() { captures.start(.screen) }
+    @objc private func captureLastArea() { captures.start(.lastArea) }
+    @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
+    @objc private func showSettings() { StudioLink.show(.settings(.general)) }
+    @objc private func showUpdate() { StudioLink.show(.update) }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func openFolder() {
+        let folder = FileSaver(preferences).folder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(folder)
+    }
+}

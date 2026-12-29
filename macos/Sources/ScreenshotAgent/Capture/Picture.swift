@@ -1,0 +1,73 @@
+import CoreVideo
+import IOSurface
+import ScreenshotCore
+
+/// Pixels in shared memory: what the window server drew, never copied. BGRA, premultiplied.
+nonisolated final class Picture: @unchecked Sendable {
+    let surface: IOSurface
+    let colorSpace: CGColorSpace
+
+    var width: Int { surface.width }
+    var height: Int { surface.height }
+    var size: CGSize { CGSize(width: width, height: height) }
+
+    init(surface: IOSurface, colorSpace: CGColorSpace) {
+        self.surface = surface
+        self.colorSpace = colorSpace
+    }
+
+    convenience init?(width: Int, height: Int, colorSpace: CGColorSpace) {
+        guard width > 0, height > 0, let surface = IOSurface(properties: [
+            .width: width, .height: height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA,
+        ]) else { return nil }
+        // What the window server goes by when a layer shows the surface.
+        if let profile = colorSpace.copyPropertyList() {
+            IOSurfaceSetValue(unsafeBitCast(surface, to: IOSurfaceRef.self), kIOSurfaceColorSpace, profile)
+        }
+        self.init(surface: surface, colorSpace: colorSpace)
+    }
+
+    /// A copy for interfaces that take nothing else.
+    func image() -> CGImage? {
+        surface.lock(options: .readOnly, seed: nil)
+        defer { surface.unlock(options: .readOnly, seed: nil) }
+        return CGContext(
+            data: surface.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: surface.bytesPerRow, space: colorSpace,
+            bitmapInfo: ImageContent.bitmapInfo.rawValue)?.makeImage()
+    }
+
+    /// The pixels stay valid only inside `body`.
+    func read<Result>(_ region: PixelRect? = nil, _ body: (PixelImage) throws -> Result) rethrows -> Result {
+        surface.lock(options: .readOnly, seed: nil)
+        defer { surface.unlock(options: .readOnly, seed: nil) }
+        let area = clamped(region)
+        let start = surface.baseAddress + area.y * surface.bytesPerRow + area.x * 4
+        return try body(PixelImage(data: start, width: area.width, height: area.height, stride: surface.bytesPerRow))
+    }
+
+    func write<Result>(_ body: (UnsafeMutableRawPointer, _ stride: Int) throws -> Result) rethrows -> Result {
+        surface.lock(options: [], seed: nil)
+        defer { surface.unlock(options: [], seed: nil) }
+        return try body(surface.baseAddress, surface.bytesPerRow)
+    }
+
+    /// Red, green and blue of one pixel in sRGB, as designers expect to read them.
+    func color(x: Int, y: Int) -> (red: UInt8, green: UInt8, blue: UInt8)? {
+        guard x >= 0, y >= 0, x < width, y < height else { return nil }
+        let raw = read(PixelRect(x: x, y: y, width: 1, height: 1)) { pixel in
+            let bytes = pixel.data.assumingMemoryBound(to: UInt8.self)
+            return [CGFloat(bytes[2]) / 255, CGFloat(bytes[1]) / 255, CGFloat(bytes[0]) / 255, 1]
+        }
+        guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB), let color = CGColor(colorSpace: colorSpace, components: raw),
+              let parts = color.converted(to: sRGB, intent: .relativeColorimetric, options: nil)?.components, parts.count >= 3
+        else { return nil }
+        func byte(_ value: CGFloat) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
+        return (byte(parts[0]), byte(parts[1]), byte(parts[2]))
+    }
+
+    private func clamped(_ region: PixelRect?) -> PixelRect {
+        guard let region else { return PixelRect(x: 0, y: 0, width: width, height: height) }
+        let x = min(max(region.x, 0), width - 1), y = min(max(region.y, 0), height - 1)
+        return PixelRect(x: x, y: y, width: min(max(region.width, 1), width - x), height: min(max(region.height, 1), height - y))
+    }
+}

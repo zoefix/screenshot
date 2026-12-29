@@ -1,0 +1,71 @@
+import AppKit
+import ScreenshotKit
+
+/// The thumbnails in the corner of the screen, the newest at the bottom.
+final class ThumbnailStack {
+    weak var delivery: ImageDelivery?
+    private let preferences: Preferences
+    private let level: NSWindow.Level
+    private var panels: [ThumbnailPanel] = []
+
+    init(preferences: Preferences, level: NSWindow.Level = .statusBar) {
+        self.preferences = preferences
+        self.level = level
+    }
+
+    var count: Int { panels.count }
+
+    func add(_ thumbnail: Thumbnail) {
+        let panel = ThumbnailPanel(thumbnail, seconds: preferences[Key.thumbnailSeconds].clamped(to: 2...60))
+        panel.level = level
+        panel.content.onAction = { [weak self, weak panel] in if let panel { self?.perform($0, on: panel) } }
+        panels.insert(panel, at: 0)
+        let area = (Desktop.screen(at: CGPoint(x: thumbnail.origin.midX, y: thumbnail.origin.midY)) ?? NSScreen.screens[0]).visibleFrame
+        arrange(in: area, entering: panel)
+    }
+
+    func closeAll() { panels.forEach { remove($0) } }
+
+    private func perform(_ action: ThumbnailView.Action, on panel: ThumbnailPanel) {
+        switch action {
+        case .copy:
+            delivery?.copy(panel.thumbnail)
+            panel.content.confirm(L("thumbnail.copied"))
+            remove(panel, after: 0.7)
+        case .save:
+            Task {
+                guard let file = await delivery?.save(panel.thumbnail) else { return }
+                panel.content.confirm(L("thumbnail.saved"))
+                panel.thumbnail.savedFile = file
+                remove(panel, after: 0.9)
+            }
+        case .open:
+            NSWorkspace.shared.open(panel.thumbnail.savedFile ?? panel.thumbnail.file)
+            remove(panel)
+        case .close, .dragged: remove(panel)
+        }
+    }
+
+    private func remove(_ panel: ThumbnailPanel, after delay: Double = 0) {
+        guard panels.contains(where: { $0 === panel }) else { return }
+        panel.content.stopTimer()
+        Task {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard let index = panels.firstIndex(where: { $0 === panel }) else { return }
+            panels.remove(at: index)
+            panel.leave(toRight: preferences[Key.thumbnailSide] == .right)
+            if let area = (panels.first?.screen ?? NSScreen.main)?.visibleFrame { arrange(in: area, entering: nil) }
+        }
+    }
+
+    private func arrange(in area: CGRect, entering: ThumbnailPanel?) {
+        let frames = ThumbnailLayout.frames(
+            for: panels.map { ThumbnailLayout.size(for: $0.thumbnail.size) }, in: area, onRight: preferences[Key.thumbnailSide] == .right)
+        for panel in panels.dropFirst(frames.count) { panel.leave(toRight: preferences[Key.thumbnailSide] == .right) }
+        panels = Array(panels.prefix(frames.count))
+        for (panel, frame) in zip(panels, frames) {
+            let target = frame.insetBy(dx: -ThumbnailLayout.shadow, dy: -ThumbnailLayout.shadow)
+            if panel === entering { panel.enter(from: Desktop.flipped(panel.thumbnail.origin), to: target) } else { panel.glide(to: target) }
+        }
+    }
+}

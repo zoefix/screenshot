@@ -1,1 +1,3 @@
-print("placeholder")
+import ScreenshotAgent
+
+AgentApp.run()

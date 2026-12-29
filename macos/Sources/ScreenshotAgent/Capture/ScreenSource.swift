@@ -1,0 +1,40 @@
+import CoreGraphics
+
+nonisolated struct CaptureOptions: Sendable {
+    var includesPointer = false
+    var includesOwnWindows = false
+    var includesDesktopIcons = true
+}
+
+/// One display as it looked when the shortcut was pressed.
+nonisolated struct Frame: Sendable {
+    var display: Display
+    var picture: Picture
+}
+
+nonisolated struct WindowInfo: Sendable, Equatable {
+    var id: CGWindowID
+    var frame: CGRect
+    var appName: String?
+    var processID: pid_t
+}
+
+/// A window on its own: its corners are transparent and nothing covers it.
+nonisolated struct WindowShot: Sendable {
+    var picture: Picture
+    var scale: CGFloat
+}
+
+nonisolated enum CaptureError: Error, Equatable {
+    case noPermission
+    case windowGone
+    case failed(String)
+}
+
+/// Where pictures of the screen come from. Checks use one that draws its own.
+nonisolated protocol ScreenSource: Sendable {
+    func capture(_ displays: [Display], options: CaptureOptions) async throws -> [Frame]
+    func capture(window: CGWindowID, options: CaptureOptions) async throws -> WindowShot
+    /// Ordinary windows on screen, front to back.
+    func windows() -> [WindowInfo]
+}
