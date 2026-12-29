@@ -1,13 +1,13 @@
 {
-  "action.cancel": { "zh-Hant": "取消", "en": "Cancel" },
-  "action.close": { "zh-Hant": "關閉", "en": "Close" },
-  "action.copy": { "zh-Hant": "複製", "en": "Copy" },
-  "action.done": { "zh-Hant": "完成", "en": "Done" },
-  "action.next": { "zh-Hant": "繼續", "en": "Continue" },
-  "action.openSettings": { "zh-Hant": "開啟系統設定", "en": "Open System Settings" },
-  "action.retry": { "zh-Hant": "再試一次", "en": "Try Again" },
-  "action.save": { "zh-Hant": "儲存", "en": "Save" },
-  "action.style": { "zh-Hant": "換樣式", "en": "Change style" },
-  "file.defaultTemplate": { "zh-Hant": "截圖 {date} {time}", "en": "Screenshot {date} {time}" },
-  "permission.screen.name": { "zh-Hant": "螢幕與系統錄音", "en": "Screen & System Audio Recording" }
+  "action.cancel": { "zh-Hant": "取消", "zh-Hans": "取消", "en": "Cancel", "ja": "キャンセル" },
+  "action.close": { "zh-Hant": "關閉", "zh-Hans": "关闭", "en": "Close", "ja": "閉じる" },
+  "action.copy": { "zh-Hant": "複製", "zh-Hans": "复制", "en": "Copy", "ja": "コピー" },
+  "action.done": { "zh-Hant": "完成", "zh-Hans": "完成", "en": "Done", "ja": "完了" },
+  "action.next": { "zh-Hant": "繼續", "zh-Hans": "继续", "en": "Continue", "ja": "続ける" },
+  "action.openSettings": { "zh-Hant": "開啟系統設定", "zh-Hans": "打开系统设置", "en": "Open System Settings", "ja": "システム設定を開く" },
+  "action.retry": { "zh-Hant": "再試一次", "zh-Hans": "重试", "en": "Try Again", "ja": "再試行" },
+  "action.save": { "zh-Hant": "儲存", "zh-Hans": "保存", "en": "Save", "ja": "保存" },
+  "action.style": { "zh-Hant": "換樣式", "zh-Hans": "切换样式", "en": "Change style", "ja": "スタイルを変更" },
+  "file.defaultTemplate": { "zh-Hant": "截圖 {date} {time}", "zh-Hans": "截屏 {date} {time}", "en": "Screenshot {date} {time}", "ja": "スクリーンショット {date} {time}" },
+  "permission.screen.name": { "zh-Hant": "螢幕與系統錄音", "zh-Hans": "录屏与系统录音", "en": "Screen & System Audio Recording", "ja": "画面収録とシステムオーディオ録音" }
 }

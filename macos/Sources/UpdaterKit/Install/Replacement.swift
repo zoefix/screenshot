@@ -25,9 +25,9 @@ struct Replacement: Sendable {
         } catch {
             throw UpdateError(.unknown, "Copying the updater", error)
         }
-        var arguments = [workspace.updater.path, command, "--app", app.path, "--version", version].map { strdup($0) }
+        let words = [workspace.updater.path, command, "--app", app.path, "--version", version]
+        let arguments: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) } + [nil]
         defer { arguments.forEach { free($0) } }
-        arguments.append(nil)
         execv(workspace.updater.path, arguments)
         throw UpdateError(.unknown, "The copy of the updater did not start: \(errno)")
     }

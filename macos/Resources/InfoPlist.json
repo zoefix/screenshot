@@ -1,3 +1,3 @@
 {
-  "NSScreenCaptureUsageDescription": { "zh-Hant": "Screenshot 需要這個權限才能截圖。圖片只會留在這台 Mac。", "en": "Screenshot needs this permission to take screenshots. The images stay on this Mac." }
+  "NSScreenCaptureUsageDescription": { "zh-Hant": "Screenshot 需要這個權限才能截圖。圖片只會留在這台 Mac。", "zh-Hans": "Screenshot 需要此权限才能截屏。图片只留在这台 Mac 上。", "en": "Screenshot needs this permission to take screenshots. The images stay on this Mac.", "ja": "スクリーンショットを撮るには、Screenshotにこの権限が必要です。画像はこのMac内にとどまります。" }
 }

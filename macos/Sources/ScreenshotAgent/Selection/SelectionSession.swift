@@ -179,7 +179,6 @@ final class SelectionSession {
         case ("c", .proposing) where !command: copyColor()
         case ("s", .selected): complete(.save)
         case ("f", .selected) where !command: choose(style.next)
-        case ("1", .selected), ("2", .selected), ("3", .selected): choose(OutputStyle.allCases[Int(letter!)! - 1])
         default: return false
         }
         return true

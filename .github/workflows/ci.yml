@@ -31,23 +31,45 @@ jobs:
       - name: Check the texts
         run: python3 macos/scripts/sync-strings.py --check --allow-missing
 
-  rust:
-    name: Rust
-    runs-on: macos-26
+  # The apps for Linux and Windows come later. Their core is the same, so it has to work there from the start.
+  core:
+    name: Core on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+          - system: Windows
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: core
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --component clippy,rustfmt
+      - name: Bring back what Cargo has built
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            core/target
+          key: core-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: core-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Check the format
-        working-directory: core
+        if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - name: Check for warnings
-        working-directory: core
-        run: >
-          cargo clippy --locked --workspace --all-targets
-          --target aarch64-apple-darwin --target x86_64-apple-darwin -- --deny warnings
+        run: cargo clippy --locked --workspace --all-targets -- --deny warnings
+      - name: Test
+        run: cargo test --locked --workspace
 
   macos:
     name: ${{ matrix.name }}
@@ -80,7 +102,9 @@ jobs:
           restore-keys: swift-${{ steps.setup.outputs.tools }}-
       - name: Test the core
         working-directory: core
-        run: cargo test --locked --workspace
+        run: |
+          cargo clippy --locked --workspace --all-targets -- --deny warnings
+          cargo test --locked --workspace
       - name: Build the core
         run: macos/scripts/build-core.sh --host-only
       - name: Build
@@ -105,7 +129,7 @@ jobs:
   # Only what has passed everywhere is there to download.
   app:
     name: App
-    needs: [scripts, rust, macos]
+    needs: [scripts, core, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}

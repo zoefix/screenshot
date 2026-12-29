@@ -27,9 +27,9 @@ final class SelectionBar: NSView {
         describe(save, key: "S", L("action.save"))
         describe(cancel, key: "esc", L("action.cancel"))
         copy.onFocusChange = { [weak self] in self?.onDescribe?($0 ? ("↩", L("action.copy")) : nil) }
-        for (index, entry) in styles.enumerated() {
+        for (entry, symbol) in zip(styles, symbols) {
             entry.1.target = self
-            describe(entry.1, key: String(index + 1), symbols[index].2)
+            describe(entry.1, key: "F", symbol.2)
         }
 
         let row = NSStackView(views: [group(styles.map(\.1)), group([cancel, save]), copy])
