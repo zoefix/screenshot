@@ -1,12 +1,12 @@
 import CoreGraphics
 import Testing
-@testable import ScreenshotAgent
+@testable import Canvas
 
-@Suite struct SelectionModelTests {
+@Suite struct AreaModelTests {
     private let desktop = CGRect(x: 0, y: 0, width: 1000, height: 800)
 
-    private func drawn(_ from: CGPoint, _ to: CGPoint, _ modifiers: SelectionModel.Modifiers = []) -> SelectionModel {
-        var model = SelectionModel(bounds: desktop)
+    private func drawn(_ from: CGPoint, _ to: CGPoint, _ modifiers: AreaModel.Modifiers = []) -> AreaModel {
+        var model = AreaModel(bounds: desktop)
         model.beginDrawing(at: from)
         model.continueDrag(to: to, modifiers)
         model.endDrag()
@@ -36,7 +36,7 @@ import Testing
     }
 
     @Test func spaceMovesWhileDrawing() {
-        var model = SelectionModel(bounds: desktop)
+        var model = AreaModel(bounds: desktop)
         model.beginDrawing(at: CGPoint(x: 100, y: 100))
         model.continueDrag(to: CGPoint(x: 200, y: 200))
         model.continueDrag(to: CGPoint(x: 250, y: 220), .relocating)
@@ -53,7 +53,7 @@ import Testing
         #expect(model.rect == CGRect(x: 0, y: 100, width: 200, height: 100))
     }
 
-    @Test(arguments: SelectionModel.Handle.allCases) func everyHandleIsReachable(handle: SelectionModel.Handle) {
+    @Test(arguments: AreaModel.Handle.allCases) func everyHandleIsReachable(handle: AreaModel.Handle) {
         let model = drawn(CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 200))
         let point = CGPoint(x: 100 + 200 * handle.anchor.x, y: 100 + 100 * handle.anchor.y)
         #expect(model.handle(at: point, reach: 12) == handle)

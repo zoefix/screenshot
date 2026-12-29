@@ -1,4 +1,5 @@
 import CoreGraphics
+import ScreenshotKit
 
 /// Where the things around a selection go. Coordinates belong to one display, y growing down.
 nonisolated enum Placement {

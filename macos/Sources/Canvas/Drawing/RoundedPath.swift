@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// Rectangles with the system's continuous corners. The path always has the same elements, so Core Animation can blend
 /// between any two of them, square ones included.
-nonisolated enum RoundedPath {
+public nonisolated enum RoundedPath {
     /// Points of one corner from one edge to the other, in multiples of the radius.
     private static let corner: [(CGFloat, CGFloat)] = [
         (1.528665, 0), (1.088490, 0), (0.868407, 0), (0.631494, 0.074911), (0.372824, 0.169060),
@@ -10,13 +10,13 @@ nonisolated enum RoundedPath {
     ]
 
     /// How far the middle of a corner lies inside the rectangle, in both directions.
-    static func cornerInset(of rect: CGRect, radius: CGFloat) -> CGFloat { 0.2915 * fitted(radius, in: rect) }
+    public static func cornerInset(of rect: CGRect, radius: CGFloat) -> CGFloat { 0.2915 * fitted(radius, in: rect) }
 
     private static func fitted(_ radius: CGFloat, in rect: CGRect) -> CGFloat {
         max(0, min(radius, min(rect.width, rect.height) / (2 * corner[0].0)))
     }
 
-    static func add(_ rect: CGRect, radius: CGFloat, to path: CGMutablePath) {
+    public static func add(_ rect: CGRect, radius: CGFloat, to path: CGMutablePath) {
         let radius = fitted(radius, in: rect)
         func point(_ index: Int, _ origin: CGPoint, _ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: origin.x + corner[index].0 * radius * x, y: origin.y + corner[index].1 * radius * y)
@@ -35,7 +35,7 @@ nonisolated enum RoundedPath {
         path.closeSubpath()
     }
 
-    static func path(_ rect: CGRect, radius: CGFloat, inside outer: CGRect? = nil) -> CGPath {
+    public static func path(_ rect: CGRect, radius: CGFloat, inside outer: CGRect? = nil) -> CGPath {
         let path = CGMutablePath()
         if let outer { path.addRect(outer) }
         add(rect, radius: radius, to: path)

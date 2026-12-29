@@ -82,6 +82,7 @@ let package = Package(
         .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
         .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
         .testTarget(name: "ReaderKitTests", dependencies: ["ReaderKit"], path: "Tests/ReaderKitTests"),
+        .testTarget(name: "ExportTests", dependencies: ["Export"], path: "Tests/ExportTests"),
         .testTarget(name: "CanvasTests", dependencies: ["Canvas"], path: "Tests/CanvasTests", swiftSettings: interface),
     ]
 )

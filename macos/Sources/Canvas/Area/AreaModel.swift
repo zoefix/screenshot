@@ -1,12 +1,14 @@
 import CoreGraphics
+import ScreenshotKit
 
-/// The geometry of selecting an area, without any interface. Positions are desktop points.
-nonisolated struct SelectionModel: Equatable, Sendable {
-    enum Handle: CaseIterable, Sendable {
+/// The geometry of an area that the user draws, moves and resizes, without any interface: a selection on the desktop, in
+/// desktop points, or what is left of an image that is cropped.
+public nonisolated struct AreaModel: Equatable, Sendable {
+    public enum Handle: CaseIterable, Sendable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
 
         /// Where the handle sits, as a fraction of the rectangle.
-        var anchor: CGPoint {
+        public var anchor: CGPoint {
             switch self {
             case .topLeft: CGPoint(x: 0, y: 0)
             case .top: CGPoint(x: 0.5, y: 0)
@@ -20,52 +22,53 @@ nonisolated struct SelectionModel: Equatable, Sendable {
         }
     }
 
-    enum Drag: Equatable, Sendable {
+    public enum Drag: Equatable, Sendable {
         case drawing(from: CGPoint)
         case moving(grip: CGPoint, original: CGRect)
         case resizing(Handle, original: CGRect)
     }
 
-    struct Modifiers: OptionSet, Sendable {
-        let rawValue: Int
+    public struct Modifiers: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
         /// Keep the proportions, or a square for a new area.
-        static let proportional = Modifiers(rawValue: 1)
-        static let fromCenter = Modifiers(rawValue: 2)
+        public static let proportional = Modifiers(rawValue: 1)
+        public static let fromCenter = Modifiers(rawValue: 2)
         /// Move the whole area while drawing it.
-        static let relocating = Modifiers(rawValue: 4)
+        public static let relocating = Modifiers(rawValue: 4)
     }
 
     /// The whole desktop: an area may reach over several displays.
-    var bounds: CGRect
-    private(set) var rect: CGRect?
-    private(set) var drag: Drag?
+    public var bounds: CGRect
+    public private(set) var rect: CGRect?
+    public private(set) var drag: Drag?
     private var lastPoint = CGPoint.zero
 
-    init(bounds: CGRect) { self.bounds = bounds }
+    public init(bounds: CGRect) { self.bounds = bounds }
 
-    var isEmpty: Bool { rect.map { $0.width < 1 || $0.height < 1 } ?? true }
+    public var isEmpty: Bool { rect.map { $0.width < 1 || $0.height < 1 } ?? true }
 
-    mutating func select(_ area: CGRect) {
+    public mutating func select(_ area: CGRect) {
         let visible = area.intersection(bounds)
         rect = visible.isNull || visible.isEmpty ? nil : visible
         drag = nil
     }
 
-    mutating func clear() {
+    public mutating func clear() {
         rect = nil
         drag = nil
     }
 
     // MARK: Pointer
 
-    mutating func beginDrawing(at point: CGPoint) {
+    public mutating func beginDrawing(at point: CGPoint) {
         drag = .drawing(from: point)
         rect = CGRect(origin: point, size: .zero)
         lastPoint = point
     }
 
     /// Starts moving or resizing the existing area, or returns false when the point is outside of it.
-    mutating func beginAdjusting(at point: CGPoint, reach: CGFloat) -> Bool {
+    public mutating func beginAdjusting(at point: CGPoint, reach: CGFloat) -> Bool {
         guard let rect else { return false }
         if let handle = handle(at: point, reach: reach) {
             drag = .resizing(handle, original: rect)
@@ -78,7 +81,7 @@ nonisolated struct SelectionModel: Equatable, Sendable {
         return true
     }
 
-    mutating func continueDrag(to point: CGPoint, _ modifiers: Modifiers = []) {
+    public mutating func continueDrag(to point: CGPoint, _ modifiers: Modifiers = []) {
         guard let drag else { return }
         let point = CGPoint(x: point.x.clamped(bounds.minX, bounds.maxX), y: point.y.clamped(bounds.minY, bounds.maxY))
         defer { lastPoint = point }
@@ -98,13 +101,13 @@ nonisolated struct SelectionModel: Equatable, Sendable {
         }
     }
 
-    mutating func endDrag() {
+    public mutating func endDrag() {
         drag = nil
         if isEmpty { rect = nil }
     }
 
     /// `onlyDots` leaves the edges between the visible dots alone, for drawing close to them.
-    func handle(at point: CGPoint, reach: CGFloat, onlyDots: Bool = false) -> Handle? {
+    public func handle(at point: CGPoint, reach: CGFloat, onlyDots: Bool = false) -> Handle? {
         guard let rect else { return nil }
         if onlyDots { return Handle.allCases.first { distance(point, position(of: $0, in: rect)) <= reach } }
         let corners: [Handle] = [.topLeft, .topRight, .bottomRight, .bottomLeft]
@@ -121,13 +124,13 @@ nonisolated struct SelectionModel: Equatable, Sendable {
 
     // MARK: Keyboard
 
-    mutating func nudge(dx: CGFloat, dy: CGFloat) {
+    public mutating func nudge(dx: CGFloat, dy: CGFloat) {
         guard let rect else { return }
         self.rect = moved(rect, by: CGVector(dx: dx, dy: dy))
     }
 
     /// Moves the right and bottom edges.
-    mutating func grow(dx: CGFloat, dy: CGFloat, step: CGFloat) {
+    public mutating func grow(dx: CGFloat, dy: CGFloat, step: CGFloat) {
         guard let rect else { return }
         self.rect = CGRect(
             x: rect.minX, y: rect.minY,
@@ -194,8 +197,4 @@ nonisolated struct SelectionModel: Equatable, Sendable {
         let y = handle.anchor.y == 0 ? area.maxY - size.height : handle.anchor.y == 1 ? area.minY : area.midY - size.height / 2
         return CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
-}
-
-nonisolated extension CGFloat {
-    func clamped(_ low: CGFloat, _ high: CGFloat) -> CGFloat { Swift.min(Swift.max(self, low), Swift.max(low, high)) }
 }

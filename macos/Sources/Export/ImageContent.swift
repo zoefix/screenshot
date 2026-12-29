@@ -63,15 +63,23 @@ public struct ImageContent: Sendable {
     /// One pixel per point.
     public func reduced() throws -> ImageContent {
         guard scale > 1 else { return self }
-        let width = max(1, Int((CGFloat(region.width) / scale).rounded())), height = max(1, Int((CGFloat(region.height) / scale).rounded()))
-        return try replaced(width: width, height: height, scale: 1, colorSpace: picture.colorSpace, Self.scale)
+        var content = try shrunk(by: 1 / scale)
+        content.scale = 1
+        return content
+    }
+
+    /// The same image with fewer pixels, `factor` times as many in each direction.
+    public func shrunk(by factor: CGFloat) throws -> ImageContent {
+        guard factor < 1 else { return self }
+        let width = max(1, Int((CGFloat(region.width) * factor).rounded())), height = max(1, Int((CGFloat(region.height) * factor).rounded()))
+        return try replaced(width: width, height: height, scale: scale * factor, colorSpace: picture.colorSpace, Self.scale)
     }
 
     /// A small copy for the thumbnail.
     public func preview(fitting limit: CGSize) -> Bitmap? {
         let factor = min(limit.width / CGFloat(region.width), limit.height / CGFloat(region.height), 1)
-        let width = max(1, Int(CGFloat(region.width) * factor)), height = max(1, Int(CGFloat(region.height) * factor))
-        return try? replaced(width: width, height: height, scale: scale * factor, colorSpace: picture.colorSpace, Self.scale).picture
+        // A picture of its own even when nothing has to shrink: the large one goes away.
+        return try? factor < 1 ? shrunk(by: factor).picture : cut().picture
     }
 
     private static func scale(_ input: inout vImage_Buffer, _ output: inout vImage_Buffer) -> vImage_Error {

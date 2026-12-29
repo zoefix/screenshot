@@ -16,14 +16,15 @@ public final class MarkStage {
         var covered: (bitmap: Bitmap, area: CGRect)?
     }
 
-    private let base = CALayer(), redactions = CALayer(), highlights = CALayer(), veil = CAShapeLayer(), normal = CALayer()
+    private let base = BitmapLayer(), redactions = CALayer(), highlights = CALayer(), veil = CAShapeLayer(), normal = CALayer()
     private let outline = CAShapeLayer()
     private var handles: [CALayer] = []
     private var items: [UInt64: Item] = [:]
     private var redactionState: [UInt64] = []
     private var background: MarkBackground?
-    private var contentsScale: CGFloat = 2
     private var zoom: CGFloat = 1
+    /// Pixels of the screen per point of the document, for which the layers have been built.
+    private var resolution: CGFloat = 2
     /// The mark whose text is being typed. Its editor shows the text, everything else about the mark stays.
     public var hidden: UInt64? { didSet { if hidden != oldValue { applyHidden() } } }
 
@@ -39,12 +40,16 @@ public final class MarkStage {
         decoration.addSublayer(outline)
     }
 
-    /// `area` is what to show, in the coordinates of the document; `frame` is where in the view.
-    public func show(_ background: MarkBackground?, area: CGRect, in frame: CGRect, cornerRadius: CGFloat, contentsScale: CGFloat) {
-        let isNew = background?.bitmap !== self.background?.bitmap || contentsScale != self.contentsScale
-        self.background = background
-        self.contentsScale = contentsScale
+    /// `area` is what to show, in the coordinates of the document; `frame` is where in the view. While the zoom keeps
+    /// changing, the marks may be a little soft: they are drawn again once `isSettled`.
+    public func show(
+        _ background: MarkBackground?, area: CGRect, in frame: CGRect, cornerRadius: CGFloat, contentsScale: CGFloat, isSettled: Bool = true
+    ) {
         zoom = area.width > 0 ? frame.width / area.width : 1
+        let sharp = isSettled ? contentsScale * zoom : resolution
+        let isNew = background?.bitmap !== self.background?.bitmap || background?.origin != self.background?.origin || sharp != resolution
+        self.background = background
+        resolution = sharp
         withoutAnimation {
             // Points of the document are the unit inside; the zoom happens once, at the top.
             content.bounds = area
@@ -57,7 +62,7 @@ public final class MarkStage {
             decoration.position = frame.origin
             veil.frame = area
             veil.bounds = area
-            base.contents = background?.bitmap.surface
+            base.show(background?.bitmap)
             base.frame = background?.frame ?? .zero
         }
         if isNew { forget() }
@@ -80,7 +85,7 @@ public final class MarkStage {
     public func release() {
         content.removeFromSuperlayer()
         decoration.removeFromSuperlayer()
-        base.contents = nil
+        base.show(nil)
         background = nil
         forget()
     }
@@ -158,7 +163,7 @@ public final class MarkStage {
         case .text(let area, let text, let size, let color, let alignment, let shadow):
             let layer = TextLayer(text: text, size: size, color: color, alignment: alignment)
             layer.frame = area.rect
-            layer.contentsScale = contentsScale * zoom
+            layer.contentsScale = resolution
             if shadow { addShadow(to: layer) }
             layer.setNeedsDisplay()
             return layer
@@ -172,7 +177,7 @@ public final class MarkStage {
         layer.path = path.cgPath
         layer.fillRule = path.evenOdd ? .evenOdd : .nonZero
         layer.lineJoin = .round
-        layer.contentsScale = contentsScale
+        layer.contentsScale = resolution
         if multiply { layer.compositingFilter = "multiplyBlendMode" }
         if shadow { addShadow(to: layer) }
         return layer
@@ -195,16 +200,7 @@ public final class MarkStage {
         let picture = CALayer()
         picture.frame = CGRect(
             x: (seen.minX - from.minX) * zoom, y: (seen.minY - from.minY) * zoom, width: seen.width * zoom, height: seen.height * zoom)
-        let covered = items.values.compactMap(\.covered).filter { $0.area.intersects(seen) }
-        if covered.isEmpty {
-            let width = CGFloat(background.bitmap.width), height = CGFloat(background.bitmap.height)
-            picture.contents = background.bitmap.surface
-            picture.contentsRect = CGRect(
-                x: CGFloat(pixels.x) / width, y: CGFloat(pixels.y) / height, width: CGFloat(pixels.width) / width,
-                height: CGFloat(pixels.height) / height)
-        } else {
-            picture.contents = covering(pixels, seen, covered)?.surface
-        }
+        picture.contents = covering(pixels, seen, items.values.compactMap(\.covered).filter { $0.area.intersects(seen) })?.surface
         layer.addSublayer(picture)
         return layer
     }
@@ -212,6 +208,7 @@ public final class MarkStage {
     /// A part of the image with everything covered that lies in it.
     private func covering(_ pixels: PixelRect, _ area: CGRect, _ covered: [(bitmap: Bitmap, area: CGRect)]) -> Bitmap? {
         guard let background, let result = background.bitmap.copy(pixels) else { return nil }
+        guard !covered.isEmpty else { return result }
         result.write { bytes, stride in
             guard let context = CGContext(
                 data: bytes, width: result.width, height: result.height, bitsPerComponent: 8, bytesPerRow: stride, space: result.colorSpace,

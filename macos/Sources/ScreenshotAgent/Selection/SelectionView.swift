@@ -1,4 +1,5 @@
 import AppKit
+import Canvas
 import ScreenshotKit
 
 /// Draws the frozen picture of one display with the selection on top, and passes input on to the session.
@@ -28,7 +29,7 @@ final class SelectionView: NSView {
 
     init(display: Display, picture: Bitmap?) {
         self.display = display
-        handles = SelectionModel.Handle.allCases.map { _ in CALayer() }
+        handles = AreaModel.Handle.allCases.map { _ in CALayer() }
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -117,7 +118,7 @@ final class SelectionView: NSView {
             outline.strokeColor = appearance.isCandidate ? NSColor.controlAccentColor.cgColor : .white
             set(outline, RoundedPath.path(area.insetBy(dx: width / 2, dy: width / 2), radius: max(0, appearance.cornerRadius - width / 2)), duration)
         }
-        for (handle, layer) in zip(SelectionModel.Handle.allCases, handles) {
+        for (handle, layer) in zip(AreaModel.Handle.allCases, handles) {
             layer.isHidden = !appearance.hasHandles || !visible
             if let area { layer.position = position(of: handle, on: area, cornerRadius: appearance.cornerRadius) }
         }
@@ -131,7 +132,7 @@ final class SelectionView: NSView {
     }
 
     /// On the outline, also where that is round.
-    private func position(of handle: SelectionModel.Handle, on area: CGRect, cornerRadius: CGFloat) -> CGPoint {
+    private func position(of handle: AreaModel.Handle, on area: CGRect, cornerRadius: CGFloat) -> CGPoint {
         let anchor = handle.anchor, isCorner = anchor.x != 0.5 && anchor.y != 0.5
         let inset = isCorner ? RoundedPath.cornerInset(of: area, radius: cornerRadius) : 0
         return CGPoint(

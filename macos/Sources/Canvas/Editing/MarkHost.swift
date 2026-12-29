@@ -21,11 +21,16 @@ public final class MarkHost {
     public var isTyping: Bool { editor != nil }
     private var zoom: CGFloat { area.width > 0 ? frame.width / area.width : 1 }
 
-    /// `area` is the visible part of the document, `frame` its place in the view.
-    public func show(_ background: MarkBackground?, area: CGRect, in frame: CGRect, cornerRadius: CGFloat = 0) {
+    /// `area` is the visible part of the document, `frame` its place in the view. `isSettled` is false while the user is
+    /// still zooming.
+    public func show(
+        _ background: MarkBackground?, area: CGRect, in frame: CGRect, cornerRadius: CGFloat = 0, isSettled: Bool = true
+    ) {
         self.area = area
         self.frame = frame
-        stage.show(background, area: area, in: frame, cornerRadius: cornerRadius, contentsScale: view.window?.backingScaleFactor ?? 2)
+        stage.show(
+            background, area: area, in: frame, cornerRadius: cornerRadius, contentsScale: view.window?.backingScaleFactor ?? 2,
+            isSettled: isSettled)
         refresh()
     }
 

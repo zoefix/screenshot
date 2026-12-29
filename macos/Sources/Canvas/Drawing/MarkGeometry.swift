@@ -2,13 +2,13 @@ import CoreGraphics
 import ScreenshotCore
 
 nonisolated extension MarkPoint {
-    init(_ point: CGPoint) { self.init(x: point.x, y: point.y) }
-    var cgPoint: CGPoint { CGPoint(x: x, y: y) }
+    public init(_ point: CGPoint) { self.init(x: point.x, y: point.y) }
+    public var cgPoint: CGPoint { CGPoint(x: x, y: y) }
 }
 
 nonisolated extension MarkArea {
-    init(_ rect: CGRect) { self.init(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height) }
-    var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+    public init(_ rect: CGRect) { self.init(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height) }
+    public var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 }
 
 nonisolated extension MarkPath {

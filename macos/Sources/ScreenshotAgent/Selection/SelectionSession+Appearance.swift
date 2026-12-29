@@ -58,7 +58,7 @@ extension SelectionSession {
         if case .moving = model.drag { return .closedHand }
         let isInside = model.rect?.contains(point) == true
         if let handle = model.handle(at: point, reach: 12, onlyDots: marks?.isInUse == true) {
-            return .frameResize(position: handle.position, directions: .all)
+            return handle.cursor
         }
         if isInside, let cursor = marks?.controller.cursor(at: point) { return cursor }
         return isInside ? .openHand : marks?.isInUse == true ? .arrow : .crosshair
@@ -76,7 +76,7 @@ extension SelectionSession {
     func pixelColor(at point: CGPoint) -> UInt32? {
         guard let frame = frames.first(where: { $0.display.frame.contains(point) }) else { return nil }
         let pixel = frame.display.pixel(at: point)
-        return frame.picture.color(x: pixel.x, y: pixel.y).map { UInt32($0.red) << 16 | UInt32($0.green) << 8 | UInt32($0.blue) }
+        return frame.picture.color(x: pixel.x, y: pixel.y).map { RGB(red: $0.red, green: $0.green, blue: $0.blue).value }
     }
 
     /// The selection shows the corners the finished image will have.
@@ -99,21 +99,6 @@ extension SelectionSession {
     }
 
     private func area(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
-}
-
-private extension SelectionModel.Handle {
-    var position: NSCursor.FrameResizePosition {
-        switch self {
-        case .topLeft: .topLeft
-        case .top: .top
-        case .topRight: .topRight
-        case .right: .right
-        case .bottomRight: .bottomRight
-        case .bottom: .bottom
-        case .bottomLeft: .bottomLeft
-        case .left: .left
-        }
-    }
 }
 
 extension OutputStyle {

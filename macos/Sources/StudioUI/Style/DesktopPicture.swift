@@ -25,7 +25,7 @@ struct DesktopPicture: View {
     }
 
     @concurrent
-    private nonisolated static func load(_ file: URL) async -> CGImage? {
+    nonisolated static func load(_ file: URL) async -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: longestSide,

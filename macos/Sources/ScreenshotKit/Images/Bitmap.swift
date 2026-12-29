@@ -44,17 +44,39 @@ public final class Bitmap: @unchecked Sendable {
         return result
     }
 
+    /// Turned clockwise by quarters, then flipped left to right. The picture itself when there is nothing to do.
+    public func turned(quarters: Int, flipped: Bool) -> Bitmap? {
+        let quarters = ((quarters % 4) + 4) % 4, isSideways = quarters % 2 == 1
+        let turned = quarters == 0 ? self : transformed(width: isSideways ? height : width, height: isSideways ? width : height) { input, output in
+            // vImage counts counterclockwise.
+            vImageRotate90_ARGB8888(&input, &output, UInt8(4 - quarters), [0, 0, 0, 0], vImage_Flags(kvImageNoFlags))
+        }
+        guard flipped, let turned else { return turned }
+        return turned.transformed(width: turned.width, height: turned.height) { input, output in
+            vImageHorizontalReflect_ARGB8888(&input, &output, vImage_Flags(kvImageNoFlags))
+        }
+    }
+
     /// A softened copy, for something to stand in front of it.
     public func blurred(radius: Int) -> Bitmap? {
-        guard let result = Bitmap(width: width, height: height, colorSpace: colorSpace) else { return nil }
         let kernel = UInt32(radius * 2 + 1)
+        return transformed(width: width, height: height) { input, output in
+            vImageTentConvolve_ARGB8888(&input, &output, nil, 0, 0, kernel, kernel, nil, vImage_Flags(kvImageEdgeExtend))
+        }
+    }
+
+    private func transformed(
+        width: Int, height: Int, _ work: (inout vImage_Buffer, inout vImage_Buffer) -> vImage_Error
+    ) -> Bitmap? {
+        guard let result = Bitmap(width: width, height: height, colorSpace: colorSpace) else { return nil }
         let status = read { source in
             result.write { bytes, stride in
                 var input = vImage_Buffer(
                     data: UnsafeMutableRawPointer(mutating: source.data), height: vImagePixelCount(source.height),
                     width: vImagePixelCount(source.width), rowBytes: source.stride)
-                var output = vImage_Buffer(data: bytes, height: input.height, width: input.width, rowBytes: stride)
-                return vImageTentConvolve_ARGB8888(&input, &output, nil, 0, 0, kernel, kernel, nil, vImage_Flags(kvImageEdgeExtend))
+                var output = vImage_Buffer(
+                    data: bytes, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: stride)
+                return work(&input, &output)
             }
         }
         return status == kvImageNoError ? result : nil

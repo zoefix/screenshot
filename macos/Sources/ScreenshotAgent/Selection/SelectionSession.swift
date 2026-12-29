@@ -18,7 +18,7 @@ final class SelectionSession {
     private let freeze: () async throws -> [Frame]
     private var finish: ((Selection?) -> Void)?
 
-    var model: SelectionModel
+    var model: AreaModel
     var stage = Stage.proposing
     var style: OutputStyle
     var point: CGPoint
@@ -51,7 +51,7 @@ final class SelectionSession {
         style = preferences[Key.outputStyle]
         self.environment = environment
         point = environment.pointer()
-        model = SelectionModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
+        model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, frames: preferences[Key.detectElements] && !onlyWindows ? frames : [], windows: windows)
         chrome = SelectionChrome(actions: [.read, .pin, .scroll, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
@@ -371,8 +371,8 @@ final class SelectionSession {
         point = (displays.first { $0.frame.contains(inside) })?.snapped(inside) ?? inside
     }
 
-    func modifiers(_ flags: NSEvent.ModifierFlags) -> SelectionModel.Modifiers {
-        var result = SelectionModel.Modifiers()
+    func modifiers(_ flags: NSEvent.ModifierFlags) -> AreaModel.Modifiers {
+        var result = AreaModel.Modifiers()
         if flags.contains(.shift) { result.insert(.proportional) }
         if flags.contains(.option) { result.insert(.fromCenter) }
         if isRelocating { result.insert(.relocating) }

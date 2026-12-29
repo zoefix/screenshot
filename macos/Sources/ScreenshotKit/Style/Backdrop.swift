@@ -56,4 +56,6 @@ public struct RGB: Codable, Sendable, Equatable, Hashable {
     }
 
     public var hex: String { String(format: "#%02X%02X%02X", red, green, blue) }
+    /// 0xRRGGBB
+    public var value: UInt32 { UInt32(red) << 16 | UInt32(green) << 8 | UInt32(blue) }
 }

@@ -34,7 +34,7 @@ struct StylePane: View {
 }
 
 /// Corners and shadow.
-private struct ShapeRows: View {
+struct ShapeRows: View {
     @Environment(Studio.self) private var studio
 
     var body: some View {
@@ -62,7 +62,7 @@ private struct ShapeRows: View {
     }
 }
 
-private struct BackdropRows: View {
+struct BackdropRows: View {
     @Environment(Studio.self) private var studio
 
     var body: some View {
@@ -79,7 +79,7 @@ private struct BackdropRows: View {
 }
 
 /// The file an image becomes.
-private struct FormatRows: View {
+struct FormatRows: View {
     @Environment(Studio.self) private var studio
 
     var body: some View {

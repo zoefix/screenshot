@@ -49,6 +49,13 @@ public struct ImageExporter: Sendable {
         return try await encoder.encode(picture, job: job(pixelsPerPoint: content.scale, profile: profile(of: content)))
     }
 
+    /// A small version of the finished image with its look, at most `side` pixels wide and high. Always a PNG.
+    public func preview(of content: ImageContent, side: CGFloat = 640) async throws -> Data {
+        let padding = settings.look.padding, size = content.size
+        let width = size.width + padding.left + padding.right, height = size.height + padding.top + padding.bottom
+        return try await png(prepare(content.shrunk(by: side / (max(width, height, 1) * content.scale))))
+    }
+
     public func job(pixelsPerPoint: CGFloat, profile: Data?) -> EncodeJob {
         EncodeJob(format: settings.format, quality: settings.quality, pixelsPerPoint: pixelsPerPoint, colorProfile: profile)
     }
