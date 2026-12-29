@@ -1,0 +1,125 @@
+import AVFoundation
+import ScreenshotKit
+
+/// Writes what is left of a movie as a movie again, without touching the pictures if they can stay as they are.
+struct MovieFileWriter {
+    private static let attempts = 4
+
+    let source: MovieSource
+    let job: MovieJob
+    let file: URL
+    let progress: @Sendable (Double) -> Void
+
+    func write() async throws {
+        if keepsPictures { return try await write(nil) }
+        var plan = try PicturePlan(source, job)
+        for _ in 0..<Self.attempts {
+            try await write(plan.format)
+            guard let largest = job.largestSize, let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > largest else { return }
+            plan.shrink(by: Double(largest) / Double(size))
+            try FileManager.default.removeItem(at: file)
+        }
+        throw MovieError.tooLarge
+    }
+
+    /// Cutting something off at the beginning needs new pictures. Otherwise what was cut off would still be in the file, and
+    /// that may be just what nobody should see.
+    private var keepsPictures: Bool {
+        source.codec == job.format && source.isFromBeginning && source.crop == nil && job.speed == 1 && job.largestSize == nil
+            && job.framesPerSecond == nil && (job.width ?? source.width) >= source.width
+    }
+
+    /// Nil copies the pictures as they are.
+    private func write(_ format: VideoFormat?) async throws {
+        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+        do {
+            let pictures: @Sendable () async throws -> Void
+            if let format {
+                let input = AVAssetWriterInput(mediaType: .video, outputSettings: format.settings)
+                let receiver = Handoff(writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil))
+                pictures = { try await encode(format, into: receiver.take()) }
+            } else {
+                let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: source.videoFormat)
+                let receiver = Handoff(writer.inputReceiver(for: input))
+                pictures = { try await copy(into: receiver.take()) }
+            }
+            var sound: (@Sendable () async throws -> Void)?
+            if !source.sounds.isEmpty {
+                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: VideoFormat.sound)
+                let receiver = Handoff(writer.inputReceiver(for: input))
+                sound = { try await mix(into: receiver.take()) }
+            }
+            try writer.start()
+            writer.startSession(atSourceTime: .zero)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask(operation: pictures)
+                if let sound { group.addTask(operation: sound) }
+                try await group.waitForAll()
+            }
+            writer.endSession(atSourceTime: source.duration)
+            await writer.finishWriting()
+            guard writer.status == .completed else { throw writer.error ?? MovieError.failed }
+        } catch {
+            if writer.status == .writing { writer.cancelWriting() }
+            throw error
+        }
+    }
+
+    private func copy(into receiver: AVAssetWriterInput.SampleBufferReceiver) async throws {
+        let (reader, provider) = try await source.encodedPictures()
+        while let sample = try await provider.next() {
+            try Task.checkCancellation()
+            report(sample.presentationTimeStamp)
+            try await receiver.append(sample)
+        }
+        receiver.finish()
+        withExtendedLifetime(reader) {}
+    }
+
+    private func encode(_ format: VideoFormat, into receiver: AVAssetWriterInput.PixelBufferReceiver) async throws {
+        let (reader, provider) = try source.pictures(), isResized = source.crop != nil || format.width != source.width || format.height != source.height
+        let scaler = isResized ? try PictureScaler(
+            width: format.width, height: format.height, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, crop: source.crop) : nil
+        var thinner = PictureThinner(framesPerSecond: Double(format.framesPerSecond))
+        while let sample = try await provider.next() {
+            try Task.checkCancellation()
+            let time = sample.presentationTimeStamp
+            guard thinner.keeps(time.seconds), let picture = CMReadySampleBuffer<CVReadOnlyPixelBuffer>(sample)?.content else { continue }
+            report(time)
+            let resized = try scaler.map { scaler in
+                try picture.withUnsafeBuffer { CVReadOnlyPixelBuffer(unsafeBuffer: try scaler.scaled($0)) }
+            }
+            try await receiver.append(resized ?? picture, with: time)
+        }
+        receiver.finish()
+        withExtendedLifetime(reader) {}
+    }
+
+    private func mix(into receiver: AVAssetWriterInput.SampleBufferReceiver) async throws {
+        guard let (reader, provider) = try source.sound() else { return receiver.finish() }
+        while let sample = try await provider.next() {
+            try Task.checkCancellation()
+            try await receiver.append(sample)
+        }
+        receiver.finish()
+        withExtendedLifetime(reader) {}
+    }
+
+    private func report(_ time: CMTime) { progress(min(max(time.seconds / source.duration.seconds, 0), 1)) }
+}
+
+/// Hands something that only one task may use over to that task.
+final class Handoff<Value>: @unchecked Sendable {
+    private var value: Value?
+
+    init(_ value: sending Value) { self.value = value }
+
+    /// May be called once, by the task that uses the value from then on.
+    func take() throws -> sending Value {
+        guard let value else { throw MovieError.failed }
+        self.value = nil
+        nonisolated(unsafe) let result = value
+        return result
+    }
+}

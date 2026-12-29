@@ -55,8 +55,11 @@ let package = Package(
         .target(name: "UpdaterKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/UpdaterKit"),
         .executableTarget(name: "ScreenshotUpdater", dependencies: ["UpdaterKit"], path: "Sources/ScreenshotUpdater"),
 
+        // Cuts, converts and compresses recordings. Never part of the resident app, because AVFoundation would stay in it.
+        .target(name: "MovieKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/MovieKit"),
+
         // Writes every format other than PNG in a process of its own.
-        .target(name: "EncoderKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/EncoderKit"),
+        .target(name: "EncoderKit", dependencies: ["MovieKit", "ScreenshotKit", "ScreenshotCore"], path: "Sources/EncoderKit"),
         .executableTarget(name: "Encoder", dependencies: ["EncoderKit"], path: "Sources/Encoder"),
 
         // Reads text and codes in a process of its own, because the system's models stay in memory until it ends.
@@ -64,7 +67,7 @@ let package = Package(
         .executableTarget(name: "Reader", dependencies: ["ReaderKit"], path: "Sources/Reader"),
 
         // Records the screen in a process of its own, whose buffers are gone with the recording.
-        .target(name: "RecorderKit", dependencies: ["ScreenshotKit"], path: "Sources/RecorderKit"),
+        .target(name: "RecorderKit", dependencies: ["MovieKit", "ScreenshotKit"], path: "Sources/RecorderKit"),
         .executableTarget(name: "Recorder", dependencies: ["RecorderKit"], path: "Sources/Recorder"),
 
         // Development only: memory and interface checks that need no screen recording permission.
@@ -87,6 +90,7 @@ let package = Package(
         .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
         .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
         .testTarget(name: "ReaderKitTests", dependencies: ["ReaderKit"], path: "Tests/ReaderKitTests"),
+        .testTarget(name: "MovieKitTests", dependencies: ["MovieKit"], path: "Tests/MovieKitTests"),
         .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"], path: "Tests/RecorderKitTests"),
         .testTarget(name: "ExportTests", dependencies: ["Export"], path: "Tests/ExportTests"),
         .testTarget(name: "CanvasTests", dependencies: ["Canvas"], path: "Tests/CanvasTests", swiftSettings: interface),

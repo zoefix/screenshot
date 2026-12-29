@@ -102,14 +102,17 @@ public struct RecordResult: Codable, Sendable, Equatable {
     public var height: Int
     /// The sound tracks of the movie, in their order.
     public var sounds: [Sound]
+    /// Its first picture as a small JPEG.
+    public var poster: Data?
 
-    public init(file: String, seconds: Double, bytes: Int64, width: Int, height: Int, sounds: [Sound]) {
+    public init(file: String, seconds: Double, bytes: Int64, width: Int, height: Int, sounds: [Sound], poster: Data? = nil) {
         self.file = file
         self.seconds = seconds
         self.bytes = bytes
         self.width = width
         self.height = height
         self.sounds = sounds
+        self.poster = poster
     }
 }
 

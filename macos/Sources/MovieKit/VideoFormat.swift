@@ -2,17 +2,27 @@ import AVFoundation
 import ScreenshotKit
 
 /// How the pictures of a movie are written.
-struct VideoFormat: Sendable, Equatable {
+public struct VideoFormat: Sendable, Equatable {
     /// Between two pictures that stand for themselves. A movie can be cut there without writing it anew.
-    static let secondsBetweenKeyFrames = 2
+    public static let secondsBetweenKeyFrames = 2
 
-    var width: Int
-    var height: Int
-    var framesPerSecond: Int
-    var codec: VideoCodec
+    public var width: Int
+    public var height: Int
+    public var framesPerSecond: Int
+    public var codec: VideoCodec
+    /// Bits per second at most. A screen on which little changes needs a small part of them.
+    public var bitRate: Int
 
-    /// The most a movie full of movement gets. A screen on which little changes needs a small part of it.
-    var bitRate: Int {
+    public init(width: Int, height: Int, framesPerSecond: Int, codec: VideoCodec, bitRate: Int? = nil) {
+        self.width = width
+        self.height = height
+        self.framesPerSecond = framesPerSecond
+        self.codec = codec
+        self.bitRate = bitRate ?? Self.bitRate(width: width, height: height, framesPerSecond: framesPerSecond, codec: codec)
+    }
+
+    /// What a movie full of movement needs to look good.
+    static func bitRate(width: Int, height: Int, framesPerSecond: Int, codec: VideoCodec) -> Int {
         let pixels = Double(width * height) * Double(framesPerSecond)
         // Twice the pictures do not need twice the bits, because they are more alike.
         let bitsPerPixel = (codec == .h264 ? 0.14 : 0.09) * (30 / Double(max(framesPerSecond, 30))).squareRoot()
@@ -20,13 +30,13 @@ struct VideoFormat: Sendable, Equatable {
     }
 
     /// The transfer function is that of the screen. Movies that claim another one look pale in the system's player.
-    static let color: [String: Any] = [
+    nonisolated(unsafe) static let color: [String: Any] = [
         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
         AVVideoTransferFunctionKey: AVVideoTransferFunction_IEC_sRGB,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
     ]
 
-    var settings: [String: Any] {
+    public var settings: [String: Any] {
         var compression: [String: Any] = [
             AVVideoAverageBitRateKey: bitRate, AVVideoExpectedSourceFrameRateKey: framesPerSecond,
             AVVideoMaxKeyFrameIntervalDurationKey: Self.secondsBetweenKeyFrames, AVVideoAllowFrameReorderingKey: false,
@@ -41,7 +51,7 @@ struct VideoFormat: Sendable, Equatable {
         ]
     }
 
-    static let sound: [String: Any] = [
+    public nonisolated(unsafe) static let sound: [String: Any] = [
         AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 160_000,
     ]
 }

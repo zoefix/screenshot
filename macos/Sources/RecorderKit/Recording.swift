@@ -1,6 +1,7 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+import MovieKit
 import ScreenshotKit
 
 /// One recording, from the first picture to the finished file. All of it happens on one queue, the one on which the
@@ -163,7 +164,8 @@ actor Recording {
             guard size > 0 else { throw error }
         }
         return RecordResult(
-            file: writer.file.lastPathComponent, seconds: length.seconds, bytes: size, width: job.width, height: job.height, sounds: writer.sounds)
+            file: writer.file.lastPathComponent, seconds: length.seconds, bytes: size, width: job.width, height: job.height, sounds: writer.sounds,
+            poster: await Poster.of(writer.file))
     }
 
     private func close() {

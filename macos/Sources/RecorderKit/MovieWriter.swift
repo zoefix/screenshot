@@ -1,4 +1,5 @@
 import AVFoundation
+import MovieKit
 import ScreenshotKit
 
 /// Writes pictures and sounds into a movie while they arrive. What is older than a second stays playable even if the
