@@ -1,0 +1,120 @@
+<div align="center">
+
+<img src="assets/icon/icon-1024.png" width="128" alt="Screenshot 图标">
+
+# Screenshot
+
+**像 Apple 自己做的截屏，出自一个平时几乎注意不到的 App。**<br>
+原生、开源，待机时只有 15 MB。
+
+[English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+
+[![发布版本](https://img.shields.io/github/v/release/zoefix/screenshot?style=flat-square)](https://github.com/zoefix/screenshot/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/zoefix/screenshot/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/zoefix/screenshot/actions/workflows/ci.yml)
+![macOS 26 或更高版本](https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple)
+[![许可证：MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+
+<img src="docs/images/select.webp" width="900" alt="选取屏幕的一部分：周围变暗，工具浮在选区下方">
+
+</div>
+
+## 安装
+
+**macOS 26 或更高版本**，支持 Apple 芯片与 Intel。粘贴到终端运行：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh | sh
+```
+
+脚本会从 GitHub 下载最新版本，校验 SHA-256、Apple 公证和开发者签名，安装后打开 App。也可以下载 [Screenshot-macOS.zip](https://github.com/zoefix/screenshot/releases/latest)，解压后将 Screenshot 移到“应用程序”。
+
+<details>
+<summary>卸载</summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh | sh -s -- --uninstall
+```
+
+加上 `--purge` 会同时移除设置和缓存。
+</details>
+
+## 截屏
+
+按下 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>，屏幕随即冻结，打开的菜单和视频也会定格。点按窗口、卡片或按钮即可单独截取，或拖动框选区域。按 <kbd>↩</kbd> 复制，可直接粘贴。
+
+| 按键 | 选取时 | 按键 | 选好区域后 |
+| --- | --- | --- | --- |
+| <kbd>Tab</kbd> / <kbd>⇧</kbd><kbd>Tab</kbd> | 切换为更大或更小的元素 | <kbd>↩</kbd> 或 <kbd>C</kbd> | 复制 |
+| <kbd>C</kbd> | 复制鼠标指针下的颜色 | <kbd>S</kbd> | 保存 |
+| <kbd>↩</kbd> | 整个屏幕 | <kbd>F</kbd> | 切换样式 |
+| 拖动时按住 <kbd>⇧</kbd>、<kbd>⌥</kbd>、<kbd>Space</kbd> | 正方形、从中心展开、移动 | 方向键，搭配 <kbd>⇧</kbd> 或 <kbd>⌘</kbd> | 移动 1 像素、10 像素、调整大小 |
+
+随后，缩略图会在角落停留几秒。可直接拖入任意 App，也可以再次复制或保存。
+
+## 截好就能发
+
+| 透明 | 带背景 |
+| --- | --- |
+| <img src="docs/images/output-transparent.webp" alt="透明背景上的圆角与柔和阴影"> | <img src="docs/images/output-backdrop.webp" alt="同一张图放在渐变背景上"> |
+
+- **与系统窗口一致的外观**。圆角与阴影均基于真实 macOS 窗口实测：相同的连续曲线，相同的模糊、偏移与浓度。无需调整，但你也可以调整。
+- **带背景**，适合会把图片转成 JPEG 而丢失透明效果的 App：内置六款、你的墙纸，或任意颜色。
+- **PNG、JPEG、HEIC、AVIF、WebP、TIFF 与 PDF**，可选与屏幕相同或标准分辨率，支持 sRGB 或保留屏幕完整色彩。
+- **文件名与文件夹**按模板生成，需要时也可以按 App 分文件夹。
+
+## 刻意保持轻量
+
+留在菜单栏待机的 App 只做必须即时响应的事。设置、编码和更新分别运行在各自独立的小型程序里，做完即退出，占用的内存直接归还给 macOS，不会越积越多。
+
+| MacBook Pro（M5 Pro）实测 | |
+| --- | --- |
+| 启动后的内存 | 15 MB |
+| 连续截取 200 次 5K 屏幕后的内存（与前五次相比） | 没有比之前多 |
+| 从按下 <kbd>↩</kbd> 到写入剪贴板、保存文件与显示缩略图（1960 × 1280 像素） | 35 ms |
+| 识别 5K 屏幕上的所有元素 | 2.5 ms |
+
+内存检查已纳入自动测试：会让内存增长的改动无法合并。
+
+## 隐私
+
+- **只需一个权限：录屏与系统录音**。仅在你按下快捷键时使用。不需要辅助功能，也不需要输入监控。
+- **一切都不会离开你的 Mac**。没有账号，没有统计分析，没有服务器。唯一的网络连接是向 GitHub 检查是否有新版本，且可以关闭。
+- **更新会先经过验证**，在替换任何文件之前，都会核对该版本的文件大小、SHA-256，以及已安装 App 的 Apple 开发者签名。
+
+## 设置
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp">
+  <img src="docs/images/settings.webp" width="720" alt="带实时预览的输出样式设置">
+</picture>
+
+采用系统原生控件构建，支持 English、繁體中文、简体中文与日本語。
+
+## 接下来
+
+| | |
+| --- | --- |
+| **现在** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图 |
+| **下一步** | 标注、遮蔽、置顶图片、历史记录、滚动截屏、文字识别 |
+| **之后** | 屏幕录制（含声音、摄像头与修剪），输出为 MP4、MOV、GIF、WebP、APNG 与 WebM |
+| **再之后** | 直接在截屏内翻译，可在设备端完成，或使用你选择的模型 |
+| **未来** | Windows 与 Linux，基于同一核心 |
+
+完整的设计文档见 [`spec/`](spec/DESIGN.md)（繁体中文）。
+
+## 自行构建
+
+需要 Xcode 26 或更高版本和 Rust。
+
+```sh
+git clone https://github.com/zoefix/screenshot.git
+cd screenshot
+macos/scripts/build-app.sh --host-only
+open dist/Screenshot.app
+```
+
+界面使用 Swift 编写：菜单栏 App 采用 AppKit，设置界面采用 SwiftUI。所有涉及像素的处理都在 [`core/`](core) 的 Rust 核心中，并在 macOS、Linux 与 Windows 上测试。运行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 无需任何权限即可绘制 App 的每个界面。
+
+## 许可证
+
+[MIT](LICENSE)
