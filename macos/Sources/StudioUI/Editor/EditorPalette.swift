@@ -11,8 +11,8 @@ struct EditorPalette: View {
     var body: some View {
         // The controller is no observable object. Everything it changes counts the revision up.
         let _ = model.revision
-        GlassEffectContainer(spacing: 10) {
-            VStack(spacing: 10) {
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
                 if let crop = model.crop {
                     CropBar(crop: crop, model: model)
                 } else {
@@ -32,7 +32,7 @@ private struct ToolBar: View {
 
     var body: some View {
         let controller = model.controller
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             PaletteGroup {
                 ForEach(MarkTool.toolbar + MarkTool.extra, id: \.self) { tool in
                     PaletteButton(
@@ -64,17 +64,17 @@ private struct OptionsBar: View {
         let controller = model.controller
         PaletteGroup {
             ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                if index > 0 { Divider().frame(height: 18).padding(.horizontal, 5) }
+                if index > 0 { Divider().frame(height: 16).padding(.horizontal, 4) }
                 ForEach(option.choices) { choice in
                     let isChosen = controller.style.flatMap(option.chosen) == choice.id
-                    PaletteButton(name: choice.name, help: choice.name, isChosen: isChosen, side: 28) {
+                    PaletteButton(name: choice.name, help: choice.name, isChosen: isChosen, side: 24) {
                         controller.apply(option, choice.id)
                     } label: { OptionPicture(picture: choice.picture) }
                 }
             }
             if options.contains(where: { $0.id == "color" }) {
-                PaletteButton(name: L("marks.pickColor"), help: L("marks.pickColor"), side: 28, action: pickColor) {
-                    Image(systemName: "eyedropper").font(.system(size: 13, weight: .medium))
+                PaletteButton(name: L("marks.pickColor"), help: L("marks.pickColor"), side: 24, action: pickColor) {
+                    Image(systemName: "eyedropper").font(.system(size: 11.5, weight: .medium))
                 }
             }
         }
@@ -95,14 +95,14 @@ private struct OptionPicture: View {
 
     var body: some View {
         switch picture {
-        case .symbol(let name): Image(systemName: name).font(.system(size: 13, weight: .medium))
+        case .symbol(let name): Image(systemName: name).font(.system(size: 11.5, weight: .medium))
         case .dot(let diameter): Circle().frame(width: diameter, height: diameter)
-        case .text(let text): Text(verbatim: text).font(.system(size: 12.5, weight: .semibold))
+        case .text(let text): Text(verbatim: text).font(.system(size: 11.5, weight: .semibold))
         case .color(let hex):
             Circle()
                 .fill(Color(RGB(hex: hex)))
                 .strokeBorder(.white.opacity(0.85), lineWidth: 1.5)
-                .frame(width: 17, height: 17)
+                .frame(width: 14, height: 14)
                 .shadow(color: .black.opacity(0.25), radius: 1)
         }
     }
@@ -161,7 +161,7 @@ private struct PaletteGroup<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 2) { content }
-            .padding(5)
+            .padding(4)
             .glassEffect(.regular, in: .capsule)
     }
 }
@@ -170,7 +170,7 @@ private struct PaletteButton<Picture: View>: View {
     let name: String
     let help: String
     var isChosen = false
-    var side: CGFloat = 34
+    var side: CGFloat = 28
     let action: () -> Void
     @ViewBuilder var label: Picture
     @State private var isHovered = false
@@ -179,7 +179,7 @@ private struct PaletteButton<Picture: View>: View {
     var body: some View {
         Button(action: action) {
             label
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 .opacity(isEnabled ? 1 : 0.35)
                 .frame(width: side, height: side)

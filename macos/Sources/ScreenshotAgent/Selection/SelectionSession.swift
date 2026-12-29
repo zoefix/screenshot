@@ -35,6 +35,8 @@ final class SelectionSession {
     private(set) var marks: SelectionMarks?
     private var pressPoint: CGPoint?
     private var isMarkPressed = false
+    private let secrets: SecretFinder
+    private var search: Task<Void, Never>?
     /// Escape has said that it would throw the marks away.
     private var hasWarned = false
     private var found: (found: [Candidate], preferred: Int) = ([], 0)
@@ -43,12 +45,14 @@ final class SelectionSession {
 
     init(
         environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], preferences: Preferences,
-        onlyWindows: Bool = false, freeze: @escaping () async throws -> [Frame] = { [] }, onFinish: @escaping (Selection?) -> Void
+        onlyWindows: Bool = false, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
+        onFinish: @escaping (Selection?) -> Void
     ) {
         self.preferences = preferences
         self.frames = frames
         self.windows = windows
         self.freeze = freeze
+        self.secrets = secrets
         finish = onFinish
         displays = screens.map(\.display)
         style = preferences[Key.outputStyle]
@@ -69,6 +73,7 @@ final class SelectionSession {
         chrome.badge.onStyle = { [weak self] in self?.changeStyle() }
         chrome.badge.onSize = { [weak self] in self?.resize(to: $0) }
         chrome.options.onChoose = { [weak self] in self?.marks?.controller.apply($0, $1) }
+        chrome.options.onFind = { [weak self] in self?.coverSecrets() }
     }
 
     var views: [SelectionView] { panels.map(\.content) }
@@ -223,7 +228,7 @@ final class SelectionSession {
     func mayLoseMarks() -> Bool {
         guard marks?.isEmpty == false, !hasWarned else { return true }
         hasWarned = true
-        chrome.warn(L("selection.discard"))
+        chrome.say(L("selection.discard"), key: "esc")
         return false
     }
 
@@ -258,9 +263,22 @@ final class SelectionSession {
 
     private func marksChanged() {
         hasWarned = false
-        chrome.dropWarning()
+        chrome.dropMessage()
         marks?.refresh()
         if stage == .selected, model.drag == nil, !isMarkPressed { refresh() }
+    }
+
+    /// Covers whatever looks like an address, a number or a key. It may miss some, so the user is asked to look again.
+    func coverSecrets() {
+        guard search == nil, stage == .selected, let rect = model.rect, marks != nil else { return }
+        chrome.say(L("marks.findSecrets.busy"))
+        search = Task { [weak self, secrets, frames] in
+            let places = try? await secrets.places(in: rect, of: frames)
+            guard let self, !self.isOver, !Task.isCancelled else { return }
+            self.search = nil
+            if let places { self.marks?.controller.cover(places) }
+            self.chrome.say(places.map { $0.isEmpty ? L("marks.findSecrets.none") : L("marks.findSecrets.done", $0.count) } ?? L("read.failed"))
+        }
     }
 
     private func pickColor() {
@@ -321,6 +339,8 @@ final class SelectionSession {
 
     private func restart() {
         others = []
+        search?.cancel()
+        search = nil
         marks?.release()
         marks = nil
         hasWarned = false
@@ -381,6 +401,7 @@ final class SelectionSession {
     private func end(with selection: Selection?) {
         guard let finish else { return }
         self.finish = nil
+        search?.cancel()
         marks?.release()
         chrome.release()
         for panel in panels {

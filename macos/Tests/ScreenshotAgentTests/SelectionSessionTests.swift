@@ -1,7 +1,15 @@
 import AppKit
+import Canvas
+import ScreenshotCore
 import ScreenshotKit
 import Testing
 @testable import ScreenshotAgent
+
+private nonisolated struct FakeReader: TextReading {
+    var secrets: [FoundSecret]
+
+    func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult { ReadResult(secrets: secrets) }
+}
 
 @MainActor @Suite(.serialized) struct SelectionSessionTests {
     private final class Hand {
@@ -13,13 +21,13 @@ import Testing
     private let store = TemporaryPreferences()
     private let hand = Hand()
 
-    private func session() async throws -> SelectionSession {
+    private func session(secrets: [FoundSecret] = []) async throws -> SelectionSession {
         let displays = [FakeSource.left, FakeSource.right], hand = hand
         let environment = CaptureEnvironment(
             screens: { displays.map { SelectionScreen(display: $0, windowFrame: $0.frame) } }, pointer: { hand.point }, present: { _, _ in })
         let session = SelectionSession(
             environment: environment, screens: environment.screens(), frames: try await FakeSource().capture(displays, options: CaptureOptions()),
-            windows: FakeSource().windows(), preferences: store.preferences) {
+            windows: FakeSource().windows(), preferences: store.preferences, secrets: SecretFinder(reader: FakeReader(secrets: secrets))) {
                 hand.isFinished = true
                 hand.selection = $0
             }
@@ -172,6 +180,20 @@ import Testing
         click(session, at: CGPoint(x: 100, y: 100))
         #expect(session.keyPressed(key(0, letter)))
         #expect(try #require(hand.selection).action == action)
+    }
+
+    @Test func whatIsSensitiveIsCovered() async throws {
+        let found = CGRect(x: 20, y: 20, width: 100, height: 30)
+        let session = try await session(secrets: [FoundSecret(kind: .email, areas: [found, found.offsetBy(dx: 0, dy: 40)])])
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(28, "8"))
+        session.coverSecrets()
+        for _ in 0..<200 where session.marks?.isEmpty != false { try await Task.sleep(for: .milliseconds(10)) }
+        let document = try #require(session.marks?.controller.document), window = FakeSource.window.frame
+        #expect(document.marks().count == 2 && document.selection() == nil)
+        // Pixels of the region that was read, at two for each point.
+        #expect(document.hit(at: MarkPoint(CGPoint(x: window.minX + 35, y: window.minY + 17)), reach: 1) != nil)
+        #expect(document.hit(at: MarkPoint(CGPoint(x: window.minX + 35, y: window.minY + 60)), reach: 1) == nil)
     }
 
     @Test func shiftAddsAnotherArea() async throws {

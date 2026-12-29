@@ -7,6 +7,8 @@ final class MarkOptionsBar: NSView {
     static let height: CGFloat = 32
 
     var onChoose: ((MarkOption, String) -> Void)?
+    /// Find and cover what is sensitive.
+    var onFind: (() -> Void)?
     /// The name of the choice under the pointer.
     var onDescribe: ((String?) -> Void)?
 
@@ -37,6 +39,7 @@ final class MarkOptionsBar: NSView {
         if contents != shown {
             shown = contents
             build(options)
+            if controller.styledTool == .redaction { addFinder() }
         }
         guard let style = controller.style else { return }
         for (option, choice, button) in buttons { button.isChosen = option.chosen(in: style) == choice }
@@ -54,6 +57,16 @@ final class MarkOptionsBar: NSView {
                 row.addArrangedSubview(button)
             }
         }
+    }
+}
+
+private extension MarkOptionsBar {
+    func addFinder() {
+        let name = L("marks.findSecrets")
+        let button = BarButton(.symbol("text.magnifyingglass"), label: name, side: 24) { [weak self] in self?.onFind?() }
+        button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? name : nil) }
+        row.addArrangedSubview(Hairline())
+        row.addArrangedSubview(button)
     }
 }
 

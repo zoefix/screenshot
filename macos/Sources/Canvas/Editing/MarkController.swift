@@ -83,6 +83,18 @@ public final class MarkController {
         changed()
     }
 
+    /// Covers places somebody else has found, in the way the user covers things.
+    public func cover(_ places: [CGRect]) {
+        guard press == nil, !places.isEmpty else { return }
+        for place in places {
+            document.begin(tool: .redaction, style: styles[.redaction], at: MarkPoint(place.origin))
+            document.drag(to: MarkPoint(CGPoint(x: place.maxX, y: place.maxY)), modifiers: MarkModifiers(proportional: false, fromCenter: false))
+            _ = document.finish()
+        }
+        document.select(id: nil)
+        changed()
+    }
+
     // MARK: Pointer
 
     /// Returns false when the press has nothing to do with marks.

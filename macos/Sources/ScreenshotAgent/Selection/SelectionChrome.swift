@@ -11,7 +11,7 @@ final class SelectionChrome {
     private var ruler: Ruler?
     private let hints: KeyHints
     private var caption: KeyHints?
-    private var warning: KeyHints?
+    private var message: KeyHints?
     private let showsHints: Bool
 
     /// The options, and a little air above them.
@@ -87,18 +87,18 @@ final class SelectionChrome {
         }
     }
 
-    func hideBar() { [bar, options, caption, warning, hints].forEach { $0?.removeFromSuperview() } }
+    func hideBar() { [bar, options, caption, message, hints].forEach { $0?.removeFromSuperview() } }
 
-    /// Says for a moment what the next press of a key is about to do.
-    func warn(_ message: String) {
-        warning?.removeFromSuperview()
-        warning = KeyHints([("esc", message)])
+    /// Says something until the marks change, with a key when the message is about the next press of it.
+    func say(_ message: String, key: String = "") {
+        self.message?.removeFromSuperview()
+        self.message = KeyHints([(key, message)])
         if let view = bar.superview as? SelectionView { placeCaption(in: view) }
     }
 
-    func dropWarning() {
-        warning?.removeFromSuperview()
-        warning = nil
+    func dropMessage() {
+        message?.removeFromSuperview()
+        message = nil
     }
 
     func contains(_ point: CGPoint, in view: SelectionView) -> Bool {
@@ -131,8 +131,8 @@ final class SelectionChrome {
 
     private func placeCaption(in view: SelectionView) {
         let hasOptions = options.superview != nil
-        let line = caption ?? warning ?? (showsHints && !hasOptions ? hints : nil)
-        for other in [caption, warning, hints] where other !== line { other?.removeFromSuperview() }
+        let line = caption ?? message ?? (showsHints && !hasOptions ? hints : nil)
+        for other in [caption, message, hints] where other !== line { other?.removeFromSuperview() }
         guard let line else { return }
         move(line, into: view)
         let size = line.fittingSize, tools = hasOptions ? bar.frame.union(options.frame) : bar.frame
