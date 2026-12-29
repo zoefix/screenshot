@@ -3,7 +3,7 @@ import ScreenshotKit
 
 /// Runs captures from the shortcut to the finished image, one at a time.
 final class CaptureController {
-    enum Mode { case area, window, screen, lastArea }
+    enum Mode { case area, window, screen, lastArea, recording }
 
     /// Called when a capture failed because macOS does not allow it.
     var onPermissionMissing: (() -> Void)?
@@ -48,6 +48,7 @@ final class CaptureController {
             do {
                 switch mode {
                 case .area, .window: try await select(onlyWindows: mode == .window)
+                case .recording: try await select(decision: .record)
                 case .screen: try await captureScreen()
                 case .lastArea: try await captureLastArea()
                 }
@@ -70,17 +71,18 @@ final class CaptureController {
             includesDesktopIcons: !preferences[Key.hideDesktopIcons])
     }
 
-    private func select(onlyWindows: Bool) async throws {
+    /// With a decision the area is all there is to choose, on the screen as it is.
+    private func select(onlyWindows: Bool = false, decision: Selection.Action? = nil) async throws {
         let screens = environment.screens(), windows = source.windows(), pointer = environment.pointer()
         // The display under the pointer comes first: alone, its picture takes a third of the time of three together.
         guard let first = (screens.first { $0.display.frame.contains(pointer) } ?? screens.first)?.display else { throw CaptureError.failed("no display") }
-        let frames = preferences[Key.freezeScreen] ? try await source.capture([first], options: options) : []
+        let frames = preferences[Key.freezeScreen] && decision == nil ? try await source.capture([first], options: options) : []
         // A display may have gone while the pictures were taken.
         guard screens == environment.screens() else { throw CaptureError.failed("displays changed") }
         let freeze = { [source, options] in try await source.capture(screens.map(\.display), options: options) }
         let session = SelectionSession(
             environment: environment, screens: screens, frames: frames, windows: windows, preferences: preferences, onlyWindows: onlyWindows,
-            freeze: freeze
+            decision: decision, freeze: freeze
         ) { [weak self] selection in
             guard let self else { return }
             self.session = nil
@@ -132,7 +134,7 @@ final class CaptureController {
         let loader = ContentLoader(source: source, options: options)
         switch selection.action {
         case .copy, .save: delivery.deliver(selection, using: loader)
-        case .pin, .read, .scroll, .edit: onOther?(selection, loader)
+        case .pin, .read, .scroll, .edit, .record: onOther?(selection, loader)
         }
     }
 }

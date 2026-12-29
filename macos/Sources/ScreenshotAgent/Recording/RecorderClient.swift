@@ -1,0 +1,102 @@
+import Export
+import Foundation
+import IOSurface
+import ScreenshotKit
+
+/// What is left of a recording: the movie in its folder and its first picture in small.
+struct Recorded {
+    var result: RecordResult
+    var poster: Bitmap?
+}
+
+/// One recording in the recorder service. The service lives exactly as long as this one.
+final class RecorderClient {
+    var onProgress: ((RecordProgress) -> Void)?
+    /// It is over although nobody has stopped it here.
+    var onEnd: ((RecordEnding, Recorded?) -> Void)?
+
+    private var connection: ServiceConnection<any RecorderProtocol>?
+
+    func start(_ job: RecordJob) async throws {
+        let observer = Observer(
+            progress: { [weak self] progress in Task { @MainActor in self?.onProgress?(progress) } },
+            end: { [weak self] ending, result, poster in Task { @MainActor in self?.end(ending, result, poster) } })
+        let connection = ServiceConnection<any RecorderProtocol>(
+            AppIdentity.recorderBundleID, (any RecorderProtocol).self, observer: ((any RecorderObserver).self, observer),
+            onLost: { [weak self] in Task { @MainActor in self?.end(.failed, nil, nil) } })
+        self.connection = connection
+        let description = try JSONEncoder().encode(job)
+        do {
+            try await connection.call { (service, answer: SingleAnswer<Void>) in
+                service.start(description) { reason in
+                    if let reason { answer.fail(.encoder(reason)) } else { answer.succeed(()) }
+                }
+            }
+        } catch {
+            close()
+            // The reasons of the service are plain names.
+            if String(describing: error).contains("noPermission") { throw CaptureError.noPermission }
+            throw error
+        }
+    }
+
+    func setPaused(_ isPaused: Bool) async {
+        try? await connection?.call { (service, answer: SingleAnswer<Void>) in service.setPaused(isPaused) { answer.succeed(()) } }
+    }
+
+    func stop() async throws -> Recorded {
+        guard let connection else { throw ExportError.encoder("no recording") }
+        defer { close() }
+        let answer = try await connection.call { (service, answer: SingleAnswer<Answer>) in
+            service.stop { result, poster, reason in
+                if let result { answer.succeed(Answer(result: result, poster: poster)) } else { answer.fail(.encoder(reason ?? "no result")) }
+            }
+        }
+        return Recorded(result: try JSONDecoder().decode(RecordResult.self, from: answer.result), poster: Self.bitmap(answer.poster))
+    }
+
+    func discard() async {
+        try? await connection?.call { (service, answer: SingleAnswer<Void>) in service.discard { answer.succeed(()) } }
+        close()
+    }
+
+    private struct Answer: Sendable {
+        var result: Data
+        var poster: IOSurface?
+    }
+
+    private func end(_ ending: RecordEnding, _ result: RecordResult?, _ poster: IOSurface?) {
+        guard connection != nil else { return }
+        close()
+        onEnd?(ending, result.map { Recorded(result: $0, poster: Self.bitmap(poster)) })
+    }
+
+    private func close() {
+        connection?.close()
+        connection = nil
+    }
+
+    private static func bitmap(_ surface: IOSurface?) -> Bitmap? {
+        guard let surface, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return Bitmap(surface: surface, colorSpace: sRGB)
+    }
+}
+
+/// What the service calls, on any thread.
+private nonisolated final class Observer: NSObject, RecorderObserver, Sendable {
+    private let progress: @Sendable (RecordProgress) -> Void
+    private let end: @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void
+
+    init(progress: @escaping @Sendable (RecordProgress) -> Void, end: @escaping @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void) {
+        self.progress = progress
+        self.end = end
+    }
+
+    func recordingProgressed(_ progress: Data) {
+        if let progress = try? JSONDecoder().decode(RecordProgress.self, from: progress) { self.progress(progress) }
+    }
+
+    func recordingEnded(_ ending: String, result: Data?, poster: IOSurface?) {
+        end(RecordEnding(rawValue: ending) ?? .failed, result.flatMap { try? JSONDecoder().decode(RecordResult.self, from: $0) }, poster)
+    }
+}

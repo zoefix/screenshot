@@ -1,8 +1,16 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+import IOSurface
 import MovieKit
 import ScreenshotKit
+
+/// What is left of a recording.
+struct RecordOutcome: Sendable {
+    var result: RecordResult
+    /// The first picture in small, BGRA.
+    var poster: IOSurface?
+}
 
 /// One recording, from the first picture to the finished file. All of it happens on one queue, the one on which the
 /// pictures arrive.
@@ -13,6 +21,8 @@ actor Recording {
     private static let longestStill = CMTime(value: 1, timescale: 1)
     /// What has to stay free on the disk, in bytes.
     private static let reserve: Int64 = 500 << 20
+    /// The longest side of the small picture, in pixels.
+    private static let posterSide = 640.0
 
     private nonisolated let queue = DispatchSerialQueue(label: AppIdentity.recorderBundleID + ".recording", qos: .userInteractive)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -22,19 +32,20 @@ actor Recording {
     private let writer: MovieWriter
     private let report: @Sendable (RecordProgress) -> Void
     /// Called when it ends without being asked to.
-    private let ended: @Sendable (RecordEnding, RecordResult?) -> Void
+    private let ended: @Sendable (RecordEnding, RecordOutcome?) -> Void
 
     private var clock = MovieClock()
     private var meters: [RecordResult.Sound: LevelMeter]
     /// The picture on the screen, and when it was written.
     private var latest: (picture: CVPixelBuffer, written: CMTime)?
+    private var poster: IOSurface?
     private var heartbeat: Task<Void, Never>?
     private var activity: (any NSObjectProtocol)?
     private var isOver = false
 
     init(
         _ job: RecordJob, in folder: URL, source: any RecordSource = ScreenStream(), report: @escaping @Sendable (RecordProgress) -> Void,
-        ended: @escaping @Sendable (RecordEnding, RecordResult?) -> Void
+        ended: @escaping @Sendable (RecordEnding, RecordOutcome?) -> Void
     ) throws {
         let sides = 2...16_384
         guard sides.contains(job.width), sides.contains(job.height), job.width.isMultiple(of: 2), job.height.isMultiple(of: 2),
@@ -80,7 +91,7 @@ actor Recording {
         if isPaused { clock.pause(at: Self.now) } else { clock.resume(at: Self.now) }
     }
 
-    func stop() async throws -> RecordResult {
+    func stop() async throws -> RecordOutcome {
         guard !isOver else { throw RecordError.empty }
         return try await finish(at: Self.now)
     }
@@ -109,6 +120,7 @@ actor Recording {
 
     private func show(_ picture: CVPixelBuffer, at time: CMTime) {
         if !clock.isPaused { clock.begin(at: time) }
+        if poster == nil { poster = small(picture) }
         if let place = clock.time(of: time) {
             writer.append(picture, at: place)
             latest = (picture, place)
@@ -116,6 +128,15 @@ actor Recording {
             // What the screen looks like when the pause is over, if nothing changes until then.
             latest = (picture, latest?.written ?? .negativeInfinity)
         }
+    }
+
+    private func small(_ picture: CVPixelBuffer) -> IOSurface? {
+        let factor = min(Self.posterSide / Double(max(job.width, job.height)), 1)
+        let width = max(Int(Double(job.width) * factor), 1), height = max(Int(Double(job.height) * factor), 1)
+        guard let copy = try? PictureScaler(width: width, height: height, pixelFormat: kCVPixelFormatType_32BGRA).scaled(picture),
+              let surface = CVPixelBufferGetIOSurface(copy)?.takeUnretainedValue() else { return nil }
+        // Toll-free bridging needs the detour through AnyObject.
+        return unsafeDowncast(surface as AnyObject, to: IOSurface.self)
     }
 
     private func beat() {
@@ -141,12 +162,12 @@ actor Recording {
     private func end(_ ending: RecordEnding) {
         let time = Self.now
         Task {
-            let result = try? await finish(at: time)
-            ended(ending, result)
+            let outcome = try? await finish(at: time)
+            ended(ending, outcome)
         }
     }
 
-    private func finish(at time: CMTime) async throws -> RecordResult {
+    private func finish(at time: CMTime) async throws -> RecordOutcome {
         guard !isOver else { throw RecordError.empty }
         isOver = true
         close()
@@ -163,9 +184,9 @@ actor Recording {
             // The second-by-second copy on the disk is still there and can be played.
             guard size > 0 else { throw error }
         }
-        return RecordResult(
-            file: writer.file.lastPathComponent, seconds: length.seconds, bytes: size, width: job.width, height: job.height, sounds: writer.sounds,
-            poster: await Poster.of(writer.file))
+        let result = RecordResult(
+            file: writer.file.lastPathComponent, seconds: length.seconds, bytes: size, width: job.width, height: job.height, sounds: writer.sounds)
+        return RecordOutcome(result: result, poster: poster)
     }
 
     private func close() {

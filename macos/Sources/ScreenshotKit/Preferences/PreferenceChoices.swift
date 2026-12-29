@@ -33,6 +33,24 @@ public enum ImageFormat: String, CaseIterable, PreferenceValue {
     public var hasTransparency: Bool { self != .jpeg }
 }
 
+public enum RecordFormat: String, CaseIterable, PreferenceValue {
+    /// H.264, which plays everywhere.
+    case mp4
+    /// Half the size, for newer devices.
+    case hevc
+    case gif, webp, apng
+
+    public var movie: MovieJob.Format {
+        switch self {
+        case .mp4: .h264
+        case .hevc: .hevc
+        case .gif: .gif
+        case .webp: .webp
+        case .apng: .apng
+        }
+    }
+}
+
 public enum ImageScale: String, CaseIterable, PreferenceValue {
     /// As many pixels as the screen has.
     case native

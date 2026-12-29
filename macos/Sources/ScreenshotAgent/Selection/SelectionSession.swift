@@ -38,6 +38,8 @@ final class SelectionSession {
     private var pressPoint: CGPoint?
     private var isMarkPressed = false
     private let secrets: SecretFinder
+    /// What happens to an area as soon as it is chosen. Without it the user decides in the toolbar.
+    let decision: Selection.Action?
     private var search: Task<Void, Never>?
     /// Escape has said that it would throw the marks away.
     private var hasWarned = false
@@ -47,7 +49,7 @@ final class SelectionSession {
 
     init(
         environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], preferences: Preferences,
-        onlyWindows: Bool = false, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
+        onlyWindows: Bool = false, decision: Selection.Action? = nil, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
         onFinish: @escaping (Selection?) -> Void
     ) {
         self.preferences = preferences
@@ -55,6 +57,7 @@ final class SelectionSession {
         self.windows = windows
         self.freeze = freeze
         self.secrets = secrets
+        self.decision = decision
         finish = onFinish
         displays = screens.map(\.display)
         style = preferences[Key.outputStyle]
@@ -63,7 +66,7 @@ final class SelectionSession {
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, windows: windows)
         findsElements = preferences[Key.detectElements] && !onlyWindows
-        chrome = SelectionChrome(actions: [.read, .pin, .scroll, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
+        chrome = SelectionChrome(actions: [.read, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
             let view = SelectionView(display: screen.display, picture: picture)
@@ -328,6 +331,7 @@ final class SelectionSession {
         if let original, model.rect != original { chosenWindow = nil }
         stage = model.isEmpty ? .proposing : .selected
         isRelocating = false
+        if stage == .selected, let decision { return complete(decision) }
         refresh()
         if stage == .selected, let size = outputPixels {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -376,6 +380,7 @@ final class SelectionSession {
         case .pin: complete(.pin)
         case .read: complete(.read)
         case .scroll: complete(.scroll)
+        case .record: complete(.record)
         case .edit: complete(.edit)
         case .cancel: cancel()
         case .undo: _ = marks?.controller.perform(.undo)

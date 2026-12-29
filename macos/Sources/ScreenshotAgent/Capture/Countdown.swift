@@ -1,14 +1,15 @@
 import AppKit
 import ScreenshotKit
 
-/// Counts down in the middle of the screen before a delayed capture. A click or Escape stops it.
+/// Counts down before something happens. Escape stops it; a click stops it, too, or skips the rest.
 final class Countdown {
     private let label = NSTextField.plain(size: 64, weight: .semibold, digits: true, color: .white)
     private let panel: CountdownPanel
     private var ticking: Task<Void, Never>?
     private var finish: ((Bool) -> Void)?
 
-    init(seconds: Int, onFinish: @escaping (Bool) -> Void) {
+    /// `center` is in desktop points; without it the countdown is in the middle of the screen with the pointer.
+    init(seconds: Int, center: CGPoint? = nil, clickSkips: Bool = false, onFinish: @escaping (Bool) -> Void) {
         finish = onFinish
         label.alignment = .center
         label.setAccessibilityLabel(L("capture.countdown"))
@@ -17,8 +18,9 @@ final class Countdown {
         glass.appearance = NSAppearance(named: .darkAqua)
         let size = CGSize(width: 120, height: 120)
         let area = (Desktop.screen(at: Desktop.pointer) ?? NSScreen.screens[0]).frame
+        let middle = center.map(Desktop.flipped) ?? CGPoint(x: area.midX, y: area.midY)
         panel = CountdownPanel(
-            contentRect: CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height),
+            contentRect: CGRect(x: middle.x - size.width / 2, y: middle.y - size.height / 2, width: size.width, height: size.height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.contentView = glass
         panel.level = .screenSaver
@@ -28,6 +30,7 @@ final class Countdown {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.onCancel = { [weak self] in self?.cancel() }
+        panel.onClick = { [weak self] in self?.end(clickSkips) }
         panel.orderFrontRegardless()
         panel.makeKey()
         ticking = Task { [weak self] in
@@ -53,8 +56,9 @@ final class Countdown {
 
 private final class CountdownPanel: NSPanel {
     var onCancel: (() -> Void)?
+    var onClick: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
-    override func mouseDown(with event: NSEvent) { onCancel?() }
+    override func mouseDown(with event: NSEvent) { onClick?() }
     override func keyDown(with event: NSEvent) { if Int(event.keyCode) == KeyCode.escape { onCancel?() } }
 }

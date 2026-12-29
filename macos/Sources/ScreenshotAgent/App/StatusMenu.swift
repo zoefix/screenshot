@@ -5,31 +5,84 @@ import ScreenshotKit
 /// The icon in the menu bar and its menu, built each time it opens.
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let menu = NSMenu()
     private let preferences: Preferences
     private let captures: CaptureController
+    private let recorder: RecordController
     private let pins: PinBoard
     private let updates: UpdateWatcher
     private let history: HistoryKeeper
     private let opener: ImageOpener
 
     init(
-        preferences: Preferences, captures: CaptureController, pins: PinBoard, updates: UpdateWatcher, history: HistoryKeeper,
-        opener: ImageOpener
+        preferences: Preferences, captures: CaptureController, recorder: RecordController, pins: PinBoard, updates: UpdateWatcher,
+        history: HistoryKeeper, opener: ImageOpener
     ) {
         self.preferences = preferences
         self.captures = captures
+        self.recorder = recorder
         self.pins = pins
         self.updates = updates
         self.history = history
         self.opener = opener
         super.init()
-        let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
         item.button?.toolTip = AppIdentity.name
+        item.button?.target = self
+        item.button?.action = #selector(clickedWhileRecording)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.imagePosition = .imageLeading
         refreshIcon()
     }
+
+    // MARK: While something is recorded
+
+    /// The icon becomes a clock. A click on it ends the recording, and the other mouse button opens the menu.
+    func showRecording() {
+        guard recorder.isRunning else {
+            guard item.menu == nil else { return }
+            item.menu = menu
+            item.length = NSStatusItem.squareLength
+            item.button?.title = ""
+            return refreshIcon()
+        }
+        if item.menu != nil {
+            item.menu = nil
+            item.length = NSStatusItem.variableLength
+        }
+        let isPaused = recorder.phase == .running(isPaused: true)
+        let image = NSImage(systemSymbolName: isPaused ? "pause.circle.fill" : "stop.circle.fill", accessibilityDescription: L("record.stop"))?
+            .withSymbolConfiguration(.init(paletteColors: [.white, .systemRed]))
+        image?.isTemplate = false
+        item.button?.image = image
+        item.button?.attributedTitle = NSAttributedString(
+            string: " " + RecordBar.text(recorder.seconds), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .medium)])
+    }
+
+    @objc private func clickedWhileRecording(_ sender: NSStatusBarButton) {
+        guard item.menu == nil else { return }
+        guard NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true else { return recorder.stop() }
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY + 6), in: sender)
+    }
+
+    private func addRecording(to menu: NSMenu) {
+        guard case .running(let isPaused) = recorder.phase else {
+            return add(L("menu.record"), "record.circle", to: menu, #selector(record), preferences[Key.recordShortcut])
+        }
+        add(L("record.stop"), "stop.circle", to: menu, #selector(stopRecording), preferences[Key.recordShortcut])
+        add(L(isPaused ? "record.resume" : "record.pause"), isPaused ? "play" : "pause", to: menu, #selector(pauseRecording))
+        add(L("record.restart"), "arrow.counterclockwise", to: menu, #selector(restartRecording))
+        add(L("record.discard"), "trash", to: menu, #selector(discardRecording))
+        menu.addItem(.separator())
+    }
+
+    @objc private func record() { if !recorder.toggle() { captures.start(.recording) } }
+    @objc private func stopRecording() { recorder.stop() }
+    @objc private func pauseRecording() { recorder.perform(.pause) }
+    @objc private func restartRecording() { recorder.perform(.restart) }
+    @objc private func discardRecording() { recorder.perform(.discard) }
 
     /// A dot tells about an update.
     func refreshIcon() {
@@ -45,6 +98,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             add(L("menu.update", release.version), "arrow.down.circle", to: menu, #selector(showUpdate))
             menu.addItem(.separator())
         }
+        if recorder.isRunning { addRecording(to: menu) }
         add(L("menu.capture"), "viewfinder", to: menu, #selector(captureArea), preferences[Key.captureShortcut])
         add(L("menu.window"), "macwindow", to: menu, #selector(captureWindow), preferences[Key.windowShortcut])
         add(L("menu.screen"), "display", to: menu, #selector(captureScreen), preferences[Key.screenShortcut])
@@ -53,6 +107,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         delayed.image = symbol("timer")
         delayed.submenu = delayMenu()
         menu.addItem(delayed)
+        if !recorder.isRunning {
+            menu.addItem(.separator())
+            addRecording(to: menu)
+        }
         if pins.count > 0 {
             menu.addItem(.separator())
             add(L(pins.hasHidden ? "menu.pins.show" : "menu.pins.hide"), pins.hasHidden ? "eye" : "eye.slash", to: menu, #selector(togglePins))

@@ -17,6 +17,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
     /// Built when the pointer first arrives: most thumbnails leave without having been touched.
     private var controls: NSView?
     private let message = NSTextField.plain(size: 13.5, weight: .semibold, color: .white)
+    private var length: NSView?
     private var timer: Task<Void, Never>?
     private var isDragging = false
     private var swipe: CGFloat = 0
@@ -32,6 +33,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         message.alignment = .center
         message.isHidden = true
         addSubview(message)
+        if let seconds = thumbnail.movieSeconds { showLength(seconds) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(L("thumbnail.name"))
@@ -79,8 +81,10 @@ final class ThumbnailView: NSView, NSDraggingSource {
     private func buildControls() -> NSView {
         let controls = NSView(frame: card)
         let copy = PillButton(L("action.copy"), isProminent: true, target: self, action: #selector(copyImage))
-        let save = PillButton(L("action.save"), isProminent: false, target: self, action: #selector(saveImage))
-        let stack = NSStackView(views: [copy, save])
+        // A movie is in the user's folder already.
+        let other = isMovie ? PillButton(L("thumbnail.trim"), isProminent: false, target: self, action: #selector(trimMovie))
+            : PillButton(L("action.save"), isProminent: false, target: self, action: #selector(saveImage))
+        let stack = NSStackView(views: [copy, other])
         stack.orientation = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -94,10 +98,30 @@ final class ThumbnailView: NSView, NSDraggingSource {
             ("pencil.tip", L("thumbnail.edit"), .edit, 0, 1), ("pin", L("selection.pin"), .pin, 1, 1),
         ]
         for corner in corners where corner.action == .close || isRoomy { place(corner, in: controls) }
+        if isMovie { place(("folder", L("thumbnail.reveal"), .reveal, 1, 0), in: controls) }
         controls.appearance = NSAppearance(named: .darkAqua)
         controls.alphaValue = 0
         addSubview(controls, positioned: .below, relativeTo: message)
         return controls
+    }
+
+    private var isMovie: Bool { thumbnail.movieSeconds != nil }
+
+    /// Always there, because nothing else tells a movie from an image.
+    private func showLength(_ seconds: Double) {
+        let label = NSTextField.plain(size: 11, weight: .semibold, digits: true, color: .white)
+        label.stringValue = RecordBar.text(seconds)
+        let play = NSImageView(image: NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil) ?? NSImage())
+        play.symbolConfiguration = .init(pointSize: 8.5, weight: .bold)
+        play.contentTintColor = .white
+        let row = NSStackView(views: [play, label])
+        row.spacing = 4
+        let badge = GlassView(row, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 9), cornerRadius: 11)
+        badge.appearance = NSAppearance(named: .darkAqua)
+        let size = badge.fittingSize
+        badge.frame = CGRect(origin: CGPoint(x: ThumbnailLayout.shadow + 8, y: 0), size: size)
+        addSubview(badge)
+        length = badge
     }
 
     private func place(_ corner: (symbol: String, name: String, action: Action, x: CGFloat, y: CGFloat), in controls: NSView) {
@@ -123,6 +147,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         shadowLayer.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: card.size), cornerWidth: 16, cornerHeight: 16, transform: nil)
         CATransaction.commit()
         controls?.frame = card
+        length?.frame.origin.y = card.maxY - 8 - (length?.frame.height ?? 0)
         message.frame = CGRect(x: card.minX, y: card.midY - 10, width: card.width, height: 20)
     }
 
@@ -159,7 +184,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         let menu = NSMenu()
         menu.delegate = self
         let actions: [(Action, String, String)?] = [
-            (.copy, L("action.copy"), "doc.on.doc"), (.save, L("action.save"), "square.and.arrow.down"),
+            (.copy, L("action.copy"), "doc.on.doc"), isMovie ? (.edit, L("thumbnail.trim"), "scissors") : (.save, L("action.save"), "square.and.arrow.down"),
             (.share, L("thumbnail.share"), "square.and.arrow.up"), nil,
             thumbnail.capture == nil ? nil : (.edit, L("thumbnail.edit"), "pencil.tip"),
             thumbnail.capture == nil ? nil : (.pin, L("selection.pin"), "pin"),
@@ -205,6 +230,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     @objc private func copyImage() { onAction?(.copy) }
     @objc private func saveImage() { onAction?(.save) }
+    @objc private func trimMovie() { onAction?(.edit) }
 
     /// Replaces the buttons with a short word.
     func confirm(_ text: String) {

@@ -153,6 +153,11 @@ final class ImageDelivery {
     }
 
     func copy(_ thumbnail: Thumbnail) {
+        if thumbnail.movieSeconds != nil {
+            pasteboard.clearContents()
+            pasteboard.writeObjects([thumbnail.file as NSURL])
+            return
+        }
         guard let png = try? Data(contentsOf: thumbnail.file, options: .mappedIfSafe) else { return }
         copy([png])
     }

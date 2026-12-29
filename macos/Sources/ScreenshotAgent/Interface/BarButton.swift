@@ -1,7 +1,7 @@
 import AppKit
 
 /// A round button for glass toolbars. Highlights itself: the glass effect's own reaction is newer than macOS 26.
-final class BarButton: NSButton {
+class BarButton: NSButton {
     static let side: CGFloat = 28
     /// Of a piece of glass with buttons in it.
     static let barHeight: CGFloat = 36
@@ -23,7 +23,8 @@ final class BarButton: NSButton {
     private let backdrop = CALayer()
     private var isHovered = false { didSet { refresh() } }
 
-    init(_ face: Face, label: String, side: CGFloat = BarButton.side, onPress: @escaping () -> Void) {
+    /// `isWide` leaves the width to the title.
+    init(_ face: Face, label: String, side: CGFloat = BarButton.side, isWide: Bool = false, onPress: @escaping () -> Void) {
         self.side = side
         self.onPress = onPress
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
@@ -35,7 +36,7 @@ final class BarButton: NSButton {
         backdrop.cornerRadius = side / 2
         backdrop.cornerCurve = .circular
         layer?.addSublayer(backdrop)
-        widthAnchor.constraint(equalToConstant: side).isActive = true
+        if !isWide { widthAnchor.constraint(equalToConstant: side).isActive = true }
         heightAnchor.constraint(equalToConstant: side).isActive = true
         show(face)
         refresh()
@@ -82,7 +83,7 @@ final class BarButton: NSButton {
     override var isEnabled: Bool { didSet { refresh() } }
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
     override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(ovalIn: bounds).fill() }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill() }
 
     override func layout() {
         super.layout()
@@ -126,8 +127,10 @@ final class BarButton: NSButton {
 final class ProminentButton: NSButton {
     var onFocusChange: ((Bool) -> Void)?
     private let fill = CAGradientLayer()
+    private let color: NSColor
 
-    init(symbol: String, title: String, target: AnyObject?, action: Selector) {
+    init(symbol: String, title: String, color: NSColor = .controlAccentColor, target: AnyObject?, action: Selector) {
+        self.color = color
         super.init(frame: .zero)
         self.target = target
         self.action = action
@@ -176,7 +179,7 @@ final class ProminentButton: NSButton {
 
     private func updateFill() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let accent = NSColor.controlAccentColor
+            let accent = color
             let light = accent.blended(withFraction: isHighlighted ? 0 : 0.18, of: .white) ?? accent
             let deep = isHighlighted ? accent.blended(withFraction: 0.18, of: .black) ?? accent : accent
             fill.colors = isFlipped ? [light.cgColor, deep.cgColor] : [deep.cgColor, light.cgColor]

@@ -16,6 +16,8 @@ struct Thumbnail: Identifiable {
     var origin: CGRect
     /// The capture behind it, from which it can be pinned, read and changed.
     var capture: String?
+    /// How long it is, if it is a movie.
+    var movieSeconds: Double?
 }
 
 nonisolated enum ThumbnailLayout {

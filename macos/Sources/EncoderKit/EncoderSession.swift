@@ -1,5 +1,6 @@
 import Foundation
 import IOSurface
+import MovieKit
 import ScreenshotKit
 import Synchronization
 
@@ -12,6 +13,7 @@ final class EncoderSession: NSObject, EncoderProtocol, Sendable {
     private let queue = DispatchQueue(
         label: AppIdentity.encoderBundleID + ".work", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private let capture = Mutex<LongCapture?>(nil)
+    private let exports = Mutex<[Task<Void, Never>]>([])
 
     func encode(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
         answer(reply) { try ImageFileWriter.write(surface, job: Self.read(job)) }
@@ -74,9 +76,28 @@ final class EncoderSession: NSObject, EncoderProtocol, Sendable {
         }
     }
 
+    func export(_ job: Data, reply: @escaping @Sendable (String?) -> Void) {
+        let work = Task {
+            do {
+                let export: MovieExport = try Self.read(job)
+                var isStale = false
+                // Names only: nothing may lead out of the folder.
+                guard [export.source, export.target].allSatisfy({ !$0.isEmpty && !$0.contains("/") && $0 != ".." && $0 != "." }), export.source != export.target,
+                      let folder = try? URL(resolvingBookmarkData: export.folder, options: .withoutUI, bookmarkDataIsStale: &isStale)
+                else { throw EncoderError.badInput }
+                try await MovieExporter.export(folder.appending(path: export.source), export.job, to: folder.appending(path: export.target))
+                reply(nil)
+            } catch {
+                reply(String(describing: error))
+            }
+        }
+        exports.withLock { $0.append(work) }
+    }
+
     /// Lets go of the long capture and its file, as soon as nothing works on it any more.
     func end() {
         queue.async { [self] in capture.withLock { $0 = nil } }
+        exports.withLock { $0.forEach { $0.cancel() } }
     }
 
     private func answer(

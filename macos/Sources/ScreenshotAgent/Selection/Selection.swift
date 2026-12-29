@@ -12,6 +12,8 @@ nonisolated struct Selection: Sendable {
         case scroll
         /// Continue in the editor.
         case edit
+        /// A movie of the area instead of an image.
+        case record
     }
 
     /// Desktop points.

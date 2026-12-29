@@ -15,6 +15,7 @@ public enum Key {
     public static let screenShortcut = PreferenceKey<HotKey?>("shortcut.screen", nil)
     public static let windowShortcut = PreferenceKey<HotKey?>("shortcut.window", nil)
     public static let repeatShortcut = PreferenceKey<HotKey?>("shortcut.repeat", nil)
+    public static let recordShortcut = PreferenceKey<HotKey?>("shortcut.record", HotKey(keyCode: 19, modifiers: [.command, .shift]))
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
     /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
@@ -47,6 +48,20 @@ public enum Key {
     public static let colorProfile = PreferenceKey("output.colorProfile", ColorProfile.srgb)
     public static let copyWhenSaving = PreferenceKey("output.copyWhenSaving", true)
 
+    // Recording
+    public static let recordFormat = PreferenceKey("record.format", RecordFormat.mp4)
+    public static let recordRate = PreferenceKey("record.framesPerSecond", 60)
+    public static let recordScale = PreferenceKey("record.scale", ImageScale.native)
+    /// Seconds before a recording begins, 0 for none.
+    public static let recordCountdown = PreferenceKey("record.countdown", 3)
+    public static let recordSystemSound = PreferenceKey("record.systemSound", true)
+    public static let recordMicrophone = PreferenceKey("record.microphone", false)
+    /// The unique identifier of the microphone, empty for the one the system uses.
+    public static let microphone = PreferenceKey("record.microphoneID", "")
+    public static let recordPointer = PreferenceKey("record.pointer", true)
+    public static let recordClicks = PreferenceKey("record.clicks", false)
+    public static let copyRecording = PreferenceKey("record.copy", true)
+
     // History
     public static let keepsHistory = PreferenceKey("history.enabled", true)
     /// 0 means forever.
@@ -72,6 +87,8 @@ public enum Key {
     public static let onboardingDone = PreferenceKey("state.onboardingDone", false)
     /// Only the resident app can tell: the permission belongs to it, not to Studio.
     public static let screenPermission = PreferenceKey("state.screenPermission", false)
+    /// The folder of a recording that is not finished, empty when there is none.
+    public static let unfinishedRecording = PreferenceKey("state.unfinishedRecording", "")
     /// What the last capture attempt during onboarding came to.
     public static let practiceCaptures = PreferenceKey("state.practiceCaptures", 0)
 }

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import IOSurface
 
 /// The service that records the screen. Each connection has one recording. The service ends with it and takes its
 /// buffers along.
@@ -11,8 +12,9 @@ import Foundation
     /// What happens during a pause is not part of the movie.
     func setPaused(_ isPaused: Bool, reply: @escaping @Sendable () -> Void)
 
-    /// Finishes the movie. The reply has a `RecordResult` as JSON or the reason there is none.
-    func stop(reply: @escaping @Sendable (Data?, String?) -> Void)
+    /// Finishes the movie. The reply has a `RecordResult` as JSON and the first picture in small, or the reason there is
+    /// no movie.
+    func stop(reply: @escaping @Sendable (Data?, IOSurface?, String?) -> Void)
 
     /// Stops and deletes what there is.
     func discard(reply: @escaping @Sendable () -> Void)
@@ -23,9 +25,9 @@ import Foundation
     /// A `RecordProgress` as JSON, a few times per second.
     func recordingProgressed(_ progress: Data)
 
-    /// The recording is over although nobody has stopped it. `ending` is a `RecordEnding`; `result` is a `RecordResult`
-    /// as JSON, or nil if nothing is left.
-    func recordingEnded(_ ending: String, result: Data?)
+    /// The recording is over although nobody has stopped it. `ending` is a `RecordEnding`; the rest is what `stop` would
+    /// have replied, or nil if nothing is left.
+    func recordingEnded(_ ending: String, result: Data?, poster: IOSurface?)
 }
 
 public enum VideoCodec: String, Codable, Sendable, CaseIterable { case h264, hevc }
@@ -102,17 +104,14 @@ public struct RecordResult: Codable, Sendable, Equatable {
     public var height: Int
     /// The sound tracks of the movie, in their order.
     public var sounds: [Sound]
-    /// Its first picture as a small JPEG.
-    public var poster: Data?
 
-    public init(file: String, seconds: Double, bytes: Int64, width: Int, height: Int, sounds: [Sound], poster: Data? = nil) {
+    public init(file: String, seconds: Double, bytes: Int64, width: Int, height: Int, sounds: [Sound]) {
         self.file = file
         self.seconds = seconds
         self.bytes = bytes
         self.width = width
         self.height = height
         self.sounds = sounds
-        self.poster = poster
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import IOSurface
 import ScreenshotKit
 import Synchronization
 
@@ -29,8 +30,8 @@ final class RecorderSession: NSObject, RecorderProtocol, Sendable {
             report: { [self] progress in
                 if let progress = try? JSONEncoder().encode(progress) { observer?.recordingProgressed(progress) }
             },
-            ended: { [self] ending, result in
-                observer?.recordingEnded(ending.rawValue, result: result.flatMap { try? JSONEncoder().encode($0) })
+            ended: { [self] ending, outcome in
+                observer?.recordingEnded(ending.rawValue, result: outcome.flatMap { try? JSONEncoder().encode($0.result) }, poster: outcome?.poster)
             })
         try recording.withLock { recording in
             guard recording == nil else { throw RecordError.badInput }
@@ -46,13 +47,14 @@ final class RecorderSession: NSObject, RecorderProtocol, Sendable {
         }
     }
 
-    func stop(reply: @escaping @Sendable (Data?, String?) -> Void) {
+    func stop(reply: @escaping @Sendable (Data?, IOSurface?, String?) -> Void) {
         Task {
             do {
                 guard let current else { throw RecordError.empty }
-                reply(try JSONEncoder().encode(try await current.stop()), nil)
+                let outcome = try await current.stop()
+                reply(try JSONEncoder().encode(outcome.result), outcome.poster, nil)
             } catch {
-                reply(nil, String(describing: error))
+                reply(nil, nil, String(describing: error))
             }
         }
     }

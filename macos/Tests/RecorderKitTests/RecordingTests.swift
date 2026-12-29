@@ -20,7 +20,8 @@ import Testing
             job(sound: true, microphone: ""), in: folder.url, source: FakeScreen(), report: { step in progress.withLock { $0.append(step) } }, ended: { _, _ in })
         try await recording.start()
         try await Task.sleep(for: .seconds(1.6))
-        let result = try await recording.stop()
+        let outcome = try await recording.stop(), result = outcome.result
+        #expect(outcome.poster?.width == 320 && outcome.poster?.height == 200)
         #expect(abs(result.seconds - 1.6) < 0.4 && result.sounds == [.system, .microphone] && result.bytes > 1000)
         let movie = try await MovieContents(folder.url.appending(path: result.file))
         #expect(abs(movie.seconds - result.seconds) < 0.1 && movie.sounds == 2 && movie.pictures > 20 && !movie.hasFragments)
@@ -38,7 +39,7 @@ import Testing
         try await Task.sleep(for: .seconds(1))
         await recording.setPaused(false)
         try await Task.sleep(for: .seconds(0.6))
-        let result = try await recording.stop(), movie = try await MovieContents(folder.url.appending(path: result.file))
+        let result = try await recording.stop().result, movie = try await MovieContents(folder.url.appending(path: result.file))
         #expect(abs(result.seconds - 1.2) < 0.35 && abs(movie.seconds - result.seconds) < 0.1)
     }
 
@@ -52,12 +53,12 @@ import Testing
         try FileManager.default.copyItem(at: folder.url.appending(path: "recording.mp4"), to: copy)
         let saved = try await MovieContents(copy)
         #expect(saved.hasFragments && saved.seconds > 1.4 && saved.sounds == 1)
-        let result = try await recording.stop(), movie = try await MovieContents(folder.url.appending(path: result.file))
+        let result = try await recording.stop().result, movie = try await MovieContents(folder.url.appending(path: result.file))
         #expect(abs(movie.seconds - result.seconds) < 0.1 && (3...10).contains(movie.pictures))
     }
 
     @Test func itCanEndByItself() async throws {
-        let screen = FakeScreen(), (endings, continuation) = AsyncStream.makeStream(of: (RecordEnding, RecordResult?).self)
+        let screen = FakeScreen(), (endings, continuation) = AsyncStream.makeStream(of: (RecordEnding, RecordOutcome?).self)
         let recording = try Recording(job(), in: folder.url, source: screen, report: { _ in }, ended: { continuation.yield(($0, $1)) })
         try await recording.start()
         try await Task.sleep(for: .seconds(0.5))

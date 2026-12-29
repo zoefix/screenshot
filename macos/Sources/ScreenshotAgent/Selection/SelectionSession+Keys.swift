@@ -81,13 +81,13 @@ extension SelectionSession {
 
     private func confirm() {
         switch stage {
-        case .selected: complete(.copy)
+        case .selected: complete(decision ?? .copy)
         case .drawing: settle()
         case .proposing:
             guard let display = displays.first(where: { $0.frame.contains(point) }) else { return }
             model.select(display.frame)
             stage = .selected
-            complete(.copy)
+            complete(decision ?? .copy)
         }
     }
 

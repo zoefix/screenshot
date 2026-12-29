@@ -5,7 +5,7 @@ import ScreenshotKit
 
 /// The tools next to a finished selection: marks to draw on it, and what to do with it.
 final class SelectionBar: NSView {
-    enum Action: CaseIterable { case read, pin, scroll, edit, save, cancel, copy, undo, pickColor }
+    enum Action: CaseIterable { case read, pin, scroll, record, edit, save, cancel, copy, undo, pickColor }
 
     var onAction: ((Action) -> Void)?
     var onTool: ((MarkTool) -> Void)?
@@ -87,6 +87,7 @@ extension SelectionBar.Action {
         case .read: "text.viewfinder"
         case .pin: "pin"
         case .scroll: "arrow.up.and.down.square"
+        case .record: "record.circle"
         case .edit: "macwindow.and.cursorarrow"
         case .save: "square.and.arrow.down"
         case .cancel: "xmark"
@@ -101,6 +102,7 @@ extension SelectionBar.Action {
         case .read: "O"
         case .pin: "P"
         case .scroll: "L"
+        case .record: "R"
         case .edit: "E"
         case .save: "S"
         case .cancel: "esc"
@@ -121,6 +123,7 @@ extension SelectionBar.Action {
         case .read: L("selection.read")
         case .pin: L("selection.pin")
         case .scroll: L("selection.scroll")
+        case .record: L("selection.record")
         case .edit: L("selection.edit")
         case .save: L("action.save")
         case .cancel: L("action.cancel")
