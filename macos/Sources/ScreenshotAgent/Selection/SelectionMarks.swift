@@ -17,6 +17,7 @@ final class SelectionMarks {
         hosts = views.map { view in (view, MarkHost(view: view, controller: controller) { view.insert(marks: $0, decoration: $1) }) }
         controller.textLine = { point in frames.first { $0.display.frame.contains(point) }?.textLine(at: point) }
         controller.onType = { [weak self] in self?.type($0) }
+        controller.onInterrupt = { [weak self] in self?.endTyping() }
     }
 
     var isEmpty: Bool { controller.document.isEmpty() }

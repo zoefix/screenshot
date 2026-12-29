@@ -56,6 +56,11 @@ nonisolated extension Redaction {
     }
 }
 
+nonisolated extension MarkVeil {
+    /// Everything but the holes, which may overlap.
+    func path(in area: CGRect) -> CGPath { CGPath(rect: area, transform: nil).subtracting(holes.cgPath, using: .winding) }
+}
+
 /// Turns commands into calls of Core Graphics. The context is in the coordinates of the document, y growing down.
 private nonisolated struct Brush {
     let context: CGContext
@@ -65,12 +70,9 @@ private nonisolated struct Brush {
     func paint(_ commands: [MarkCommand]) { commands.forEach(paint) }
 
     func darken(_ area: CGRect, _ veil: MarkVeil) {
-        let path = CGMutablePath()
-        path.addRect(area)
-        path.addPath(veil.holes.cgPath)
         context.setFillColor(CGColor(gray: 0, alpha: veil.opacity))
-        context.addPath(path)
-        context.fillPath(using: .evenOdd)
+        context.addPath(veil.path(in: area))
+        context.fillPath()
     }
 
     private func paint(_ command: MarkCommand) {

@@ -36,6 +36,7 @@ final class EditorCanvasView: NSView {
         _ = host
         layer?.addSublayer(cropping)
         model.controller.onType = { [weak self] in self?.host.type($0) }
+        model.controller.onInterrupt = { [weak self] in self?.host.endTyping() }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
         setAccessibilityElement(true)
         setAccessibilityRole(.image)

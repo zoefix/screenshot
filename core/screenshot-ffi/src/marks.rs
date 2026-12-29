@@ -416,6 +416,11 @@ impl MarkDocument {
         self.model().clear();
     }
 
+    /// Covers places that somebody else has found with a redaction each, all in one step.
+    pub fn cover(&self, places: Vec<MarkArea>, style: &MarkStyle) {
+        self.model().cover(&places, style);
+    }
+
     /// What is written in a text, or nothing if this is none.
     pub fn text(&self, id: u64) -> Option<String> {
         self.model().text(id)

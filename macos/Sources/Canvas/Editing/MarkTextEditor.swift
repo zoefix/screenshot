@@ -7,10 +7,12 @@ final class MarkTextEditor: NSTextView, NSTextViewDelegate {
     var onEnd: (() -> Void)?
 
     private static let caretRoom: CGFloat = 3
-    private let alignmentOfMark: MarkAlignment
+    private var alignmentOfMark: MarkAlignment
+    private var look: (size: CGFloat, color: UInt32)
 
     init(text: String, size: CGFloat, color: UInt32, alignment: MarkAlignment) {
         alignmentOfMark = alignment
+        look = (size, color)
         let storage = NSTextStorage(), layout = NSLayoutManager()
         let container = NSTextContainer(size: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
         storage.addLayoutManager(layout)
@@ -18,13 +20,7 @@ final class MarkTextEditor: NSTextView, NSTextViewDelegate {
         container.lineFragmentPadding = 0
         container.widthTracksTextView = alignment != .leading
         super.init(frame: .zero, textContainer: container)
-        let attributes = TextDrawing.attributes(size: size, color: color, alignment: alignment)
-        typingAttributes = attributes
-        font = attributes[.font] as? NSFont
-        defaultParagraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle
-        textColor = attributes[.foregroundColor] as? NSColor
         insertionPointColor = .controlAccentColor
-        self.alignment = alignment.system
         textContainerInset = .zero
         drawsBackground = false
         isRichText = false
@@ -37,11 +33,31 @@ final class MarkTextEditor: NSTextView, NSTextViewDelegate {
         isAutomaticSpellingCorrectionEnabled = false
         isContinuousSpellCheckingEnabled = false
         string = text
+        apply()
         delegate = self
         setAccessibilityLabel(MarkTool.text.name)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    /// The style of the mark may change while its text is being typed.
+    func show(size: CGFloat, color: UInt32, alignment: MarkAlignment) {
+        guard size != look.size || color != look.color || alignment != alignmentOfMark else { return }
+        look = (size, color)
+        alignmentOfMark = alignment
+        textContainer?.widthTracksTextView = alignment != .leading
+        if alignment == .leading { textContainer?.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude) }
+        apply()
+    }
+
+    private func apply() {
+        let attributes = TextDrawing.attributes(size: look.size, color: look.color, alignment: alignmentOfMark)
+        typingAttributes = attributes
+        font = attributes[.font] as? NSFont
+        defaultParagraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle
+        textColor = attributes[.foregroundColor] as? NSColor
+        self.alignment = alignmentOfMark.system
+    }
 
     /// `area` is that of the text in the view. The caret needs a little more room than the text itself.
     func place(at area: CGRect) {

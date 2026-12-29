@@ -41,7 +41,8 @@ import Testing
         let controller = controller()
         controller.choose(.rectangle)
         controller.draw(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 90, y: 60))
-        controller.draw(from: CGPoint(x: 50, y: 10), to: CGPoint(x: 70, y: 40))
+        // On its line, but not on a handle.
+        controller.draw(from: CGPoint(x: 30, y: 10), to: CGPoint(x: 50, y: 40))
         let area = try #require(controller.document.selection()?.area)
         #expect(controller.document.marks().count == 1 && area.x == 30 && area.y == 40)
     }

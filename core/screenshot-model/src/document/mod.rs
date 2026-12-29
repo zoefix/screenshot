@@ -6,18 +6,18 @@ mod tests;
 
 use std::fmt;
 
-use kurbo::Vec2;
+use kurbo::{Rect, Vec2};
 
 use crate::content::Content;
 use crate::frame::{MarkFrame, Motion};
-use crate::geometry::{LIMIT, MarkArea, MarkPoint, bounded};
+use crate::geometry::{LIMIT, MarkArea, MarkPoint, bounded, placed_box};
 use crate::history::{History, Repeat, Step};
 use crate::label::{Label, MAX_TEXT};
 use crate::mark::{Mark, Shape, seed};
 use crate::picture::{MarkPicture, MarkVeil};
 use crate::saved::MarkError;
 use crate::selection::{MarkHit, MarkPart, MarkSelection};
-use crate::style::MarkStyle;
+use crate::style::{MarkStyle, MarkTool};
 use gesture::Gesture;
 
 /// How far a duplicate is moved away from the mark it comes from, in points.
@@ -159,6 +159,27 @@ impl MarkDocument {
         let marks = self.content.clear();
         if !marks.is_empty() {
             self.history.record(Step::Marks(marks), None);
+        }
+    }
+
+    /// Covers places that somebody else has found with a redaction each, all in one step.
+    pub fn cover(&mut self, places: &[MarkArea], style: &MarkStyle) {
+        self.finish();
+        let style = style.clone().fitted(MarkTool::Redaction);
+        let mut added = Vec::new();
+        for place in places.iter().map(|&place| Rect::from(place)).filter(|place| place.is_finite()) {
+            let area = placed_box(place);
+            if area.is_zero_area() || self.content.is_full() {
+                continue;
+            }
+            let id = self.content.new_id();
+            let seed = seed(MarkTool::Redaction, id);
+            self.content.put(id, Some(Mark { tool: MarkTool::Redaction, style: style.clone(), shape: Shape::Area(area), seed }));
+            added.push((id, None));
+        }
+        if !added.is_empty() {
+            self.selected = None;
+            self.history.record(Step::Marks(added), None);
         }
     }
 
