@@ -7,5 +7,15 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+memmap2 = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[[bench]]
+name = "speed"
+harness = false
+
 [lints]
 workspace = true

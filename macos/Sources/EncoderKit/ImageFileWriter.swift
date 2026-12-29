@@ -8,31 +8,40 @@ import UniformTypeIdentifiers
 
 public enum EncoderError: Error, Equatable {
     case badInput, badProfile, failed
+    /// The format has no room for an image of this size.
+    case tooLarge
+    /// The disk is full.
+    case noSpace
 }
 
 /// Writes image files with the system's encoders, and WebP with our own.
 public enum ImageFileWriter {
-    /// Far beyond any screen, and small enough that sizes cannot overflow.
-    private static let largestSide = 65_500
+    /// In pixels. WebP has 14 bits for a side.
+    static func longestSide(for format: ImageFormat) -> Int {
+        format == .webp ? 16_383 : PixelLimits.longestSide
+    }
 
     public static func write(_ surface: IOSurface, job: EncodeJob) throws -> Data {
-        guard (1...largestSide).contains(surface.width), (1...largestSide).contains(surface.height), surface.bytesPerElement == 4,
-              surface.bytesPerRow >= surface.width * 4 else { throw EncoderError.badInput }
-        surface.lock(options: .readOnly, seed: nil)
-        defer { surface.unlock(options: .readOnly, seed: nil) }
+        try surface.read { try write($0, job: job) }
+    }
 
+    /// The same for pixels that are anywhere else, as long as they stay there meanwhile.
+    static func write(_ pixels: PixelImage, job: EncodeJob) throws -> Data {
+        guard max(pixels.width, pixels.height) <= longestSide(for: job.format) else { throw EncoderError.tooLarge }
+        let space = try colorSpace(of: job)
         if job.format == .webp {
-            let image = PixelImage(data: UnsafeRawPointer(surface.baseAddress), width: surface.width, height: surface.height, stride: surface.bytesPerRow)
-            return try PixelCore.webp(image, colorProfile: job.colorProfile, quality: job.quality)
+            return try PixelCore.webp(pixels, colorProfile: job.colorProfile, quality: job.quality)
         }
-        let info = CGBitmapInfo(rawValue: (job.format.hasTransparency ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue
-            | CGBitmapInfo.byteOrder32Little.rawValue)
+        let alpha: CGImageAlphaInfo = job.format.hasTransparency ? .premultipliedFirst : .noneSkipFirst
+        let info = CGBitmapInfo(rawValue: alpha.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        // The last row ends with its last pixel: what follows may not exist.
+        let length = pixels.stride * (pixels.height - 1) + pixels.width * 4
         guard let provider = CGDataProvider(
-                dataInfo: nil, data: surface.baseAddress, size: surface.bytesPerRow * surface.height, releaseData: { _, _, _ in }),
+                dataInfo: nil, data: pixels.data, size: length, releaseData: { _, _, _ in }),
               let image = CGImage(
-                width: surface.width, height: surface.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: surface.bytesPerRow,
-                space: try colorSpace(of: job), bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: true,
-                intent: .defaultIntent)
+                width: pixels.width, height: pixels.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: pixels.stride, space: space, bitmapInfo: info, provider: provider, decode: nil,
+                shouldInterpolate: true, intent: .defaultIntent)
         else { throw EncoderError.badInput }
         return try file(of: image, job: job)
     }
@@ -40,14 +49,16 @@ public enum ImageFileWriter {
     /// Reads a file this app wrote earlier and writes it in another format.
     public static func convert(_ data: Data, job: EncodeJob) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width <= largestSide, image.height <= largestSide
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { throw EncoderError.badInput }
+        guard max(image.width, image.height) <= longestSide(for: job.format) else { throw EncoderError.tooLarge }
         var job = job
         if job.pixelsPerPoint <= 0 {
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
             job.pixelsPerPoint = ((properties?[kCGImagePropertyDPIWidth] as? Double) ?? 72) / 72
         }
-        guard job.format == .webp || !job.format.hasTransparency else { return try file(of: image, job: job) }
+        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        guard job.format == .webp || !(job.format.hasTransparency || isOpaque) else { return try file(of: image, job: job) }
 
         let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let context = CGContext(
@@ -82,7 +93,10 @@ public enum ImageFileWriter {
         }
         if job.format == .tiff { properties[kCGImagePropertyTIFFDictionary] = [kCGImagePropertyTIFFCompression: 5] }
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { throw EncoderError.failed }
+        guard CGImageDestinationFinalize(destination) else {
+            // Encoders made for video give up on long images without saying so.
+            throw max(image.width, image.height) > 16_384 ? EncoderError.tooLarge : .failed
+        }
         return data as Data
     }
 
@@ -101,7 +115,8 @@ public enum ImageFileWriter {
         return data as Data
     }
 
-    private static func colorSpace(of job: EncodeJob) throws -> CGColorSpace {
+    /// The colors of the image, sRGB if the job does not say. Only a profile for red, green and blue will do.
+    static func colorSpace(of job: EncodeJob) throws -> CGColorSpace {
         guard let profile = job.colorProfile else { return CGColorSpace(name: CGColorSpace.sRGB)! }
         guard let space = CGColorSpace(iccData: profile as CFData), space.model == .rgb else { throw EncoderError.badProfile }
         return space
