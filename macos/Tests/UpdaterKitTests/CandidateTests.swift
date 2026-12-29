@@ -18,35 +18,35 @@ import Testing
         }
     }
 
-    private func sign(_ app: URL) throws {
-        let status = try run("/usr/bin/codesign", "--force", "--sign", "-", app.path)
+    private func sign(_ app: URL) async throws {
+        let status = try await run("/usr/bin/codesign", "--force", "--sign", "-", app.path)
         #expect(status == 0)
     }
 
-    @Test func acceptsASignedNewerApp() throws {
+    @Test func acceptsASignedNewerApp() async throws {
         let app = try folder.makeApp(version: "2.0.0")
-        try sign(app)
+        try await sign(app)
         #expect(objection(to: app) == nil)
     }
 
-    @Test func refusesAnAppThatChangedAfterSigning() throws {
+    @Test func refusesAnAppThatChangedAfterSigning() async throws {
         let app = try folder.makeApp(version: "2.0.0")
-        try sign(app)
+        try await sign(app)
         try folder.write(Data("{ }".utf8), to: "app/Screenshot.app/Contents/Resources/texts.json")
         #expect(objection(to: app) == .signature)
     }
 
-    @Test func refusesAFileAddedAfterSigning() throws {
+    @Test func refusesAFileAddedAfterSigning() async throws {
         let app = try folder.makeApp(version: "2.0.0")
-        try sign(app)
+        try await sign(app)
         try folder.write(Data(), to: "app/Screenshot.app/Contents/Resources/extra")
         #expect(objection(to: app) == .signature)
     }
 
-    @Test func refusesUnsignedAndForeignApps() throws {
+    @Test func refusesUnsignedAndForeignApps() async throws {
         let app = try folder.makeApp(version: "2.0.0")
         #expect(objection(to: app) == .signature)
-        try sign(app)
+        try await sign(app)
         #expect(objection(to: app, signedBy: .developer(team: "ABCDE12345")) == .signature)
     }
 

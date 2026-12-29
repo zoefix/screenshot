@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs the tests. If they get stuck, shows where and fails, instead of waiting until somebody gives up.
+set -euo pipefail
+
+if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
+    cat <<USAGE
+Usage: $(basename "$0") [options of swift test]
+
+Needs macos/scripts/build-core.sh to have run before.
+
+Environment:
+  TEST_LIMIT   Seconds until the tests count as stuck (default: 600).
+USAGE
+    exit 0
+fi
+
+MACOS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+LIMIT="${TEST_LIMIT:-600}"
+
+descendants() {
+    local child
+    for child in $(pgrep -P "$1"); do
+        echo "$child"
+        descendants "$child"
+    done
+}
+
+# Prints what every thread of every process below the given one is waiting for, then ends all of them.
+expose() {
+    local process processes
+    processes="$(descendants "$1")"
+    for process in $processes; do
+        ps -o pid=,etime=,command= -p "$process" || continue
+        sample "$process" 1 -mayDie -file /dev/stdout 2>/dev/null \
+            | sed -n '/^Call graph/,/^Total number in stack/p' | head -500 || true
+    done
+    for process in $processes "$1"; do kill -KILL "$process" 2>/dev/null || true; done
+}
+
+swift build --package-path "$MACOS_DIR" --build-tests "$@"
+swift test --package-path "$MACOS_DIR" --skip-build "$@" &
+tests=$!
+
+for ((waited = 0; waited < LIMIT; waited += 1)); do
+    kill -0 "$tests" 2>/dev/null || break
+    sleep 1
+done
+if kill -0 "$tests" 2>/dev/null; then
+    echo "::error::The tests did not finish within $LIMIT seconds. This is where they are:"
+    expose "$tests"
+    exit 1
+fi
+wait "$tests"
