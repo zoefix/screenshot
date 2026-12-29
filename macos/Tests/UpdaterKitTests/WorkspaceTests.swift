@@ -54,7 +54,7 @@ import Testing
     @Test func unpacksAnArchive() async throws {
         let app = try folder.makeApp(version: "2.0.0"), workspace = try Workspace.create(for: app)
         defer { workspace.remove() }
-        let status = try run(
+        let status = try await run(
             "/usr/bin/ditto", "-c", "-k", "--norsrc", "--noextattr", "--noacl", "--keepParent", app.path,
             workspace.archive.path)
         #expect(status == 0)

@@ -9,12 +9,12 @@ import Testing
 
     private func read(_ builder: ZipBuilder) throws -> ZipListing { try ZipListing(builder.archive) }
 
-    @Test func readsWhatDittoWrites() throws {
+    @Test func readsWhatDittoWrites() async throws {
         let app = try folder.makeApp(version: "2.0.0")
         try FileManager.default.createSymbolicLink(
             atPath: app.appending(path: "Contents/Resources/link").path, withDestinationPath: "texts.json")
         let archive = folder.url.appending(path: "app.zip")
-        let status = try run(
+        let status = try await run(
             "/usr/bin/ditto", "-c", "-k", "--norsrc", "--noextattr", "--noacl", "--keepParent", app.path, archive.path)
         #expect(status == 0)
 

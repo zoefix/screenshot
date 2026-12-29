@@ -39,17 +39,24 @@ final class TemporaryFolder: Sendable {
     }
 }
 
-/// Runs a system tool and returns its exit status.
+/// Runs a system tool and returns its exit status. Blocks no thread meanwhile: all tests together have only as many as
+/// the Mac has cores, and once each of them waits like this nothing goes on.
 @discardableResult
-func run(_ tool: String, _ arguments: String...) throws -> Int32 {
+func run(_ tool: String, _ arguments: String...) async throws -> Int32 {
     let process = Process()
     process.executableURL = URL(filePath: tool)
     process.arguments = arguments
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
-    try process.run()
-    process.waitUntilExit()
-    return process.terminationStatus
+    return try await withCheckedThrowingContinuation { continuation in
+        process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+        do {
+            try process.run()
+        } catch {
+            process.terminationHandler = nil
+            continuation.resume(throwing: error)
+        }
+    }
 }
 
 func release(

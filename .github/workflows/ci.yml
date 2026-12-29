@@ -110,7 +110,8 @@ jobs:
       - name: Build
         run: swift build --package-path macos
       - name: Test
-        run: swift test --package-path macos
+        timeout-minutes: 30
+        run: macos/scripts/test.sh
       - name: Check the memory
         timeout-minutes: 15
         run: |
