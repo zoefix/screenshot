@@ -58,7 +58,7 @@
 | `GlassEffectContainer` | SwiftUI 玻璃元件群組容器 | 整合相鄰的玻璃材質控制項 |
 | `NSGlassEffectView` | AppKit 玻璃材質視圖 | 常駐 `Screenshot` 介面（僅用 `AppKit`，不連結 `SwiftUI`），互動效果自製 |
 | `SCScreenshotConfiguration` | 靜態截圖設定 | 單次靜態畫面擷取設定 |
-| `RecognizeDocumentsRequest` | 文件結構辨識 | 辨識段落、清單、表格與文字對齊，供取字與翻譯排版使用 |
+| `RecognizeTextRequest` | 文字辨識 | 找出每一行文字與每個詞的位置；段落、清單與表格由核心判斷，供取字與翻譯排版使用 |
 | `TranslationSession(installedSource:target:)` | 已安裝語言包之裝置端翻譯 | `Reader` 行程執行免費裝置端翻譯（語言包須下載） |
 | `ControlWidget` | 控制中心按鈕 | 系統控制中心快速啟動截圖與錄影 |
 | `SpeechAnalyzer` | 系統語音辨識分析 | 後續版本錄影自動字幕功能 |

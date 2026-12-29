@@ -56,7 +56,7 @@ flowchart LR
 開始錄影時啟動 `Recorder`，以 `SCStream` 擷取 420v 影格並維持 4 張緩衝（5120×2880 約 84 MB），不用無法暫停且不能設位元率的 `SCRecordingOutput`。每格在 `Recorder` 直接送入 `VideoToolbox` 硬體編碼（H.264、HEVC、HEVC 含透明、ProRes），由 `AVAssetWriter` 分段寫入磁碟，送出後立即歸還緩衝槽供下一格重用，當機仍保留已錄段落；點擊效果、按鍵與相機小窗皆為獨立視窗由系統合成，不增加程式內像素處理量。回溯錄影採 1 秒硬體編碼分段檔，僅留最近 15／30／60 秒並即時刪除過期段；錄影停止或捨棄後關閉 `Recorder` 釋放全部緩衝，修剪由 `Screenshot Studio` 讀檔預覽，需重新編碼時交給 `Encoder`。
 
 ### 翻譯
-使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 遇到 5120×2880 等高解析度畫面時，固定切 2×2 塊（重疊 96 px）交給 `Vision`（`RecognizeDocumentsRequest`）辨識文字與版面（實測 1.67 秒找齊所有文字列，避開整張漏行），辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。接著在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
+使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 遇到 5120×2880 等高解析度畫面時，固定切 2×2 塊（重疊 96 px）交給 `Vision`（`RecognizeTextRequest`）辨識文字與版面（實測 1.67 秒找齊所有文字列，避開整張漏行），辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。接著在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
 
 ### 長截圖與 GIF
 長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，像素直接寫進對應到磁碟的暫存檔（檔名一建立就刪除，行程結束即消失），記憶體內僅留比對用的行記號與預覽縮圖；結束捲動後才由 `screenshot-codec` 一次編碼，寫檔完成即結束 `Encoder`。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
@@ -215,7 +215,6 @@ screenshot/
 | `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊；標註與歷史的檔案 |
 | `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體；`screenshot-image` 查詢磁碟剩餘空間 |
 | `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
-| `regex-lite` | MIT／Apache | `screenshot-text` 找出敏感資訊 |
 | `png` | MIT／Apache | 測試時解碼 PNG 作比對 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
 | `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |

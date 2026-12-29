@@ -11,7 +11,7 @@ TEMPLATES="$MACOS_DIR/Resources"
 ICONS=("$REPO_ROOT/assets/icon/Assets.car" "$REPO_ROOT/assets/icon/Screenshot.icns")
 SCRATCH_PATH="$MACOS_DIR/.build/app"
 STAGE_DIR="$MACOS_DIR/.build/app-stage"
-PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder)
+PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader)
 SIZE_LIMIT=30000000
 
 usage() {
@@ -98,6 +98,7 @@ CONTENTS="$APP/Contents"
 STUDIO="$CONTENTS/Helpers/Screenshot Studio.app"
 UPDATER="$CONTENTS/Helpers/screenshot-updater"
 ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
+READER="$CONTENTS/XPCServices/Reader.xpc"
 ZIP="$OUTPUT_DIR/$ZIP_NAME"
 
 step "Screenshot $VERSION (build $BUILD_NUMBER) for ${ARCHS[*]}"
@@ -159,10 +160,11 @@ write_plist() {
 step "Assembling Screenshot.app"
 rm -rf "$APP" "$ZIP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$STUDIO/Contents/MacOS" "$STUDIO/Contents/Resources" \
-    "$ENCODER/Contents/MacOS"
+    "$ENCODER/Contents/MacOS" "$READER/Contents/MacOS"
 write_plist "$TEMPLATES/App/Info.plist" "$CONTENTS/Info.plist"
 write_plist "$TEMPLATES/Studio/Info.plist" "$STUDIO/Contents/Info.plist"
 write_plist "$TEMPLATES/Encoder/Info.plist" "$ENCODER/Contents/Info.plist"
+write_plist "$TEMPLATES/Reader/Info.plist" "$READER/Contents/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 printf 'APPL????' > "$STUDIO/Contents/PkgInfo"
 install -m 644 "${ICONS[@]}" "$CONTENTS/Resources/"
@@ -171,6 +173,7 @@ cp "$STAGE_DIR/Screenshot" "$CONTENTS/MacOS/Screenshot"
 cp "$STAGE_DIR/ScreenshotStudio" "$STUDIO/Contents/MacOS/ScreenshotStudio"
 cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
+cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
 python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --allow-missing
 rm -rf "$STAGE_DIR"
 
@@ -204,6 +207,7 @@ xattr -cr "$APP"
 # From the inside out, because each signature seals what is inside.
 sign "$UPDATER" --identifier io.github.zoefix.screenshot.updater
 sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
+sign "$READER" --entitlements "$TEMPLATES/Reader/Reader.entitlements"
 sign "$STUDIO"
 sign "$APP"
 codesign --verify --deep --strict "$APP" || die "The signature is not valid."

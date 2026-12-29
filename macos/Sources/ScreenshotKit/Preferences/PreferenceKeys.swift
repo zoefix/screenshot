@@ -91,6 +91,8 @@ public enum Key {
     public static let microphonePermission = PreferenceKey("state.microphonePermission", MicrophonePermission.unknown)
     /// The folder of a recording that is not finished, empty when there is none.
     public static let unfinishedRecording = PreferenceKey("state.unfinishedRecording", "")
+    /// The version for which the system has its models for reading text ready.
+    public static let readyToRead = PreferenceKey("state.readyToRead", "")
     /// What the last capture attempt during onboarding came to.
     public static let practiceCaptures = PreferenceKey("state.practiceCaptures", 0)
 }
