@@ -9,12 +9,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let captures: CaptureController
     private let pins: PinBoard
     private let updates: UpdateWatcher
+    private let history: HistoryKeeper
+    private let opener: ImageOpener
 
-    init(preferences: Preferences, captures: CaptureController, pins: PinBoard, updates: UpdateWatcher) {
+    init(
+        preferences: Preferences, captures: CaptureController, pins: PinBoard, updates: UpdateWatcher, history: HistoryKeeper,
+        opener: ImageOpener
+    ) {
         self.preferences = preferences
         self.captures = captures
         self.pins = pins
         self.updates = updates
+        self.history = history
+        self.opener = opener
         super.init()
         let menu = NSMenu()
         menu.delegate = self
@@ -52,6 +59,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             add(L("pin.closeAll"), "xmark.square", to: menu, #selector(closePins))
         }
         menu.addItem(.separator())
+        add(L("menu.clipboard"), "clipboard", to: menu, #selector(openClipboard), isEnabled: opener.hasClipboardImage)
+        let recent = NSMenuItem(title: L("menu.recent"), action: nil, keyEquivalent: "")
+        recent.image = symbol("clock.arrow.trianglehead.counterclockwise.rotate.90")
+        recent.submenu = recentMenu()
+        recent.isEnabled = recent.submenu?.items.isEmpty == false
+        menu.addItem(recent)
+        add(L("menu.history"), "photo.stack", to: menu, #selector(showHistory))
         add(L("menu.folder"), "folder", to: menu, #selector(openFolder))
         menu.addItem(.separator())
         add(L("menu.settings"), "gearshape", to: menu, #selector(showSettings), HotKey(keyCode: 43, modifiers: .command))
@@ -67,6 +81,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             entry.tag = seconds
             if seconds == chosen, let key = preferences[Key.delayedShortcut] { show(key, on: entry) }
             menu.addItem(entry)
+        }
+        return menu
+    }
+
+    private func recentMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in history.recent(8) {
+            let time = entry.date.formatted(date: Calendar.current.isDateInToday(entry.date) ? .omitted : .abbreviated, time: .shortened)
+            let item = NSMenuItem(title: [entry.appName, time].compactMap { $0 }.joined(separator: " · "), action: #selector(openRecent), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry.id
+            menu.addItem(item)
         }
         return menu
     }
@@ -100,6 +127,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
     @objc private func togglePins() { pins.setHidden(!pins.hasHidden) }
     @objc private func closePins() { pins.closeAll() }
+    @objc private func openClipboard() { opener.openClipboard() }
+    @objc private func openRecent(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { StudioLink.show(.editor(id)) } }
+    @objc private func showHistory() { StudioLink.show(.history) }
     @objc private func showSettings() { StudioLink.show(.settings(.general)) }
     @objc private func showUpdate() { StudioLink.show(.update) }
     @objc private func quit() { NSApp.terminate(nil) }

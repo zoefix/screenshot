@@ -3,14 +3,22 @@ import Export
 import ScreenshotCore
 import ScreenshotKit
 
+/// What was captured, and apart from it what was drawn on it, so that both can still be changed later.
+nonisolated struct CapturedContent: Sendable {
+    var original: ImageContent
+    /// In desktop points.
+    var marks: MarkDocument?
+
+    func finished() throws -> ImageContent { try marks.map(original.flattened) ?? original }
+}
+
 /// Turns a decision into pixels.
 nonisolated struct ContentLoader: Sendable {
     let source: any ScreenSource
     let options: CaptureOptions
 
-    func load(_ selection: Selection) async throws -> ImageContent {
-        let original = try await original(of: selection)
-        return try selection.marks.map(original.flattened) ?? original
+    func load(_ selection: Selection) async throws -> CapturedContent {
+        CapturedContent(original: try await original(of: selection), marks: selection.marks)
     }
 
     /// Without the marks.

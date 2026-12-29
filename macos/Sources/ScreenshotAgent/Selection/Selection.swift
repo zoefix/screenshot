@@ -26,6 +26,8 @@ nonisolated struct Selection: Sendable {
     var style: OutputStyle
     var action: Action
     var appName: String?
+    /// Of the app whose window is in the middle of the area.
+    var bundleID: String?
     /// What was drawn on it, in desktop points; nil when that is nothing.
     var marks: MarkDocument?
 

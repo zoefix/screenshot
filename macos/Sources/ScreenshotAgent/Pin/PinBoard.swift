@@ -14,15 +14,24 @@ final class PinBoard {
     var count: Int { panels.count }
     var hasHidden: Bool { panels.contains { !$0.isVisible } }
 
-    /// Puts the image exactly where it was taken from.
-    func pin(_ content: ImageContent) throws {
-        // Only the pixels that are shown, not the whole display they came from.
-        let isWhole = content.region.width == content.picture.width && content.region.height == content.picture.height
-        let content = isWhole ? content : try content.cut()
-        let panel = PinPanel(content)
+    /// Puts the image exactly where it was taken from, or at `place` on the desktop.
+    func pin(_ content: ImageContent, at place: CGPoint? = nil) throws {
+        let panel = PinPanel(try fitting(content, at: place ?? content.origin))
         panel.onAction = { [weak self, weak panel] in if let panel { self?.perform($0, on: panel) } }
         panels.append(panel)
         panel.appear()
+    }
+
+    /// Only the pixels that are shown, not the whole display they came from, and nothing larger than the screen.
+    private func fitting(_ content: ImageContent, at place: CGPoint) throws -> ImageContent {
+        let room = (Desktop.screen(at: place)?.visibleFrame.size ?? content.size), size = content.size
+        let factor = min(1, room.width / size.width, room.height / size.height)
+        let isWhole = content.region.width == content.picture.width && content.region.height == content.picture.height
+        var result = factor < 1 ? try content.shrunk(by: factor) : isWhole ? content : try content.cut()
+        // Fewer pixels at the same number per point: it gets smaller, not coarser.
+        result.scale = content.scale
+        result.origin = place
+        return result
     }
 
     func closeAll() { panels.forEach(close) }

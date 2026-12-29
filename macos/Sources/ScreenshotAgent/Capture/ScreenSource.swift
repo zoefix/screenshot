@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import ScreenshotKit
 
 nonisolated struct CaptureOptions: Sendable {
@@ -18,6 +18,9 @@ nonisolated struct WindowInfo: Sendable, Equatable {
     var frame: CGRect
     var appName: String?
     var processID: pid_t
+
+    /// Looked up only when it is needed: there may be hundreds of windows.
+    @MainActor var bundleID: String? { NSRunningApplication(processIdentifier: processID)?.bundleIdentifier }
 }
 
 /// A window on its own: its corners are transparent and nothing covers it.

@@ -41,10 +41,7 @@ final class EditorModel {
         self.entry = entry
         self.store = store
         self.preferences = preferences
-        let size = CGSize(width: Double(entry.width) / entry.scale, height: Double(entry.height) / entry.scale)
-        let stored = store.marks(of: id).flatMap { try? MarkDocument.fromJson(text: $0) }
-        let document = stored.flatMap { $0.frame() == nil ? nil : $0 } ?? MarkDocument.forPicture(width: size.width, height: size.height)
-        controller = MarkController(document: document, styles: MarkStyles(preferences))
+        controller = MarkController(document: StoredCapture.marks(of: entry, in: store), styles: MarkStyles(preferences))
         controller.onChange = { [weak self] in self?.changed() }
         controller.textLine = { [weak self] in self?.textLine(at: $0) }
     }
@@ -52,18 +49,13 @@ final class EditorModel {
     func load() async {
         guard phase == .loading else { return }
         do {
-            original = try await Self.read(store.image(of: entry.id), entry)
+            original = try await StoredCapture.load(entry, in: store).original
             try turnPicture()
             phase = .ready
         } catch {
             Log.studio.error("Capture was not opened: \(String(describing: error), privacy: .public)")
             phase = .failed
         }
-    }
-
-    @concurrent
-    private nonisolated static func read(_ file: URL, _ entry: CaptureEntry) async throws -> ImageContent {
-        try StoredImage.load(file, scale: entry.scale, isShaped: entry.isShaped)
     }
 
     // MARK: Picture

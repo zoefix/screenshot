@@ -8,6 +8,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var delivery = ImageDelivery(preferences: preferences, encoder: EncoderClient(), thumbnails: thumbnails)
     private lazy var captures = CaptureController(source: SystemScreenSource(), preferences: preferences, delivery: delivery)
     private lazy var scrolling = LongCapture(preferences: preferences, delivery: delivery)
+    private let store = CaptureStore()
+    private lazy var history = HistoryKeeper(preferences: preferences, store: store, reader: ReaderClient())
+    private lazy var opener = ImageOpener(preferences: preferences, history: history)
     private lazy var reader = TextReader(preferences: preferences)
     private lazy var pins = PinBoard()
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
@@ -22,7 +25,18 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }
         pins.style = { [preferences] in preferences[Key.outputStyle] }
         shortcuts.onPress = { [weak self] in self?.pressed($0) }
-        menu = StatusMenu(preferences: preferences, captures: captures, pins: pins, updates: updates)
+        delivery.onCapture = { [weak self] content, order in
+            self?.history.keep(
+                content.original, marks: content.marks, style: order.style, kind: order.kind, appName: order.appName, bundleID: order.bundleID)
+        }
+        delivery.onLongCapture = { [weak self] png, preview, scale, order in
+            self?.history.keep(
+                longCapture: png, preview: preview, scale: scale, style: order.style, appName: order.appName, bundleID: order.bundleID)
+        }
+        thumbnails.onCapture = { [weak self] in self?.perform($0, on: $1) }
+        thumbnails.onGone = { [weak self] in self?.history.forget($0) }
+        menu = StatusMenu(
+            preferences: preferences, captures: captures, pins: pins, updates: updates, history: history, opener: opener)
         observations = [
             preferences.observe { [weak self] in self?.changed($0) },
             AgentLink.observe { [weak self] in self?.perform($0) },
@@ -45,8 +59,14 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Images opened with this app in the Finder.
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        for file in urls.prefix(10) where file.isFileURL { opener.open(file) }
+    }
+
     private func start() async {
         await Task.detached(priority: .utility) { RecentFiles().removeOld() }.value
+        history.clean()
         await ScreenPermission.refresh(preferences)
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
     }
@@ -61,21 +81,51 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// What becomes neither a copy nor a file.
     private func finish(_ selection: Selection, _ loader: ContentLoader) {
         switch selection.action {
-        case .pin:
-            Task {
-                do {
-                    try pins.pin(await loader.load(selection))
-                } catch {
-                    Log.app.error("Pin: \(String(describing: error), privacy: .public)")
-                    Toast.show(L("error.capture"), symbol: "exclamationmark.triangle", seconds: 4)
-                }
-            }
-        case .read: reader.read(selection, using: loader)
+        case .pin, .edit: Task { await keep(selection, loader) }
+        case .read: reader.read(beside: selection.rect) { try await loader.original(of: selection) }
         case .scroll: scrolling.start(selection)
-        case .copy, .save, .edit: break
+        case .copy, .save: break
         }
+    }
+
+    private func keep(_ selection: Selection, _ loader: ContentLoader) async {
+        do {
+            let content = try await loader.load(selection)
+            let id = history.keep(
+                content.original, marks: content.marks, style: selection.style, kind: selection.window == nil ? .selection : .window,
+                appName: selection.appName, bundleID: selection.bundleID)
+            if selection.action == .edit { return await history.open(id) }
+            try pins.pin(content.finished())
+            history.forget(id)
+        } catch {
+            failed(error)
+        }
+    }
+
+    /// Goes on with a capture whose thumbnail was in the corner.
+    private func perform(_ action: ThumbnailView.Action, on thumbnail: Thumbnail) {
+        guard let id = thumbnail.capture else { return }
+        Task {
+            if action == .edit { return await history.open(id) }
+            defer { history.forget(id) }
+            guard let entry = await history.stored(id) else { return }
+            do {
+                let capture = try await StoredCapture.load(entry, in: store)
+                if action == .pin { try pins.pin(capture.finished(), at: thumbnail.origin.origin) }
+                if action == .read { reader.read(beside: thumbnail.origin) { capture.original } }
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    private func failed(_ error: any Error) {
+        if case CaptureError.noPermission = error { return StudioLink.show(.onboarding) }
+        Log.app.error("Capture was not finished: \(String(describing: error), privacy: .public)")
+        Toast.show(L("error.capture"), symbol: "exclamationmark.triangle", seconds: 4)
     }
 
     private func changed(_ name: String) {
@@ -99,6 +149,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .suspendShortcuts: shortcuts.suspend()
         case .resumeShortcuts: shortcuts.resume()
         case .relaunch: Relauncher.relaunch()
+        case .openImport(let id): opener.openImport(id)
         }
     }
 

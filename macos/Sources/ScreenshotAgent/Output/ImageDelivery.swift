@@ -10,6 +10,10 @@ final class ImageDelivery {
     private let thumbnails: ThumbnailStack
     private let pasteboard: NSPasteboard
     private let recent: RecentFiles
+    /// Keeps a capture for later and returns its identifier. Not set for images that are kept already.
+    var onCapture: ((CapturedContent, Order) -> String?)?
+    /// The same for a long capture, which is a PNG already.
+    var onLongCapture: ((Data, Bitmap?, _ scale: CGFloat, Order) -> String?)?
     /// For checks: called when everything about one image is done.
     var onDelivered: ((Result<URL?, any Error>) -> Void)?
 
@@ -29,8 +33,9 @@ final class ImageDelivery {
         var style: OutputStyle
         var saves = false
         var copies = true
-        var kind = FileSaver.Kind.selection
+        var kind = CaptureEntry.Kind.selection
         var appName: String?
+        var bundleID: String?
         /// Desktop points: the thumbnail flies from here to its corner.
         var place: CGRect
     }
@@ -39,16 +44,20 @@ final class ImageDelivery {
         let isDisplay = selection.displays.contains { $0.frame == selection.rect }
         let order = Order(
             style: selection.style, saves: selection.action == .save, copies: selection.action == .copy || preferences[Key.copyWhenSaving],
-            kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName, place: selection.rect)
+            kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName,
+            bundleID: selection.bundleID, place: selection.rect)
         // Several areas are several images, in the order they were drawn, but one copy.
-        deliver(order, (selection.others.map(selection.alone) + [selection]).map { part in
+        deliver(order, isNew: true, (selection.others.map(selection.alone) + [selection]).map { part in
             (part.rect, { try await loader.load(part) })
         })
     }
 
-    func deliver(_ order: Order, _ load: @escaping @Sendable () async throws -> ImageContent) { deliver(order, [(order.place, load)]) }
+    /// An image that is on screen or in the history already.
+    func deliver(_ order: Order, _ load: @escaping @Sendable () async throws -> ImageContent) {
+        deliver(order, isNew: false, [(order.place, { CapturedContent(original: try await load()) })])
+    }
 
-    private func deliver(_ order: Order, _ parts: [(place: CGRect, load: @Sendable () async throws -> ImageContent)]) {
+    private func deliver(_ order: Order, isNew: Bool, _ parts: [(place: CGRect, load: @Sendable () async throws -> CapturedContent)]) {
         let settings = ExportSettings(preferences, style: order.style), saver = FileSaver(preferences)
         let previews = preferences[Key.showThumbnail] ? recent : nil
         let exporter = ImageExporter(settings: settings, encoder: encoder)
@@ -56,14 +65,15 @@ final class ImageDelivery {
             do {
                 var copied: [Data] = [], saved: URL?
                 for part in parts {
-                    let content = try await part.load()
+                    let content = try await part.load(), size = content.original.size, region = content.original.region
                     let context = FileSaver.Context(
-                        date: Date(), appName: order.appName, width: content.region.width, height: content.region.height, kind: order.kind)
+                        date: Date(), appName: order.appName, width: region.width, height: region.height, kind: order.kind.fileKind)
                     let result = try await Self.work(
                         content, exporter, saver, context, saves: order.saves, copies: order.copies, previews: previews)
                     if order.copies, let png = result.png { copied.append(png) }
                     saved = result.saved ?? saved
-                    show(result, size: content.size, context, settings, from: part.place)
+                    let capture = isNew ? onCapture?(content, order) : nil
+                    show(result, size: size, context, settings, from: part.place, capture: capture)
                 }
                 if !copied.isEmpty { copy(copied) }
                 if !preferences[Key.onboardingDone] { preferences[Key.practiceCaptures] += 1 }
@@ -90,8 +100,16 @@ final class ImageDelivery {
         }
         let limit = ThumbnailLayout.pixelLimit
         let preview = await client.preview(size: CGSize(width: limit.width, height: limit.width * 8))
-        let png = try await client.finish(export, backdrop: backdrop)
+        // The pixels alone first: they are what the history keeps and the editor works with.
+        var plain = export
+        plain.look = ExportLook(OutputLook(), contentSize: area.size)
+        plain.isReduced = false
+        plain.file.pixelsPerPoint = display.scale
+        let original = try await client.finish(plain, backdrop: nil), png = try await client.finish(export, backdrop: backdrop)
         copy([png])
+        let order = Order(
+            style: selection.style, kind: .long, appName: selection.appName, bundleID: selection.bundleID, place: area)
+        let capture = onLongCapture?(original, preview, display.scale, order)
         guard preferences[Key.showThumbnail], let preview else { return }
         let factor = area.width / max(preview.size.width, 1)
         let size = CGSize(width: preview.size.width * factor, height: preview.size.height * factor)
@@ -100,13 +118,16 @@ final class ImageDelivery {
             kind: .selection)
         let name = FileSaver(preferences).name(for: context), recent = recent
         let file = try await Task.detached { try recent.store(png, name: name) }.value
-        show(Work(saved: nil, recent: file, preview: preview), size: size, context, settings, from: area)
+        show(Work(saved: nil, recent: file, preview: preview), size: size, context, settings, from: area, capture: capture)
     }
 
-    private func show(_ work: Work, size: CGSize, _ context: FileSaver.Context, _ settings: ExportSettings, from place: CGRect) {
+    private func show(
+        _ work: Work, size: CGSize, _ context: FileSaver.Context, _ settings: ExportSettings, from place: CGRect, capture: String?
+    ) {
         guard let preview = work.preview, let file = work.recent else { return }
         thumbnails.add(Thumbnail(
-            image: preview, size: size, file: file, savedFile: work.saved, context: context, settings: settings, origin: place))
+            image: preview, size: size, file: file, savedFile: work.saved, context: context, settings: settings, origin: place,
+            capture: capture))
     }
 
     private func report(_ error: any Error, folder: URL) {
@@ -154,10 +175,10 @@ final class ImageDelivery {
 
     @concurrent
     private nonisolated static func work(
-        _ content: ImageContent, _ exporter: ImageExporter, _ saver: FileSaver, _ context: FileSaver.Context, saves: Bool, copies: Bool,
+        _ content: CapturedContent, _ exporter: ImageExporter, _ saver: FileSaver, _ context: FileSaver.Context, saves: Bool, copies: Bool,
         previews: RecentFiles?
     ) async throws -> Work {
-        let prepared = try exporter.prepare(content)
+        let prepared = try exporter.prepare(content.finished())
         let isPNG = exporter.settings.format == .png
         var work = Work()
         if copies || previews != nil || (saves && isPNG) { work.png = try await exporter.png(prepared) }
@@ -213,6 +234,17 @@ enum SaveMessage {
         case .fileWriteNoPermission, .fileWriteVolumeReadOnly: return L("error.save.permission", name)
         case .some: return L("error.save.other", name)
         case nil: return L("error.capture")
+        }
+    }
+}
+
+extension CaptureEntry.Kind {
+    /// What the system calls it in the marks of a file.
+    nonisolated var fileKind: FileSaver.Kind {
+        switch self {
+        case .window: .window
+        case .display: .display
+        case .selection, .long, .imported: .selection
         }
     }
 }

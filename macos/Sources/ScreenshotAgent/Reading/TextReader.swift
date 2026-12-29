@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// Reads what is in a selection. The text is on the clipboard at once; a panel shows it for a second look.
@@ -15,9 +16,10 @@ final class TextReader {
         self.pasteboard = pasteboard
     }
 
-    func read(_ selection: Selection, using loader: ContentLoader) {
+    /// `place` is where the image is on the desktop.
+    func read(beside place: CGRect, _ load: @escaping @Sendable () async throws -> ImageContent) {
         close()
-        let panel = TextPanel(beside: selection.rect)
+        let panel = TextPanel(beside: place)
         panel.onClose = { [weak self] in self?.close() }
         panel.onCopy = { [weak self] in self?.copy($0) }
         self.panel = panel
@@ -29,7 +31,7 @@ final class TextReader {
             }
             defer { patience.cancel() }
             do {
-                let content = try await loader.original(of: selection), region = content.region
+                let content = try await load(), region = content.region
                 let area = CGRect(x: region.x, y: region.y, width: region.width, height: region.height)
                 let result = try await client.read(content.picture, job: ReadJob(region: area, scale: content.scale))
                 guard !Task.isCancelled else { return }

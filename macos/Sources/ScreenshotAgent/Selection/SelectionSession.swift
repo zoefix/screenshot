@@ -340,12 +340,12 @@ final class SelectionSession {
         marks?.endTyping()
         HintCounter.count(preferences)
         let center = CGPoint(x: rect.midX, y: rect.midY)
+        let owner = chosenWindow ?? windows.first { $0.frame.contains(center) }
         let drawn = marks.flatMap { $0.isEmpty ? nil : $0.controller.document }
         let touches: (Display) -> Bool = { display in ([rect] + self.others).contains { display.frame.intersects($0) } }
         end(with: Selection(
             rect: rect, others: others, window: chosenWindow, frames: frames.filter { touches($0.display) }, displays: displays.filter(touches),
-            style: style, action: action,
-            appName: chosenWindow?.appName ?? windows.first { $0.frame.contains(center) }?.appName, marks: drawn))
+            style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID, marks: drawn))
     }
 
     private func end(with selection: Selection?) {
