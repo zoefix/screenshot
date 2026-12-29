@@ -74,13 +74,18 @@ final class PictureCheck {
     }
 
     private func save(_ window: NSWindow, _ name: String) async throws {
+        try await WindowPicture.save(window, to: folder.appending(path: name + ".png"))
+    }
+}
+
+enum WindowPicture {
+    static func save(_ window: NSWindow, to file: URL) async throws {
         let content = try await SCShareableContent.currentProcess
         guard let match = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { throw CaptureError.windowGone }
         let configuration = SCScreenshotConfiguration()
         configuration.showsCursor = false
         let output = try await SCScreenshotManager.captureScreenshot(
             contentFilter: SCContentFilter(desktopIndependentWindow: match), configuration: configuration)
-        let file = folder.appending(path: name + ".png")
         guard let image = output.sdrImage,
               let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
         CGImageDestinationAddImage(destination, image, nil)

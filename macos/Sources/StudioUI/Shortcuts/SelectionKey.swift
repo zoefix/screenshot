@@ -12,6 +12,7 @@ nonisolated struct SelectionKey: Identifiable, Sendable {
         SelectionKey(caps: ["Return"], meaning: "studio.keys.copy"),
         SelectionKey(caps: ["S"], meaning: "action.save"),
         SelectionKey(caps: ["Esc"], meaning: "action.cancel"),
+        SelectionKey(caps: ["F"], meaning: "action.style"),
         SelectionKey(caps: ["C"], meaning: "studio.keys.color"),
         SelectionKey(caps: ["Tab"], meaning: "studio.keys.level"),
         SelectionKey(caps: [arrows], meaning: "studio.keys.move"),

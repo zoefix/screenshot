@@ -15,7 +15,7 @@ final class SelectionChrome {
         bar = SelectionBar(style: style)
         self.showsHints = showsHints
         hints = KeyHints([
-            ("↩", L("action.copy")), ("S", L("action.save")), ("F", L("selection.hint.style")), ("esc", L("action.cancel")),
+            ("↩", L("action.copy")), ("S", L("action.save")), ("F", L("action.style")), ("esc", L("action.cancel")),
         ])
         badge.appearance = NSAppearance(named: .darkAqua)
         bar.onDescribe = { [weak self] in self?.describe($0) }

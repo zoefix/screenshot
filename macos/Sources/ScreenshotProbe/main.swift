@@ -15,7 +15,9 @@ Task { @MainActor in
         exit(0)
     case "pictures" where arguments.count > 2:
         do {
-            try await PictureCheck(folder: URL(filePath: arguments[2], directoryHint: .isDirectory)).run()
+            let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
+            try await PictureCheck(folder: folder).run()
+            try await StudioCheck(folder: folder).run()
             exit(0)
         } catch {
             print("failed:", error)

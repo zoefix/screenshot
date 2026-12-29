@@ -113,6 +113,14 @@ import Testing
         #expect(store.preferences[Key.outputStyle] == .transparent)
     }
 
+    @Test func theDigitsNameTheStyles() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        for (digit, code) in [("2", 19), ("3", 20)] { #expect(session.keyPressed(key(code, digit))) }
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        #expect(try #require(hand.selection).style == .plain)
+    }
+
     @Test func aDoubleClickInsideCopies() async throws {
         let session = try await session()
         click(session, at: CGPoint(x: 100, y: 100))

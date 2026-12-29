@@ -1,0 +1,123 @@
+import AppKit
+import ScreenshotKit
+import SwiftUI
+@testable import StudioUI
+
+/// Writes a picture of every pane of the settings, every step of the onboarding and every state of an update.
+final class StudioCheck {
+    private let folder: URL
+    private let preferences: Preferences
+    private let service = ScriptedUpdates()
+
+    init(folder: URL) {
+        self.folder = folder
+        let suite = "io.github.zoefix.screenshot.probe"
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        preferences = Preferences(suite: suite)
+    }
+
+    func run() async throws {
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: look)
+            let suffix = look == .aqua ? "" : "-dark"
+            try await settings(suffix)
+            try await onboarding(suffix)
+            try await updates(suffix)
+        }
+    }
+
+    private func settings(_ suffix: String) async throws {
+        let studio = Studio(preferences: preferences, service: service) { _ in }
+        preferences[Key.screenPermission] = true
+        for (index, pane) in SettingsPane.allCases.enumerated() {
+            studio.navigation.show(pane)
+            let window = NSWindow.settings(equip(SettingsView(), studio))
+            window.setContentSize(SettingsView.size)
+            try await save(window, "s\(index + 1)-\(pane.rawValue)\(suffix)")
+        }
+        preferences[Key.outputStyle] = .backdrop
+        studio.navigation.show(.style)
+        try await save(NSWindow.settings(equip(SettingsView(), studio)), "s7-style-backdrop\(suffix)")
+        preferences.reset(Key.outputStyle)
+    }
+
+    private func onboarding(_ suffix: String) async throws {
+        preferences[Key.screenPermission] = false
+        let studio = Studio(preferences: preferences, service: service) { _ in }
+        func picture(_ name: String) async throws {
+            let window = NSWindow.dialog(equip(OnboardingView(), studio), title: "", size: OnboardingView.size)
+            try await save(window, name + suffix)
+        }
+        try await picture("o1-permission")
+        preferences[Key.screenPermission] = true
+        studio.onboarding.resume()
+        try await picture("o2-shortcuts")
+        studio.onboarding.advance()
+        try await picture("o3-practice")
+        preferences[Key.practiceCaptures] += 1
+        try await picture("o4-done")
+    }
+
+    private func updates(_ suffix: String) async throws {
+        for (name, checks, installation) in ScriptedUpdates.stories {
+            let service = ScriptedUpdates(checks: checks, installation: installation)
+            let studio = Studio(preferences: preferences, service: service) { _ in }
+            studio.updates.prepareForWindow()
+            try await Task.sleep(for: .seconds(0.1))
+            if !installation.isEmpty { studio.updates.install() }
+            let window = NSWindow.dialog(equip(UpdateView(), studio), title: "", size: UpdateView.size)
+            try await save(window, "u-\(name)\(suffix)")
+            studio.updates.cancel()
+            preferences.reset(Key.availableUpdate)
+        }
+    }
+
+    private func equip(_ content: some View, _ studio: Studio) -> some View {
+        content.environment(studio).environment(\.locale, Locale(identifier: Localization.current)).environment(\.controlActiveState, .key)
+    }
+
+    private func save(_ window: NSWindow, _ name: String) async throws {
+        window.level = Stage.level
+        window.orderBack(nil)
+        try await Task.sleep(for: .seconds(0.7))
+        try await WindowPicture.save(window, to: folder.appending(path: name + ".png"))
+        window.contentViewController = nil
+        window.close()
+    }
+}
+
+private nonisolated struct ScriptedUpdates: UpdateService {
+    var checks: [UpdateEvent] = []
+    var installation: [UpdateEvent] = []
+
+    static var stories: [(String, [UpdateEvent], [UpdateEvent])] {
+        let release = ReleaseInfo(
+            version: "1.4.0", title: "Screenshot 1.4.0",
+            notes: """
+                ## New
+                - Capture a **scrolling page** as one long image.
+                - Blur names and numbers with one stroke.
+
+                ## Better
+                - Selecting starts faster on displays with 5K and more.
+                - The loupe shows colors as `OKLCH`.
+                """,
+            page: AppIdentity.repositoryURL.appending(path: "releases/tag/v1.4.0"), publishedAt: Date(timeIntervalSince1970: 1_798_000_000),
+            archive: AppIdentity.repositoryURL, archiveSize: 8_214_000, checksums: AppIdentity.repositoryURL)
+        return [
+            ("current", [.upToDate], []), ("available", [.available(release)], []),
+            ("downloading", [.available(release)], [.downloading(fraction: 0.62)]),
+            ("failed", [.available(release)], [.failed(.offline, detail: "The Internet connection appears to be offline.")]),
+        ]
+    }
+
+    func check() -> AsyncStream<UpdateEvent> { stream(checks, ends: true) }
+    func install(_ release: ReleaseInfo) -> AsyncStream<UpdateEvent> { stream(installation, ends: false) }
+
+    private func stream(_ events: [UpdateEvent], ends: Bool) -> AsyncStream<UpdateEvent> {
+        AsyncStream { continuation in
+            for event in events { continuation.yield(event) }
+            if ends { continuation.finish() }
+        }
+    }
+}

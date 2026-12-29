@@ -7,6 +7,7 @@
   "action.openSettings": { "zh-Hant": "開啟系統設定", "en": "Open System Settings" },
   "action.retry": { "zh-Hant": "再試一次", "en": "Try Again" },
   "action.save": { "zh-Hant": "儲存", "en": "Save" },
+  "action.style": { "zh-Hant": "換樣式", "en": "Change style" },
   "file.defaultTemplate": { "zh-Hant": "截圖 {date} {time}", "en": "Screenshot {date} {time}" },
   "permission.screen.name": { "zh-Hant": "螢幕與系統錄音", "en": "Screen & System Audio Recording" }
 }

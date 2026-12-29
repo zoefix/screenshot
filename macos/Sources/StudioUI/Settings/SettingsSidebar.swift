@@ -23,6 +23,8 @@ struct SettingsSidebar: View {
                 }
             }
         }
+        // The window has a fixed width and always room for the sidebar.
+        .toolbar(removing: .sidebarToggle)
         .searchable(text: $navigation.query, placement: .sidebar, prompt: Text(L("studio.search.prompt")))
         .searchFocused($focus, equals: .search)
         // The arrow keys walk through the panes as soon as the window opens.

@@ -16,7 +16,6 @@
   "menu.update": { "zh-Hant": "更新到 %@…", "en": "Update to %@…" },
   "menu.window": { "zh-Hant": "擷取視窗", "en": "Capture Window" },
   "selection.announce": { "zh-Hant": "已選取 %d 乘 %d 像素", "en": "%d by %d pixels selected" },
-  "selection.hint.style": { "zh-Hant": "換樣式", "en": "Change style" },
   "selection.toolbar": { "zh-Hant": "截圖工具", "en": "Capture tools" },
   "selection.window": { "zh-Hant": "選取截圖範圍", "en": "Select what to capture" },
   "style.backdrop": { "zh-Hant": "墊底", "en": "Backdrop" },
