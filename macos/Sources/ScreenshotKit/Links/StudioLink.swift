@@ -1,0 +1,64 @@
+import AppKit
+
+/// A window of Studio, written as `settings`, `settings/style`, `onboarding` or `update`.
+public enum StudioWindow: Hashable, Sendable {
+    case settings(SettingsPane)
+    case onboarding
+    case update
+
+    public init?(text: String) {
+        let parts = text.split(separator: "/", maxSplits: 1).map(String.init)
+        switch parts.first {
+        case "settings": self = .settings(parts.count > 1 ? SettingsPane(rawValue: parts[1]) ?? .general : .general)
+        case "onboarding": self = .onboarding
+        case "update": self = .update
+        default: return nil
+        }
+    }
+
+    public var text: String {
+        switch self {
+        case .settings(let pane): "settings/" + pane.rawValue
+        case .onboarding: "onboarding"
+        case .update: "update"
+        }
+    }
+}
+
+public enum SettingsPane: String, CaseIterable, Sendable {
+    case general, shortcuts, capture, style, privacy, about
+}
+
+public enum StudioLink {
+    private static let name = Notification.Name(AppIdentity.bundleID + ".studio")
+    private static let argument = "--window"
+
+    /// Opens the window in Studio, starting Studio when it is not running.
+    @MainActor
+    public static func show(_ window: StudioWindow) {
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: AppIdentity.studioBundleID).first(where: { !$0.isTerminated }) {
+            DistributedNotificationCenter.default().postNotificationName(name, object: window.text, userInfo: nil, deliverImmediately: true)
+            running.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.arguments = [argument, window.text]
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: AppPaths.studioApp, configuration: configuration) { _, error in
+            if let error { Log.studio.error("Studio did not open: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    /// The window Studio was started for.
+    public static var launchWindow: StudioWindow {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: argument), index + 1 < arguments.count else { return .settings(.general) }
+        return StudioWindow(text: arguments[index + 1]) ?? .settings(.general)
+    }
+
+    public static func observe(_ handler: @escaping @MainActor @Sendable (StudioWindow) -> Void) -> AnyObject {
+        DistributedObservation(name) { text in
+            if let window = StudioWindow(text: text) { handler(window) }
+        }
+    }
+}

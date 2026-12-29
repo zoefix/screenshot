@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = [
+    "screenshot-image",
+    "screenshot-codec",
+    "screenshot-store",
+    "screenshot-update",
+    "screenshot-ffi",
+    "bindgen",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/zoefix/screenshot"
+publish = false
+
+[workspace.dependencies]
+screenshot-image = { path = "screenshot-image" }
+screenshot-codec = { path = "screenshot-codec" }
+screenshot-store = { path = "screenshot-store" }
+screenshot-update = { path = "screenshot-update" }
+uniffi = "0.33"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+# rust-objcopy leaves proc-macro dylibs with a misaligned LINKEDIT that macOS 27's dyld refuses to load.
+# The apps are stripped when they are linked.
+strip = false

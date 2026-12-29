@@ -1,0 +1,66 @@
+import Foundation
+
+/// Every preference of the app. Studio shows them, the resident app follows them.
+public enum Key {
+    // General
+    public static let language = PreferenceKey("language", AppLanguage.system)
+    /// The resident app registers itself and writes back what the system decided.
+    public static let launchAtLogin = PreferenceKey("launchAtLogin", false)
+    public static let showThumbnail = PreferenceKey("showThumbnail", true)
+    public static let thumbnailSide = PreferenceKey("thumbnailSide", ThumbnailSide.right)
+    public static let thumbnailSeconds = PreferenceKey("thumbnailSeconds", 6)
+
+    // Shortcuts
+    public static let captureShortcut = PreferenceKey<HotKey?>("shortcut.capture", HotKey(keyCode: 18, modifiers: [.command, .shift]))
+    public static let screenShortcut = PreferenceKey<HotKey?>("shortcut.screen", nil)
+    public static let windowShortcut = PreferenceKey<HotKey?>("shortcut.window", nil)
+    public static let repeatShortcut = PreferenceKey<HotKey?>("shortcut.repeat", nil)
+    public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
+    /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
+    public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
+
+    // Capture
+    public static let freezeScreen = PreferenceKey("capture.freeze", true)
+    public static let detectElements = PreferenceKey("capture.detectElements", true)
+    public static let excludeOwnWindows = PreferenceKey("capture.excludeOwnWindows", true)
+    public static let hideDesktopIcons = PreferenceKey("capture.hideDesktopIcons", false)
+    public static let showCursor = PreferenceKey("capture.showCursor", false)
+    public static let captureDelay = PreferenceKey("capture.delay", 3)
+    public static let colorFormat = PreferenceKey("capture.colorFormat", ColorFormat.hex)
+    /// Empty means `AppPaths.defaultSaveFolder`.
+    public static let saveFolder = PreferenceKey("capture.saveFolder", "")
+    /// Empty means the localized default, `file.defaultTemplate`.
+    public static let fileNameTemplate = PreferenceKey("capture.fileName", "")
+    public static let folderPerApp = PreferenceKey("capture.folderPerApp", false)
+
+    // Output style
+    public static let outputStyle = PreferenceKey("style", OutputStyle.transparent)
+    public static let followSystemCorners = PreferenceKey("style.followSystemCorners", true)
+    public static let cornerRadius = PreferenceKey("style.cornerRadius", 16.0)
+    public static let shadow = PreferenceKey("style.shadow", ShadowChoice.system)
+    public static let backdrop = PreferenceKey("style.backdrop", BackdropChoice.dawn)
+    public static let backdropColor = PreferenceKey("style.backdropColor", "#E8ECF4")
+    public static let backdropPadding = PreferenceKey("style.backdropPadding", 56.0)
+    public static let imageFormat = PreferenceKey("output.format", ImageFormat.png)
+    public static let imageQuality = PreferenceKey("output.quality", 0.9)
+    public static let imageScale = PreferenceKey("output.scale", ImageScale.native)
+    public static let colorProfile = PreferenceKey("output.colorProfile", ColorProfile.srgb)
+    public static let copyWhenSaving = PreferenceKey("output.copyWhenSaving", true)
+
+    // Updates
+    public static let checkForUpdates = PreferenceKey("updates.automatic", true)
+    /// Seconds since 1970.
+    public static let lastUpdateCheck = PreferenceKey("updates.lastCheck", 0.0)
+    public static let skippedVersion = PreferenceKey("updates.skipped", "")
+    /// A `ReleaseInfo` as JSON, empty when there is nothing to offer.
+    public static let availableUpdate = PreferenceKey("updates.available", "")
+    /// The version to announce once after a successful update.
+    public static let installedUpdate = PreferenceKey("updates.installed", "")
+
+    // State the resident app publishes for Studio
+    public static let onboardingDone = PreferenceKey("state.onboardingDone", false)
+    /// Only the resident app can tell: the permission belongs to it, not to Studio.
+    public static let screenPermission = PreferenceKey("state.screenPermission", false)
+    /// What the last capture attempt during onboarding came to.
+    public static let practiceCaptures = PreferenceKey("state.practiceCaptures", 0)
+}

@@ -1,0 +1,22 @@
+[package]
+name = "screenshot-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "screenshot_core"
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+screenshot-image.workspace = true
+screenshot-codec.workspace = true
+screenshot-store.workspace = true
+screenshot-update.workspace = true
+uniffi.workspace = true
+
+[lints]
+workspace = true

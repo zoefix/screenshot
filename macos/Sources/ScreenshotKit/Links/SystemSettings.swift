@@ -1,0 +1,21 @@
+import AppKit
+
+/// The privacy panes of System Settings, under the names the running system uses.
+public enum SystemSettings {
+    @MainActor
+    public static func openScreenRecording() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @MainActor
+    public static func openKeyboardShortcuts() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// From macOS 27.3 an app may be missing from the list, and the user has to add it.
+    public static var screenRecordingNeedsManualAdd: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+    }
+}

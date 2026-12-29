@@ -1,0 +1,74 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+/// Written by `scripts/build-core.sh`, which has to run before the first `swift build`.
+let coreDirectory = Context.packageDirectory + "/.core"
+
+let interface: [SwiftSetting] = [.defaultIsolation(MainActor.self)]
+
+let package = Package(
+    name: "Screenshot",
+    defaultLocalization: "en",
+    platforms: [.macOS(.v26)],
+    products: [
+        .executable(name: "Screenshot", targets: ["Screenshot"]),
+        .executable(name: "ScreenshotStudio", targets: ["ScreenshotStudio"]),
+        .executable(name: "ScreenshotUpdater", targets: ["ScreenshotUpdater"]),
+        .executable(name: "Encoder", targets: ["Encoder"]),
+    ],
+    targets: [
+        // The shared Rust core.
+        .systemLibrary(name: "CScreenshotCore", path: "Sources/CScreenshotCore"),
+        .systemLibrary(name: "screenshot_coreFFI", path: ".core/uniffi"),
+        .target(
+            name: "ScreenshotCore",
+            dependencies: ["CScreenshotCore", "screenshot_coreFFI"],
+            path: "Sources/ScreenshotCore",
+            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib"])]
+        ),
+
+        // Shared by every process: preferences, texts, links between processes.
+        .target(name: "ScreenshotKit", dependencies: ["ScreenshotCore"], path: "Sources/ScreenshotKit"),
+
+        // The resident app. AppKit only: SwiftUI would stay in memory for good.
+        .target(
+            name: "ScreenshotAgent",
+            dependencies: ["ScreenshotKit", "ScreenshotCore"],
+            path: "Sources/ScreenshotAgent",
+            swiftSettings: interface
+        ),
+        .executableTarget(name: "Screenshot", dependencies: ["ScreenshotAgent"], path: "Sources/Screenshot", swiftSettings: interface),
+
+        // Settings, onboarding and updates. Quits when its last window closes.
+        .target(name: "StudioUI", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
+        .executableTarget(name: "ScreenshotStudio", dependencies: ["StudioUI"], path: "Sources/ScreenshotStudio", swiftSettings: interface),
+
+        // Checks for, downloads and installs updates. Runs only while it has something to do.
+        .target(name: "UpdaterKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/UpdaterKit"),
+        .executableTarget(name: "ScreenshotUpdater", dependencies: ["UpdaterKit"], path: "Sources/ScreenshotUpdater"),
+
+        // Writes every format other than PNG in a process of its own.
+        .target(name: "EncoderKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/EncoderKit"),
+        .executableTarget(name: "Encoder", dependencies: ["EncoderKit"], path: "Sources/Encoder"),
+
+        // Development only: memory and interface checks that need no screen recording permission.
+        .executableTarget(
+            name: "ScreenshotProbe",
+            dependencies: ["ScreenshotAgent", "StudioUI", "EncoderKit"],
+            path: "Sources/ScreenshotProbe",
+            swiftSettings: interface
+        ),
+
+        .testTarget(name: "ScreenshotCoreTests", dependencies: ["ScreenshotCore"], path: "Tests/ScreenshotCoreTests"),
+        .testTarget(name: "ScreenshotKitTests", dependencies: ["ScreenshotKit"], path: "Tests/ScreenshotKitTests"),
+        .testTarget(
+            name: "ScreenshotAgentTests",
+            dependencies: ["ScreenshotAgent"],
+            path: "Tests/ScreenshotAgentTests",
+            swiftSettings: interface
+        ),
+        .testTarget(name: "StudioUITests", dependencies: ["StudioUI"], path: "Tests/StudioUITests", swiftSettings: interface),
+        .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
+        .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
+    ]
+)

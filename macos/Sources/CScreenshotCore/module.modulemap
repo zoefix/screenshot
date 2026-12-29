@@ -1,0 +1,5 @@
+module CScreenshotCore {
+    header "../../../core/include/screenshot_core.h"
+    link "screenshot_core"
+    export *
+}

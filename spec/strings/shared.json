@@ -1,0 +1,12 @@
+{
+  "action.cancel": { "zh-Hant": "取消", "en": "Cancel" },
+  "action.close": { "zh-Hant": "關閉", "en": "Close" },
+  "action.copy": { "zh-Hant": "複製", "en": "Copy" },
+  "action.done": { "zh-Hant": "完成", "en": "Done" },
+  "action.next": { "zh-Hant": "繼續", "en": "Continue" },
+  "action.openSettings": { "zh-Hant": "開啟系統設定", "en": "Open System Settings" },
+  "action.retry": { "zh-Hant": "再試一次", "en": "Try Again" },
+  "action.save": { "zh-Hant": "儲存", "en": "Save" },
+  "file.defaultTemplate": { "zh-Hant": "截圖 {date} {time}", "en": "Screenshot {date} {time}" },
+  "permission.screen.name": { "zh-Hant": "螢幕與系統錄音", "en": "Screen & System Audio Recording" }
+}
