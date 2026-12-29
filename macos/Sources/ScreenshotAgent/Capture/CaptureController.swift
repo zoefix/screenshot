@@ -97,6 +97,7 @@ final class CaptureController {
             if let selection { self.finish(selection) }
         }
         self.session = session
+        session.onText = onText
         session.begin()
         let others = screens.map(\.display).filter { $0 != first }
         guard !frames.isEmpty, !others.isEmpty else { return }

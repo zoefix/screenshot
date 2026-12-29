@@ -28,7 +28,12 @@ extension SelectionSession {
         for view in views { view.update(appearance) }
         if let marks, let rect, !isCandidate { marks.show(rect, cornerRadius: appearance.cornerRadius) }
 
-        if purpose == .text { showNote() } else { showLoupe() }
+        if purpose == .text {
+            chrome.hideLoupe()
+            showNote()
+        } else {
+            showLoupe()
+        }
         guard !isCandidate, purpose != .text, let rect, let view = mainView(for: rect), let pixels = outputPixels else {
             chrome.hideSize()
             return chrome.hideBar()

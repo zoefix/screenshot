@@ -19,7 +19,9 @@ final class SelectionSession {
     let displays: [Display]
     let windows: [WindowInfo]
     let chrome: SelectionChrome
-    let purpose: Purpose
+    private(set) var purpose: Purpose
+    /// Called when this turns out to be about text.
+    var onText: (() -> Void)?
     private(set) var frames: [Frame]
     private let finder: CandidateFinder
     private let findsElements: Bool
@@ -326,6 +328,15 @@ final class SelectionSession {
         model.select(candidate.rect)
         if case .window(let window) = candidate.kind { chosenWindow = window }
         settle()
+    }
+
+    /// Text instead of an image, or the other way round.
+    func changePurpose() {
+        guard stage == .proposing else { return }
+        purpose = purpose == .text ? .image : .text
+        isMeasuring = false
+        if purpose == .text { onText?() } else { chrome.hideNote() }
+        refresh()
     }
 
     func changeStyle() {

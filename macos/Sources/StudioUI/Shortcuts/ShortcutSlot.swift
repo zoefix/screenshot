@@ -2,7 +2,7 @@ import ScreenshotKit
 
 /// The global shortcuts a user can set, in the order the settings show them.
 nonisolated enum ShortcutSlot: String, CaseIterable, Identifiable, Sendable {
-    case capture, text, window, screen
+    case capture, window, screen, text
     case lastArea = "repeat"
     case delayed
 

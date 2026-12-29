@@ -16,7 +16,7 @@ public enum Key {
     public static let windowShortcut = PreferenceKey<HotKey?>("shortcut.window", nil)
     public static let repeatShortcut = PreferenceKey<HotKey?>("shortcut.repeat", nil)
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
-    public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", HotKey(keyCode: 19, modifiers: [.command, .shift]))
+    public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
     /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
 

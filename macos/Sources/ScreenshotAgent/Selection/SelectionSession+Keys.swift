@@ -59,7 +59,12 @@ extension SelectionSession {
         guard let letter else { return false }
         switch stage {
         case .proposing:
-            guard !command, purpose != .text else { return false }
+            guard !command else { return false }
+            if letter == "o" {
+                changePurpose()
+                return true
+            }
+            guard purpose != .text else { return false }
             switch letter {
             case "c": copyReadout()
             case "m" where !frames.isEmpty:

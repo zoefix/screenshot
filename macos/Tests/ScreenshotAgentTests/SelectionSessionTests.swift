@@ -108,6 +108,18 @@ private nonisolated struct FakeReader: TextReading {
         click(clicked, at: CGPoint(x: 100, y: 100))
         #expect(clicked.isOver && hand.selection?.action == .read && hand.selection?.window == FakeSource.window)
 
+        let changed = try await session()
+        var isAnnounced = false
+        changed.onText = { isAnnounced = true }
+        #expect(changed.keyPressed(key(31, "o")) && changed.purpose == .text && isAnnounced)
+        drag(changed, from: CGPoint(x: 20, y: 30), to: CGPoint(x: 120, y: 60))
+        #expect(changed.isOver && hand.selection?.action == .read)
+
+        let undecided = try await session()
+        #expect(undecided.keyPressed(key(31, "o")) && undecided.keyPressed(key(31, "o")) && undecided.purpose == .image)
+        click(undecided, at: CGPoint(x: 100, y: 100))
+        #expect(!undecided.isOver && undecided.keyPressed(key(31, "o")) && hand.selection?.action == .read)
+
         let whole = try await session(for: .text)
         _ = whole.keyPressed(key(KeyCode.returnKey))
         #expect(whole.isOver && hand.selection?.action == .read && hand.selection?.rect == FakeSource.left.frame)
