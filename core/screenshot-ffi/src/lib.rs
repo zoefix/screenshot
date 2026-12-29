@@ -2,6 +2,11 @@
 //!
 //! Control calls go through UniFFI, pixels through the C ABI in `include/screenshot_core.h`.
 
+mod control;
+#[cfg(target_vendor = "apple")]
+mod memory;
+mod pixels;
+
 uniffi::setup_scaffolding!("screenshot_core");
 
 /// Version of the core library, shown in diagnostics.

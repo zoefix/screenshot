@@ -23,6 +23,7 @@ screenshot-codec = { path = "screenshot-codec" }
 screenshot-store = { path = "screenshot-store" }
 screenshot-update = { path = "screenshot-update" }
 uniffi = "0.33"
+libc = "0.2"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

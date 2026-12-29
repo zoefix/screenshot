@@ -18,5 +18,8 @@ screenshot-store.workspace = true
 screenshot-update.workspace = true
 uniffi.workspace = true
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+libc.workspace = true
+
 [lints]
 workspace = true
