@@ -1,0 +1,229 @@
+# 架構、效能與安全
+
+## 1. 總覽
+
+Screenshot 採「Swift 原生介面＋Rust 共用核心」的多行程隔離架構，讓常駐程式維持低記憶體佔用且用完即歸還。擷取、視窗、快捷鍵、文字辨識與硬體編碼直接呼叫系統原生框架，三平台共用的標註模型、影像演算法、編碼與翻譯邏輯集中於 `core/` Rust workspace。凡會造成記憶體膨脹或需安全隔離的重度任務，皆移至 `Screenshot Studio` 與三個 XPC 服務執行，行程結束即由系統收回記憶體，像素跨行程以 `IOSurface` 共用而不複製。
+
+```mermaid
+flowchart LR
+    Main["Screenshot 常駐程式 (AppKit)"]
+    Studio["Screenshot Studio (SwiftUI)"]
+    Rec["XPC: Recorder"]
+    Read["XPC: Reader"]
+    Enc["XPC: Encoder"]
+    Rust["Rust 核心 core/ (UniFFI + C ABI)"]
+    SysKey["RegisterEventHotKey"]
+    SysCap["ScreenCaptureKit"]
+    SysMedia["VideoToolbox / AVAssetWriter / ImageIO"]
+    SysAI["Vision / Translation"]
+
+    Main <-->|"啟動與控制"| Studio
+    Main <-->|"NSXPCConnection + IOSurface"| Rec
+    Main <-->|"NSXPCConnection + IOSurface"| Read
+    Main <-->|"NSXPCConnection + IOSurface"| Enc
+    Main --> Rust
+    Studio --> Rust
+    Read --> Rust
+    Enc --> Rust
+    Main --> SysKey
+    Main --> SysCap
+    Main --> SysMedia
+    Rec --> SysCap
+    Rec --> SysMedia
+    Read --> SysAI
+    Enc --> SysMedia
+```
+
+## 2. 行程分工
+
+| 行程 | 職責 | 技術 | 何時啟動 | 何時結束 | 為什麼獨立 |
+|---|---|---|---|---|---|
+| `Screenshot`（常駐） | 選單列、全域快捷鍵、靜態截圖、選取畫面、就地標註、輸出樣式、剪貼簿、縮圖、貼圖、背景更新檢查 | Swift、`AppKit`（不連結 `SwiftUI`）、`ScreenCaptureKit`、`RegisterEventHotKey`、Rust 核心 | 使用者開啟後常駐 | 使用者結束或更新替換重開 | 純 `AppKit` 實測閒置 14.2–14.8 MB；改用 `SwiftUI` `MenuBarExtra` 升至 19.5 MB，連拍 60 張 5K 僅增 0.8 MB（15.6 MB），維持純原生活動才可穩住低水位 |
+| `Screenshot Studio`（`Contents/Helpers/`） | 設定、編輯器、歷史、影片修剪與匯出介面、首次引導、更新視窗 | Swift、`SwiftUI`、Rust 核心 | 開啟設定、編輯器、歷史、修剪、引導或更新視窗時 | 最後一個視窗關閉 3 秒後 | 實測常駐行程開一次 `SwiftUI` 設定視窗由 14.3 MB 漲至 39.4 MB，關閉 8 秒後仍 35.8 MB；獨立為輔助 App，關閉後隨行程全數歸還 |
+| `Recorder`（`Contents/XPCServices/`） | 螢幕與系統聲音錄影、麥克風與相機擷取、回溯錄影（1 秒分段留 15／30／60 秒）、分段寫檔、游標軌跡、可用空間檢查 | Swift、`ScreenCaptureKit`、`VideoToolbox`、`AVAssetWriter` | 開始錄影或啟用回溯錄影時 | 停止、捨棄或寫檔完成後（僅錄影期間存在） | 5120×2880 單張 420v 佔 21.1 MB，4 張緩衝 84 MB（系統預設 8 張為 169 MB，若用 BGRA 則為 450 MB）；獨立行程於錄完後完整釋放，異常不影響常駐 |
+| `Reader`（`Contents/XPCServices/`） | 文字辨識、QR 辨識、裝置端與雲端翻譯、文字區塊合併、重新排版、簡轉繁 | Swift、`Vision`、`Translation`、Rust 核心 | 執行取字、QR 或翻譯時 | 閒置 10 秒後 | 實測 `Vision` 辨識 2560×1440 峰值約 189 MB，同行程 10 秒後仍佔 174 MB 不歸還；獨立行程自啟動到交出結果僅 0.45 秒（同行程 0.43 秒），結束即全部歸還 |
+| `Encoder`（`Contents/XPCServices/`） | 長截圖拼接、GIF／WebP 動圖／APNG／WebM（VP9、AV1）轉檔、進階匯出、外來圖片解碼 | Swift、`ImageIO`、`VideoToolbox`、Rust 核心 | 長截圖、轉檔、匯出或解碼外來圖片時 | 工作完成即結束 | 5120×2880 單張 BGRA 達 56.3 MB，拼接、量化與軟體編碼（VP9、AV1）需暫時大量緩衝；完工即結束可立刻釋放並隔離外來圖片解碼 |
+
+任一 XPC 服務意外結束時，`Screenshot` 常駐程式不受影響，只顯示一次可重試的錯誤。
+
+## 3. 資料流
+
+### 截圖
+按下快捷鍵後，`Screenshot` 以 `ScreenCaptureKit`（`SCScreenshotConfiguration`）擷取並凍結畫面，原始像素暫存於 `Screenshot`（測試機三螢幕全部凍結暫時峰值約 142 MB）。確認選取或取消當下立刻釋放全螢幕凍結緩衝，僅留裁切範圍；就地標註與輸出樣式在 `Screenshot` 依繪圖指令合成，再由 `ImageIO` 寫入剪貼簿或磁碟（支援 PNG、JPEG、HEIC、AVIF、TIFF、PDF；WebP 以 `IOSurface` 交給 `Encoder` 寫出）。輸出完成並建立降採樣縮圖後隨即釋放完整解析度像素；貼圖只保留顯示尺寸像素並於關閉時釋放；進入編輯器時改以檔案與標註文件交給 `Screenshot Studio`，視窗全關 3 秒後隨行程釋放。
+
+### 錄影
+開始錄影時啟動 `Recorder`，以 `SCStream` 擷取 420v 影格並維持 4 張緩衝（5120×2880 約 84 MB），不用無法暫停且不能設位元率的 `SCRecordingOutput`（若階段 0 驗證 XPC 無法共用主程式螢幕權限，改由 `Screenshot` 擷取再以 `IOSurface` 零複製交給 `Recorder`）。每格在 `Recorder` 直接送入 `VideoToolbox` 硬體編碼（H.264、HEVC、HEVC 含透明、ProRes），由 `AVAssetWriter` 分段寫入磁碟，送出後立即歸還緩衝槽供下一格重用，當機仍保留已錄段落；點擊效果、按鍵與相機小窗皆為獨立視窗由系統合成，不增加程式內像素處理量。回溯錄影採 1 秒硬體編碼分段檔，僅留最近 15／30／60 秒並即時刪除過期段；錄影停止或捨棄後關閉 `Recorder` 釋放全部緩衝，修剪由 `Screenshot Studio` 讀檔預覽，需重新編碼時交給 `Encoder`。
+
+### 翻譯
+使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 遇到 5120×2880 等高解析度畫面時，固定切 2×2 塊（重疊 96 px）交給 `Vision`（`RecognizeDocumentsRequest`）辨識文字與版面（實測 1.67 秒找齊所有文字列，避開整張漏行），辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。接著在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
+
+### 長截圖與 GIF
+長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，同時由 `screenshot-codec` 的串流 PNG 邊捲邊寫入磁碟，記憶體內僅留少量邊界比對條帶與預覽縮圖，寫檔完成即結束 `Encoder` 釋放全部像素。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
+
+## 4. Rust 核心
+
+### 模組分工
+
+| 模組 | 內容 | 使用行程 |
+|---|---|---|
+| `screenshot-model` | 標註文件、幾何計算、繪圖指令清單、復原／重做紀錄 | `Screenshot`、`Screenshot Studio` |
+| `screenshot-image` | 圓角與陰影合成、元素邊界偵測、長截圖拼接、遮蔽、取色 | `Screenshot`、`Screenshot Studio`、`Encoder` |
+| `screenshot-codec` | GIF、WebP、串流 PNG 編解碼 | `Encoder` |
+| `screenshot-translate` | 文字區塊合併、供應商連線、回應檢查、排版計畫、簡轉繁 | `Reader` |
+| `screenshot-store` | 設定讀寫、歷史索引、檔名範本、清理規則 | `Screenshot`、`Screenshot Studio` |
+| `screenshot-update` | 版本比較、發布資訊解析、大小與 SHA-256 校驗 | `Screenshot`、`Screenshot Studio` |
+| `screenshot-ffi` | 跨語言橋接（`uniffi` 控制介面與 C ABI 像素介面） | `Screenshot`、`Screenshot Studio`、`Reader`、`Encoder` |
+
+### 跨語言介面規則
+
+- **控制與像素分流**：控制訊息、標註模型、設定與排版計畫透過 `uniffi` 綁定；大量像素走 C ABI，直接傳遞像素指標、尺寸、格式與列距，不複製影像。
+- **記憶體所有權**：輸入與固定大小的輸出像素緩衝由呼叫端（Swift 端鎖定的 `IOSurface` 或原生緩衝）擁有，Rust 僅在當次呼叫期間借用指標，不得留存至返回之後；變動長度輸出（如編碼位元組流）由 Rust 分配並提供成對釋放函式，呼叫端使用完畢後必須歸還。
+- **錯誤傳回**：`uniffi` 介面以型別化錯誤列舉回傳；C ABI 介面以明確狀態碼搭配錯誤說明輸出參數回傳，嚴禁靜默忽略或強制終止行程。
+- **禁止 panic 跨邊界**：所有 FFI 與 C ABI 進入點須於邊界內攔截 Rust 的 panic，轉換為錯誤碼傳回呼叫端，絕不得讓 panic 穿過語言邊界造成未定義行為或拖垮行程。
+
+### 六種繪圖基本動作
+
+`screenshot-model` 算好所有標註、陰影與樣式幾何並輸出繪圖指令清單；各平台端（macOS 及後續 Windows、Linux）只需實作以下六種基本動作，確保三平台輸出一致：
+
+1. 填滿路徑
+2. 描邊路徑
+3. 畫圖
+4. 畫文字
+5. 模糊或像素化區域
+6. 裁切
+
+## 5. 專案結構
+
+```text
+screenshot/
+├── VERSION
+├── install.sh
+├── spec/                         # 本資料夾的全部規格與示意圖
+├── scripts/
+│   └── release.sh                # 本機簽章、公證、發布
+├── core/                         # Rust workspace（三平台共用核心）
+│   ├── screenshot-model/
+│   ├── screenshot-image/
+│   ├── screenshot-codec/
+│   ├── screenshot-translate/
+│   ├── screenshot-store/
+│   ├── screenshot-update/
+│   └── screenshot-ffi/
+├── macos/                        # SwiftPM（通用二進位 arm64 + x86_64，部署目標 macOS 26.0）
+│   ├── Package.swift
+│   ├── Sources/
+│   │   ├── Screenshot/           # 常駐主程式（純 AppKit）
+│   │   ├── ScreenshotStudio/     # 設定、編輯器、歷史（SwiftUI）
+│   │   ├── Recorder/             # XPC 服務
+│   │   ├── Reader/               # XPC 服務
+│   │   ├── Encoder/              # XPC 服務
+│   │   └── ScreenshotKit/        # 共用：XPC 協定、設定、在地化、Rust 橋接
+│   ├── Tests/
+│   ├── Resources/
+│   └── scripts/build-app.sh
+├── windows/                      # 後續平台
+├── linux/                        # 後續平台
+└── docs/
+    └── releases/                 # 每個版本的說明
+```
+
+## 6. 記憶體規則
+
+- 常駐行程 `Screenshot` 絕不連結 `SwiftUI`，重度或會殘留快取的工作一律交由短生命週期獨立行程執行。
+- 跨行程像素一律透過 `IOSurface` 零複製共用，禁止在行程間序列化或複製完整點陣圖。
+- 影像像素只在使用當下存在，選取完成、取消或輸出結束後立刻釋放凍結畫面與原圖緩衝。
+- 歷史僅存磁碟檔案與資料庫索引，縮圖一律以降採樣讀取，不把原圖常駐於記憶體。
+- 復原與重做只保存指令清單，不保存點陣圖快照。
+- 長截圖邊捲邊以串流 PNG 寫入磁碟，不把完整拼接長圖留在記憶體。
+- GIF 與動圖一律先由 `Recorder` 錄成硬體編碼影片檔，再由 `Encoder` 逐格轉換，不將所有影格載入記憶體。
+- 錄影緩衝固定為 4 張 420v（5K 約 84 MB），為系統預設 8 張的一半；不使用 BGRA，同樣張數會多用 2.7 倍記憶體。
+- 貼圖只保留顯示尺寸像素，關閉所有貼圖後立即釋放。
+- 文字辨識遇到高解析度畫面時固定使用同一組切塊尺寸（如 5K 切 2×2、重疊 96 px），避免系統為不同尺寸重新準備模型（實測多等 16.7 秒）。
+
+## 7. 效能與記憶體目標
+
+| 項目 | 目標 | 目前依據 |
+|---|---|---|
+| 常駐閒置記憶體 | ≤ 25 MB | 實測：純 `AppKit` 測試小程式 14.2–14.8 MB |
+| 閒置 CPU | 0%（不輪詢；僅更新檢查每 6 小時一次） | 目標值，待實測 |
+| 按下快捷鍵到可以選取 | p95 ≤ 100 ms | 實測（擷取自家視窗 5120×2880，無權限流程）：中位數 23 ms、p95 29 ms；含螢幕權限總延遲待實測 |
+| 完成一次截圖後 | 3 秒內回到原點 +5 MB 以內 | 實測參考：連續 60 張 5120×2880 結束後比原點多 0.8 MB（15.6 MB）；完整截圖流程待實測 |
+| 連續 1,000 次截圖 | 記憶體增加 ≤ 5 MB | 目標值，待實測 |
+| 複製到剪貼簿（含圓角陰影）2560×1440／5120×2880 | ≤ 100 ms／≤ 200 ms | 實測（未最佳化）：合成 42 ms／172 ms、PNG 編碼 48 ms／152 ms；最佳化與完整路徑待實測 |
+| 5K 60 fps 錄影的畫面緩衝 | ≤ 90 MB | 計算值：4 張 5120×2880 420v 為 84 MB（單張 21.1 MB）；實際錄影待實測 |
+| 連續錄影 2 小時 | 記憶體增幅 ≤ 1 MB／小時 | 目標值，待實測 |
+| 關閉所有貼圖後 | 回到貼圖前 +2 MB 以內 | 目標值，待實測 |
+| 安裝大小（通用二進位） | ≤ 30 MB | 目標值，待實測 |
+
+實測皆出自 2026-12-29 之測試小程式（MacBook Pro M5 Pro 64 GB、macOS 27.2.1、Xcode 27.2，非最終產品）。
+
+## 8. 回歸測試
+
+記憶體量測一律以作業系統回報的 `physical footprint` 為唯一指標；每次提交皆執行回歸測試，超過門檻即不得合併。
+
+| 測試項目 | 量測方式 | 門檻 | 執行環境 |
+|---|---|---|---|
+| 常駐閒置記憶體 | 啟動 `Screenshot` 靜置後讀取 `physical footprint` | ≤ 25 MB | 每次提交：GitHub macOS 26（Apple 晶片、Intel）、macOS 27 |
+| 閒置 CPU | 避開每 6 小時更新檢查，靜置取樣常駐行程 CPU | 0%，無輪詢 | 每次提交：GitHub 三環境 |
+| 單次截圖記憶體歸還 | 執行靜態截圖並輸出，3 秒後量測 `physical footprint` 差值 | ≤ 原點 +5 MB | 每次提交：GitHub 三環境（自家視窗）；含權限流程於實機 |
+| 連續 1,000 次截圖 | 連續執行 1,000 次靜態截圖，比對起訖 `physical footprint` | 增幅 ≤ 5 MB | 每次提交：GitHub 三環境（自家視窗） |
+| 輔助與 XPC 回收 | 觸發 `Screenshot Studio`、`Reader`、`Encoder`，確認於 3 秒／10 秒／完工後退出且常駐未增 | 行程完全退出，常駐無持續增長 | 每次提交：GitHub 三環境 |
+| 快捷鍵到可選取延遲 | 量測觸發至選取介面就緒的 p95 時間 | p95 ≤ 100 ms | 自家視窗於 GitHub 三環境；含螢幕錄製權限於實機 |
+| 合成與剪貼簿耗時 | 量測 2560×1440 與 5120×2880 圓角陰影合成並寫入剪貼簿時間 | ≤ 100 ms／≤ 200 ms | 每次提交：GitHub 三環境 |
+| 貼圖記憶體歸還 | 建立並關閉所有貼圖，比較貼圖前後 `physical footprint` | ≤ 貼圖前 +2 MB | 每次提交：GitHub 三環境 |
+| 錄影緩衝與長時穩定 | 5K 60 fps 錄影量測緩衝與 `Recorder` 連續 2 小時 `physical footprint` 變化 | 緩衝 ≤ 90 MB；增幅 ≤ 1 MB／小時 | 本機實機（重大變更與發布前） |
+| 通用二進位安裝大小 | 量測 arm64＋x86_64 完整 App 總大小 | ≤ 30 MB | 每次提交：GitHub 三環境 |
+
+權限流程與 macOS 26 外觀另於 macOS 26 虛擬機實測（映像檔置於外接硬碟）。
+
+## 9. 安全設計
+
+### 行程權限與 entitlement（最小權限）
+
+| 行程 | 隱私與系統權限 | 網路權限 | entitlement 與隔離邊界 |
+|---|---|---|---|
+| `Screenshot` | 必要僅「螢幕與系統錄音」；不申請麥克風與相機 | 僅限更新檢查與更新檔下載（可關閉） | 強化執行環境；不要求系統控制權限（「自動捲動」預設關閉且開啟前明示） |
+| `Screenshot Studio` | 無硬體與螢幕錄製權限 | 不連網（測試雲端連線時交由 `Reader`） | 強化執行環境；僅操作本機設定、歷史與使用者選定檔案 |
+| `Recorder` | 螢幕與系統錄音（是否共用主程式授權待驗證）；麥克風、相機、輸入監控（僅按鍵顯示）用到才問 | 不連網 | 強化執行環境；唯一持有麥克風與相機權限之行程 |
+| `Reader` | 無硬體與螢幕錄製權限 | 僅於雲端翻譯啟用時對外連線 | 強化執行環境＋App Sandbox，只給對外連線權限；只收 `IOSurface` 與文字設定，不能讀取使用者檔案 |
+| `Encoder` | 無硬體與螢幕錄製權限 | 不連網 | 強化執行環境＋App Sandbox，不給任何網路權限，由系統強制斷網；專責轉檔、拼接與外來圖片解碼 |
+
+### 核心安全規則
+
+- **XPC 雙向簽章互驗**：`NSXPCConnection` 兩端皆以程式碼簽章要求（相同 Team ID 與預期 Bundle ID）互驗，拒絕未授權行程連線。
+- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、資料庫或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。
+- **歷史資料夾權限 `0700`**：歷史儲存目錄一律設為 `0700`（僅擁有者可存取），並支援排除指定 App；歷史文字索引預設關閉。
+- **外來圖片獨立解碼**：從檔案或剪貼簿載入的外來圖片一律送入無網路的 `Encoder` 解碼，將解析風險與常駐程式隔離。
+- **不可還原遮蔽**：像素化、模糊與純色遮蔽對目標區域像素做不可逆處理，並於輸出時壓平圖層，不得殘留可還原原圖；另提供自動偵測電子郵件、電話、卡號、金鑰並一鍵遮蔽。
+- **匯出移除中繼資料**：匯出圖片與影片預設移除中繼資料，避免外洩裝置或來源等敏感資訊。
+- **自訂端點強制 HTTPS**：雲端翻譯自訂端點一律強制使用 HTTPS，僅本機位址例外。
+- **簽章、公證與更新防護**：本機以 Apple Developer ID 憑證鏈與 Team ID 簽章、加時間戳記並完成公證；絕不關閉系統保護、不移除隔離標記、不停用函式庫驗證。下載更新後核對檔案大小、SHA-256、憑證鏈、Team ID、版本與 `io.github.zoefix.screenshot` 並拒絕降版，替換後自動重開；安裝與更新一律以 Bundle ID 與安裝路徑辨認，絕不用程式名稱結束行程或執行 `open -a Screenshot`。
+
+## 10. 套件與授權
+
+| 套件 | 授權 | 用途 |
+|---|---|---|
+| `uniffi` | MPL-2.0 | `screenshot-ffi` 控制介面綁定 |
+| `gif` | MIT／Apache | `screenshot-codec` GIF 編碼 |
+| `quantette` | MIT／Apache | `screenshot-codec` 色彩量化 |
+| `png` | MIT／Apache | `screenshot-codec` 串流 PNG |
+| `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
+| `rusqlite` | MIT／Apache | `screenshot-store` 歷史索引 |
+| `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |
+| `libwebp` | BSD | `screenshot-codec` WebP 靜態與動圖編碼 |
+| `libvpx` | BSD | `Encoder` WebM（VP9）軟體編碼 |
+| `SVT-AV1` | BSD | `Encoder` WebM（AV1）軟體編碼 |
+| `ferrous-opencc` | Apache-2.0 | `screenshot-translate` 簡中轉繁中 |
+
+本專案採 MIT 授權，上表套件皆與 MIT 相容。明確排除 `gifski`（AGPL）與 `imagequant`（GPL），避免整體專案改變授權。
+
+## 11. 待驗證
+
+| 待驗證項目（與架構相關） | 階段 | 替代方案 |
+|---|---|---|
+| `Recorder` XPC 服務擷取螢幕時，權限是否算在 `Screenshot` 主程式名下 | 階段 0 | 由 `Screenshot` 常駐程式擷取畫面，透過 `IOSurface` 零複製交給 `Recorder` 編碼與寫檔 |
+| 更新版本後，`Vision` 文字辨識是否需重新準備 26–30 秒 | 階段 0 | 不論結果如何，安裝與更新後皆在背景啟動 `Reader` 先跑一次辨識 |
+| 含螢幕錄製權限下「按下快捷鍵到可選取」的總延遲是否達標（p95 ≤ 100 ms） | 階段 0 | 實測剖析權限檢查與擷取呈現瓶頸，並最佳化常駐程式擷取流程 |
+| `Reader`、`Encoder` 在 App Sandbox 中能否正常使用辨識、翻譯與 `IOSurface` 共用 | 階段 0 | 不成立的服務改為只用強化執行環境，並以程式碼審查確保不連網 |
+| 錄影時能否自 `SCStream` 排除系統通知中心 | 階段 0 | 若系統不支援排除，改於介面說明限制，不承諾自動隱藏通知 |
+| 固定 Apple Developer ID 簽章更新後，螢幕錄製權限是否於真機保留 | 真機驗證 | 若更新後系統重問權限，由既有重授權流程於使用者確認後自動接續原動作 |

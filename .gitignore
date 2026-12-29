@@ -1,0 +1,10 @@
+.DS_Store
+/dist/
+/core/target/
+/macos/.build/
+/macos/.core/
+/macos/Sources/ScreenshotCore/Generated/
+/.claude/
+/.opencode/
+__pycache__/
+*.profraw
