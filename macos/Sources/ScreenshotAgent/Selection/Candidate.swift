@@ -16,7 +16,6 @@ nonisolated struct Candidate: Equatable, Sendable {
 
 /// Finds what lies under the pointer: elements, then the window, then the display, each larger than the one before.
 nonisolated final class CandidateFinder: Sendable {
-    private let frames: [Frame]
     private let displays: [Display]
     private let windows: [WindowInfo]
     private let maps = Mutex<[CGDirectDisplayID: ElementMap]>([:])
@@ -26,14 +25,13 @@ nonisolated final class CandidateFinder: Sendable {
     /// Something as large as this part of its window is an empty spot of the window: a click there means all of it.
     private static let mostOfWindow: CGFloat = 0.7
 
-    init(displays: [Display], frames: [Frame], windows: [WindowInfo]) {
+    init(displays: [Display], windows: [WindowInfo]) {
         self.displays = displays
-        self.frames = frames
         self.windows = windows
     }
 
-    /// Looks for elements in every frozen picture. Until this is done only windows and displays are found.
-    func analyse() async {
+    /// Looks for elements in frozen pictures. Until this is done only windows and displays are found.
+    func analyse(_ frames: [Frame]) async {
         await withTaskGroup(of: Void.self) { group in
             for frame in frames {
                 group.addTask { [self] in

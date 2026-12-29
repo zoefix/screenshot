@@ -29,10 +29,7 @@ final class SelectionView: NSView {
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        if let picture {
-            layer?.contents = picture.surface
-            layer?.contentsGravity = .resize
-        }
+        if let picture { show(picture) }
         shade.fillRule = .evenOdd
         shade.fillColor = NSColor.black.withAlphaComponent(0.46).cgColor
         outline.fillColor = nil
@@ -78,6 +75,13 @@ final class SelectionView: NSView {
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         apply(appearance, duration: glides ? 0.12 : 0)
         shown = appearance
+    }
+
+    /// For a picture that came later than the view.
+    func show(_ picture: Bitmap) {
+        layer?.contents = picture.surface
+        layer?.contentsGravity = .resize
+        window?.isOpaque = true
     }
 
     func release() {

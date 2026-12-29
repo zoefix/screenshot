@@ -56,21 +56,23 @@ final class Diagnosis {
         })
         window.orderFrontRegardless()
         defer { window.close() }
-        try? await Task.sleep(for: .milliseconds(250))
+        let places = colors.indices.map { Desktop.flipped(CGPoint(x: place.minX + (CGFloat($0) + 0.5) * tile.width, y: place.midY)) }
         do {
-            guard let frame = try await source.capture([display], options: CaptureOptions(includesOwnWindows: true)).first else {
-                return problem("There is no picture of this display.")
-            }
-            let expected = Int((display.frame.width * display.scale).rounded())
-            if frame.picture.width != expected { problem("The picture is \(frame.picture.width) pixels wide, not \(expected).") }
-            var worst = 0
-            for (index, color) in colors.enumerated() {
-                let center = Desktop.flipped(CGPoint(x: place.minX + (CGFloat(index) + 0.5) * tile.width, y: place.midY))
-                let pixel = display.pixel(at: center)
-                guard let seen = frame.picture.color(x: pixel.x, y: pixel.y) else { return problem("The test colors are not in the picture.") }
-                let wanted = [color >> 16, color >> 8 & 0xFF, color & 0xFF].map(Int.init)
-                let differences = zip(wanted, [seen.red, seen.green, seen.blue]).map { abs($0 - Int($1)) }
-                worst = max(worst, differences.max() ?? 0)
+            var worst = 255
+            // The window needs a moment to appear, and something else may be in front of it for another one.
+            for _ in 0..<12 where worst > 4 {
+                try await Task.sleep(for: .milliseconds(150))
+                guard let frame = try await source.capture([display], options: CaptureOptions(includesOwnWindows: true)).first else {
+                    return problem("There is no picture of this display.")
+                }
+                let expected = Int((display.frame.width * display.scale).rounded())
+                guard frame.picture.width == expected else { return problem("The picture is \(frame.picture.width) pixels wide, not \(expected).") }
+                worst = zip(colors, places).map { color, place in
+                    let pixel = display.pixel(at: place)
+                    guard let seen = frame.picture.color(x: pixel.x, y: pixel.y) else { return 255 }
+                    let wanted = [color >> 16, color >> 8 & 0xFF, color & 0xFF].map(Int.init)
+                    return zip(wanted, [seen.red, seen.green, seen.blue]).map { abs($0 - Int($1)) }.max() ?? 255
+                }.max() ?? 255
             }
             if worst <= 4 { print("  Test colors: in place, off by \(worst) of 255 at most.") } else { problem("The test colors are off by \(worst) of 255.") }
         } catch {
@@ -90,7 +92,7 @@ final class Diagnosis {
         }
         let delivery = ImageDelivery(preferences: preferences, encoder: EncoderClient(), thumbnails: ThumbnailStack(preferences: preferences))
         let captures = CaptureController(source: source, preferences: preferences, delivery: delivery, environment: environment)
-        var times: [Double] = []
+        var times: [Double] = [], completeTimes: [Double] = []
         for round in 0...Self.rounds {
             let start = ContinuousClock.now
             captures.start(.area)
@@ -99,13 +101,20 @@ final class Diagnosis {
                 try? await Task.sleep(for: .milliseconds(1))
             }
             CATransaction.flush()
+            let time = (ContinuousClock.now - start) / .milliseconds(1)
+            while captures.currentSession?.isComplete == false, ContinuousClock.now - start < .seconds(5) { try? await Task.sleep(for: .milliseconds(1)) }
+            CATransaction.flush()
             // The first one loads what stays loaded in the resident app.
-            if round > 0 { times.append((ContinuousClock.now - start) / .milliseconds(1)) }
+            if round > 0 {
+                times.append(time)
+                completeTimes.append((ContinuousClock.now - start) / .milliseconds(1))
+            }
             captures.currentSession?.cancel()
             try? await Task.sleep(for: .milliseconds(120))
         }
-        times.sort()
-        print(String(format: "Shortcut to selection: median %.0f ms, slowest %.0f ms.", times[times.count / 2], times[times.count - 1]))
+        for (name, times) in [("Shortcut to selection", times.sorted()), ("The same for all displays", completeTimes.sorted())] {
+            print(String(format: "%@: median %.0f ms, slowest %.0f ms.", name, times[times.count / 2], times[times.count - 1]))
+        }
     }
 
     private func problem(_ text: String) {

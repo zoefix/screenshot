@@ -62,15 +62,17 @@ final class CaptureController {
 
     private var options: CaptureOptions {
         CaptureOptions(
-            includesPointer: preferences[Key.showCursor], includesOwnWindows: !preferences[Key.excludeOwnWindows],
+            includesPointer: preferences[Key.showCursor],
+            // The page to practise on during the first steps is a window of this app.
+            includesOwnWindows: !preferences[Key.excludeOwnWindows] || !preferences[Key.onboardingDone],
             includesDesktopIcons: !preferences[Key.hideDesktopIcons])
     }
 
     private func select(onlyWindows: Bool) async throws {
-        let screens = environment.screens()
-        let windows = source.windows()
-        let isFrozen = preferences[Key.freezeScreen]
-        let frames = isFrozen ? try await source.capture(screens.map(\.display), options: options) : []
+        let screens = environment.screens(), windows = source.windows(), pointer = environment.pointer()
+        // The display under the pointer comes first: alone, its picture takes a third of the time of three together.
+        guard let first = (screens.first { $0.display.frame.contains(pointer) } ?? screens.first)?.display else { throw CaptureError.failed("no display") }
+        let frames = preferences[Key.freezeScreen] ? try await source.capture([first], options: options) : []
         // A display may have gone while the pictures were taken.
         guard screens == environment.screens() else { throw CaptureError.failed("displays changed") }
         let session = SelectionSession(
@@ -83,6 +85,15 @@ final class CaptureController {
         }
         self.session = session
         session.begin()
+        let others = screens.map(\.display).filter { $0 != first }
+        guard !frames.isEmpty, !others.isEmpty else { return }
+        do {
+            session.add(try await source.capture(others, options: options))
+        } catch {
+            // Without a picture the selection still works there, on what is on screen by then.
+            Log.capture.error("Other displays: \(String(describing: error), privacy: .public)")
+            session.add([])
+        }
     }
 
     private func captureScreen() async throws {

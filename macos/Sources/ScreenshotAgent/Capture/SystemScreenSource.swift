@@ -1,23 +1,69 @@
+import AppKit
 import CoreMedia
+import os
 import ScreenCaptureKit
 import ScreenshotKit
 
 /// The real screen, through ScreenCaptureKit.
-nonisolated struct SystemScreenSource: ScreenSource {
-    func capture(_ displays: [Display], options: CaptureOptions) async throws -> [Frame] {
-        let content = try await shareableContent()
-        let own = options.includesOwnWindows ? [] : content.applications.filter { $0.processID == getpid() }
-        let hidden = options.includesDesktopIcons ? [] : content.windows.filter(Self.isDesktopIcons)
+nonisolated final class SystemScreenSource: ScreenSource {
+    /// What it takes to capture a display. Asking the system for it lasts about as long as taking the picture, and the
+    /// answer is nearly always the same as before.
+    private struct Known {
+        var displays: [SCDisplay] = []
+        var own: [SCRunningApplication] = []
+    }
 
-        return try await withThrowingTaskGroup(of: (Int, Frame).self) { group in
+    private let known = OSAllocatedUnfairLock(uncheckedState: Known())
+
+    /// Asks in advance, so that the first capture is as fast as all others.
+    func prepare() async { _ = try? await look(for: Self.ownProcesses()) }
+
+    func capture(_ displays: [Display], options: CaptureOptions) async throws -> [Frame] {
+        let own = options.includesOwnWindows ? [] : Self.ownProcesses()
+        if options.includesDesktopIcons, let known = recall(displays, own) {
+            do {
+                return try await pictures(of: displays, known, without: [], options)
+            } catch CaptureError.noPermission {
+                throw CaptureError.noPermission
+            } catch {
+                // Something has changed without anybody noticing. The question has to be asked again.
+                Log.capture.notice("Capturing again: \(String(describing: error), privacy: .public)")
+            }
+        }
+        let (fresh, windows) = try await look(for: own)
+        // Windows can only be left out one by one or by app, so those of this app join the icons.
+        let hidden = options.includesDesktopIcons ? [] : windows.filter { window in
+            Self.isDesktopIcons(window) || own.contains(window.owningApplication?.processID ?? 0)
+        }
+        return try await pictures(of: displays, fresh, without: hidden, options)
+    }
+
+    private func recall(_ displays: [Display], _ own: Set<pid_t>) -> Known? {
+        let known = known.withLockUnchecked { $0 }
+        let hasDisplays = displays.allSatisfy { display in
+            known.displays.contains { $0.displayID == display.id && $0.frame == display.frame }
+        }
+        guard hasDisplays, own.isSubset(of: known.own.map(\.processID)) else { return nil }
+        return Known(displays: known.displays, own: known.own.filter { own.contains($0.processID) })
+    }
+
+    private func look(for own: Set<pid_t>) async throws -> (Known, [SCWindow]) {
+        let content = try await shareableContent(), found = content.applications.filter { own.contains($0.processID) }
+        known.withLockUnchecked { known in
+            known.displays = content.displays
+            // Those without a window at the moment will be needed again.
+            known.own = found + known.own.filter { !own.contains($0.processID) && kill($0.processID, 0) == 0 }
+        }
+        return (Known(displays: content.displays, own: found), content.windows)
+    }
+
+    private func pictures(of displays: [Display], _ known: Known, without hidden: [SCWindow], _ options: CaptureOptions) async throws -> [Frame] {
+        try await withThrowingTaskGroup(of: (Int, Frame).self) { group in
             for (index, display) in displays.enumerated() {
-                guard let source = content.displays.first(where: { $0.displayID == display.id }) else { continue }
-                // The two initializers cannot be combined: leaving out windows is only possible one by one.
+                guard let source = known.displays.first(where: { $0.displayID == display.id }) else { continue }
                 let filter = hidden.isEmpty
-                    ? SCContentFilter(display: source, excludingApplications: own, exceptingWindows: [])
-                    : SCContentFilter(display: source, excludingWindows: hidden + content.windows.filter { window in
-                        own.contains { $0.processID == window.owningApplication?.processID }
-                    })
+                    ? SCContentFilter(display: source, excludingApplications: known.own, exceptingWindows: [])
+                    : SCContentFilter(display: source, excludingWindows: hidden)
                 filter.includeMenuBar = true
                 // Only its own task touches it from here on.
                 nonisolated(unsafe) let view = filter
@@ -53,10 +99,19 @@ nonisolated struct SystemScreenSource: ScreenSource {
         return WindowShot(picture: picture, scale: scale)
     }
 
+    private static func onScreen() -> [[CFString: Any]] {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+    }
+
+    /// The processes of this app that show something: thumbnails here, settings in Studio.
+    private static func ownProcesses() -> Set<pid_t> {
+        let studio = NSRunningApplication.runningApplications(withBundleIdentifier: AppIdentity.studioBundleID).map(\.processIdentifier)
+        let own = Set(studio + [getpid()])
+        return Set(onScreen().compactMap { $0[kCGWindowOwnerPID] as? pid_t }.filter(own.contains))
+    }
+
     func windows() -> [WindowInfo] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]]
-        else { return [] }
-        return list.compactMap { entry in
+        Self.onScreen().compactMap { entry in
             guard let layer = entry[kCGWindowLayer] as? Int, layer == 0 || layer == Int(CGWindowLevelForKey(.modalPanelWindow)),
                   let alpha = entry[kCGWindowAlpha] as? Double, alpha > 0.05,
                   let process = entry[kCGWindowOwnerPID] as? pid_t, process != getpid(),

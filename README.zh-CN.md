@@ -70,6 +70,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | --- | --- |
 | 启动后的内存 | 15 MB |
 | 连续截取 200 次 5K 屏幕后的内存（与前五次相比） | 没有比之前多 |
+| 从按下快捷键到可以选取区域（三个屏幕，最高 5K） | 59 ms |
 | 从按下 <kbd>↩</kbd> 到写入剪贴板、保存文件与显示缩略图（1960 × 1280 像素） | 35 ms |
 | 识别 5K 屏幕上的所有元素 | 2.5 ms |
 

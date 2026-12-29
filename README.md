@@ -70,6 +70,7 @@ The app that waits in the menu bar does only what has to be instant. Settings, e
 | --- | --- |
 | Memory after starting | 15 MB |
 | Memory after 200 captures of a 5K screen, compared with the first five | no more than before |
+| From the shortcut to choosing an area, with three displays of up to 5K | 59 ms |
 | From pressing <kbd>↩</kbd> to clipboard, file and thumbnail (1960 × 1280 pixels) | 35 ms |
 | Finding every element on a 5K screen | 2.5 ms |
 
