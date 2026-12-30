@@ -37,6 +37,9 @@ import Testing
         #expect(options.conversion(of: RecordResult(file: "", seconds: 1, bytes: 1, width: 2, height: 2, sounds: [.system])) == nil)
         preferences[Key.recordFormat] = .gif
         options = RecordOptions(preferences)
+        #expect(RecordOptions.allowed(preferences).microphone == nil, "nobody has allowed it")
+        preferences[Key.microphonePermission] = .granted
+        #expect(RecordOptions.allowed(preferences).microphone == "")
         let silent = options.job(for: target, folder: Data(), hidden: [], shown: [])
         #expect(!silent.capturesSystemSound && silent.microphone == nil && silent.width == 100 && options.conversion(of: result)?.format == .gif)
     }
@@ -60,6 +63,8 @@ private struct FakeConverter: MovieConverting {
         store.preferences[Key.saveFolder] = folder.path
         store.preferences[Key.showThumbnail] = false
         let workshop = try MovieWorkshop(near: folder, store.preferences)
+        #expect(store.preferences[Key.unfinishedRecording].isEmpty, "there is nothing to be lost yet")
+        workshop.remember()
         #expect(store.preferences[Key.unfinishedRecording] == workshop.folder.path)
         try Data("recorded".utf8).write(to: workshop.movie)
         let delivery = MovieDelivery(
@@ -91,8 +96,10 @@ private struct FakeConverter: MovieConverting {
         store.preferences[Key.saveFolder] = folder.path
         #expect(MovieWorkshop(leftIn: store.preferences) == nil)
         let lost = try MovieWorkshop(near: folder, store.preferences)
+        lost.remember()
         #expect(MovieWorkshop(leftIn: store.preferences) == nil, "there is nothing in it")
         let again = try MovieWorkshop(near: folder, store.preferences)
+        again.remember()
         try Data("recorded".utf8).write(to: again.movie)
         let found = try #require(MovieWorkshop(leftIn: store.preferences))
         found.rescue(MovieDelivery(preferences: store.preferences, thumbnails: ThumbnailStack(preferences: store.preferences), converter: FakeConverter(), pasteboard: pasteboard))

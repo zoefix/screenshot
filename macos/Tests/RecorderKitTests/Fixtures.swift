@@ -36,7 +36,7 @@ func sample(_ picture: CVPixelBuffer, at time: CMTime) throws -> CMSampleBuffer 
 /// 20 milliseconds of a tone, stereo, as the system delivers it.
 func tone(at time: CMTime, loudness: Float, frequency: Float = 440) throws -> CMSampleBuffer {
     let count = 960
-    var description = AudioStreamBasicDescription(
+    let description = AudioStreamBasicDescription(
         mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved, mBytesPerPacket: 4, mFramesPerPacket: 1,
         mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
@@ -54,6 +54,8 @@ func tone(at time: CMTime, loudness: Float, frequency: Float = 440) throws -> CM
 /// A screen that shows a new picture 30 times per second for a while, and plays a tone all the time.
 final class FakeScreen: RecordSource {
     let moves: ClosedRange<Double>
+    /// The windows of the app it was asked to show, every time.
+    let shownWindows = Mutex<[[UInt32]]>([])
     private let task = Mutex<Task<Void, Never>?>(nil)
     private let receive = Mutex<(@Sendable (StreamEvent) -> Void)?>(nil)
     private let queue = Mutex<DispatchQueue?>(nil)
@@ -66,7 +68,7 @@ final class FakeScreen: RecordSource {
         let moves = moves
         task.withLock {
             $0 = Task {
-                let start = CMClock.hostTimeClock.time
+                let start = CMClock.hostTimeClock.time, beginning = ContinuousClock.now
                 for index in 0... {
                     guard !Task.isCancelled else { return }
                     let time = start + CMTime(value: Int64(index), timescale: 50), seconds = Double(index) / 50
@@ -78,11 +80,14 @@ final class FakeScreen: RecordSource {
                         if job.capturesSystemSound, let sound = try? tone(at: time, loudness: 0.5) { receive(.sound(sound, .system)) }
                         if job.microphone != nil, let sound = try? tone(at: time, loudness: 0.1, frequency: 880) { receive(.sound(sound, .microphone)) }
                     }
-                    try? await Task.sleep(for: .milliseconds(20))
+                    // Each picture at its own time. Waiting for a little too long every time would add up.
+                    try? await Task.sleep(until: beginning + .milliseconds(20 * (index + 1)))
                 }
             }
         }
     }
+
+    func show(windows: [UInt32]) async throws { shownWindows.withLock { $0.append(windows) } }
 
     func stop() async { task.withLock { $0?.cancel() } }
 
@@ -96,6 +101,7 @@ final class FakeScreen: RecordSource {
 struct MovieContents {
     var seconds: Double
     var pictures: Int
+    var firstPicture = Double.infinity
     var lastPicture: Double
     var sounds: Int
     var hasFragments: Bool
@@ -113,7 +119,54 @@ struct MovieContents {
         while let sample = output.copyNextSampleBuffer() {
             guard sample.numSamples > 0 else { continue }
             pictures += sample.numSamples
+            firstPicture = min(firstPicture, sample.presentationTimeStamp.seconds)
             lastPicture = max(lastPicture, sample.presentationTimeStamp.seconds)
         }
     }
+}
+
+/// How bright each picture of a movie is, in the middle, and when it is shown.
+func brightness(of file: URL) async throws -> [(seconds: Double, value: Int)] {
+    let asset = AVURLAsset(url: file), track = try await asset.loadTracks(withMediaType: .video)[0]
+    let composition = AVMutableComposition()
+    let copy = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+    // The way a player goes through it: what an edit list cuts off is not shown.
+    try copy?.insertTimeRange(try await track.load(.timeRange), of: track, at: .zero)
+    let reader = try AVAssetReader(asset: composition)
+    let output = AVAssetReaderTrackOutput(
+        track: composition.tracks[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+    reader.add(output)
+    reader.startReading()
+    var seen: [(seconds: Double, value: Int)] = []
+    while let sample = output.copyNextSampleBuffer() {
+        guard let picture = sample.imageBuffer else { continue }
+        CVPixelBufferLockBaseAddress(picture, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+        guard let bytes = CVPixelBufferGetBaseAddressOfPlane(picture, 0)?.assumingMemoryBound(to: UInt8.self) else { continue }
+        let row = CVPixelBufferGetHeightOfPlane(picture, 0) / 2 * CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
+        seen.append((max(sample.presentationTimeStamp.seconds, 0), Int(bytes[row + CVPixelBufferGetWidthOfPlane(picture, 0) / 2])))
+    }
+    return seen
+}
+
+/// The loudest moment of each sound track of a movie, from 0 to 1.
+func loudness(of file: URL) async throws -> [Float] {
+    let asset = AVURLAsset(url: file)
+    var peaks: [Float] = []
+    for track in try await asset.loadTracks(withMediaType: .audio) {
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ])
+        reader.add(output)
+        reader.startReading()
+        var peak: Float = 0
+        while let sample = output.copyNextSampleBuffer() {
+            guard let data = try sample.dataBuffer?.dataBytes() else { continue }
+            peak = data.withUnsafeBytes { bytes in bytes.bindMemory(to: Float.self).reduce(peak) { max($0, abs($1)) } }
+        }
+        peaks.append(peak)
+    }
+    return peaks
 }

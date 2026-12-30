@@ -1,69 +1,84 @@
 import CoreGraphics
 import Export
 import Foundation
-import IOSurface
 import ScreenshotKit
 
-/// What is left of a recording: the movie in its folder and its first picture in small.
-struct Recorded {
-    var result: RecordResult
-    var poster: Bitmap?
-}
-
-/// One recording in the recorder service. The service lives exactly as long as this one.
+/// One recording in the recorder service, from getting ready for it to the finished movie.
 final class RecorderClient {
+    /// Before the recording begins it only says how loud the sounds are.
     var onProgress: ((RecordProgress) -> Void)?
-    /// How loud the microphone is, from 0 to 1, before the recording starts.
-    var onLevel: ((Double) -> Void)?
     /// It is over although nobody has stopped it here.
     var onEnd: ((RecordEnding, Recorded?) -> Void)?
+    /// The service cannot get ready. Beginning tries it once more.
+    var onFailure: ((any Error) -> Void)?
 
     private var connection: ServiceConnection<any RecorderProtocol>?
+    /// What the service has to be ready for, and what it is ready for.
+    private var wanted: RecordJob?
+    private var ready: RecordJob?
+    private var preparation: Task<Void, any Error>?
+    private var isRunning = false
+    private var isClosed = false
 
-    /// Asks the user when that has not happened yet, and publishes the answer.
-    static func requestMicrophone(_ preferences: Preferences) async -> Bool {
-        let connection = ServiceConnection<any RecorderProtocol>(AppIdentity.recorderBundleID, (any RecorderProtocol).self)
-        defer { connection.close() }
-        let isGranted = (try? await connection.call { (service, answer: SingleAnswer<Bool>) in service.requestMicrophone { answer.succeed($0) } }) ?? false
-        preferences[Key.microphonePermission] = isGranted ? .granted : .denied
-        return isGranted
-    }
-
-    /// Reports the level of a microphone until the recording starts.
-    func listen(to microphone: String) async {
-        try? await connect().call { (service, answer: SingleAnswer<Void>) in
-            service.listen(to: microphone)
-            answer.succeed(())
+    /// Lets the service do everything that takes time, about a second altogether, so that the movie can begin in the very
+    /// moment somebody asks for it. Nothing is written yet. When this is called again with something else, only that counts.
+    func prepare(_ job: RecordJob) {
+        guard !isClosed, !isRunning else { return }
+        wanted = job
+        guard preparation == nil else { return }
+        preparation = Task {
+            defer { preparation = nil }
+            do {
+                while !isClosed, let job = wanted, job != ready {
+                    guard !job.isServed(by: ready) else {
+                        await tellWindows()
+                        continue
+                    }
+                    ready = nil
+                    let description = try JSONEncoder().encode(job)
+                    try await connect().call { (service, answer: SingleAnswer<Void>) in service.prepare(description, reply: answer.done) }
+                    ready = job
+                }
+            } catch {
+                let error = Self.meaning(of: error)
+                if !isClosed { onFailure?(error) }
+                throw error
+            }
         }
     }
 
-    private func connect() -> ServiceConnection<any RecorderProtocol> {
-        if let connection { return connection }
-        let observer = Observer(
-            progress: { [weak self] progress in Task { @MainActor in self?.onProgress?(progress) } },
-            level: { [weak self] level in Task { @MainActor in self?.onLevel?(level) } },
-            end: { [weak self] ending, result, poster in Task { @MainActor in self?.end(ending, result, poster) } })
-        let new = ServiceConnection<any RecorderProtocol>(
-            AppIdentity.recorderBundleID, (any RecorderProtocol).self, observer: ((any RecorderObserver).self, observer),
-            onLost: { [weak self] in Task { @MainActor in self?.end(.failed, nil, nil) } })
-        connection = new
-        return new
-    }
-
+    /// The movie begins with what is on the screen now. Returns when its first picture is written.
     func start(_ job: RecordJob) async throws {
-        let connection = connect(), description = try JSONEncoder().encode(job)
         do {
-            try await connection.call { (service, answer: SingleAnswer<Void>) in
-                service.start(description) { reason in
-                    if let reason { answer.fail(.encoder(reason)) } else { answer.succeed(()) }
-                }
+            if !job.isServed(by: ready) || preparation != nil {
+                onFailure = nil
+                prepare(job)
+                try await preparation?.value
             }
+            try await connect().call { (service, answer: SingleAnswer<Void>) in service.start(reply: answer.done) }
+            isRunning = true
         } catch {
             close()
-            // The reasons of the service are plain names.
-            if String(describing: error).contains("noPermission") { throw CaptureError.noPermission }
-            throw error
+            throw Self.meaning(of: error)
         }
+    }
+
+    /// The windows of this app that belong into the movie from now on. They may come and go at any time.
+    func show(windows: [CGWindowID]) {
+        wanted?.shownWindows = windows
+        if preparation == nil { Task { await tellWindows() } }
+    }
+
+    private func tellWindows() async {
+        guard let windows = wanted?.shownWindows, let ready, ready.shownWindows != windows else { return }
+        self.ready?.shownWindows = windows
+        if let list = try? JSONEncoder().encode(windows) { await connection?.tell { $0.show(windows: list) } }
+    }
+
+    /// Silence takes the place of these sounds.
+    func mute(_ sounds: Set<RecordResult.Sound>) {
+        guard let list = try? JSONEncoder().encode(sounds) else { return }
+        Task { await connection?.tell { $0.mute(list) } }
     }
 
     func setPaused(_ isPaused: Bool) async {
@@ -73,12 +88,7 @@ final class RecorderClient {
     func stop() async throws -> Recorded {
         guard let connection else { throw ExportError.encoder("no recording") }
         defer { close() }
-        let answer = try await connection.call { (service, answer: SingleAnswer<Answer>) in
-            service.stop { result, poster, reason in
-                if let result { answer.succeed(Answer(result: result, poster: poster)) } else { answer.fail(.encoder(reason ?? "no result")) }
-            }
-        }
-        return Recorded(result: try JSONDecoder().decode(RecordResult.self, from: answer.result), poster: Self.bitmap(answer.poster))
+        return try await connection.movie { $0.stop(reply: $1) }
     }
 
     func discard() async {
@@ -86,50 +96,51 @@ final class RecorderClient {
         close()
     }
 
-    private struct Answer: Sendable {
-        var result: Data
-        var poster: IOSurface?
-    }
-
-    private func end(_ ending: RecordEnding, _ result: RecordResult?, _ poster: IOSurface?) {
-        guard connection != nil else { return }
-        close()
-        onEnd?(ending, result.map { Recorded(result: $0, poster: Self.bitmap(poster)) })
-    }
-
+    /// The service lets go of whatever it has got ready. There is no way back.
     func close() {
+        isClosed = true
         connection?.close()
         connection = nil
+        (wanted, ready) = (nil, nil)
     }
 
-    private static func bitmap(_ surface: IOSurface?) -> Bitmap? {
-        guard let surface, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        return Bitmap(surface: surface, colorSpace: sRGB)
+    private func connect() throws -> ServiceConnection<any RecorderProtocol> {
+        if let connection { return connection }
+        guard !isClosed else { throw ExportError.encoder("closed") }
+        let new = ServiceConnection.recorder(
+            { [weak self] event in Task { @MainActor [weak self] in self?.receive(event) } },
+            onLost: { [weak self] in Task { @MainActor [weak self] in self?.end(.failed, nil) } })
+        connection = new
+        return new
+    }
+
+    private func receive(_ event: RecorderEvent) {
+        switch event {
+        case .progress(let progress): onProgress?(progress)
+        case .ended(let ending, let result, let poster): end(ending, result.map { Recorded($0, surface: poster) })
+        case .picture, .cameraLost, .key, .replayEnded: break
+        }
+    }
+
+    private func end(_ ending: RecordEnding, _ recorded: Recorded?) {
+        guard !isClosed else { return }
+        // Nothing has been recorded yet. The next one who asks for something gets everything ready again.
+        guard isRunning else { return ready = nil }
+        close()
+        onEnd?(ending, recorded)
+    }
+
+    /// The reasons of the service are plain names.
+    private static func meaning(of error: any Error) -> any Error {
+        String(describing: error).contains("noPermission") ? CaptureError.noPermission : error
     }
 }
 
-/// What the service calls, on any thread.
-private nonisolated final class Observer: NSObject, RecorderObserver, Sendable {
-    private let progress: @Sendable (RecordProgress) -> Void
-    private let level: @Sendable (Double) -> Void
-    private let end: @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void
-
-    init(
-        progress: @escaping @Sendable (RecordProgress) -> Void, level: @escaping @Sendable (Double) -> Void,
-        end: @escaping @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void
-    ) {
-        self.progress = progress
-        self.level = level
-        self.end = end
-    }
-
-    func recordingProgressed(_ progress: Data) {
-        if let progress = try? JSONDecoder().decode(RecordProgress.self, from: progress) { self.progress(progress) }
-    }
-
-    func heard(_ level: Double) { self.level(level) }
-
-    func recordingEnded(_ ending: String, result: Data?, poster: IOSurface?) {
-        end(RecordEnding(rawValue: ending) ?? .failed, result.flatMap { try? JSONDecoder().decode(RecordResult.self, from: $0) }, poster)
+private extension RecordJob {
+    /// Whether what is ready for the other one will do for this one. Windows may come and go without anything else changing.
+    func isServed(by other: RecordJob?) -> Bool {
+        guard var other else { return false }
+        other.shownWindows = shownWindows
+        return self == other
     }
 }

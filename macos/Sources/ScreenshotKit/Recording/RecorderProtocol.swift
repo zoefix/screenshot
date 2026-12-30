@@ -2,22 +2,45 @@ import CoreGraphics
 import Foundation
 import IOSurface
 
-/// The service that records the screen. Each connection has one recording. The service ends with it and takes its
-/// buffers along.
+/// The service that records the screen, and the only one that may use the microphone, the camera and the keyboard. Each
+/// connection has one recording, one camera and one replay at a time. Whatever it has begun ends with it, and the service
+/// ends with the last one and takes its buffers along.
 @objc public protocol RecorderProtocol {
+    // What the user allows. All of it belongs to the app, not to the service.
+
     /// Asks the user for the microphone unless that has happened before. The reply says whether it may be used.
     func requestMicrophone(reply: @escaping @Sendable (Bool) -> Void)
 
-    /// Reports how loud a microphone is before anything is recorded, until the recording starts or the connection ends.
-    /// The identifier is that of `RecordJob.microphone`.
-    func listen(to microphone: String)
+    /// The same for the camera.
+    func requestCamera(reply: @escaping @Sendable (Bool) -> Void)
 
-    /// `job` is a `RecordJob` as JSON. The reply has the reason if it cannot begin. The movie begins with the first
-    /// picture of the screen, a moment later.
-    func start(_ job: Data, reply: @escaping @Sendable (String?) -> Void)
+    /// The same for the keys that are pressed. The system only tells the user where to allow it, so the first reply is no.
+    func requestKeys(reply: @escaping @Sendable (Bool) -> Void)
+
+    /// `RecorderPermissions` as JSON, without asking anybody.
+    func permissions(reply: @escaping @Sendable (Data?) -> Void)
+
+    /// `CaptureDevices` as JSON.
+    func devices(reply: @escaping @Sendable (Data?) -> Void)
+
+    // A recording.
+
+    /// Gets everything ready: the pictures and sounds come in, but nothing is written. `job` is a `RecordJob` as JSON. The
+    /// reply has the reason if that is not possible. Takes the place of a recording that has not begun.
+    func prepare(_ job: Data, reply: @escaping @Sendable (String?) -> Void)
+
+    /// The movie begins now, with what is on the screen. The reply comes when its first picture is written, or with the
+    /// reason there is none.
+    func start(reply: @escaping @Sendable (String?) -> Void)
 
     /// What happens during a pause is not part of the movie.
     func setPaused(_ isPaused: Bool, reply: @escaping @Sendable () -> Void)
+
+    /// `windows` is a list of numbers as JSON. It takes the place of `RecordJob.shownWindows`.
+    func show(windows: Data)
+
+    /// Writes silence instead of these sounds from now on, a list of `RecordResult.Sound` as JSON.
+    func mute(_ sounds: Data)
 
     /// Finishes the movie. The reply has a `RecordResult` as JSON and the first picture in small, or the reason there is
     /// no movie.
@@ -25,19 +48,47 @@ import IOSurface
 
     /// Stops and deletes what there is.
     func discard(reply: @escaping @Sendable () -> Void)
+
+    // What is shown next to the pointer in a recording.
+
+    /// Hands on what a camera sees until the connection ends, or another camera. An empty identifier stands for the one the
+    /// system prefers.
+    func watch(camera: String)
+
+    /// Hands on which keys are pressed, `keys` being `ShownKeys`. The reply says whether the user allows that.
+    func watch(keys: String, reply: @escaping @Sendable (Bool) -> Void)
+
+    // A replay.
+
+    /// Keeps the last seconds of a display until the connection ends. `job` is a `ReplayJob` as JSON. The reply has the
+    /// reason if that is not possible.
+    func startReplay(_ job: Data, reply: @escaping @Sendable (String?) -> Void)
+
+    /// Makes a movie of what has been kept, in the folder of this bookmark, and goes on meanwhile. The reply is that of
+    /// `stop`, with the last picture instead of the first.
+    func saveReplay(in folder: Data, reply: @escaping @Sendable (Data?, IOSurface?, String?) -> Void)
 }
 
 /// What the service tells the app without being asked.
 @objc public protocol RecorderObserver {
-    /// A `RecordProgress` as JSON, a few times per second.
+    /// A `RecordProgress` as JSON, a few times per second. Before a recording begins it only has the loudness of the sounds.
     func recordingProgressed(_ progress: Data)
-
-    /// From 0 to 1, while the service only listens.
-    func heard(_ level: Double)
 
     /// The recording is over although nobody has stopped it. `ending` is a `RecordEnding`; the rest is what `stop` would
     /// have replied, or nil if nothing is left.
     func recordingEnded(_ ending: String, result: Data?, poster: IOSurface?)
+
+    /// What the camera sees, BGRA. The next picture comes after `taken` was called, so none ever has to wait.
+    func cameraSees(_ picture: IOSurface, taken: @escaping @Sendable () -> Void)
+
+    /// There is no picture any more, because the camera was unplugged or does not work.
+    func cameraWasLost()
+
+    /// A `KeyStroke` as JSON.
+    func keyWasPressed(_ stroke: Data)
+
+    /// The replay is over although nobody has stopped it. `ending` is a `RecordEnding`.
+    func replayEnded(_ ending: String)
 }
 
 public enum VideoCodec: String, Codable, Sendable, CaseIterable { case h264, hevc }
@@ -85,6 +136,9 @@ public struct RecordJob: Codable, Sendable, Equatable {
         self.shownWindows = shownWindows
         self.folder = folder
     }
+
+    /// The sounds it asks for, in the order of their tracks.
+    public var sounds: [RecordResult.Sound] { (capturesSystemSound ? [.system] : []) + (microphone != nil ? [.microphone] : []) }
 }
 
 public struct RecordProgress: Codable, Sendable, Equatable {

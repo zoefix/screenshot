@@ -4,25 +4,27 @@ import Foundation
 import IOSurface
 import MovieKit
 import ScreenshotKit
+import Synchronization
 
 /// What is left of a recording.
 struct RecordOutcome: Sendable {
     var result: RecordResult
-    /// The first picture in small, BGRA.
+    /// A picture of it in small, BGRA.
     var poster: IOSurface?
 }
 
-/// One recording, from the first picture to the finished file. All of it happens on one queue, the one on which the
+/// One recording, from getting ready to the finished file. Whatever takes time happens before it begins, so that its first
+/// picture is that of the moment in which the user has asked for it. All of it happens on one queue, the one on which the
 /// pictures arrive.
 actor Recording {
+    private enum Phase { case ready, running, over }
+
     /// How often the app hears about the progress.
     private static let pulse = Duration.milliseconds(100)
     /// A picture that stays is written again after this time. The file is saved only as far as both picture and sound go.
     private static let longestStill = CMTime(value: 1, timescale: 1)
-    /// What has to stay free on the disk, in bytes.
-    private static let reserve: Int64 = 500 << 20
-    /// The longest side of the small picture, in pixels.
-    private static let posterSide = 640.0
+    /// How long to wait for the first picture of a display, in seconds.
+    private static let patience = 5.0
 
     private nonisolated let queue = DispatchSerialQueue(label: AppIdentity.recorderBundleID + ".recording", qos: .userInteractive)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -34,6 +36,9 @@ actor Recording {
     /// Called when it ends without being asked to.
     private let ended: @Sendable (RecordEnding, RecordOutcome?) -> Void
 
+    private var phase = Phase.ready
+    /// The source is on its way. Whoever ends the recording meanwhile leaves the source to `prepare`.
+    private var isPreparing = false
     private var clock = MovieClock()
     private var meters: [RecordResult.Sound: LevelMeter]
     /// The picture on the screen, and when it was written.
@@ -41,43 +46,58 @@ actor Recording {
     private var poster: IOSurface?
     private var heartbeat: Task<Void, Never>?
     private var activity: (any NSObjectProtocol)?
-    private var isOver = false
+
+    // Both follow the app at once, in the order in which it says so.
+    private nonisolated let muted = Mutex<Set<RecordResult.Sound>>([])
+    private nonisolated let wantedWindows: Mutex<[UInt32]>
+    private var shownWindows: [UInt32]
+    private var isChangingWindows = false
 
     init(
         _ job: RecordJob, in folder: URL, source: any RecordSource = ScreenStream(), report: @escaping @Sendable (RecordProgress) -> Void,
         ended: @escaping @Sendable (RecordEnding, RecordOutcome?) -> Void
     ) throws {
-        let sides = 2...16_384
-        guard sides.contains(job.width), sides.contains(job.height), job.width.isMultiple(of: 2), job.height.isMultiple(of: 2),
-              (1...240).contains(job.framesPerSecond), job.area.map({ $0.width >= 1 && $0.height >= 1 && $0.minX >= 0 && $0.minY >= 0 && $0.maxX.isFinite && $0.maxY.isFinite }) != false
-        else { throw RecordError.badInput }
-        guard Self.free(in: folder) > Self.reserve else { throw RecordError.diskFull }
+        guard job.isSensible else { throw RecordError.badInput }
+        guard !DiskSpace.isShort(at: folder) else { throw RecordError.diskFull }
         self.job = job
         self.source = source
         self.report = report
         self.ended = ended
-        let sounds: [RecordResult.Sound] = (job.capturesSystemSound ? [.system] : []) + (job.microphone != nil ? [.microphone] : [])
-        meters = Dictionary(uniqueKeysWithValues: sounds.map { ($0, LevelMeter()) })
+        shownWindows = job.shownWindows
+        wantedWindows = Mutex(job.shownWindows)
+        meters = Dictionary(uniqueKeysWithValues: job.sounds.map { ($0, LevelMeter()) })
         let format = VideoFormat(width: job.width, height: job.height, framesPerSecond: job.framesPerSecond, codec: job.codec)
-        writer = try MovieWriter(file: folder.appending(path: "recording.mp4"), format: format, sounds: sounds)
+        writer = try MovieWriter(file: folder.appending(path: "recording.mp4"), format: format, sounds: job.sounds)
     }
+
+    /// Otherwise another one may take its place.
+    var isRunning: Bool { phase == .running }
 
     // MARK: Commands
 
-    func start() async throws {
-        // Neither the display nor the Mac may fall asleep, and the system must not end the service while it is busy.
-        activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .idleDisplaySleepDisabled, .automaticTerminationDisabled, .suddenTerminationDisabled], reason: "Recording the screen")
+    /// Lets the pictures and sounds come in, without writing any of them.
+    func prepare() async throws {
+        // The system must not end the service while it waits for the user.
+        stayActive([.userInitiatedAllowingIdleSystemSleep, .automaticTerminationDisabled, .suddenTerminationDisabled])
+        isPreparing = true
         do {
             try await source.start(job, on: queue) { [weak self] event in
                 // Only passed on, on the queue it has arrived on.
                 nonisolated(unsafe) let event = event
                 self?.assumeIsolated { $0.receive(event) }
             }
+            isPreparing = false
         } catch {
+            isPreparing = false
+            phase = .over
             close()
             writer.cancel()
             throw error
+        }
+        guard phase == .ready else {
+            await source.stop()
+            writer.cancel()
+            throw RecordError.empty
         }
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
@@ -87,73 +107,108 @@ actor Recording {
         }
     }
 
-    func setPaused(_ isPaused: Bool) {
-        if isPaused { clock.pause(at: Self.now) } else { clock.resume(at: Self.now) }
+    /// The movie begins now, with what is on the screen. Returns as soon as its first picture is written.
+    func begin() async throws {
+        guard phase == .ready, !isPreparing else { throw RecordError.badInput }
+        phase = .running
+        // From now on neither the display nor the Mac may fall asleep.
+        stayActive([.userInitiated, .idleDisplaySleepDisabled, .automaticTerminationDisabled, .suddenTerminationDisabled])
+        let asked = Self.now
+        if let latest { show(latest.picture, at: asked) }
+        while !hasPicture {
+            guard phase == .running, (Self.now - asked).seconds < Self.patience else {
+                await discard()
+                throw RecordError.empty
+            }
+            try? await Task.sleep(for: .milliseconds(4))
+        }
     }
 
-    func stop() async throws -> RecordOutcome {
-        guard !isOver else { throw RecordError.empty }
-        return try await finish(at: Self.now)
+    func setPaused(_ isPaused: Bool) {
+        guard phase == .running else { return }
+        if isPaused { return clock.pause(at: Self.now) }
+        clock.resume(at: Self.now)
+        // The screen may have changed during the pause, and stay as it is from now on.
+        if let latest { show(latest.picture, at: Self.now) }
     }
+
+    /// Silence takes the place of these sounds, so that their tracks go on and stay in step with the pictures.
+    nonisolated func mute(_ sounds: Set<RecordResult.Sound>) { muted.withLock { $0 = sounds } }
+
+    /// The windows of the app that belong into the picture from now on.
+    nonisolated func show(windows: [UInt32]) {
+        wantedWindows.withLock { $0 = windows }
+        Task { await changeWindows() }
+    }
+
+    func stop() async throws -> RecordOutcome { try await finish(at: Self.now) }
 
     func discard() async {
-        guard !isOver else { return }
-        isOver = true
+        guard phase != .over else { return }
+        phase = .over
         close()
+        guard !isPreparing else { return }
         await source.stop()
         writer.cancel()
+    }
+
+    /// One change after the other. Of those that come meanwhile, only the last one counts.
+    private func changeWindows() async {
+        guard !isChangingWindows, !isPreparing else { return }
+        isChangingWindows = true
+        while phase != .over {
+            let wanted = wantedWindows.withLock { $0 }
+            guard wanted != shownWindows else { break }
+            shownWindows = wanted
+            try? await source.show(windows: wanted)
+        }
+        isChangingWindows = false
     }
 
     // MARK: Samples
 
     private func receive(_ event: StreamEvent) {
-        guard !isOver else { return }
+        guard phase != .over else { return }
         switch event {
         case .picture(let sample): if let picture = sample.imageBuffer { show(picture, at: sample.presentationTimeStamp) }
-        case .sound(let sample, let sound):
-            meters[sound]?.listen(to: sample)
-            guard let time = clock.time(of: sample.presentationTimeStamp, lasting: sample.duration) else { return }
-            writer.append(sample, of: sound, at: time)
+        case .sound(let sample, let sound): hear(sample, of: sound)
         case .end(let ending): end(ending)
         }
     }
 
     private func show(_ picture: CVPixelBuffer, at time: CMTime) {
-        if !clock.isPaused { clock.begin(at: time) }
-        if poster == nil { poster = small(picture) }
-        if let place = clock.time(of: time) {
-            writer.append(picture, at: place)
-            latest = (picture, place)
-        } else {
-            // What the screen looks like when the pause is over, if nothing changes until then.
-            latest = (picture, latest?.written ?? .negativeInfinity)
-        }
+        var written = latest?.written ?? .negativeInfinity
+        defer { latest = (picture, written) }
+        // Until it begins or goes on, this is only what the screen looks like if nothing changes until then.
+        guard phase == .running, !clock.isPaused else { return }
+        clock.begin(at: time)
+        // One from right before the beginning or the end of a pause came late. It is what the screen shows now.
+        let place = clock.time(of: time) ?? clock.length(at: Self.now)
+        if writer.append(picture, at: place) { written = place }
+        if poster == nil { poster = Poster.make(of: picture) }
     }
 
-    private func small(_ picture: CVPixelBuffer) -> IOSurface? {
-        let factor = min(Self.posterSide / Double(max(job.width, job.height)), 1)
-        let width = max(Int(Double(job.width) * factor), 1), height = max(Int(Double(job.height) * factor), 1)
-        guard let copy = try? PictureScaler(width: width, height: height, pixelFormat: kCVPixelFormatType_32BGRA).scaled(picture),
-              let surface = CVPixelBufferGetIOSurface(copy)?.takeUnretainedValue() else { return nil }
-        // Toll-free bridging needs the detour through AnyObject.
-        return unsafeDowncast(surface as AnyObject, to: IOSurface.self)
+    private func hear(_ sample: CMSampleBuffer, of sound: RecordResult.Sound) {
+        let isMuted = muted.withLock { $0.contains(sound) }
+        if !isMuted { meters[sound]?.listen(to: sample) }
+        guard phase == .running, let time = clock.time(of: sample.presentationTimeStamp, lasting: sample.duration),
+              let heard = isMuted ? sample.silenced : sample else { return }
+        writer.append(heard, of: sound, at: time)
     }
+
+    private var hasPicture: Bool { latest.map { $0.written >= .zero } ?? false }
 
     private func beat() {
-        guard !isOver else { return }
-        if writer.error != nil { return end(Self.free(in: writer.file.deletingLastPathComponent()) > Self.reserve ? .failed : .diskFull) }
-        guard Self.free(in: writer.file.deletingLastPathComponent()) > Self.reserve else { return end(.diskFull) }
+        guard phase != .over else { return }
         let length = clock.length(at: Self.now)
-        if let latest, !clock.isPaused {
-            // After a pause the first picture may be one from the pause.
-            clock.begin(at: Self.now)
-            if length - latest.written >= Self.longestStill {
-                writer.append(latest.picture, at: length)
-                self.latest = (latest.picture, length)
-            }
+        if phase == .running {
+            guard !DiskSpace.isShort(at: writer.file.deletingLastPathComponent()) else { return end(.diskFull) }
+            guard writer.error == nil else { return end(.failed) }
+            if let latest, !clock.isPaused, length - latest.written >= Self.longestStill { show(latest.picture, at: Self.now) }
         }
         report(RecordProgress(
-            seconds: length.seconds, bytes: size, systemLevel: meters[.system]?.take(), microphoneLevel: meters[.microphone]?.take()))
+            seconds: length.seconds, bytes: phase == .running ? size : 0, systemLevel: meters[.system]?.take(),
+            microphoneLevel: meters[.microphone]?.take()))
     }
 
     // MARK: The end
@@ -168,9 +223,10 @@ actor Recording {
     }
 
     private func finish(at time: CMTime) async throws -> RecordOutcome {
-        guard !isOver else { throw RecordError.empty }
-        isOver = true
+        guard phase != .over else { throw RecordError.empty }
+        phase = .over
         close()
+        guard !isPreparing else { throw RecordError.empty }
         await source.stop()
         guard clock.hasBegun else {
             writer.cancel()
@@ -198,6 +254,12 @@ actor Recording {
         activity = nil
     }
 
+    private func stayActive(_ options: ProcessInfo.ActivityOptions) {
+        let before = activity
+        activity = ProcessInfo.processInfo.beginActivity(options: options, reason: "Recording the screen")
+        if let before { ProcessInfo.processInfo.endActivity(before) }
+    }
+
     private var size: Int64 {
         let attributes = try? FileManager.default.attributesOfItem(atPath: writer.file.path)
         return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
@@ -205,10 +267,4 @@ actor Recording {
 
     /// All samples carry the time of this clock.
     private static var now: CMTime { CMClock.hostTimeClock.time }
-
-    private static func free(in folder: URL) -> Int64 {
-        var status = statfs()
-        guard statfs(folder.path, &status) == 0 else { return .max }
-        return Int64(clamping: UInt64(status.f_bavail) * UInt64(status.f_bsize))
-    }
 }

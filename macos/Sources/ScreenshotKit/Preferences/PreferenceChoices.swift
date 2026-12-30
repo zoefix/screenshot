@@ -33,8 +33,21 @@ public enum ImageFormat: String, CaseIterable, PreferenceValue {
     public var hasTransparency: Bool { self != .jpeg }
 }
 
-/// What the user has said about the microphone.
-public enum MicrophonePermission: String, CaseIterable, PreferenceValue { case unknown, granted, denied }
+/// What the user has said about something the app asks for only when it is needed.
+public enum AskedPermission: String, CaseIterable, PreferenceValue, Codable { case unknown, granted, denied }
+
+public enum CameraShape: String, CaseIterable, PreferenceValue { case circle, square }
+
+/// Where the window of the camera rests in the recorded area.
+public enum CameraCorner: String, CaseIterable, PreferenceValue { case topLeft, topRight, bottomLeft, bottomRight }
+
+/// Which of the keys that are pressed a recording shows.
+public enum ShownKeys: String, CaseIterable, PreferenceValue, Codable {
+    case off
+    /// Combinations with ⌘, ⌃ or ⌥ and function keys, but nothing that is typed.
+    case shortcuts
+    case all
+}
 
 public enum RecordFormat: String, CaseIterable, PreferenceValue {
     /// H.264, which plays everywhere.

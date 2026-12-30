@@ -7,6 +7,8 @@ public final class RecorderService: NSObject, NSXPCListenerDelegate, Sendable {
     private let connections = Mutex(0)
 
     public static func run() -> Never {
+        // Usually there is only one such process. Another one would lose what it has kept so far, and goes on.
+        Replay.removeLeftovers()
         let service = RecorderService(), listener = NSXPCListener.service()
         listener.delegate = service
         withExtendedLifetime(service) { listener.resume() }

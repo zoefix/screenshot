@@ -18,6 +18,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var service = TextService(opener)
     private lazy var movies = MovieDelivery(preferences: preferences, thumbnails: thumbnails)
     private lazy var recorder = RecordController(preferences: preferences, delivery: movies)
+    private lazy var replay = ReplayController(preferences: preferences, delivery: movies)
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
     private lazy var updates = UpdateWatcher(preferences: preferences)
     private var menu: StatusMenu?
@@ -43,10 +44,12 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         }
         recorder.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         recorder.onChange = { [weak self] in self?.recordingChanged() }
+        replay.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         thumbnails.onCapture = { [weak self] in self?.perform($0, on: $1) }
         thumbnails.onGone = { [weak self] in self?.history.forget($0) }
         menu = StatusMenu(
-            preferences: preferences, captures: captures, recorder: recorder, pins: pins, updates: updates, history: history, opener: opener)
+            preferences: preferences, captures: captures, recorder: recorder, replay: replay, pins: pins, updates: updates, history: history,
+            opener: opener)
         observations = [
             preferences.observe { [weak self] in self?.changed($0) },
             AgentLink.observe { [weak self] in self?.perform($0) },
@@ -91,6 +94,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         }
         await ScreenPermission.refresh(preferences)
         prepare()
+        replay.begin()
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
         await prepareReading()
     }
@@ -114,10 +118,14 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
         case .text: captures.start(.text)
         case .record: if !recorder.toggle() { captures.start(.recording) }
+        case .replay: replay.save()
         }
     }
 
-    private func recordingChanged() { menu?.showRecording() }
+    private func recordingChanged() {
+        replay.isPaused = recorder.isBusy
+        menu?.showRecording()
+    }
 
     /// What becomes neither a copy nor a file.
     private func finish(_ selection: Selection, _ loader: ContentLoader) {
@@ -203,6 +211,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .refreshPermission: Task { await ScreenPermission.refresh(preferences) }
         case .capture: captures.start(.area)
         case .requestMicrophone: Task { await recorder.requestMicrophone() }
+        case .requestCamera: Task { await recorder.requestCamera() }
+        case .requestKeys: Task { await recorder.requestKeys() }
+        case .refreshRecorderPermissions: Task { await RecorderAccess.refresh(preferences) }
         case .suspendShortcuts: shortcuts.suspend()
         case .resumeShortcuts: shortcuts.resume()
         case .relaunch: Relauncher.relaunch()

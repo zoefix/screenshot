@@ -89,3 +89,11 @@ import Testing
         }
     }
 }
+
+private extension Recording {
+    /// Without anybody taking time for a choice in between.
+    func start() async throws {
+        try await prepare()
+        try await begin()
+    }
+}

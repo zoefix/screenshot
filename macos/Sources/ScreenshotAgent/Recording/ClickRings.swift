@@ -3,6 +3,9 @@ import ScreenshotKit
 
 /// A ring around every click on a display. A window of its own, so the system puts it into the movie for nothing.
 final class ClickRings {
+    /// Whether clicks are watched. Until then it is only there.
+    var isActive = false { didSet { if isActive != oldValue { watch() } } }
+
     private let panel: NSPanel
     private var monitors: [Any] = []
 
@@ -22,16 +25,21 @@ final class ClickRings {
         view.wantsLayer = true
         panel.contentView = view
         panel.orderFrontRegardless()
+    }
+
+    var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
+
+    private func watch() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        guard isActive else { return }
         // Pointer events need no permission, unlike those of the keyboard.
         let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in self?.ring() }) { monitors.append(monitor) }
     }
 
-    var windowID: CGWindowID { CGWindowID(panel.windowNumber) }
-
-    func stop() {
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
+    func close() {
+        isActive = false
         panel.orderOut(nil)
         panel.contentView = nil
         panel.close()

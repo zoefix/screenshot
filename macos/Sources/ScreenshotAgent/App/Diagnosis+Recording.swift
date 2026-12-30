@@ -2,7 +2,8 @@ import AppKit
 import ImageIO
 import ScreenshotKit
 
-/// Records a small window of its own that changes its color, and turns the movie into an animation.
+/// Records a small window of its own that changes its color, and turns the movie into an animation. Then it keeps the last
+/// seconds of the same window as a replay does.
 extension Diagnosis {
     private static let colors: [NSColor] = [.init(srgbRed: 1, green: 0, blue: 0, alpha: 1), .init(srgbRed: 0, green: 0.75, blue: 0.25, alpha: 1), .init(srgbRed: 0.1, green: 0.3, blue: 1, alpha: 1)]
 
@@ -23,34 +24,82 @@ extension Diagnosis {
         }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let bookmark = try folder.bookmarkData(), area = Desktop.flipped(place).offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            let area = Desktop.flipped(place).offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            // Everything of this app is hidden, as in a real recording, and the window becomes an exception later.
             let job = RecordJob(
                 source: .display(display.id), area: area, width: Int(size.width * display.scale), height: Int(size.height * display.scale),
-                framesPerSecond: 30, capturesSystemSound: true, folder: bookmark)
+                framesPerSecond: 30, capturesSystemSound: true, hiddenProcesses: [getpid()], folder: try folder.bookmarkData())
             try await Task.sleep(for: .milliseconds(300))
-            let client = RecorderClient(), start = ContinuousClock.now
-            try await client.start(job)
-            let beginning = (ContinuousClock.now - start) / .milliseconds(1)
-            for color in Self.colors {
-                window.backgroundColor = color
-                try await Task.sleep(for: .milliseconds(600))
-            }
-            let result = try await client.stop().result
-            guard (1.2...2.6).contains(result.seconds), result.sounds == [.system] else {
-                return problem("The recording has \(result.seconds) seconds and \(result.sounds.count) sounds.")
-            }
-            try await MovieConverter().convert(result.file, in: bookmark, MovieJob(format: .gif, framesPerSecond: 15), to: "copy.gif")
-            try await MovieConverter().convert(result.file, in: bookmark, MovieJob(start: 0.5, speed: 2), to: "copy.mp4")
-            let (pictures, colors) = try Self.look(at: folder.appending(path: "copy.gif"))
-            let bytes = try ["copy.gif", "copy.mp4"].map { try folder.appending(path: $0).resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 }
-            guard colors == [0, 1, 2] else { return problem("The recording shows the colors \(colors), in \(pictures) pictures.") }
-            print(String(
-                format: "Recording: began after %.0f ms, %.1f seconds, %d × %d pixels, %lld KB. As GIF %d KB with %d pictures, cut and faster %d KB.",
-                beginning, result.seconds, result.width, result.height, result.bytes / 1024, bytes[0] / 1024, pictures, bytes[1] / 1024))
+            try await record(job, of: window, in: folder)
+            try await replay(job, of: window, in: folder)
         } catch {
             problem("Recording failed: \(error)")
         }
     }
+
+    private func record(_ job: RecordJob, of window: NSWindow, in folder: URL) async throws {
+        var job = job
+        let cold = RecorderClient(), start = ContinuousClock.now
+        try await cold.start(job)
+        let unprepared = Self.milliseconds(since: start)
+        await cold.discard()
+
+        let client = RecorderClient(), beginning = ContinuousClock.now
+        var preparation: Double?
+        // It says how loud it is as soon as it is ready.
+        client.onProgress = { _ in if preparation == nil { preparation = Self.milliseconds(since: beginning) } }
+        client.prepare(job)
+        job.shownWindows = [CGWindowID(window.windowNumber)]
+        client.show(windows: job.shownWindows)
+        // As long as somebody looks at the bar.
+        try await Task.sleep(for: .seconds(2))
+        let asked = ContinuousClock.now
+        try await client.start(job)
+        let delay = Self.milliseconds(since: asked)
+        for color in Self.colors {
+            window.backgroundColor = color
+            try await Task.sleep(for: .milliseconds(600))
+        }
+        let result = try await client.stop().result
+        guard (1.7...2.6).contains(result.seconds), result.sounds == [.system] else {
+            return problem("The recording has \(result.seconds) seconds and \(result.sounds.count) sounds.")
+        }
+        try await MovieConverter().convert(result.file, in: job.folder, MovieJob(format: .gif, framesPerSecond: 15), to: "copy.gif")
+        try await MovieConverter().convert(result.file, in: job.folder, MovieJob(start: 0.5, speed: 2), to: "copy.mp4")
+        let (pictures, colors) = try Self.look(at: folder.appending(path: "copy.gif"))
+        let bytes = try ["copy.gif", "copy.mp4"].map { try folder.appending(path: $0).resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 }
+        guard colors == [0, 1, 2] else { return problem("The recording shows the colors \(colors), in \(pictures) pictures.") }
+        print(String(
+            format: "Recording: ready after %.0f ms, then its first picture %.0f ms after the start (%.0f ms unprepared).",
+            preparation ?? -1, delay, unprepared))
+        print(String(
+            format: "Recording: %.1f seconds, %d × %d pixels, %lld KB. As GIF %d KB with %d pictures, cut and faster %d KB.",
+            result.seconds, result.width, result.height, result.bytes / 1024, bytes[0] / 1024, pictures, bytes[1] / 1024))
+    }
+
+    /// Goes through the colors for longer than it keeps them, so the first one must be gone.
+    private func replay(_ job: RecordJob, of window: NSWindow, in folder: URL) async throws {
+        var job = job
+        job.shownWindows = [CGWindowID(window.windowNumber)]
+        let client = ReplayClient()
+        defer { client.close() }
+        try await client.start(ReplayJob(recording: job, seconds: 3))
+        for (color, seconds) in zip(Self.colors, [1.0, 2, 2]) {
+            window.backgroundColor = color
+            try await Task.sleep(for: .seconds(seconds))
+        }
+        for name in ["first", "second"] {
+            let start = ContinuousClock.now, result = try await client.save(in: job.folder).result, delay = Self.milliseconds(since: start)
+            try await MovieConverter().convert(result.file, in: job.folder, MovieJob(format: .gif, framesPerSecond: 15), to: name + ".gif")
+            let colors = try Self.look(at: folder.appending(path: name + ".gif")).colors
+            guard (2.5...5.5).contains(result.seconds), colors.last == 2, !colors.contains(0), result.sounds == [.system] else {
+                return problem("The \(name) replay has \(result.seconds) seconds and the colors \(colors).")
+            }
+            print(String(format: "Replay: %@ one saved after %.0f ms, %.1f seconds, %lld KB.", name, delay, result.seconds, result.bytes / 1024))
+        }
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Double { (ContinuousClock.now - start) / .milliseconds(1) }
 
     /// How many pictures an animation has, and which of the colors it goes through.
     private static func look(at file: URL) throws -> (pictures: Int, colors: [Int]) {
