@@ -20,13 +20,48 @@ struct SeenWord: Equatable, Sendable {
 
 extension SeenLine {
     /// Nil when there is nothing to read in it.
-    init?(_ observation: RecognizedTextObservation, in tile: Tile) {
+    init?(_ observation: RecognizedTextObservation, in tile: Tile, proofreader: Proofreader? = nil) {
         let area = tile.place(observation.boundingBox)
         guard !area.isEmpty, let text = observation.topCandidates(1).first,
               !text.string.allSatisfy({ $0.isWhitespace })
         else { return nil }
-        self.init(text: text.string, area: area, confidence: Double(text.confidence)) {
+        let line = SeenLine(text: text.string, area: area, confidence: Double(text.confidence)) {
             Self.words(of: text, area: area, in: tile)
+        }
+        let corrections = proofreader?.corrections(
+            of: text.string, Proofreader.Unit.all(of: text, in: tile), in: tile.pixels(of: observation.boundingBox)) ?? []
+        self = corrections.isEmpty ? line : line.corrected(corrections.map {
+            .init(range: $0.range, character: $0.character, area: tile.place($0.area))
+        })
+    }
+
+    /// The same line with all of these in it, which are in the order of the text.
+    func corrected(_ corrections: [Proofreader.Correction]) -> SeenLine {
+        var text = "", added: [SeenWord] = [], kept: [(range: Range<Int>, shift: Int)] = [], start = 0
+        func keep(_ range: Range<Int>) {
+            kept.append((range, text.utf16.count - range.lowerBound))
+            text += self.text.part(range)
+        }
+        for correction in corrections {
+            keep(start..<correction.range.lowerBound)
+            start = correction.range.upperBound
+            // Where the model has seen a space in place of a character, there is one next to Latin letters only.
+            let isSpace = correction.range.isEmpty && text.last?.isWhitespace ?? false
+            while isSpace, text.last?.isWhitespace ?? false { text.removeLast() }
+            if isSpace, text.last?.isDense == false { text += " " }
+            let character = String(correction.character), place = text.utf16.count
+            added.append(SeenWord(range: place..<place + character.utf16.count, area: correction.area))
+            text += character
+            if isSpace, self.text.part(start..<self.text.utf16.count).first?.isDense == false { text += " " }
+        }
+        keep(start..<self.text.utf16.count)
+        return SeenLine(text: text, area: area, confidence: confidence) { [words, added, kept] in
+            let known = words().compactMap { word -> SeenWord? in
+                guard let part = kept.first(where: { $0.range.contains(word.range.lowerBound) }) else { return nil }
+                let range = word.range.lowerBound + part.shift..<word.range.upperBound + part.shift
+                return SeenWord(range: range, area: added.reduce(word.area) { $0.without($1.area) })
+            }
+            return (known + added).sorted { $0.range.lowerBound < $1.range.lowerBound }
         }
     }
 
@@ -56,7 +91,7 @@ extension SeenLine {
 
 extension Character {
     /// Whether it belongs to Chinese, Japanese or Korean, where Vision knows the places of single characters.
-    fileprivate var isDense: Bool {
+    var isDense: Bool {
         unicodeScalars.contains { letter in
             switch letter.value {
             case 0x2E80...0xD7FF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x3FFFF: true
@@ -67,11 +102,27 @@ extension Character {
 }
 
 extension CGRect {
+    /// What is left of a box on one side of another one that reaches into it.
+    fileprivate func without(_ other: CGRect) -> CGRect {
+        guard intersects(other) else { return self }
+        return other.midX > midX
+            ? CGRect(x: minX, y: minY, width: max(other.minX - minX, 0), height: height)
+            : CGRect(x: other.maxX, y: minY, width: max(maxX - other.maxX, 0), height: height)
+    }
+
     /// About where some letters of a line are, as if all of them had the same width.
-    fileprivate func part(_ letters: Range<Int>, of count: Int) -> CGRect {
+    func part(_ letters: Range<Int>, of count: Int) -> CGRect {
         let start = CGFloat(letters.lowerBound) / CGFloat(count), share = CGFloat(letters.count) / CGFloat(count)
         return height > width
             ? CGRect(x: minX, y: minY + start * height, width: width, height: share * height)
             : CGRect(x: minX + start * width, y: minY, width: share * width, height: height)
+    }
+}
+
+extension String {
+    /// The part at a place that is counted in UTF-16 units.
+    func part(_ range: Range<Int>) -> Substring {
+        let start = Index(utf16Offset: range.lowerBound, in: self), end = Index(utf16Offset: range.upperBound, in: self)
+        return self[start..<end]
     }
 }

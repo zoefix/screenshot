@@ -11,6 +11,9 @@ mod table;
 #[cfg(test)]
 mod tests;
 
+/// How far from the edge a line still begins at it, in letters. Nobody measures more exactly.
+const EDGE: f64 = 0.75;
+
 /// A line of text and the box around it, in pixels or any other unit from the top left corner.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedLine {
