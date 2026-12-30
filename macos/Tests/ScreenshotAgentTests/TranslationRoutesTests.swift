@@ -62,12 +62,27 @@ private nonisolated struct NoReader: TextReading {
 
     @Test func captureFromTheHistory() async throws {
         defer { pasteboard.releaseGlobally() }
-        let id = history.keep(TranslationSample.content(), marks: nil, style: .plain, kind: .window, appName: nil, bundleID: nil)
+        let id = history.keep(TranslationSample.content(), marks: nil, style: .plain, kind: .window, appName: nil, bundleID: nil, apps: [])
         routes.open(id)
         let controller = try await controller()
         #expect(controller.details.kind == .window && controller.details.style == .plain)
         #expect(controller.translation.content.region.width == 200)
         controller.close(isAnimated: false)
+    }
+
+    /// The history still knows who was next to the app in the middle, for the thumbnail as well as days later.
+    @Test func everyAppInAnOldCaptureCounts() async throws {
+        defer { pasteboard.releaseGlobally() }
+        let id = history.keep(
+            TranslationSample.content(), marks: nil, style: .plain, kind: .display, appName: "Notes", bundleID: "com.example.notes",
+            apps: ["com.example.notes", FakePlanner.secretApp])
+        let entry = try #require(await history.stored(id))
+        #expect(entry.apps == ["com.example.notes", FakePlanner.secretApp])
+        try routes.open(try await StoredCapture.load(entry, in: store), at: CGRect(x: 10, y: 10, width: 100, height: 60))
+        try await controller(.notice(.excluded)).close(isAnimated: false)
+        #expect(await eventually { desk.current == nil })
+        routes.open(id)
+        try await controller(.notice(.excluded)).close(isAnimated: false)
     }
 
     /// One app in the area that is nobody's business is enough, even if it is not the one in the middle.
@@ -82,14 +97,5 @@ private nonisolated struct NoReader: TextReading {
         let controller = try await controller(.notice(.excluded))
         #expect(controller.place == area && controller.details.appName == "Notes")
         controller.close(isAnimated: false)
-    }
-
-    @Test func onlyThumbnailsAreRemembered() {
-        routes.remember("a", of: "com.example.notes")
-        routes.remember("b", of: nil)
-        #expect(routes.apps(of: "a") == ["com.example.notes"] && routes.apps(of: "b").isEmpty)
-        routes.forget("a")
-        #expect(routes.apps(of: "a").isEmpty)
-        pasteboard.releaseGlobally()
     }
 }

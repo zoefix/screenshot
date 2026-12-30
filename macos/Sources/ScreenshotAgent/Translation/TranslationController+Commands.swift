@@ -105,7 +105,7 @@ extension TranslationController {
     private func order(saves: Bool = false) -> ImageDelivery.Order {
         ImageDelivery.Order(
             style: details.style ?? preferences[Key.outputStyle], saves: saves, copies: !saves || preferences[Key.copyWhenSaving],
-            kind: details.kind, appName: details.appName, bundleID: apps.first, place: place)
+            kind: details.kind, appName: details.appName, bundleID: apps.first, apps: apps, place: place)
     }
 
     /// The history gets the same picture only once.

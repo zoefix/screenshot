@@ -30,6 +30,7 @@ impl Temporary {
             date: self.first + DAY * number,
             kind: "window".into(),
             app_name: Some("Safari".into()),
+            apps: Some(vec!["com.apple.Safari".into(), "com.apple.Notes".into()]),
             width: 1280,
             height: 720,
             scale: 2.0,
@@ -106,7 +107,7 @@ fn descriptions_have_a_fixed_form() {
     let text = fs::read_to_string(temporary.path(&entry.id).join("entry.json")).unwrap();
     let expected = format!(
         "{{\"id\":\"{}\",\"date\":\"2026-12-30T14:20:36.250Z\",\"kind\":\"window\",\"appName\":\"Safari\",\
-         \"width\":1280,\"height\":720,\"scale\":2.0,\"isShaped\":true,\"style\":\"transparent\",\"hasMarks\":false,\
+         \"apps\":[\"com.apple.Safari\",\"com.apple.Notes\"],\"width\":1280,\"height\":720,\"scale\":2.0,\"isShaped\":true,\"style\":\"transparent\",\"hasMarks\":false,\
          \"text\":\"Hi\",\"isTemporary\":false}}",
         entry.id
     );
@@ -117,6 +118,7 @@ fn descriptions_have_a_fixed_form() {
     fs::write(temporary.path(&entry.id).join("entry.json"), least).unwrap();
     let entry = temporary.history.entry(&entry.id).unwrap();
     assert_eq!((entry.id.as_str(), entry.kind.as_str(), entry.app_name), (id(1).as_str(), "later", None));
+    assert_eq!(entry.apps, None, "nobody knows");
 }
 
 #[test]

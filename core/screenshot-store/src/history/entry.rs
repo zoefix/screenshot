@@ -11,6 +11,9 @@ const MAX_TEXT: usize = 64 * 1024;
 /// Longer than any image.
 const MAX_SIDE: u32 = 1_000_000;
 
+/// More apps than anybody sees at once.
+const MAX_APPS: usize = 64;
+
 /// A capture, as `entry.json` describes it. What its kind and its style are called is the business of the apps, so an
 /// older app can still clean up what a newer one has left.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -22,6 +25,10 @@ pub struct HistoryEntry {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_name: Option<String>,
+    /// The identifiers of all apps that can be seen, so that the user can keep some of them away from others. Nothing for
+    /// captures of versions that did not write it down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apps: Option<Vec<String>>,
     /// Pixels.
     pub width: u32,
     pub height: u32,
@@ -51,13 +58,16 @@ impl HistoryEntry {
         if let Some(text) = &mut self.text {
             text.truncate(text.floor_char_boundary(MAX_TEXT));
         }
+        if let Some(apps) = &mut self.apps {
+            apps.truncate(MAX_APPS);
+        }
         id.clone_into(&mut self.id);
         Some(self)
     }
 }
 
 impl fmt::Debug for HistoryEntry {
-    /// Without the app and the text: what people look at does not belong in a log.
+    /// Without the apps and the text: what people look at does not belong in a log.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { id, date, kind, .. } = self;
         let mut entry = formatter.debug_struct("HistoryEntry");

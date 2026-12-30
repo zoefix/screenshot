@@ -25,8 +25,8 @@ private final class TemporaryCaptures: Sendable {
 
     @Test func everythingComesBack() throws {
         var entry = CaptureEntry(
-            date: Date(timeIntervalSince1970: 1_798_554_036.25), kind: .window, appName: "Safari", width: 1280,
-            height: 720, scale: 1.5, isShaped: true, style: .backdrop, text: "Grüße, 世界")
+            date: Date(timeIntervalSince1970: 1_798_554_036.25), kind: .window, appName: "Safari",
+            apps: ["com.apple.Safari", "com.apple.Notes"], width: 1280, height: 720, scale: 1.5, isShaped: true, style: .backdrop, text: "Grüße, 世界")
         try store.add(entry, image: Data([1, 2, 3]), marks: "{\"marks\":[]}", preview: png)
         entry.hasMarks = true
         #expect(store.entry(entry.id) == entry)

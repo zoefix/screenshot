@@ -16,6 +16,8 @@ pub struct HistoryEntry {
     pub date: SystemTime,
     pub kind: String,
     pub app_name: Option<String>,
+    /// The identifiers of all apps that can be seen. Nothing for captures of versions that did not write it down.
+    pub apps: Option<Vec<String>>,
     /// Pixels.
     pub width: u32,
     pub height: u32,
@@ -158,6 +160,7 @@ mod tests {
             date: SystemTime::UNIX_EPOCH,
             kind: "display".into(),
             app_name: None,
+            apps: Some(Vec::new()),
             width: 3,
             height: 2,
             scale: 1.0,

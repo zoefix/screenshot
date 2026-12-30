@@ -9,8 +9,6 @@ final class TranslationRoutes {
     private let history: HistoryKeeper
     private let store: CaptureStore
     private let onFailure: (any Error) -> Void
-    /// The bundle identifiers of the apps behind the thumbnails. The history only knows the names of apps.
-    private var owners: [String: String] = [:]
 
     init(
         _ desk: TranslationDesk, delivery: ImageDelivery, history: HistoryKeeper, store: CaptureStore, pins: PinBoard,
@@ -23,7 +21,7 @@ final class TranslationRoutes {
         self.onFailure = onFailure
         desk.outlets = TranslationController.Outlets(
             deliver: { [weak self] order, isNew, load in self?.deliver(order, isNew: isNew, load) },
-            pin: { content, order in try pins.pin(content, apps: [order.bundleID].compactMap { $0 }, appName: order.appName) },
+            pin: { content, order in try pins.pin(content, apps: order.apps, appName: order.appName) },
             edit: { [weak self] content, order in self?.edit(content, order) },
             openSettings: { StudioLink.show(.settings(.translation)) }, failed: onFailure)
     }
@@ -51,7 +49,7 @@ final class TranslationRoutes {
     /// From a thumbnail: where the capture was taken.
     func open(_ capture: StoredCapture, at place: CGRect) throws {
         let entry = capture.entry
-        try desk.open(capture.finished(), apps: apps(of: entry.id), details: TranslationDesk.Details(entry), at: .over(place))
+        try desk.open(capture.finished(), apps: entry.apps ?? [], details: TranslationDesk.Details(entry), at: .over(place))
     }
 
     /// From the history or the editor.
@@ -61,8 +59,7 @@ final class TranslationRoutes {
                   let content = try? capture.finished() else {
                 return Toast.show(L("editor.failed"), symbol: "exclamationmark.triangle", seconds: 4)
             }
-            let app = await AppDirectory.identifier(named: entry.appName)
-            open(content, [app].compactMap { $0 }, TranslationDesk.Details(entry), at: .middle)
+            open(content, await AppDirectory.apps(in: entry), TranslationDesk.Details(entry), at: .middle)
         }
     }
 
@@ -92,13 +89,7 @@ final class TranslationRoutes {
     }
 
     private func keep(_ content: ImageContent, _ order: ImageDelivery.Order) -> String {
-        history.keep(content, marks: nil, style: order.style, kind: order.kind, appName: order.appName, bundleID: order.bundleID)
+        history.keep(
+            content, marks: nil, style: order.style, kind: order.kind, appName: order.appName, bundleID: order.bundleID, apps: order.apps)
     }
-
-    // MARK: Whose picture it is
-
-    /// `app` is the bundle identifier. `forget` has to follow when the thumbnail of the capture is gone.
-    func remember(_ id: String, of app: String?) { owners[id] = app }
-    func forget(_ id: String) { owners[id] = nil }
-    func apps(of id: String) -> [String] { [owners[id]].compactMap { $0 } }
 }

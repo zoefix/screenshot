@@ -56,9 +56,11 @@ nonisolated struct HistoryExporter: Sendable {
         let image = try content.read { pixels in
             try PixelCore.png(pixels, colorProfile: profile, pixelsPerPoint: content.scale)
         }
-        let apps = Set(entries.map(\.appName))
+        let names = Set(entries.map(\.appName)), apps = entries.compactMap(\.apps)
         let result = CaptureEntry(
-            kind: .selection, appName: apps.count == 1 ? entries.first?.appName : nil, width: content.region.width,
+            kind: .selection, appName: names.count == 1 ? entries.first?.appName : nil,
+            // If nobody knows for one of them, nobody knows for all of them together.
+            apps: apps.count == entries.count ? Array(Set(apps.joined())).sorted() : nil, width: content.region.width,
             height: content.region.height, scale: content.scale, style: style, isTemporary: isTemporary)
         let preview = try? await ImageExporter(settings: settings, encoder: LocalEncoder()).preview(of: content)
         try store.add(result, image: image, marks: nil, preview: preview)

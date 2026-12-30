@@ -439,18 +439,8 @@ final class SelectionSession {
         end(with: Selection(
             rect: rect, others: others, window: chosenWindow, frames: frames.filter { touches($0.display) }, displays: displays.filter(touches),
             style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID,
-            // What is pinned may be translated later.
-            apps: action == .translate || action == .pin ? apps(in: rect, first: owner) : [], marks: drawn))
-    }
-
-    /// Bundle identifiers, each of them once. Nobody else is in the picture of a single window.
-    private func apps(in rect: CGRect, first: WindowInfo?) -> [String] {
-        let others = chosenWindow == nil ? VisibleWindows.inside(rect, of: windows) : []
-        var apps: [String] = []
-        for window in [first].compactMap({ $0 }) + others {
-            if let app = window.bundleID, !apps.contains(app) { apps.append(app) }
-        }
-        return apps
+            // Nobody else is in the picture of a single window.
+            apps: VisibleWindows.apps(in: chosenWindow == nil ? [rect] + others : [], of: windows, first: owner), marks: drawn))
     }
 
     private func end(with selection: Selection?) {

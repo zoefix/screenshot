@@ -45,21 +45,21 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         shortcuts.onPress = { [weak self] in self?.pressed($0) }
         delivery.onCapture = { [weak self] content, order in
             guard let self else { return nil }
-            let id = history.keep(
-                content.original, marks: content.marks, style: order.style, kind: order.kind, appName: order.appName, bundleID: order.bundleID)
-            return remember(id, of: order.bundleID)
+            return history.keep(
+                content.original, marks: content.marks, style: order.style, kind: order.kind, appName: order.appName,
+                bundleID: order.bundleID, apps: order.apps)
         }
         delivery.onLongCapture = { [weak self] png, preview, scale, order in
             guard let self else { return nil }
-            let id = history.keep(
-                longCapture: png, preview: preview, scale: scale, style: order.style, appName: order.appName, bundleID: order.bundleID)
-            return remember(id, of: order.bundleID)
+            return history.keep(
+                longCapture: png, preview: preview, scale: scale, style: order.style, appName: order.appName, bundleID: order.bundleID,
+                apps: order.apps)
         }
         recorder.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         recorder.onChange = { [weak self] in self?.recordingChanged() }
         replay.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         thumbnails.onCapture = { [weak self] in self?.perform($0, on: $1) }
-        thumbnails.onGone = { [weak self] in self?.forget($0) }
+        thumbnails.onGone = { [weak self] in self?.history.forget($0) }
         menu = StatusMenu(
             preferences: preferences, captures: captures, recorder: recorder, replay: replay, pins: pins, updates: updates, history: history,
             opener: opener)
@@ -175,7 +175,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
             let content = try await loader.load(selection)
             let id = history.keep(
                 content.original, marks: content.marks, style: selection.style, kind: selection.window == nil ? .selection : .window,
-                appName: selection.appName, bundleID: selection.bundleID)
+                appName: selection.appName, bundleID: selection.bundleID, apps: selection.apps)
             if selection.action == .edit { return await history.open(id) }
             try pins.pin(content.finished(), apps: selection.apps, appName: selection.appName)
             history.forget(id)
@@ -189,17 +189,14 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         if thumbnail.movieSeconds != nil { return StudioLink.show(.movie(thumbnail.file.path)) }
         guard let id = thumbnail.capture else { return }
         Task {
-            if action == .edit {
-                translations.forget(id)
-                return await history.open(id)
-            }
-            defer { forget(id) }
+            if action == .edit { return await history.open(id) }
+            defer { history.forget(id) }
             guard let entry = await history.stored(id) else { return }
             do {
                 let capture = try await StoredCapture.load(entry, in: store)
                 switch action {
                 case .pin:
-                    try pins.pin(capture.finished(), at: thumbnail.origin.origin, apps: translations.apps(of: id), appName: entry.appName)
+                    try pins.pin(capture.finished(), at: thumbnail.origin.origin, apps: entry.apps ?? [], appName: entry.appName)
                 case .read: reader.read(beside: thumbnail.origin) { capture.original }
                 case .translate: try translations.open(capture, at: thumbnail.origin)
                 default: break
@@ -208,18 +205,6 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
                 failed(error)
             }
         }
-    }
-
-    /// A capture that gets a thumbnail.
-    private func remember(_ id: String, of app: String?) -> String {
-        if preferences[Key.showThumbnail] { translations.remember(id, of: app) }
-        return id
-    }
-
-    /// The thumbnail of this capture is gone.
-    private func forget(_ id: String) {
-        translations.forget(id)
-        history.forget(id)
     }
 
     private func failed(_ error: any Error) {

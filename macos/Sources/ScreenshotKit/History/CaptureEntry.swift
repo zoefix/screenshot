@@ -15,7 +15,11 @@ public struct CaptureEntry: Codable, Identifiable, Sendable, Equatable {
     public var id: String
     public var date: Date
     public var kind: Kind
+    /// Of the one in the middle.
     public var appName: String?
+    /// The bundle identifiers of all apps that can be seen, that one first, so that the user can keep some of them away from
+    /// models. Nil for captures of versions that did not write it down.
+    public var apps: [String]?
     /// Pixels.
     public var width: Int
     public var height: Int
@@ -31,13 +35,14 @@ public struct CaptureEntry: Codable, Identifiable, Sendable, Equatable {
     public var isTemporary: Bool
 
     public init(
-        id: String = UUID().uuidString, date: Date = Date(), kind: Kind, appName: String?, width: Int, height: Int, scale: Double,
-        isShaped: Bool = false, style: OutputStyle, hasMarks: Bool = false, text: String? = nil, isTemporary: Bool = false
+        id: String = UUID().uuidString, date: Date = Date(), kind: Kind, appName: String?, apps: [String]? = nil, width: Int, height: Int,
+        scale: Double, isShaped: Bool = false, style: OutputStyle, hasMarks: Bool = false, text: String? = nil, isTemporary: Bool = false
     ) {
         self.id = id
         self.date = date
         self.kind = kind
         self.appName = appName
+        self.apps = apps
         self.width = width
         self.height = height
         self.scale = scale

@@ -154,10 +154,10 @@ final class CaptureController {
     }
 
     private func selection(_ rect: CGRect, _ frames: [Frame], _ displays: [Display]) -> Selection {
-        let center = CGPoint(x: rect.midX, y: rect.midY), owner = source.windows().first { $0.frame.contains(center) }
+        let center = CGPoint(x: rect.midX, y: rect.midY), windows = source.windows(), owner = windows.first { $0.frame.contains(center) }
         return Selection(
             rect: rect, window: nil, frames: frames, displays: displays, style: preferences[Key.outputStyle], action: .copy,
-            appName: owner?.appName, bundleID: owner?.bundleID)
+            appName: owner?.appName, bundleID: owner?.bundleID, apps: VisibleWindows.apps(in: [rect], of: windows, first: owner))
     }
 
     private func finish(_ selection: Selection, remembersArea: Bool = true) {

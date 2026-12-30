@@ -76,16 +76,16 @@ private extension CaptureEntry {
     init?(_ entry: HistoryEntry) {
         guard let kind = Kind(rawValue: entry.kind), let style = OutputStyle(rawValue: entry.style) else { return nil }
         self.init(
-            id: entry.id, date: entry.date, kind: kind, appName: entry.appName, width: Int(entry.width),
-            height: Int(entry.height), scale: entry.scale, isShaped: entry.isShaped, style: style,
-            hasMarks: entry.hasMarks, text: entry.text, isTemporary: entry.isTemporary)
+            id: entry.id, date: entry.date, kind: kind, appName: entry.appName, apps: entry.apps, width: Int(entry.width),
+            height: Int(entry.height), scale: entry.scale, isShaped: entry.isShaped, style: style, hasMarks: entry.hasMarks,
+            text: entry.text, isTemporary: entry.isTemporary)
     }
 }
 
 private extension HistoryEntry {
     init(_ entry: CaptureEntry) {
         self.init(
-            id: entry.id, date: entry.date, kind: entry.kind.rawValue, appName: entry.appName,
+            id: entry.id, date: entry.date, kind: entry.kind.rawValue, appName: entry.appName, apps: entry.apps,
             width: UInt32(clamping: entry.width), height: UInt32(clamping: entry.height), scale: entry.scale,
             isShaped: entry.isShaped, style: entry.style.rawValue, hasMarks: entry.hasMarks, text: entry.text,
             isTemporary: entry.isTemporary)
