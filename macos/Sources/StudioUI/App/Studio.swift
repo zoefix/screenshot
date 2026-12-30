@@ -6,6 +6,9 @@ import ScreenshotKit
 @Observable
 final class Studio {
     let preferences: PreferenceModel
+    let captures: CaptureStore
+    let reader: any TextReading
+    @ObservationIgnored let pasteboard: NSPasteboard
     let navigation = SettingsNavigation()
     let recorder: ShortcutRecorder
     let updates: UpdateModel
@@ -18,9 +21,16 @@ final class Studio {
     /// The texts on screen stay in the language Studio started with.
     private let startLanguage: AppLanguage
 
-    init(preferences store: Preferences, service: any UpdateService, send: @escaping (AgentCommand) -> Void) {
+    init(
+        preferences store: Preferences, service: any UpdateService, captures: CaptureStore = CaptureStore(),
+        reader: any TextReading = ReaderProcess(), pasteboard: NSPasteboard = .general,
+        send: @escaping (AgentCommand) -> Void
+    ) {
         let preferences = PreferenceModel(store: store)
         self.preferences = preferences
+        self.captures = captures
+        self.reader = reader
+        self.pasteboard = pasteboard
         self.send = send
         recorder = ShortcutRecorder(preferences: preferences, send: send)
         updates = UpdateModel(preferences: preferences, service: service)
@@ -41,7 +51,8 @@ final class Studio {
             do {
                 let app = Bundle.main.bundleURL
                 _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
-                NSApp.terminate(nil)
+                // Not from within this task: the editors save before Studio quits, and that needs the main actor.
+                NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
             } catch {
                 Log.studio.error("Studio did not start again: \(error.localizedDescription, privacy: .public)")
             }

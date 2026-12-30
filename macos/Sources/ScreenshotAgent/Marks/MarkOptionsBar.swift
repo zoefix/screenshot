@@ -19,7 +19,7 @@ final class MarkOptionsBar: NSView {
     init() {
         super.init(frame: .zero)
         row.spacing = 2
-        let glass = GlassView(row, insets: NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 5), cornerRadius: Self.height / 2)
+        let glass = GlassView(row, insets: NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 5), cornerRadius: Self.height / 2, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([
@@ -62,7 +62,7 @@ final class MarkOptionsBar: NSView {
 
 private extension MarkOptionsBar {
     func addFinder() {
-        let name = L("marks.findSecrets")
+        let name = L("secrets.find")
         let button = BarButton(.symbol("text.magnifyingglass"), label: name, side: 24) { [weak self] in self?.onFind?() }
         button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? name : nil) }
         row.addArrangedSubview(Hairline())

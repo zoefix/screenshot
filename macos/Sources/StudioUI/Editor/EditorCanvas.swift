@@ -13,6 +13,7 @@ struct EditorCanvas: NSViewRepresentable {
     func updateNSView(_ view: EditorScrollView, context: Context) {
         // Whatever is read here brings SwiftUI back when it changes.
         _ = (model.phase, model.revision, model.zoom, model.crop?.model)
+        view.canvas.show(model.text)
         view.canvas.look = look
         view.canvas.arrange()
     }

@@ -8,7 +8,7 @@
   "action.retry": { "zh-Hant": "再試一次", "zh-Hans": "重试", "en": "Try Again", "ja": "再試行" },
   "action.save": { "zh-Hant": "儲存", "zh-Hans": "保存", "en": "Save", "ja": "保存" },
   "action.style": { "zh-Hant": "換樣式", "zh-Hans": "切换样式", "en": "Change style", "ja": "スタイルを変更" },
-  "action.undo": { "zh-Hant": "還原", "en": "Undo" },
+  "action.undo": { "zh-Hant": "還原", "zh-Hans": "撤销", "en": "Undo", "ja": "取り消す" },
   "file.defaultTemplate": { "zh-Hant": "截圖 {date} {time}", "zh-Hans": "截屏 {date} {time}", "en": "Screenshot {date} {time}", "ja": "スクリーンショット {date} {time}" },
   "permission.screen.name": { "zh-Hant": "螢幕與系統錄音", "zh-Hans": "录屏与系统录音", "en": "Screen & System Audio Recording", "ja": "画面収録とシステムオーディオ録音" }
 }

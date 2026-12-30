@@ -1,15 +1,38 @@
 import AppKit
 import Canvas
+import ScreenshotCore
 import ScreenshotKit
 
 /// One selection from the moment the screen freezes until the user decides or gives up.
 final class SelectionSession {
     enum Stage { case proposing, drawing, selected }
 
+    enum Purpose {
+        case image
+        /// An image of a whole window.
+        case window
+        // For these the area is all there is to choose, without any tools.
+        /// The text in it.
+        case text
+        /// Everything that happens in it.
+        case recording
+
+        var decision: Selection.Action? {
+            switch self {
+            case .image, .window: nil
+            case .text: .read
+            case .recording: .record
+            }
+        }
+    }
+
     let preferences: Preferences
     let displays: [Display]
     let windows: [WindowInfo]
     let chrome: SelectionChrome
+    private(set) var purpose: Purpose
+    /// Called when this turns out to be about text.
+    var onText: (() -> Void)?
     private(set) var frames: [Frame]
     private let finder: CandidateFinder
     private let findsElements: Bool
@@ -38,8 +61,6 @@ final class SelectionSession {
     private var pressPoint: CGPoint?
     private var isMarkPressed = false
     private let secrets: SecretFinder
-    /// What happens to an area as soon as it is chosen. Without it the user decides in the toolbar.
-    let decision: Selection.Action?
     private var search: Task<Void, Never>?
     /// Escape has said that it would throw the marks away.
     private var hasWarned = false
@@ -49,7 +70,7 @@ final class SelectionSession {
 
     init(
         environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], preferences: Preferences,
-        onlyWindows: Bool = false, decision: Selection.Action? = nil, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
+        purpose: Purpose = .image, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
         onFinish: @escaping (Selection?) -> Void
     ) {
         self.preferences = preferences
@@ -57,7 +78,7 @@ final class SelectionSession {
         self.windows = windows
         self.freeze = freeze
         self.secrets = secrets
-        self.decision = decision
+        self.purpose = purpose
         finish = onFinish
         displays = screens.map(\.display)
         style = preferences[Key.outputStyle]
@@ -65,7 +86,7 @@ final class SelectionSession {
         point = environment.pointer()
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, windows: windows)
-        findsElements = preferences[Key.detectElements] && !onlyWindows
+        findsElements = preferences[Key.detectElements] && purpose != .window
         chrome = SelectionChrome(actions: [.read, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
@@ -276,13 +297,13 @@ final class SelectionSession {
     /// Covers whatever looks like an address, a number or a key. It may miss some, so the user is asked to look again.
     func coverSecrets() {
         guard search == nil, stage == .selected, let rect = model.rect, marks != nil else { return }
-        chrome.say(L("marks.findSecrets.busy"))
+        chrome.say(L("secrets.busy"))
         search = Task { [weak self, secrets, frames] in
             let places = try? await secrets.places(in: rect, of: frames)
             guard let self, !self.isOver, !Task.isCancelled else { return }
             self.search = nil
             if let places { self.marks?.controller.cover(places) }
-            self.chrome.say(places.map { $0.isEmpty ? L("marks.findSecrets.none") : L("marks.findSecrets.done", $0.count) } ?? L("read.failed"))
+            self.chrome.say(places.map { $0.isEmpty ? L("secrets.none") : L("secrets.done", $0.count) } ?? L("read.failed"))
         }
     }
 
@@ -320,6 +341,16 @@ final class SelectionSession {
         settle()
     }
 
+    /// Something else instead of an image, or an image again the second time.
+    func changePurpose(to wanted: Purpose) {
+        guard stage == .proposing else { return }
+        purpose = purpose == wanted ? .image : wanted
+        isMeasuring = false
+        chrome.hideNote()
+        if purpose == .text { onText?() }
+        refresh()
+    }
+
     func changeStyle() {
         style = style.next
         refresh()
@@ -331,7 +362,7 @@ final class SelectionSession {
         if let original, model.rect != original { chosenWindow = nil }
         stage = model.isEmpty ? .proposing : .selected
         isRelocating = false
-        if stage == .selected, let decision { return complete(decision) }
+        if stage == .selected, let decision = purpose.decision { return complete(decision) }
         refresh()
         if stage == .selected, let size = outputPixels {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -395,7 +426,7 @@ final class SelectionSession {
     func complete(_ action: Selection.Action) {
         guard let rect = model.rect, !model.isEmpty else { return }
         marks?.endTyping()
-        HintCounter.count(preferences)
+        if purpose.decision == nil { HintCounter.count(preferences) }
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let owner = chosenWindow ?? windows.first { $0.frame.contains(center) }
         let drawn = marks.flatMap { $0.isEmpty ? nil : $0.controller.document }

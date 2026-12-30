@@ -15,6 +15,8 @@ class BarButton: NSButton {
     }
 
     var isChosen = false { didSet { refresh() } }
+    /// From 0 to 1, as a ring around the button. Nil shows none.
+    var level: Double? { didSet { showLevel() } }
     /// Called with true when the pointer enters or the button gets the keyboard focus.
     var onFocusChange: ((Bool) -> Void)?
 
@@ -22,6 +24,7 @@ class BarButton: NSButton {
     private let onPress: () -> Void
     private let backdrop = CALayer()
     private var isHovered = false { didSet { refresh() } }
+    private var ring: CAShapeLayer?
 
     /// `isWide` leaves the width to the title.
     init(_ face: Face, label: String, side: CGFloat = BarButton.side, isWide: Bool = false, onPress: @escaping () -> Void) {
@@ -106,6 +109,32 @@ class BarButton: NSButton {
     override func mouseExited(with event: NSEvent) {
         isHovered = false
         onFocusChange?(false)
+    }
+
+    private func showLevel() {
+        guard let level else {
+            ring?.removeFromSuperlayer()
+            ring = nil
+            return
+        }
+        let ring = ring ?? {
+            let ring = CAShapeLayer()
+            ring.fillColor = nil
+            ring.strokeColor = .white
+            ring.lineWidth = 2
+            ring.lineCap = .round
+            layer?.addSublayer(ring)
+            return ring
+        }()
+        self.ring = ring
+        // From the top, clockwise.
+        ring.path = CGPath(ellipseIn: bounds.insetBy(dx: 1, dy: 1), transform: nil)
+        ring.frame = bounds
+        ring.transform = CATransform3DMakeRotation(-.pi / 2, 0, 0, 1)
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.09)
+        ring.strokeEnd = min(max(level, 0), 1)
+        CATransaction.commit()
     }
 
     private func refresh() {

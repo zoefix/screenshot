@@ -54,7 +54,10 @@ import Testing
         document.begin(tool: .magnifier, style: markStyle(tool: .magnifier), at: MarkPoint(CGPoint(x: 90, y: 115)))
         document.drag(to: MarkPoint(CGPoint(x: 110, y: 115)), modifiers: MarkModifiers(proportional: false, fromCenter: false))
         #expect(document.finish() != nil)
-        #expect(try flattened(document).color(90, 115) == 0x00FF00)
+        let result = try flattened(document)
+        #expect(result.color(90, 115) == 0x00FF00)
+        // The ring around it is white.
+        #expect((105..<115).contains { result.color(CGFloat($0), 115) == 0xFFFFFF })
     }
 
     @Test func spotlightsDarkenTheRest() throws {

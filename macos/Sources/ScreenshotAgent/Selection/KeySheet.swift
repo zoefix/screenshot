@@ -11,7 +11,7 @@ final class KeySheet: NSView {
             ("⇥", L("keys.level")), ("⇧", L("keys.proportional")), ("⌥", L("keys.fromCenter")), ("␣", L("keys.move")),
             ("← ↑ ↓ →", L("keys.arrows")), ("C", L("keys.copyColor")), ("M", L("keys.ruler")), ("↩", L("keys.display")),
         ])
-        let actions: [SelectionBar.Action] = [.copy, .save, .edit, .pin, .read, .scroll]
+        let actions: [SelectionBar.Action] = [.copy, .save, .edit, .pin, .read, .scroll, .record]
         let selected = Self.column(L("keys.selected"), actions.map { ($0.key, $0.name) } + [
             ("F", L("action.style")), ("1 – 0", L("keys.tools")), ("I", L("marks.pickColor")), ("⌘Z", L("action.undo")),
             ("⌘ ← ↑ ↓ →", L("keys.resize")), ("⇧", L("keys.add")), ("esc", L("action.cancel")),
@@ -19,7 +19,7 @@ final class KeySheet: NSView {
         let columns = NSStackView(views: [choosing, selected])
         columns.alignment = .top
         columns.spacing = 40
-        let glass = GlassView(columns, insets: NSEdgeInsets(top: 22, left: 28, bottom: 24, right: 30), cornerRadius: 24)
+        let glass = GlassView(columns, insets: NSEdgeInsets(top: 22, left: 28, bottom: 24, right: 30), cornerRadius: 24, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([
@@ -48,6 +48,9 @@ final class KeySheet: NSView {
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 13
+        // The shorter column keeps its lines together.
+        for view in [grid, column] as [NSView] { view.setContentHuggingPriority(.required, for: .vertical) }
+        column.setHuggingPriority(.required, for: .vertical)
         return column
     }
 }

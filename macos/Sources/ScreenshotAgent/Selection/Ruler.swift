@@ -9,7 +9,7 @@ final class Ruler: NSView {
     private let halo = CAShapeLayer()
     private let lines = CAShapeLayer()
     private let label = NSTextField.plain(size: 12.5, weight: .semibold, digits: true, color: .white)
-    private lazy var badge = GlassView(label, insets: NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10), cornerRadius: 13)
+    private lazy var badge = GlassView(label, insets: NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10), cornerRadius: 13, isDark: true)
 
     override var isFlipped: Bool { true }
 
@@ -35,7 +35,7 @@ final class Ruler: NSView {
     /// Returns what was measured, or nil outside of the picture. `point` is in desktop points.
     func measure(_ frame: Frame, at point: CGPoint) -> CGSize? {
         let display = frame.display, pixel = display.pixel(at: point)
-        guard let reach = frame.picture.read({ PixelProbe.reach(in: $0, x: pixel.x, y: pixel.y, tolerance: Self.tolerance) }) else { return nil }
+        guard let reach = frame.picture.read(nil, { PixelProbe.reach(in: $0, x: pixel.x, y: pixel.y, tolerance: Self.tolerance) }) else { return nil }
         let size = CGSize(width: reach.left + reach.right + 1, height: reach.up + reach.down + 1)
         let left = CGFloat(pixel.x - reach.left) / display.scale, right = CGFloat(pixel.x + reach.right + 1) / display.scale
         let top = CGFloat(pixel.y - reach.up) / display.scale, bottom = CGFloat(pixel.y + reach.down + 1) / display.scale

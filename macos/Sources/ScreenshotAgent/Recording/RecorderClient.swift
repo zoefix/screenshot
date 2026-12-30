@@ -1,3 +1,4 @@
+import CoreGraphics
 import Export
 import Foundation
 import IOSurface
@@ -12,6 +13,8 @@ struct Recorded {
 /// One recording in the recorder service. The service lives exactly as long as this one.
 final class RecorderClient {
     var onProgress: ((RecordProgress) -> Void)?
+    /// How loud the microphone is, from 0 to 1, before the recording starts.
+    var onLevel: ((Double) -> Void)?
     /// It is over although nobody has stopped it here.
     var onEnd: ((RecordEnding, Recorded?) -> Void)?
 
@@ -26,15 +29,29 @@ final class RecorderClient {
         return isGranted
     }
 
-    func start(_ job: RecordJob) async throws {
+    /// Reports the level of a microphone until the recording starts.
+    func listen(to microphone: String) async {
+        try? await connect().call { (service, answer: SingleAnswer<Void>) in
+            service.listen(to: microphone)
+            answer.succeed(())
+        }
+    }
+
+    private func connect() -> ServiceConnection<any RecorderProtocol> {
+        if let connection { return connection }
         let observer = Observer(
             progress: { [weak self] progress in Task { @MainActor in self?.onProgress?(progress) } },
+            level: { [weak self] level in Task { @MainActor in self?.onLevel?(level) } },
             end: { [weak self] ending, result, poster in Task { @MainActor in self?.end(ending, result, poster) } })
-        let connection = ServiceConnection<any RecorderProtocol>(
+        let new = ServiceConnection<any RecorderProtocol>(
             AppIdentity.recorderBundleID, (any RecorderProtocol).self, observer: ((any RecorderObserver).self, observer),
             onLost: { [weak self] in Task { @MainActor in self?.end(.failed, nil, nil) } })
-        self.connection = connection
-        let description = try JSONEncoder().encode(job)
+        connection = new
+        return new
+    }
+
+    func start(_ job: RecordJob) async throws {
+        let connection = connect(), description = try JSONEncoder().encode(job)
         do {
             try await connection.call { (service, answer: SingleAnswer<Void>) in
                 service.start(description) { reason in
@@ -80,7 +97,7 @@ final class RecorderClient {
         onEnd?(ending, result.map { Recorded(result: $0, poster: Self.bitmap(poster)) })
     }
 
-    private func close() {
+    func close() {
         connection?.close()
         connection = nil
     }
@@ -94,16 +111,23 @@ final class RecorderClient {
 /// What the service calls, on any thread.
 private nonisolated final class Observer: NSObject, RecorderObserver, Sendable {
     private let progress: @Sendable (RecordProgress) -> Void
+    private let level: @Sendable (Double) -> Void
     private let end: @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void
 
-    init(progress: @escaping @Sendable (RecordProgress) -> Void, end: @escaping @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void) {
+    init(
+        progress: @escaping @Sendable (RecordProgress) -> Void, level: @escaping @Sendable (Double) -> Void,
+        end: @escaping @Sendable (RecordEnding, RecordResult?, IOSurface?) -> Void
+    ) {
         self.progress = progress
+        self.level = level
         self.end = end
     }
 
     func recordingProgressed(_ progress: Data) {
         if let progress = try? JSONDecoder().decode(RecordProgress.self, from: progress) { self.progress(progress) }
     }
+
+    func heard(_ level: Double) { self.level(level) }
 
     func recordingEnded(_ ending: String, result: Data?, poster: IOSurface?) {
         end(RecordEnding(rawValue: ending) ?? .failed, result.flatMap { try? JSONDecoder().decode(RecordResult.self, from: $0) }, poster)

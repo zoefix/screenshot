@@ -14,6 +14,8 @@ const UNITS: &str = "% ％ ‰ ° ℃ ℉ °C °F kB KB MB GB TB PB KiB MiB GiB 
     dB km/h m/s mph rpm kcal kJ hPa kPa psi ms ns µs MP";
 /// Units that would be something else behind a space, and signs that belong to the number.
 const CLOSE_UNITS: &str = "B K M G k x X × p i D g l L V A W N J + ″ ′";
+/// Longer numbers are read in pieces, so that no text takes longer than its length.
+const MAX_DIGITS: usize = 64;
 
 /// The number at the beginning of a text; its length. There is none for numbers that the words around them depend on:
 /// small ones without a sign or a unit, as in 5 files, and those with a word for their size, as in 1.5 million.

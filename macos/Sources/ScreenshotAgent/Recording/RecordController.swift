@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// Records an area or a display: from the choice of what is to be in it to the finished movie. One at a time.
@@ -52,9 +53,28 @@ final class RecordController {
         }
         bar.showOptions(for: target)
         observation = preferences.observe { [weak self] name in
-            if name.hasPrefix("record."), self?.phase == .ready { self?.bar?.refresh() }
+            guard name.hasPrefix("record."), self?.phase == .ready else { return }
+            self?.bar?.refresh()
+            self?.listen()
         }
         phase = .ready
+        listen()
+    }
+
+    /// Shows how loud the microphone is as long as nothing is recorded, once the user has allowed it.
+    private func listen() {
+        let isWanted = preferences[Key.recordMicrophone] && preferences[Key.microphonePermission] == .granted && !preferences[Key.recordFormat].movie.isAnimation
+        guard isWanted else {
+            client?.close()
+            client = nil
+            bar?.show(level: nil)
+            return
+        }
+        let client = client ?? RecorderClient()
+        client.onLevel = { [weak self] in self?.bar?.show(level: $0) }
+        client.onEnd = { [weak self] _, _ in self?.client = nil }
+        self.client = client
+        Task { await client.listen(to: preferences[Key.microphone]) }
     }
 
     /// What the shortcut does while a recording is under way. Returns false when there is none.
@@ -84,7 +104,7 @@ final class RecordController {
 
     /// The microphone goes off again when the user does not allow it, so nobody records in silence by mistake.
     func requestMicrophone() async {
-        guard !(await RecorderClient.requestMicrophone(preferences)) else { return }
+        guard !(await RecorderClient.requestMicrophone(preferences)) else { return phase == .ready ? listen() : () }
         preferences[Key.recordMicrophone] = false
         Toast.show(L("record.microphone.denied"), symbol: "mic.slash", seconds: 6)
     }
@@ -110,7 +130,7 @@ final class RecordController {
         guard let target else { return }
         phase = .starting
         seconds = 0
-        let options = RecordOptions(preferences), client = RecorderClient()
+        let options = RecordOptions(preferences), client = client ?? RecorderClient()
         client.onProgress = { [weak self] in self?.show($0) }
         client.onEnd = { [weak self] in self?.ended($0, $1) }
         self.client = client
@@ -160,6 +180,7 @@ final class RecordController {
         Task {
             await client?.discard()
             release()
+            bar?.show(level: nil)
             begin()
         }
     }
@@ -222,6 +243,7 @@ final class RecordController {
 
     /// Everything that belongs to one recording, but not to the choice of what is recorded.
     private func release() {
+        client?.close()
         client = nil
         rings?.stop()
         rings = nil

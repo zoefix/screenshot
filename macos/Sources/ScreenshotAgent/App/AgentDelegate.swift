@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// Puts the resident app together.
@@ -13,7 +14,8 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var history = HistoryKeeper(preferences: preferences, store: store, reader: ReaderClient())
     private lazy var opener = ImageOpener(preferences: preferences, history: history)
     private lazy var reader = TextReader(preferences: preferences)
-    private lazy var pins = PinBoard()
+    private lazy var pins = PinBoard(reader: ReaderClient())
+    private lazy var service = TextService(opener)
     private lazy var movies = MovieDelivery(preferences: preferences, thumbnails: thumbnails)
     private lazy var recorder = RecordController(preferences: preferences, delivery: movies)
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
@@ -25,6 +27,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         thumbnails.delivery = delivery
         captures.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         captures.onOther = { [weak self] in self?.finish($0, $1) }
+        captures.onText = { [weak self] in self?.reader.warmUp() }
+        opener.onImage = { [weak self] in self?.take($1, for: $0) }
+        NSApp.servicesProvider = service
         pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }
         pins.style = { [preferences] in preferences[Key.outputStyle] }
         shortcuts.onPress = { [weak self] in self?.pressed($0) }
@@ -87,6 +92,17 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         await ScreenPermission.refresh(preferences)
         prepare()
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
+        await prepareReading()
+    }
+
+    /// The first time after an installation or an update, also one of macOS, the system needs a minute or two to get its
+    /// models ready. Better now, in the background, than when somebody waits for the text.
+    private func prepareReading() async {
+        let state = "\(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        guard preferences[Key.readyToRead] != state else { return }
+        try? await Task.sleep(for: .seconds(20))
+        await ReaderClient().prepare()
+        preferences[Key.readyToRead] = state
     }
 
     private func pressed(_ slot: ShortcutCenter.Slot) {
@@ -96,6 +112,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .screen, .systemScreen: captures.start(.screen)
         case .lastArea: captures.start(.lastArea)
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
+        case .text: captures.start(.text)
         case .record: if !recorder.toggle() { captures.start(.recording) }
         }
     }
@@ -110,6 +127,22 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .scroll: scrolling.start(selection)
         case .record: recorder.prepare(selection)
         case .copy, .save: break
+        }
+    }
+
+    /// An image from elsewhere, in the middle of the screen that the user is looking at.
+    private func take(_ image: ImageContent, for purpose: ImageOpener.Purpose) {
+        let area = Desktop.screen(at: Desktop.pointer).map { Desktop.flipped($0.visibleFrame) } ?? .zero, size = image.size
+        let place = CGRect(
+            x: max(area.minX, area.midX - size.width / 2), y: max(area.minY, area.midY - size.height / 2),
+            width: min(size.width, area.width), height: min(size.height, area.height))
+        switch purpose {
+        case .pin: do { try pins.pin(image, at: place.origin) } catch { failed(error) }
+        case .read:
+            // The panel goes to the right of this, which is the middle.
+            let left = area.midX - TextPanel.width / 2 - TextPanel.gap
+            reader.read(beside: CGRect(x: left, y: area.minY + area.height / 4, width: 0, height: 0)) { image }
+        case .edit: break
         }
     }
 

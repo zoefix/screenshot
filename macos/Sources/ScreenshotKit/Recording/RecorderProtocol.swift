@@ -8,6 +8,10 @@ import IOSurface
     /// Asks the user for the microphone unless that has happened before. The reply says whether it may be used.
     func requestMicrophone(reply: @escaping @Sendable (Bool) -> Void)
 
+    /// Reports how loud a microphone is before anything is recorded, until the recording starts or the connection ends.
+    /// The identifier is that of `RecordJob.microphone`.
+    func listen(to microphone: String)
+
     /// `job` is a `RecordJob` as JSON. The reply has the reason if it cannot begin. The movie begins with the first
     /// picture of the screen, a moment later.
     func start(_ job: Data, reply: @escaping @Sendable (String?) -> Void)
@@ -27,6 +31,9 @@ import IOSurface
 @objc public protocol RecorderObserver {
     /// A `RecordProgress` as JSON, a few times per second.
     func recordingProgressed(_ progress: Data)
+
+    /// From 0 to 1, while the service only listens.
+    func heard(_ level: Double)
 
     /// The recording is over although nobody has stopped it. `ending` is a `RecordEnding`; the rest is what `stop` would
     /// have replied, or nil if nothing is left.

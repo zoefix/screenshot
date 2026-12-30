@@ -3,10 +3,18 @@ import ScreenshotKit
 
 /// Runs captures from the shortcut to the finished image, one at a time.
 final class CaptureController {
-    enum Mode { case area, window, screen, lastArea, recording }
+    enum Mode {
+        case area, window, screen, lastArea
+        /// The text of an area instead of an image.
+        case text
+        /// Everything that happens in an area.
+        case recording
+    }
 
     /// Called when a capture failed because macOS does not allow it.
     var onPermissionMissing: (() -> Void)?
+    /// Called when somebody begins to select text, so that whatever reads it can get ready.
+    var onText: (() -> Void)?
     /// Takes over what becomes neither a copy nor a file.
     var onOther: ((Selection, ContentLoader) -> Void)?
 
@@ -31,8 +39,9 @@ final class CaptureController {
     var currentSession: SelectionSession? { session }
 
     func start(_ mode: Mode, after seconds: Int = 0) {
-        // The shortcut works as a switch: pressed again, it puts the screen back.
-        if let session { return session.cancel() }
+        if mode == .text { onText?() }
+        // The shortcut works as a switch: pressed again, it puts the screen back. The one for text takes what is selected.
+        if let session { return mode == .text && session.stage == .selected ? session.complete(.read) : session.cancel() }
         if let countdown { return countdown.cancel() }
         guard !isBusy else { return }
         guard seconds > 0 else { return begin(mode) }
@@ -47,8 +56,10 @@ final class CaptureController {
         Task {
             do {
                 switch mode {
-                case .area, .window: try await select(onlyWindows: mode == .window)
-                case .recording: try await select(decision: .record)
+                case .area: try await select(for: .image)
+                case .window: try await select(for: .window)
+                case .text: try await select(for: .text)
+                case .recording: try await select(for: .recording)
                 case .screen: try await captureScreen()
                 case .lastArea: try await captureLastArea()
                 }
@@ -71,18 +82,18 @@ final class CaptureController {
             includesDesktopIcons: !preferences[Key.hideDesktopIcons])
     }
 
-    /// With a decision the area is all there is to choose, on the screen as it is.
-    private func select(onlyWindows: Bool = false, decision: Selection.Action? = nil) async throws {
+    private func select(for purpose: SelectionSession.Purpose) async throws {
         let screens = environment.screens(), windows = source.windows(), pointer = environment.pointer()
         // The display under the pointer comes first: alone, its picture takes a third of the time of three together.
         guard let first = (screens.first { $0.display.frame.contains(pointer) } ?? screens.first)?.display else { throw CaptureError.failed("no display") }
-        let frames = preferences[Key.freezeScreen] && decision == nil ? try await source.capture([first], options: options) : []
+        // What is recorded goes on moving, so the screen does not freeze for that.
+        let frames = preferences[Key.freezeScreen] && purpose != .recording ? try await source.capture([first], options: options) : []
         // A display may have gone while the pictures were taken.
         guard screens == environment.screens() else { throw CaptureError.failed("displays changed") }
         let freeze = { [source, options] in try await source.capture(screens.map(\.display), options: options) }
         let session = SelectionSession(
-            environment: environment, screens: screens, frames: frames, windows: windows, preferences: preferences, onlyWindows: onlyWindows,
-            decision: decision, freeze: freeze
+            environment: environment, screens: screens, frames: frames, windows: windows, preferences: preferences, purpose: purpose,
+            freeze: freeze
         ) { [weak self] selection in
             guard let self else { return }
             self.session = nil
@@ -90,6 +101,7 @@ final class CaptureController {
             if let selection { self.finish(selection) }
         }
         self.session = session
+        session.onText = onText
         session.begin()
         let others = screens.map(\.display).filter { $0 != first }
         guard !frames.isEmpty, !others.isEmpty else { return }

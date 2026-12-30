@@ -134,8 +134,8 @@ impl Picture {
     /// With another picture on top, from the left edge on.
     fn covered_by(mut self, other: &Self, y: usize) -> Self {
         let rows = self.pixels.chunks_exact_mut(self.width).skip(y);
-        for (row, other) in rows.zip(other.pixels.chunks_exact(other.width)) {
-            row[..other.width].copy_from_slice(other);
+        for (row, cover) in rows.zip(other.pixels.chunks_exact(other.width)) {
+            row[..other.width].copy_from_slice(cover);
         }
         self
     }

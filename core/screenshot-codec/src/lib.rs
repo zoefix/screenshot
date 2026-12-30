@@ -1,6 +1,7 @@
-//! Encoders for finished images.
+//! Encoders for finished images and for animations.
 
 mod alpha;
+mod animation;
 mod png;
 mod webp;
 
@@ -8,6 +9,7 @@ use std::fmt;
 
 use screenshot_image::InvalidArgument;
 
+pub use self::animation::{Animation, AnimationFormat};
 pub use self::png::{PngOptions, encode_png};
 pub use self::webp::{WebpOptions, encode_webp};
 

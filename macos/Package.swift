@@ -26,7 +26,8 @@ let package = Package(
             name: "ScreenshotCore",
             dependencies: ["CScreenshotCore", "screenshot_coreFFI"],
             path: "Sources/ScreenshotCore",
-            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib"])]
+            // `build-app.sh` replaces the path by that of the library in the app.
+            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib", "-Xlinker", "-rpath", "-Xlinker", "\(coreDirectory)/lib"])]
         ),
 
         // Shared by every process: preferences, texts, links between processes.
@@ -76,7 +77,7 @@ let package = Package(
         // Development only: memory and interface checks that need no screen recording permission.
         .executableTarget(
             name: "ScreenshotProbe",
-            dependencies: ["Canvas", "ScreenshotAgent", "StudioUI", "EncoderKit"],
+            dependencies: ["Canvas", "ScreenshotAgent", "StudioUI", "EncoderKit", "ReaderKit"],
             path: "Sources/ScreenshotProbe",
             swiftSettings: interface
         ),

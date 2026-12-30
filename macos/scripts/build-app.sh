@@ -11,7 +11,10 @@ TEMPLATES="$MACOS_DIR/Resources"
 ICONS=("$REPO_ROOT/assets/icon/Assets.car" "$REPO_ROOT/assets/icon/Screenshot.icns")
 SCRATCH_PATH="$MACOS_DIR/.build/app"
 STAGE_DIR="$MACOS_DIR/.build/app-stage"
-PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder)
+PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader Recorder)
+# What all programs share.
+CORE_LIBRARY="libscreenshot_core.dylib"
+CORE_DIR="$MACOS_DIR/.core"
 SIZE_LIMIT=30000000
 
 usage() {
@@ -69,7 +72,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$(uname -s)" == "Darwin" ]] || die "This script needs macOS."
-for tool in cargo swift xcrun lipo vtool strip otool codesign plutil ditto python3; do
+for tool in cargo swift xcrun lipo vtool strip otool install_name_tool codesign plutil ditto python3; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is missing." "Install Xcode and Rust."
 done
 for icon in "${ICONS[@]}"; do
@@ -98,6 +101,8 @@ CONTENTS="$APP/Contents"
 STUDIO="$CONTENTS/Helpers/Screenshot Studio.app"
 UPDATER="$CONTENTS/Helpers/screenshot-updater"
 ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
+READER="$CONTENTS/XPCServices/Reader.xpc"
+RECORDER="$CONTENTS/XPCServices/Recorder.xpc"
 ZIP="$OUTPUT_DIR/$ZIP_NAME"
 
 step "Screenshot $VERSION (build $BUILD_NUMBER) for ${ARCHS[*]}"
@@ -113,9 +118,18 @@ for product in "${PRODUCTS[@]}"; do
 done
 BIN_DIR="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
 
+# Where a program finds the libraries of the app. The updater takes them along when it leaves the app to replace it.
+libraries_of() {
+    case "$1" in
+        Screenshot) echo "@executable_path/../Frameworks" ;;
+        ScreenshotUpdater) echo "@executable_path/../Frameworks" "@executable_path" ;;
+        *) echo "@executable_path/../../../../Frameworks" ;;
+    esac
+}
+
 # Copies a program to the stage, stamped and stripped, after checking what it is made for and what it links.
 prepare() {
-    local product="$1" source="$BIN_DIR/$1" target="$STAGE_DIR/$1" arch found stamp linked strangers log
+    local product="$1" source="$BIN_DIR/$1" target="$STAGE_DIR/$1" arch found stamp linked strangers log path
     [[ -f "$source" ]] || die "$product is not in $BIN_DIR."
 
     # macOS gives today's design only to programs stamped with a recent SDK. Depending on the Xcode version SwiftPM
@@ -123,6 +137,13 @@ prepare() {
     log="$(vtool -set-build-version macos "$MIN_MACOS" "$SDK_VERSION" -replace -output "$target" "$source" 2>&1)" \
         || die "vtool could not stamp $product." "$log"
     log="$(strip -S -x "$target" 2>&1)" || die "strip failed for $product." "$log"
+    # The programs look for libraries in the app and nowhere else.
+    while read -r path; do
+        log="$(install_name_tool -delete_rpath "$path" "$target" 2>&1)" || die "$product keeps the path $path." "$log"
+    done < <(otool -arch "${ARCHS[0]}" -l "$target" | awk '$1 == "cmd" { command = $2 } command == "LC_RPATH" && $1 == "path" { print $2 }')
+    for path in $(libraries_of "$product"); do
+        log="$(install_name_tool -add_rpath "$path" "$target" 2>&1)" || die "$product finds no libraries." "$log"
+    done
     chmod 755 "$target"
 
     found=" $(lipo -archs "$target") "
@@ -138,7 +159,7 @@ prepare() {
 
     linked="$(otool -arch all -L "$target")"
     strangers="$(awk '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// { print $1 }' <<< "$linked" | sort -u)"
-    [[ -z "$strangers" ]] || die "$product links libraries that are not part of macOS:" "$strangers"
+    [[ "$strangers" == "@rpath/$CORE_LIBRARY" ]] || die "$product has to link the core and nothing else:" "$strangers"
     # Whatever loads SwiftUI once keeps its memory for good, so only Studio may, which quits with its last window.
     [[ "$product" == ScreenshotStudio || "$linked" != *SwiftUI* ]] || die "$product links SwiftUI."
     info "$product: ${ARCHS[*]}, macOS $MIN_MACOS, SDK $SDK_VERSION, $(($(stat -f %z "$target") / 1000)) KB"
@@ -148,6 +169,8 @@ step "Checking, stamping and stripping"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
 for product in "${PRODUCTS[@]}"; do prepare "$product"; done
+strip -S -x -o "$STAGE_DIR/$CORE_LIBRARY" "$CORE_DIR/lib/$CORE_LIBRARY" 2>/dev/null || die "strip failed for the core."
+info "$CORE_LIBRARY: $(lipo -archs "$STAGE_DIR/$CORE_LIBRARY"), $(($(stat -f %z "$STAGE_DIR/$CORE_LIBRARY") / 1000)) KB"
 
 # Fills in a template and leaves no gap.
 write_plist() {
@@ -158,21 +181,31 @@ write_plist() {
 
 step "Assembling Screenshot.app"
 rm -rf "$APP" "$ZIP"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$STUDIO/Contents/MacOS" "$STUDIO/Contents/Resources" \
-    "$ENCODER/Contents/MacOS"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Frameworks" "$CONTENTS/Resources" "$STUDIO/Contents/MacOS" "$STUDIO/Contents/Resources" \
+    "$ENCODER/Contents/MacOS" "$READER/Contents/MacOS" "$RECORDER/Contents/MacOS"
 write_plist "$TEMPLATES/App/Info.plist" "$CONTENTS/Info.plist"
 write_plist "$TEMPLATES/Studio/Info.plist" "$STUDIO/Contents/Info.plist"
 write_plist "$TEMPLATES/Encoder/Info.plist" "$ENCODER/Contents/Info.plist"
+write_plist "$TEMPLATES/Reader/Info.plist" "$READER/Contents/Info.plist"
+write_plist "$TEMPLATES/Recorder/Info.plist" "$RECORDER/Contents/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 printf 'APPL????' > "$STUDIO/Contents/PkgInfo"
 install -m 644 "${ICONS[@]}" "$CONTENTS/Resources/"
 install -m 644 "${ICONS[@]}" "$STUDIO/Contents/Resources/"
+cp "$STAGE_DIR/$CORE_LIBRARY" "$CONTENTS/Frameworks/$CORE_LIBRARY"
 cp "$STAGE_DIR/Screenshot" "$CONTENTS/MacOS/Screenshot"
 cp "$STAGE_DIR/ScreenshotStudio" "$STUDIO/Contents/MacOS/ScreenshotStudio"
 cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
+cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
+cp "$STAGE_DIR/Recorder" "$RECORDER/Contents/MacOS/Recorder"
 python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --allow-missing
 rm -rf "$STAGE_DIR"
+
+# The hardened runtime accepts libraries of the same developer only. Without a certificate there is none, so it would
+# not even accept the app's own.
+RUNTIME=(--options runtime)
+[[ "$IDENTITY" != "-" ]] || RUNTIME=()
 
 # Signs one program or bundle; more options may follow its path.
 sign() {
@@ -180,9 +213,9 @@ sign() {
     shift
     for attempt in 1 2 3; do
         # codesign wants --sign first and may ignore --options otherwise, without a word.
-        if log="$(codesign --sign "$IDENTITY" --force --options runtime "$TIMESTAMP" "$@" "$path" 2>&1)"; then
+        if log="$(codesign --sign "$IDENTITY" --force ${RUNTIME[@]+"${RUNTIME[@]}"} "$TIMESTAMP" "$@" "$path" 2>&1)"; then
             log="$(codesign --display --verbose "$path" 2>&1)"
-            [[ "$log" =~ flags=0x[0-9a-f]+\([a-z,-]*runtime ]] || die "$name has no hardened runtime."
+            [[ "$IDENTITY" == "-" || "$log" =~ flags=0x[0-9a-f]+\([a-z,-]*runtime ]] || die "$name has no hardened runtime."
             return
         fi
         # Apple's timestamp server does not always answer.
@@ -202,10 +235,14 @@ else
 fi
 xattr -cr "$APP"
 # From the inside out, because each signature seals what is inside.
+sign "$CONTENTS/Frameworks/$CORE_LIBRARY" --identifier io.github.zoefix.screenshot.core
 sign "$UPDATER" --identifier io.github.zoefix.screenshot.updater
 sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
+sign "$READER" --entitlements "$TEMPLATES/Reader/Reader.entitlements"
+sign "$RECORDER" --entitlements "$TEMPLATES/Recorder/Recorder.entitlements"
 sign "$STUDIO"
-sign "$APP"
+# The permission for the microphone belongs to the app, although the service is what listens.
+sign "$APP" --entitlements "$TEMPLATES/App/App.entitlements"
 codesign --verify --deep --strict "$APP" || die "The signature is not valid."
 
 SIZE="$(find "$APP" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total + 0 }')"

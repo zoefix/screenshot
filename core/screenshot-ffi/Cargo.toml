@@ -9,7 +9,7 @@ publish.workspace = true
 
 [lib]
 name = "screenshot_core"
-crate-type = ["staticlib", "lib"]
+crate-type = ["cdylib", "lib"]
 
 [dependencies]
 screenshot-model.workspace = true

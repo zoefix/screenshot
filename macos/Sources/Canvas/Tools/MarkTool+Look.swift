@@ -3,11 +3,11 @@ import ScreenshotKit
 
 extension MarkTool {
     /// In the order of the toolbar and of the keys 1 to 9 and 0.
-    public static let toolbar: [MarkTool] = [
+    public nonisolated static let toolbar: [MarkTool] = [
         .arrow, .rectangle, .ellipse, .pen, .highlighter, .text, .counter, .redaction, .spotlight, .magnifier,
     ]
     /// Behind the "more" button.
-    public static let extra: [MarkTool] = [.stamp]
+    public nonisolated static let extra: [MarkTool] = [.stamp]
 
     public var symbol: String {
         switch self {
@@ -16,7 +16,7 @@ extension MarkTool {
         case .ellipse: "circle"
         case .pen: "pencil.tip"
         case .highlighter: "highlighter"
-        case .text: "textformat"
+        case .text: "character.textbox"
         case .counter: "1.circle"
         case .redaction: "square.grid.3x3.square"
         case .spotlight: "rays"

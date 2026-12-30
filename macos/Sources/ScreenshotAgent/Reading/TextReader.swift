@@ -16,10 +16,13 @@ final class TextReader {
         self.pasteboard = pasteboard
     }
 
+    /// Starts the service while the user is still looking for the text.
+    func warmUp() { Task { [client] in await client.warmUp() } }
+
     /// `place` is where the image is on the desktop.
     func read(beside place: CGRect, _ load: @escaping @Sendable () async throws -> ImageContent) {
         close()
-        let panel = TextPanel(beside: place)
+        let panel = TextPanel(beside: place, seconds: Double(preferences[Key.thumbnailSeconds].clamped(to: 2...60)))
         panel.onClose = { [weak self] in self?.close() }
         panel.onCopy = { [weak self] in self?.copy($0) }
         self.panel = panel
@@ -56,11 +59,11 @@ final class TextReader {
     }
 
     private func finish(_ result: ReadResult, in panel: TextPanel) {
-        let text = result.blocks.map(\.text).joined(separator: "\n")
+        let text = result.text
         let copied = text.isEmpty ? result.codes.map(\.text).joined(separator: "\n") : text
         guard !copied.isEmpty else { return panel.show(.nothing) }
         copy(copied)
-        panel.show(.found(text: text, codes: result.codes))
+        panel.show(.found(result))
     }
 
     private func copy(_ text: String) {
@@ -68,10 +71,3 @@ final class TextReader {
         pasteboard.setString(text, forType: .string)
     }
 }
-
-/// Finds text and codes. The app uses the reader service, checks bring their own results.
-nonisolated protocol TextReading: Sendable {
-    func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult
-}
-
-extension ReaderClient: TextReading {}

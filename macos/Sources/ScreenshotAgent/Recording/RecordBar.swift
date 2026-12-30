@@ -12,6 +12,8 @@ final class RecordBar: NSPanel {
     private let caption = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.86))
     private let time = NSTextField.plain(size: 13, weight: .semibold, digits: true, color: .white)
     private let bytes = NSTextField.plain(size: 11.5, digits: true, color: .white.withAlphaComponent(0.72))
+    /// Moves with what the microphone hears.
+    private let wave = NSImageView()
     private let light = CALayer()
     private var pauseButton: BarButton?
     private var toggles: [(key: PreferenceKey<Bool>, button: BarButton)] = []
@@ -70,6 +72,9 @@ final class RecordBar: NSPanel {
         NSAnimationContext.runAnimationGroup { $0.duration = 0.18; animator().alphaValue = 1 }
     }
 
+    /// A ring around the microphone that fills up while it hears something. Nil takes it away.
+    func show(level: Double?) { toggles.first { $0.key.name == Key.recordMicrophone.name }?.button.level = level }
+
     /// Another process may have changed what is shown here.
     func refresh() {
         for (key, button) in toggles {
@@ -95,10 +100,12 @@ final class RecordBar: NSPanel {
     private func formatMenu() -> NSMenu {
         let menu = NSMenu()
         for format in RecordFormat.allCases {
-            menu.addItem(BarMenuItem(format.name, isOn: preferences[Key.recordFormat] == format, detail: L("record.format.\(format.rawValue)")) { [weak self] in
+            let item = NSMenuItem(format.name, isOn: preferences[Key.recordFormat] == format) { [weak self] in
                 self?.preferences[Key.recordFormat] = format
                 self?.refresh()
-            })
+            }
+            item.subtitle = L("record.format.\(format.rawValue)")
+            menu.addItem(item)
         }
         menu.addItem(.separator())
         menu.addItem(submenu(L("record.rate"), [30, 60], Key.recordRate) { L("record.rate.value", $0) })
@@ -109,7 +116,7 @@ final class RecordBar: NSPanel {
     private func submenu(_ title: String, _ values: [Int], _ key: PreferenceKey<Int>, _ name: (Int) -> String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: ""), menu = NSMenu()
         for value in values {
-            menu.addItem(BarMenuItem(name(value), isOn: preferences[key] == value) { [weak self] in self?.preferences[key] = value })
+            menu.addItem(NSMenuItem(name(value), isOn: preferences[key] == value) { [weak self] in self?.preferences[key] = value })
         }
         item.submenu = menu
         return item
@@ -130,7 +137,10 @@ final class RecordBar: NSPanel {
         dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
         time.setAccessibilityLabel(L("record.time"))
-        let numbers = NSStackView(views: [dot, time, bytes])
+        wave.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        wave.contentTintColor = .white
+        wave.isHidden = true
+        let numbers = NSStackView(views: [dot, time, wave, bytes])
         numbers.spacing = 7
         numbers.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 6)
         numbers.heightAnchor.constraint(equalToConstant: BarButton.side).isActive = true
@@ -148,6 +158,10 @@ final class RecordBar: NSPanel {
     func show(_ progress: RecordProgress, isPaused: Bool) {
         time.stringValue = Self.text(progress.seconds)
         bytes.stringValue = ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file)
+        wave.isHidden = progress.microphoneLevel == nil
+        if let level = progress.microphoneLevel {
+            wave.image = NSImage(systemSymbolName: "waveform", variableValue: level, accessibilityDescription: L("record.microphone"))
+        }
         light.opacity = isPaused ? 0.35 : Int(progress.seconds * 2).isMultiple(of: 2) ? 1 : 0.55
         pauseButton?.show(.symbol(isPaused ? "play.fill" : "pause.fill"))
         pauseButton?.setAccessibilityLabel(isPaused ? L("record.resume") : L("record.pause"))
@@ -260,20 +274,4 @@ final class BarMenuButton: BarButton {
         menuToShow().popUp(positioning: nil, at: .zero, in: self)
         return true
     }
-}
-
-final class BarMenuItem: NSMenuItem {
-    private let choose: () -> Void
-
-    init(_ title: String, isOn: Bool, detail: String? = nil, choose: @escaping () -> Void) {
-        self.choose = choose
-        super.init(title: title, action: #selector(perform), keyEquivalent: "")
-        target = self
-        state = isOn ? .on : .off
-        if let detail { subtitle = detail }
-    }
-
-    @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
-
-    @objc private func perform() { choose() }
 }

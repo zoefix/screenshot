@@ -30,10 +30,26 @@ use_owner_account() {
 # The commit that main is at on GitHub.
 main_commit() { github api "repos/$REPO/git/ref/heads/main" --jq .object.sha; }
 
-# How the last CI run for a commit on main went, such as "completed success". Prints nothing without a run.
+# How the last CI run for a commit on main went: "passed", "running", "failed" with the names of the jobs, or "no run".
+# It is "untested" when nothing has failed, but GitHub had no machine for the job with the given name.
 ci_result() {
-    github api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$1&event=push&per_page=1" \
-        --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion)"'
+    local commit="$1" optional="$2" run status jobs failed
+    run="$(github api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&per_page=1" \
+        --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"')" || return 1
+    if [[ -z "$run" ]]; then echo "no run"; return; fi
+    read -r run status _ <<< "$run"
+    if [[ "$status" != "completed" ]]; then echo "running"; return; fi
+    # A job that depends on another one is skipped, which says nothing about it.
+    jobs="$(github api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq \
+        '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name + (if (.runner_name // "") == "" then " (no machine)" else "" end)')" || return 1
+    failed="$(grep -Fxv "$optional (no machine)" <<< "$jobs" | paste -sd ',' - | sed 's/,/, /g')" || true
+    if [[ -z "$jobs" ]]; then
+        echo "passed"
+    elif [[ -z "$failed" ]]; then
+        echo "untested"
+    else
+        echo "failed: $failed"
+    fi
 }
 
 # The commit of a tag. Prints nothing when there is no such tag.

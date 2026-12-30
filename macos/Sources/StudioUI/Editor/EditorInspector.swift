@@ -17,6 +17,7 @@ struct EditorInspector: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .frame(maxWidth: .infinity)
             }
             if model.entry.style != .plain {
                 Section {

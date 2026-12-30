@@ -10,7 +10,8 @@ public final class MarkStage {
     public let decoration = CALayer()
 
     private struct Item {
-        let revision: UInt64
+        /// Of the mark, and of everything below that has an influence on what it looks like.
+        let revisions: [UInt64]
         let layer: CALayer
         /// The finished pixels of a redaction, and where they are.
         var covered: (bitmap: Bitmap, area: CGRect)?
@@ -71,8 +72,8 @@ public final class MarkStage {
         withoutAnimation {
             let marks = document.marks()
             updateRedactions(marks.filter { $0.level == .redaction })
-            update(marks.filter { $0.level == .highlight }, in: highlights)
-            update(marks.filter { $0.level == .normal }, in: normal)
+            updateHighlights(marks.filter { $0.level == .highlight })
+            updateOthers(marks.filter { $0.level == .normal })
             let known = Set(marks.map(\.id))
             for id in items.keys where !known.contains(id) { items.removeValue(forKey: id)?.layer.removeFromSuperlayer() }
             updateVeil(document.veil())
@@ -97,27 +98,56 @@ public final class MarkStage {
         redactionState = []
     }
 
-    private func update(_ marks: [MarkPicture], in group: CALayer) {
+    private func updateOthers(_ marks: [MarkPicture]) {
         for (index, mark) in marks.enumerated() {
-            if let item = items[mark.id], item.revision == mark.revision {
-                if item.layer.superlayer !== group || group.sublayers?.firstIndex(of: item.layer) != index {
-                    group.insertSublayer(item.layer, at: UInt32(index))
-                }
-                continue
+            update(mark, [mark.revision], at: index, in: normal) {
+                let layer = CALayer()
+                mark.commands.compactMap(self.layer(for:)).forEach(layer.addSublayer)
+                return layer
             }
-            items[mark.id]?.layer.removeFromSuperlayer()
-            let layer = CALayer()
-            mark.commands.compactMap(layer(for:)).forEach(layer.addSublayer)
-            items[mark.id] = Item(revision: mark.revision, layer: layer)
-            group.insertSublayer(layer, at: UInt32(index))
         }
+    }
+
+    /// Text has to stay readable below a highlight, which layers cannot do reliably. So each of them shows finished pixels.
+    private func updateHighlights(_ marks: [MarkPicture]) {
+        for (index, mark) in marks.enumerated() {
+            let below = marks[..<index].filter { $0.area.rect.intersects(mark.area.rect) }
+            update(mark, redactionState + below.map(\.revision) + [mark.revision], at: index, in: highlights) {
+                let layer = CALayer()
+                if let (bitmap, place) = picture(of: mark.area.rect, with: below + [mark]) {
+                    layer.frame = place
+                    layer.contents = bitmap.surface
+                }
+                return layer
+            }
+        }
+    }
+
+    /// Builds the layer of a mark again only if something about it has changed.
+    private func update(_ mark: MarkPicture, _ revisions: [UInt64], at index: Int, in group: CALayer, _ build: () -> CALayer) {
+        if items[mark.id]?.revisions != revisions {
+            items[mark.id]?.layer.removeFromSuperlayer()
+            items[mark.id] = Item(revisions: revisions, layer: build())
+        }
+        guard let layer = items[mark.id]?.layer, layer.superlayer !== group || group.sublayers?.firstIndex(of: layer) != index else { return }
+        group.insertSublayer(layer, at: UInt32(index))
+    }
+
+    /// A part of the image with everything covered that is to be covered, and with some highlights.
+    private func picture(of area: CGRect, with marks: [MarkPicture]) -> (bitmap: Bitmap, area: CGRect)? {
+        guard let background, let pixels = background.pixels(of: area) else { return nil }
+        let place = background.area(of: pixels)
+        guard let bitmap = covering(pixels, place, items.values.compactMap(\.covered).filter { $0.area.intersects(place) }),
+              (try? MarkPainter.paint(marks, on: MarkBackground(bitmap: bitmap, origin: place.origin, scale: background.scale))) != nil
+        else { return nil }
+        return (bitmap, place)
     }
 
     private func updateRedactions(_ marks: [MarkPicture]) {
         let state = marks.map(\.revision)
-        for (index, mark) in marks.enumerated() where items[mark.id]?.revision != mark.revision {
+        for (index, mark) in marks.enumerated() where items[mark.id]?.revisions != [mark.revision] {
             items[mark.id]?.layer.removeFromSuperlayer()
-            var item = Item(revision: mark.revision, layer: CALayer())
+            var item = Item(revisions: [mark.revision], layer: CALayer())
             if let command = mark.commands.first, let covered = cover(command) {
                 item.layer.frame = covered.area
                 item.layer.contents = covered.bitmap.surface
@@ -148,12 +178,12 @@ public final class MarkStage {
 
     private func layer(for command: MarkCommand) -> CALayer? {
         switch command {
-        case .fill(let path, let color, let opacity, let multiply, let shadow):
-            let layer = shape(path, multiply, shadow)
+        case .fill(let path, let color, let opacity, _, let shadow):
+            let layer = shape(path, shadow)
             layer.fillColor = .mark(color, opacity: opacity)
             return layer
-        case .stroke(let path, let color, let opacity, let width, let round, let multiply, let shadow):
-            let layer = shape(path, multiply, shadow)
+        case .stroke(let path, let color, let opacity, let width, let round, _, let shadow):
+            let layer = shape(path, shadow)
             layer.fillColor = nil
             layer.strokeColor = .mark(color, opacity: opacity)
             layer.lineWidth = width
@@ -171,13 +201,12 @@ public final class MarkStage {
         }
     }
 
-    private func shape(_ path: MarkPath, _ multiply: Bool, _ shadow: Bool) -> CAShapeLayer {
+    private func shape(_ path: MarkPath, _ shadow: Bool) -> CAShapeLayer {
         let layer = CAShapeLayer()
         layer.path = path.cgPath
         layer.fillRule = path.evenOdd ? .evenOdd : .nonZero
         layer.lineJoin = .round
         layer.contentsScale = resolution
-        if multiply { layer.compositingFilter = "multiplyBlendMode" }
         if shadow { addShadow(to: layer) }
         return layer
     }

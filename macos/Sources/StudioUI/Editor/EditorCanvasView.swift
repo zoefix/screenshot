@@ -15,6 +15,7 @@ final class EditorCanvasView: NSView {
     private let model: EditorModel
     private let surround = EditorSurround()
     private let cropping = CropOverlay()
+    private var text: PictureTextView?
     private lazy var host = MarkHost(view: self, controller: model.controller) { content, decoration in
         layer?.addSublayer(content)
         layer?.addSublayer(decoration)
@@ -22,6 +23,7 @@ final class EditorCanvasView: NSView {
     /// Where the part of the image that is shown lies in this view.
     private var place = CGRect.zero
     private var shown = CGRect.zero
+    private var radius: CGFloat = 0
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -97,8 +99,41 @@ final class EditorCanvasView: NSView {
         host.show(
             MarkBackground(bitmap: picture, origin: .zero, scale: model.scale), area: area, in: place, cornerRadius: radius, isSettled: isSettled)
         cropping.show(model.crop.map { host.rect(inView: $0.area) }, in: place)
+        self.radius = model.isShaped ? OutputLook.systemCornerRadius * zoom : radius
+        placeText()
         model.controller.reach = 9 / zoom
         if model.shownZoom != zoom { DispatchQueue.main.async { [model] in model.shownZoom = zoom } }
+    }
+
+    // MARK: Text
+
+    /// Follows what is known about the text of the image.
+    func show(_ reader: PictureReader) {
+        guard reader.content != nil || reader.isReading else {
+            text?.removeFromSuperview()
+            text = nil
+            return
+        }
+        if reader.content != nil, text?.hasContent == false {
+            text?.removeFromSuperview()
+            text = nil
+        }
+        let view = text ?? PictureTextView(pixels: reader.pixels)
+        if text == nil {
+            view.onCopy = { [model] in model.copyText($0) }
+            view.onUnlit = { reader.isLit = false }
+            addSubview(view)
+            text = view
+            placeText()
+            if let content = reader.content { view.show(content) }
+        }
+        view.isWaiting = reader.isReading
+        view.isLit = reader.isLit
+    }
+
+    private func placeText() {
+        text?.frame = place
+        text?.cornerRadius = radius
     }
 
     // MARK: Zoom
@@ -133,6 +168,8 @@ final class EditorCanvasView: NSView {
     override func mouseDown(with event: NSEvent) {
         if host.isTyping { return host.endTyping() }
         window?.makeFirstResponder(self)
+        // Beside the text the image is what it was before.
+        model.text.reset()
         if let crop = model.crop {
             crop.pointerDown(at: point(event), reach: 14 / model.shownZoom)
         } else {
@@ -170,9 +207,11 @@ final class EditorCanvasView: NSView {
 
     override func keyDown(with event: NSEvent) {
         if model.crop != nil { return cropKey(event) }
+        if let text, event.keyCode == 53 { return text.selectedText != nil ? text.clearSelection() : model.text.reset() }
         let isPlain = event.modifierFlags.isDisjoint(with: [.command, .control, .option])
         if let command = MarkController.Command(event, step: 1 / model.scale), model.controller.perform(command) { return }
         if event.keyCode == 53, model.controller.perform(.deselect) { return }
+        if isPlain, event.keyCode == 31 { return model.toggleText() }
         if isPlain, let tool = event.charactersIgnoringModifiers.flatMap({ MarkTool(digit: $0) }) { return model.controller.choose(tool) }
         super.keyDown(with: event)
     }
@@ -195,6 +234,7 @@ final class EditorCanvasView: NSView {
     @objc func undo(_ sender: Any?) { _ = model.controller.perform(.undo) }
     @objc func redo(_ sender: Any?) { _ = model.controller.perform(.redo) }
     @objc func delete(_ sender: Any?) { _ = model.controller.perform(.delete) }
+    @objc override func selectAll(_ sender: Any?) { text?.selectAll(sender) }
 }
 
 extension EditorCanvasView: NSMenuItemValidation {
@@ -202,6 +242,7 @@ extension EditorCanvasView: NSMenuItemValidation {
         switch item.action {
         case #selector(undo(_:)): model.crop == nil && model.controller.canUndo
         case #selector(redo(_:)): model.crop == nil && model.controller.canRedo
+        case #selector(selectAll(_:)): text?.hasText == true
         default: true
         }
     }

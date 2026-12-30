@@ -187,10 +187,11 @@ impl Draft {
         let least = (4.0 * self.noise).max(2.0);
         let mut contrast = vec![0; self.known.len()];
         for y in self.area.top..self.area.bottom {
-            for index in y * region.width + self.area.left..y * region.width + self.area.right {
+            let row = y * region.width + self.area.left..y * region.width + self.area.right;
+            for (index, contrast) in row.clone().zip(&mut contrast[row]) {
                 let difference = distance(&region.color(index), &self.paper[index]);
                 if !self.known[index] && difference > least {
-                    contrast[index] = difference as u8;
+                    *contrast = difference as u8;
                 }
             }
         }
@@ -473,19 +474,25 @@ fn solved(mut matrix: [[f64; TERMS]; TERMS], mut right: Surface) -> Option<Surfa
             return None;
         }
         for row in pivot + 1..TERMS {
-            let factor = matrix[row][pivot] / matrix[pivot][pivot];
-            for column in pivot..TERMS {
-                matrix[row][column] -= factor * matrix[pivot][column];
+            let (factors, known) = (matrix[pivot], right[pivot]);
+            let factor = matrix[row][pivot] / factors[pivot];
+            for (value, other) in matrix[row].iter_mut().zip(factors) {
+                *value -= factor * other;
             }
-            for channel in 0..4 {
-                right[row][channel] -= factor * right[pivot][channel];
+            for (value, other) in right[row].iter_mut().zip(known) {
+                *value -= factor * other;
             }
         }
     }
     for row in (0..TERMS).rev() {
-        for channel in 0..4 {
-            let known: f64 = (row + 1..TERMS).map(|column| matrix[row][column] * right[column][channel]).sum();
-            right[row][channel] = (right[row][channel] - known) / matrix[row][row];
+        let mut known = [0.0; 4];
+        for column in row + 1..TERMS {
+            for (sum, value) in known.iter_mut().zip(right[column]) {
+                *sum += matrix[row][column] * value;
+            }
+        }
+        for (value, known) in right[row].iter_mut().zip(known) {
+            *value = (*value - known) / matrix[row][row];
         }
     }
     Some(right)

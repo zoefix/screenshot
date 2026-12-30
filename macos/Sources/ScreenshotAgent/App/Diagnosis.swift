@@ -28,7 +28,8 @@ final class Diagnosis {
     }
 
     private func report() async {
-        print("Screenshot \(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        let machine = Machine.isVirtual ? ", virtual machine" : ""
+        print("Screenshot \(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\(machine)")
         await checkServices()
         guard ScreenPermission.isGranted else { return problem("Screen recording is not allowed.") }
         print("Screen recording is allowed.")
@@ -38,6 +39,7 @@ final class Diagnosis {
             await check(screen)
         }
         await checkWindow()
+        await checkRecording()
         await measure()
     }
 

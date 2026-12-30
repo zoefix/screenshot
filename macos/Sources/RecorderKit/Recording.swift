@@ -176,7 +176,9 @@ actor Recording {
             writer.cancel()
             throw RecordError.empty
         }
-        let length = clock.length(at: time)
+        let length = clock.length(at: time), frame = CMTime(value: 1, timescale: CMTimeScale(job.framesPerSecond))
+        // A movie ends with its last picture, and that may have been there for a while.
+        if let latest, length - latest.written > frame { writer.append(latest.picture, at: length - frame) }
         latest = nil
         do {
             try await writer.finish(at: length)

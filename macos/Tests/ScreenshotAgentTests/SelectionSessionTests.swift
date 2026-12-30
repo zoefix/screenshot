@@ -21,13 +21,14 @@ private nonisolated struct FakeReader: TextReading {
     private let store = TemporaryPreferences()
     private let hand = Hand()
 
-    private func session(secrets: [FoundSecret] = []) async throws -> SelectionSession {
+    private func session(for purpose: SelectionSession.Purpose = .image, secrets: [FoundSecret] = []) async throws -> SelectionSession {
         let displays = [FakeSource.left, FakeSource.right], hand = hand
         let environment = CaptureEnvironment(
             screens: { displays.map { SelectionScreen(display: $0, windowFrame: $0.frame) } }, pointer: { hand.point }, present: { _, _ in })
         let session = SelectionSession(
             environment: environment, screens: environment.screens(), frames: try await FakeSource().capture(displays, options: CaptureOptions()),
-            windows: FakeSource().windows(), preferences: store.preferences, secrets: SecretFinder(reader: FakeReader(secrets: secrets))) {
+            windows: FakeSource().windows(), preferences: store.preferences, purpose: purpose,
+            secrets: SecretFinder(reader: FakeReader(secrets: secrets))) {
                 hand.isFinished = true
                 hand.selection = $0
             }
@@ -94,6 +95,34 @@ private nonisolated struct FakeReader: TextReading {
         _ = session.keyPressed(key(8, "c", .command))
         let selection = try #require(hand.selection)
         #expect(selection.rect == CGRect(x: 300, y: 50, width: 200, height: 100) && selection.frames.count == 2)
+    }
+
+    @Test func textIsTakenAtOnce() async throws {
+        let dragged = try await session(for: .text)
+        #expect(!dragged.keyPressed(key(8, "c")) && !dragged.keyPressed(key(46, "m")) && !dragged.keyPressed(key(44, "?")))
+        drag(dragged, from: CGPoint(x: 20, y: 30), to: CGPoint(x: 220, y: 130))
+        #expect(try #require(hand.selection).action == .read)
+        #expect(hand.selection?.rect == CGRect(x: 20, y: 30, width: 200, height: 100))
+
+        let clicked = try await session(for: .text)
+        click(clicked, at: CGPoint(x: 100, y: 100))
+        #expect(clicked.isOver && hand.selection?.action == .read && hand.selection?.window == FakeSource.window)
+
+        let changed = try await session()
+        var isAnnounced = false
+        changed.onText = { isAnnounced = true }
+        #expect(changed.keyPressed(key(31, "o")) && changed.purpose == .text && isAnnounced)
+        drag(changed, from: CGPoint(x: 20, y: 30), to: CGPoint(x: 120, y: 60))
+        #expect(changed.isOver && hand.selection?.action == .read)
+
+        let undecided = try await session()
+        #expect(undecided.keyPressed(key(31, "o")) && undecided.keyPressed(key(31, "o")) && undecided.purpose == .image)
+        click(undecided, at: CGPoint(x: 100, y: 100))
+        #expect(!undecided.isOver && undecided.keyPressed(key(31, "o")) && hand.selection?.action == .read)
+
+        let whole = try await session(for: .text)
+        _ = whole.keyPressed(key(KeyCode.returnKey))
+        #expect(whole.isOver && hand.selection?.action == .read && hand.selection?.rect == FakeSource.left.frame)
     }
 
     @Test func tabReachesTheWholeDisplay() async throws {

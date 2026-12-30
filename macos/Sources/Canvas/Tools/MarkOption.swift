@@ -54,7 +54,7 @@ public struct MarkOption: Identifiable {
     private static let highlights: [(key: String, value: UInt32)] = [
         ("yellow", 0xFFE066), ("green", 0xA8F0B0), ("blue", 0xA8D8FF), ("pink", 0xFFB8D9),
     ]
-    public static let stamps = ["👍", "👎", "✅", "❌", "❓", "❗️", "⭐️", "🔥", "🎉", "👀", "🐛", "💡"]
+    public nonisolated static let stamps = ["👍", "👎", "✅", "❌", "❓", "❗️", "⭐️", "🔥", "🎉", "👀", "🐛", "💡"]
 
     /// The name says what is chosen and how much of it: the text of the button, or its place in the row.
     private static func number(
@@ -102,7 +102,7 @@ public struct MarkOption: Identifiable {
         kind("fill", \.fill, [("none", "square", .none), ("tinted", "square.lefthalf.filled", .tinted), ("solid", "square.fill", .solid)])
     }
     private static var background: MarkOption {
-        kind("background", \.hasBackground, [("none", "a", false), ("filled", "a.square.fill", true)])
+        kind("background", \.hasBackground, [("none", "character", false), ("filled", "character.square.fill", true)])
     }
     private static var alignment: MarkOption {
         kind("alignment", \.alignment, [

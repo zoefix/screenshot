@@ -49,7 +49,7 @@ final class SelectionMarks {
 private extension Frame {
     func textLine(at point: CGPoint) -> CGRect? {
         let pixel = display.pixel(at: point)
-        guard let line = picture.read({ PixelProbe.textLine(in: $0, scale: display.scale, x: pixel.x, y: pixel.y) }) else { return nil }
+        guard let line = picture.read(nil, { PixelProbe.textLine(in: $0, scale: display.scale, x: pixel.x, y: pixel.y) }) else { return nil }
         return CGRect(
             x: display.frame.minX + CGFloat(line.x) / display.scale, y: display.frame.minY + CGFloat(line.y) / display.scale,
             width: CGFloat(line.width) / display.scale, height: CGFloat(line.height) / display.scale)

@@ -174,7 +174,10 @@ impl MarkDocument {
             }
             let id = self.content.new_id();
             let seed = seed(MarkTool::Redaction, id);
-            self.content.put(id, Some(Mark { tool: MarkTool::Redaction, style: style.clone(), shape: Shape::Area(area), seed }));
+            self.content.put(
+                id,
+                Some(Mark { tool: MarkTool::Redaction, style: style.clone(), shape: Shape::Area(area), seed }),
+            );
             added.push((id, None));
         }
         if !added.is_empty() {

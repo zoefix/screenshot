@@ -5,7 +5,7 @@
 # Screenshot
 
 **像 Apple 自己做的截屏，出自一个平时几乎注意不到的 App。**<br>
-原生、开源，待机时只有 15 MB。
+原生、开源，待机时只有 16 MB。
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
@@ -45,11 +45,45 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | 按键 | 选取时 | 按键 | 选好区域后 |
 | --- | --- | --- | --- |
 | <kbd>Tab</kbd> / <kbd>⇧</kbd><kbd>Tab</kbd> | 切换为更大或更小的元素 | <kbd>↩</kbd> 或 <kbd>C</kbd> | 复制 |
-| <kbd>C</kbd> | 复制鼠标指针下的颜色 | <kbd>S</kbd> | 保存 |
-| <kbd>↩</kbd> | 整个屏幕 | <kbd>F</kbd> | 切换样式 |
+| <kbd>O</kbd> | 不要图片，只提取文字 | <kbd>S</kbd> | 保存 |
+| <kbd>C</kbd> | 复制鼠标指针下的颜色 | <kbd>E</kbd> | 在编辑器中打开 |
+| <kbd>M</kbd> | 测量边缘之间的距离 | <kbd>F</kbd> | 切换样式 |
+| <kbd>↩</kbd> | 整个屏幕 | 按住 <kbd>⇧</kbd> 拖动 | 再加一个选区 |
 | 拖动时按住 <kbd>⇧</kbd>、<kbd>⌥</kbd>、<kbd>Space</kbd> | 正方形、从中心展开、移动 | 方向键，搭配 <kbd>⇧</kbd> 或 <kbd>⌘</kbd> | 移动 1 像素、10 像素、调整大小 |
 
-随后，缩略图会在角落停留几秒。可直接拖入任意 App，也可以再次复制或保存。
+按住 <kbd>?</kbd> 可查看所有按键。随后，缩略图会在角落停留几秒，可直接拖入任意 App，也可以再次复制、标注或保存。
+
+## 直接画在上面
+
+<img src="docs/images/annotate.webp" width="900" alt="直接在选区里画上箭头、荧光笔、方框、编号与马赛克">
+
+在选好的地方直接画，不用另开窗口。<kbd>1</kbd> 到 <kbd>0</kbd> 切换工具：箭头、矩形、椭圆、画笔、荧光笔、文本、编号、遮盖、聚光与放大镜。
+
+- **遮住不该外泄的内容**。可用马赛克、模糊或纯色色块；点一下就能找出电子邮件、电话、卡号和密钥并全部遮盖。像素是真的被替换掉，不只是盖上一层。
+- **之后还能反悔**。画上去的内容和图片分开保存。明天再打开同一张截屏，照样能移动箭头、裁剪、旋转或翻转。
+
+## 把字取出来
+
+<img src="docs/images/text.webp" width="760" alt="贴在屏幕上的图片，文字亮起，其余变暗">
+
+框选之前或之后按 <kbd>O</kbd>，选区里的文字就进了剪贴板。
+
+- **在图上直接选**。无论是贴在屏幕上的图片，还是历史记录和编辑器里，按 <kbd>O</kbd> 就能让文字亮起。拖动选一段、双击选一个词、按 <kbd>⌘</kbd><kbd>C</kbd> 复制，和在网页上一样。
+- **拿到就能用**。段落不会夹杂排版造成的换行，代码保留缩进，表格粘贴进电子表格依然是表格。二维码和条形码也能一起读出来。
+- **任何图片都行**。剪贴板中的图片可以，访达里的也可以：右键点按图片，选择“服务”→“复制图片中的文字”。
+
+全程在你的 Mac 上完成，由一个做完即退出的小型程序负责。
+
+## 随时找得回来
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.webp">
+  <img src="docs/images/history.webp" width="760" alt="历史记录：按日期排列的截屏与搜索栏">
+</picture>
+
+- **长截图**。按 <kbd>L</kbd> 然后滚动，网页、对话或表格就能拼成一张长图，页眉和页脚只会出现一次。
+- **贴在屏幕上**。按 <kbd>P</kbd>，图片就会一直留在最上层。滚动可以缩放，同时按住 <kbd>⌥</kbd> 调整透明度，也可以让鼠标穿透到下方。
+- **历史记录**。截屏会在你的 Mac 上保留 30 天，保留多久由你决定。可以按 App 或日期查找，开启选项后还能搜索图片中的文字。
 
 ## 截好就能发
 
@@ -68,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 | MacBook Pro（M5 Pro）实测 | |
 | --- | --- |
-| 启动后的内存 | 15 MB |
+| 启动后的内存 | 16 MB |
 | 连续截取 200 次 5K 屏幕后的内存（与前五次相比） | 没有比之前多 |
 | 从按下快捷键到可以选取区域（三个屏幕，最高 5K） | 59 ms |
 | 从按下 <kbd>↩</kbd> 到写入剪贴板、保存文件与显示缩略图（1960 × 1280 像素） | 35 ms |
@@ -79,6 +113,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 ## 隐私
 
 - **只需一个权限：录屏与系统录音**。仅在你按下快捷键时使用。不需要辅助功能，也不需要输入监控。
+- **保留什么由你决定**。可以关闭历史记录、设置上限，或排除网上银行这类不想留下记录的 App。
 - **一切都不会离开你的 Mac**。没有账号，没有统计分析，没有服务器。唯一的网络连接是向 GitHub 检查是否有新版本，且可以关闭。
 - **更新会先经过验证**，在替换任何文件之前，都会核对该版本的文件大小、SHA-256，以及已安装 App 的 Apple 开发者签名。
 
@@ -95,9 +130,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 | | |
 | --- | --- |
-| **现在** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图 |
-| **下一步** | 标注、遮蔽、置顶图片、历史记录、滚动截屏、文字识别 |
-| **之后** | 屏幕录制（含声音、摄像头与修剪），输出为 MP4、MOV、GIF、WebP、APNG 与 WebM |
+| **现在** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图、标注、遮盖、提取文字、置顶图片、历史记录、长截图 |
+| **下一步** | 屏幕录制（含声音、摄像头与修剪），输出为 MP4、MOV、GIF、WebP、APNG 与 WebM |
 | **再之后** | 直接在截屏内翻译，可在设备端完成，或使用你选择的模型 |
 | **未来** | Windows 与 Linux，基于同一核心 |
 
@@ -114,7 +148,11 @@ macos/scripts/build-app.sh --host-only
 open dist/Screenshot.app
 ```
 
-界面使用 Swift 编写：菜单栏 App 采用 AppKit，设置界面采用 SwiftUI。所有涉及像素的处理都在 [`core/`](core) 的 Rust 核心中，并在 macOS、Linux 与 Windows 上测试。运行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 无需任何权限即可绘制 App 的每个界面。
+界面使用 Swift 编写：菜单栏 App 采用 AppKit，设置、历史记录与编辑器采用 SwiftUI。所有涉及像素的处理都在 [`core/`](core) 的 Rust 核心中，并在 macOS、Linux 与 Windows 上测试。运行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 无需任何权限即可绘制 App 的每个界面。
+
+## 制作
+
+[zoefix](https://github.com/zoefix) 与 [Claude](https://claude.com)
 
 ## 许可证
 

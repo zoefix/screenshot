@@ -8,8 +8,11 @@ final class PinBoard {
     var onDeliver: ((ImageDelivery.Order, @escaping @Sendable () async throws -> ImageContent) -> Void)?
     var style: () -> OutputStyle = { .transparent }
 
+    private let reader: any TextReading
     private var panels: [PinPanel] = []
     private var grip: Any?
+
+    init(reader: any TextReading) { self.reader = reader }
 
     var count: Int { panels.count }
     var hasHidden: Bool { panels.contains { !$0.isVisible } }
@@ -18,6 +21,7 @@ final class PinBoard {
     func pin(_ content: ImageContent, at place: CGPoint? = nil) throws {
         let panel = PinPanel(try fitting(content, at: place ?? content.origin))
         panel.onAction = { [weak self, weak panel] in if let panel { self?.perform($0, on: panel) } }
+        panel.onText = { [weak self] in self?.copy($0) }
         panels.append(panel)
         panel.appear()
     }
@@ -44,6 +48,7 @@ final class PinBoard {
         switch action {
         case .copy: deliver(panel, saves: false)
         case .save: deliver(panel, saves: true)
+        case .read: read(panel)
         case .close: close(panel)
         case .closeAll: closeAll()
         case .clickThrough:
@@ -55,6 +60,31 @@ final class PinBoard {
     private func deliver(_ panel: PinPanel, saves: Bool) {
         let content = panel.content
         onDeliver?(ImageDelivery.Order(style: style(), saves: saves, copies: !saves, place: Desktop.flipped(panel.frame))) { content }
+    }
+
+    /// All of the text is on the clipboard at once, and a part of it can be selected right in the picture.
+    private func read(_ panel: PinPanel) {
+        guard !panel.isReading else { return panel.endReading() }
+        let content = panel.content, region = content.region
+        let job = ReadJob(
+            region: CGRect(x: region.x, y: region.y, width: region.width, height: region.height), scale: content.scale, findsWords: true)
+        panel.beginReading()
+        Task { [reader] in
+            let result = try? await reader.read(content.picture, job: job)
+            guard panel.isReading else { return }
+            guard let result, !result.blocks.isEmpty || !result.codes.isEmpty else {
+                panel.endReading()
+                return Toast.show(L(result == nil ? "read.failed" : "read.nothing"), symbol: "text.viewfinder")
+            }
+            panel.show(PictureText(result))
+            copy(result.text.isEmpty ? result.codes.map(\.text).joined(separator: "\n") : result.text)
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        Toast.show(L("read.copied"), symbol: "text.viewfinder")
     }
 
     private func close(_ panel: PinPanel) {
