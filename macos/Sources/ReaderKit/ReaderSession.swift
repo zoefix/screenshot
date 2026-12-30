@@ -49,7 +49,7 @@ final class ReaderSession: NSObject, ReaderProtocol, Sendable {
                 let job = try Self.decoded(TranslateJob.self, from: job, atMost: Self.longestPage)
                 var outcome = try await PictureTranslator().translate(
                     Self.picture(surface), job: job, assistant: job.assistant == nil ? nil : line, onEvent: { [self] in tell($0) },
-                    onProgress: { [queue] in queue.lifetime.progress() }, onWaiting: { turn.end() })
+                    onProgress: { [queue] in queue.lifetime.progress() }, onWait: { [queue] in queue.lifetime.wait($0) }, onWaiting: { turn.end() })
                 // The program that asks it did not start.
                 if job.assistant != nil, line == nil { outcome.modelProblem = .other(status: 0) }
                 result = try JSONEncoder().encode(outcome)
@@ -73,9 +73,9 @@ final class ReaderSession: NSObject, ReaderProtocol, Sendable {
     }
 
     func check(_ access: Data, reply: @escaping @Sendable (Data?) -> Void) {
-        let request = queue.addAside(priority: .userInitiated) {
+        let request = queue.addAside(priority: .userInitiated) { [queue] in
             guard let access = try? Self.decoded(ModelAccess.self, from: access, atMost: Self.longestJob) else { return reply(nil) }
-            reply(try? JSONEncoder().encode(await ModelTranslator.check(access)))
+            reply(try? JSONEncoder().encode(await ModelCheck.of(access) { queue.lifetime.wait($0) }))
         }
         requests.withLock { $0.append(request) }
     }

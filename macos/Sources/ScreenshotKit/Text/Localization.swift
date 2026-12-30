@@ -21,6 +21,9 @@ public enum Localization {
         bundle.preferredLocalizations.first ?? bundle.bundleURL.deletingPathExtension().lastPathComponent
     }
 
+    /// For lists, numbers and names in that language.
+    public static var locale: Locale { Locale(identifier: current) }
+
     private static func language(chosen: AppLanguage) -> Bundle {
         let app = AppIdentity.appBundle
         guard chosen != .system, let path = app.path(forResource: chosen.rawValue, ofType: "lproj") else { return app }

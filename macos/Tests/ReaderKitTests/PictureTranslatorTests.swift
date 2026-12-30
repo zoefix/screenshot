@@ -43,25 +43,31 @@ private final class ListedWords: WordTranslating, Sendable {
 private final class ListedModel: TextRefining, Sendable {
     private let lists: [[String: String]]
     private let problem: ModelProblem?
+    private let refused: Set<ModelWish>
     private let requests = Mutex<[[TranslationBlock]]>([])
+    private let seen = Mutex<[Bool]>([])
 
-    init(_ lists: [String: String]..., problem: ModelProblem? = nil) {
+    init(_ lists: [String: String]..., problem: ModelProblem? = nil, refused: Set<ModelWish> = []) {
         self.lists = lists
         self.problem = problem
+        self.refused = refused
     }
 
     var asked: [[TranslationBlock]] { requests.withLock { $0 } }
+    /// Whether there was a picture, for every question.
+    var pictures: [Bool] { seen.withLock { $0 } }
 
     func translate(
         _ blocks: [TranslationBlock], of picture: ModelPicture?, onItems: @escaping @Sendable ([TranslationItem]) async -> Void
-    ) async -> ModelProblem? {
+    ) async -> ModelTranslator.Outcome {
+        seen.withLock { $0.append(picture != nil) }
         let number = requests.withLock { requests -> Int in
             requests.append(blocks)
             return requests.count - 1
         }
-        guard lists.indices.contains(number) else { return problem }
+        guard lists.indices.contains(number) else { return ModelTranslator.Outcome(problem: problem, refused: refused) }
         await onItems(blocks.compactMap { block in lists[number][block.text].map { TranslationItem(id: block.id, text: $0) } })
-        return problem
+        return ModelTranslator.Outcome(problem: problem, refused: refused)
     }
 }
 
@@ -165,7 +171,7 @@ extension Bitmap {
     private func translate(
         _ picture: Bitmap, _ job: TranslateJob, _ words: ListedWords, _ model: ListedModel = ListedModel()
     ) async throws -> TranslationOutcome {
-        try await PictureTranslator(words: words) { _, _, _ in model }.translate(picture, job: job) { [events] in events.note($0) }
+        try await PictureTranslator(words: words) { _, _, _, _ in model }.translate(picture, job: job) { [events] in events.note($0) }
     }
 
     @Test func translationsTakeThePlaceOfTheOriginals() async throws {
@@ -231,7 +237,7 @@ extension Bitmap {
 
     // MARK: Models
 
-    private static let access = ModelAccess(service: .openAI, endpoint: "https://api.example.com/v1", model: "m")
+    private static let access = ModelAccess(.openAI, .responses, endpoint: "https://api.example.com/v1", model: ModelChoice(id: "m"))
 
     private var twoTexts: MadePage {
         var made = MadePage()
@@ -319,9 +325,33 @@ extension Bitmap {
         }, system, model)
         #expect(covering.secrets == 0 && model.asked.map { $0.map(\.id) } == [[1]])
         // Nothing leaves this Mac with a model on it.
-        let local = ModelAccess(service: .ollama, endpoint: ModelService.ollama.usualEndpoint, model: "m"), another = ListedModel()
+        let local = ModelAccess(.ollama, .chat, endpoint: "http://localhost:11434/v1", model: ModelChoice(id: "m")), another = ListedModel()
         let here = try await translate(picture, job(made.page(secrets: secrets)) { $0.model = local }, system, another)
         #expect(here.secrets == 0 && another.asked.map { $0.map(\.id) } == [[1, 2]])
+    }
+
+    @Test func aPictureOnlyGoesToAModelThatLooksAtIt() async throws {
+        let made = twoTexts, picture = try made.picture()
+        var blind = Self.access, unwanted = Self.access, wiser = Self.access
+        blind.model.traits.sees = false
+        unwanted.options.sendsPicture = false
+        wiser.model.traits.refuse([.image])
+        for (access, expected) in [(Self.access, true), (blind, false), (unwanted, false), (wiser, false)] {
+            let model = ListedModel(refused: [.temperature])
+            let outcome = try await translate(picture, job(made.page()) { $0.model = access }, system, model)
+            #expect(model.pictures == [expected] && outcome.refused == [.temperature])
+        }
+    }
+
+    /// Nobody pays twice for the same words.
+    @Test func whatIsFinishedIsNotAskedAgain() async throws {
+        let made = twoTexts, model = ListedModel(["Delete the file": "刪除檔案"])
+        _ = try await translate(try made.picture(), job(made.page()) {
+            $0.model = Self.access
+            $0.onlyModel = true
+            $0.finished = [1]
+        }, ListedWords([:]), model)
+        #expect(model.asked.map { $0.map(\.id) } == [[2]])
     }
 
     @Test func onlyTheModelIsAskedAgain() async throws {
@@ -401,7 +431,7 @@ extension Bitmap {
 
     @Test func takesWhatTheAppSends() throws {
         try check(nil)
-        try check(page(region, language: "en"), source: "ja", model: ModelAccess(service: .openAI, endpoint: "https://example.com", model: "m"))
+        try check(page(region, language: "en"), source: "ja", model: ModelAccess(.openAI, .chat, endpoint: "https://example.com", model: ModelChoice(id: "m")))
         try check(page(CGRect(x: -0.5, y: 0, width: 65, height: 40.5), count: CheckedTranslation.mostBlocks))
     }
 
@@ -417,8 +447,12 @@ extension Bitmap {
         #expect(throws: ReaderError.badInput) { try check(page(region, text: String(repeating: "a", count: CheckedTranslation.mostLetters + 1))) }
         #expect(throws: ReaderError.badInput) { try check(nil, target: "") }
         #expect(throws: ReaderError.badInput) { try check(nil, source: "../x") }
-        let long = ModelAccess(service: .custom, endpoint: "https://example.com", model: "m", key: String(repeating: "k", count: 5_000))
-        #expect(throws: ReaderError.badInput) { try check(nil, model: long) }
+        let much = String(repeating: "k", count: 9_000)
+        for long in [
+            ModelAccess(.custom, .chat, endpoint: "https://example.com", key: much),
+            ModelAccess(.custom, .chat, endpoint: "https://example.com", model: ModelChoice(id: much)),
+            ModelAccess(.custom, .chat, endpoint: "https://example.com", options: ModelOptions(extras: much)),
+        ] { #expect(throws: ReaderError.badInput) { try check(nil, model: long) } }
         var double = page(region, count: 2)
         double.blocks[1].id = double.blocks[0].id
         #expect(throws: ReaderError.badInput) { try check(double) }

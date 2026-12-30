@@ -14,6 +14,8 @@ use crate::letters::{is_unspaced, is_word};
 use crate::markers::{is_bracket, marker};
 use words::Words;
 
+pub use code::code_lengths;
+
 /// A text that is ready to be translated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prepared {

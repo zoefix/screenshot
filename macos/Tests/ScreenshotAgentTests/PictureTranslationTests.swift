@@ -11,10 +11,10 @@ import Testing
     private let model = TranslationPlan.Model.used(.service(.openAI))
 
     private func translation(
-        _ client: FakeTranslator, _ model: TranslationPlan.Model = .unwanted, apps: [String] = []
+        _ client: FakeTranslator, _ model: TranslationPlan.Model = .unwanted, apps: [String] = [], access: (@Sendable () -> ModelAccess)? = nil
     ) -> PictureTranslation {
         PictureTranslation(
-            TranslationSample.content(), apps: apps, preferences: store.preferences, planner: FakePlanner(model: model), client: client)
+            TranslationSample.content(), apps: apps, preferences: store.preferences, planner: FakePlanner(model: model, access: access), client: client)
     }
 
     /// Starts, and waits until everything is done.
@@ -146,6 +146,47 @@ import Testing
         translation.onStatus = { seen.append(translation.status) }
         #expect(await finished(translation))
         #expect(seen == [.translating, .waiting(.service(.openAI), seconds: 1), .refining(.service(.openAI)), .done(.service(.openAI))])
+    }
+
+    /// The first part has been paid for already.
+    @Test func whatIsThereIsNotAskedForAgain() async {
+        let client = FakeTranslator { _, round, tell in
+            tell(.page(TranslationSample.page()))
+            guard round == 1 else { return TranslationOutcome(isRefined: true) }
+            tell(.lettered(TranslationSample.atlas(), [TranslationSample.lettered(0, "您好", .model), TranslationSample.lettered(1, "世界", .system)]))
+            return TranslationOutcome(modelProblem: .tooManyRequests(seconds: 1))
+        }
+        let translation = translation(client, model)
+        #expect(await finished(translation))
+        #expect(client.jobs.map(\.finished) == [[], [0]] && client.jobs[1].onlyModel)
+        // Whoever asks for it gets everything once more, but for what they have written themselves.
+        translation.write("世界！", into: 1)
+        #expect(await eventually { texts(translation)[1] == "世界！" })
+        translation.refineAfterAll()
+        #expect(await eventually { client.jobs.count == 3 && !translation.status.isBusy })
+        #expect(client.jobs[2].finished == [1])
+    }
+
+    /// The user goes to the settings while a translation is under way.
+    @Test func onlyTheModelThatHasRefusedSomethingIsRemembered() async {
+        let preferences = store.preferences
+        func refused(_ outcome: TranslationOutcome, meanwhile change: @escaping @Sendable () -> Void) async -> [ModelWish] {
+            preferences[Key.model(of: .openAI)] = ModelChoice(id: "one")
+            preferences[Key.modelTemperature(of: .openAI)] = 1.8
+            let translation = translation(FakeTranslator { _, _, tell in
+                tell(.page(TranslationSample.page()))
+                change()
+                return outcome
+            }, model) { ModelAccess(.openAI, preferences) }
+            #expect(await finished(translation))
+            return preferences[Key.model(of: .openAI)].traits.without
+        }
+        let done = TranslationOutcome(isRefined: true, refused: [.temperature])
+        #expect(await refused(done) {} == [.temperature])
+        #expect(await refused(done) { preferences[Key.model(of: .openAI)] = ModelChoice(id: "other") } == [])
+        #expect(await refused(done) { preferences[Key.modelTemperature(of: .openAI)] = 0.3 } == [])
+        // When it has not helped to leave it out, it may have been something else.
+        #expect(await refused(TranslationOutcome(modelProblem: .other(status: 400), refused: [.temperature])) {} == [])
     }
 
     @Test func nobodyWaitsForALongTime() async {

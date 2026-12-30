@@ -38,6 +38,13 @@ pub struct Image {
     pub media_type: String,
 }
 
+impl Image {
+    /// All of it as an address.
+    pub(crate) fn url(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.base64)
+    }
+}
+
 /// Texts to translate, all at once, so that a model knows what they are about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {

@@ -29,6 +29,8 @@ public struct TranslateJob: Codable, Sendable, Equatable {
     public var secrets: SecretPolicy
     /// What this Mac can do was done before. Only the model is asked.
     public var onlyModel: Bool
+    /// The identifiers of the blocks that a model has translated before, or the user. No model is asked about them again.
+    public var finished: [Int] = []
     public var glossary: Glossary
     /// From an earlier job for the same picture, so that nobody has to read it again.
     public var page: TranslationPage?
@@ -81,14 +83,17 @@ public struct TranslationOutcome: Codable, Sendable, Equatable {
     public var modelProblem: ModelProblem?
     /// There are so many card numbers and keys that nothing was sent to the model. 0 when that was no reason.
     public var secrets: Int
+    /// What the model has refused, so that nobody has to try it again.
+    public var refused: [ModelWish]
 
     public init(
-        isRefined: Bool = false, problem: TranslationProblem? = nil, modelProblem: ModelProblem? = nil, secrets: Int = 0
+        isRefined: Bool = false, problem: TranslationProblem? = nil, modelProblem: ModelProblem? = nil, secrets: Int = 0, refused: [ModelWish] = []
     ) {
         self.isRefined = isRefined
         self.problem = problem
         self.modelProblem = modelProblem
         self.secrets = secrets
+        self.refused = refused
     }
 }
 

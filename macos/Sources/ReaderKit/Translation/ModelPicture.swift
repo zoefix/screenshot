@@ -15,7 +15,15 @@ struct ModelPicture: Sendable {
     /// Scaling mixes every pixel with those around it. Beyond this many there is nothing left of what is covered.
     private static let margin = 4.0
 
+    /// Shows nothing, and only finds out whether a model takes pictures at all.
+    static let blank: ModelPicture? = {
+        let side = 64
+        return encode([UInt8](repeating: 0xE0, count: side * side * 4), width: side, height: side).map(ModelPicture.init)
+    }()
+
     let image: TranslationImage
+
+    private init(_ data: Data) { image = TranslationImage(base64: data.base64EncodedString(), mediaType: "image/jpeg") }
 
     /// Puts solid boxes over the places in `covered`, which are in pixels of the region. Nil when there is no memory.
     init?(_ surface: IOSurface, region: PixelRect, scale: Double, covering covered: [CGRect]) {
@@ -45,7 +53,7 @@ struct ModelPicture: Sendable {
             }
         }
         guard let data = Self.encode(pixels, width: width, height: height) else { return nil }
-        image = TranslationImage(base64: data.base64EncodedString(), mediaType: "image/jpeg")
+        self.init(data)
     }
 
     /// Without transparency, and without anything about where it comes from.

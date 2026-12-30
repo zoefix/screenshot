@@ -1,9 +1,20 @@
 import Foundation
 import ScreenshotCore
 import ScreenshotKit
+import Synchronization
 
 /// Has a model translate the texts of a picture. The core checks everything it says before anybody else gets to see it.
 struct ModelTranslator: Sendable {
+    /// What has come of it.
+    struct Outcome: Sendable, Equatable {
+        /// Nil when there is a translation for every block.
+        var problem: ModelProblem?
+        /// What the model does not accept, by its own words.
+        var refused: Set<ModelWish> = []
+        /// It did not accept something of this, and has not said what.
+        var suspected: Set<ModelWish> = []
+    }
+
     /// With more in one request the first translations come late, and models get careless towards the end.
     static let mostBlocks = 120, mostLetters = 6_000
     /// In seconds. Nobody wants to wait longer for a service to have time again.
@@ -11,31 +22,34 @@ struct ModelTranslator: Sendable {
 
     private let target: String
     private let glossary: [TranslationTerm]
+    /// What the model is known not to accept.
+    private let without: Set<ModelWish>
     private let connect: @Sendable () -> any ModelLine
 
-    init(access: ModelAccess, target: String, glossary: Glossary) {
-        self.init(target: target, glossary: glossary) { ServiceLine(ModelConnection(access)) }
+    init(access: ModelAccess, target: String, glossary: Glossary, connect: @escaping @Sendable () -> ModelConnection) {
+        self.init(target: target, glossary: glossary, without: Set(access.model.traits.without)) { ServiceLine(connect()) }
     }
 
-    init(target: String, glossary: Glossary, connect: @escaping @Sendable () -> any ModelLine) {
+    init(target: String, glossary: Glossary, without: Set<ModelWish> = [], connect: @escaping @Sendable () -> any ModelLine) {
         self.target = target
         self.glossary = glossary.entries.map { TranslationTerm(word: $0.word, translation: $0.translation) }
+        self.without = without
         self.connect = connect
     }
 
     /// The blocks are those of `prepareTranslation`, with markers in their texts. `onItems` gets the translations as they come, in
-    /// any order. Returns what has gone wrong, and nil when there is a translation for every block.
+    /// any order.
     func translate(
         _ blocks: [TranslationBlock], of picture: ModelPicture?, onItems: @escaping @Sendable ([TranslationItem]) async -> Void
-    ) async -> ModelProblem? {
-        guard !blocks.isEmpty else { return nil }
-        let line = connect()
+    ) async -> Outcome {
+        guard !blocks.isEmpty else { return Outcome() }
+        let line = connect(), lessons = Lessons(without)
         defer { line.close() }
-        return await withTaskGroup(of: ModelProblem?.self) { group in
+        let problem = await withTaskGroup(of: ModelProblem?.self) { group in
             var parts = Self.parts(of: blocks).makeIterator(), problem: ModelProblem?
             func begin() {
                 guard let part = parts.next() else { return }
-                group.addTask { await translate(part, picture?.image, over: line, onItems: onItems) }
+                group.addTask { await translate(part, picture?.image, over: line, lessons, onItems: onItems) }
             }
             for _ in 0..<line.mostRequests { begin() }
             for await result in group {
@@ -48,56 +62,63 @@ struct ModelTranslator: Sendable {
             }
             return problem
         }
-    }
-
-    /// Tells whether the service answers, which models it has, and whether the chosen one does what it is asked for.
-    static func check(_ access: ModelAccess) async -> ModelCheck {
-        await check(access) { ModelConnection(access) }
-    }
-
-    static func check(_ access: ModelAccess, connect: @escaping @Sendable () -> ModelConnection) async -> ModelCheck {
-        let provider = access.service.provider
-        guard let request = try? translationModelsRequest(provider: provider, endpoint: access.endpoint) else {
-            return ModelCheck(problem: .badAddress)
-        }
-        let connection = connect(), body = Collected()
-        defer { connection.close() }
-        var problem: ModelProblem?
-        do {
-            try await connection.send(request) { await body.add($0) }
-        } catch {
-            problem = error.problem
-            // Nobody has to have a list of models. The model itself will tell then.
-            if [404, 405, 501].contains(error.status) { problem = nil }
-        }
-        if let problem { return ModelCheck(problem: problem) }
-        let models = translationModels(provider: provider, body: await body.data).map { ModelChoice(id: $0.id, name: $0.name) }
-        guard !access.model.isEmpty else { return ModelCheck(models: models) }
-        let word = TranslationBlock(id: 1, kind: .button, text: "Good morning", maxChars: 0)
-        let translator = ModelTranslator(target: "ja", glossary: Glossary()) { ServiceLine(connect()) }
-        return ModelCheck(models: models, problem: await translator.translate([word], of: nil) { _ in })
+        return lessons.outcome(problem)
     }
 
     // MARK: One request
 
-    /// Asks up to three times: again without anything special if the service does not understand the request, again after a moment
-    /// if it has no time, and once more for what is missing.
+    /// What a model has refused, for all requests of a translation.
+    private final class Lessons: Sendable {
+        private struct State {
+            var without: Set<ModelWish>
+            var outcome = Outcome()
+        }
+
+        private let state: Mutex<State>
+
+        init(_ without: Set<ModelWish>) { state = Mutex(State(without: without)) }
+
+        var without: Set<ModelWish> { state.withLock { $0.without } }
+
+        func outcome(_ problem: ModelProblem?) -> Outcome {
+            var outcome = state.withLock { $0.outcome }
+            outcome.problem = problem
+            return outcome
+        }
+
+        /// Returns whether there is a request that may suit the model better.
+        func learn(from refusal: ModelRefusal) -> Bool {
+            guard refusal.isAboutTheRequest, !refusal.wishes.isEmpty else { return false }
+            state.withLock { state in
+                if refusal.problem == .tooLarge, refusal.wishes.contains(.image) {
+                    // This picture is, but the next one may not be.
+                    state.without.insert(.image)
+                } else if let complaint = refusal.complaint, refusal.wishes.contains(complaint) {
+                    state.without.insert(complaint)
+                    state.outcome.refused.insert(complaint)
+                } else {
+                    // The user gets a translation first. Who wants to know what it was can find out later.
+                    state.without.formUnion(refusal.wishes)
+                    state.outcome.suspected.formUnion(refusal.wishes)
+                }
+            }
+            return true
+        }
+    }
+
+    /// Asks again without what the service does not understand, after a moment if it has no time, and once more for what is missing.
     private func translate(
-        _ blocks: [TranslationBlock], _ image: TranslationImage?, over line: any ModelLine,
+        _ blocks: [TranslationBlock], _ image: TranslationImage?, over line: any ModelLine, _ lessons: Lessons,
         onItems: @escaping @Sendable ([TranslationItem]) async -> Void
     ) async -> ModelProblem? {
-        var open = blocks, isPlain = false, hasWaited = false, hasRepeated = false
+        var open = blocks, hasWaited = false, hasRepeated = false
         while !Task.isCancelled {
-            let job = TranslationJob(target: target, blocks: open, glossary: glossary, image: isPlain ? nil : image)
-            let answer = line.answer(to: open)
+            let job = TranslationJob(target: target, blocks: open, glossary: glossary, image: image), answer = line.answer(to: open)
             var problem: ModelProblem?, isBroken = false
             do {
-                try await line.ask(job, isPlain: isPlain, answer, onItems: onItems)
+                try await line.ask(job, without: lessons.without, answer, onItems: onItems)
             } catch {
-                if !isPlain, [400, 413, 422].contains(error.status) {
-                    isPlain = true
-                    continue
-                }
+                if lessons.learn(from: error) { continue }
                 if !hasWaited, let seconds = Self.pause(after: error.problem) {
                     hasWaited = true
                     try? await Task.sleep(for: .seconds(seconds))
@@ -142,16 +163,6 @@ struct ModelTranslator: Sendable {
             }
         }
         return parts
-    }
-
-    private actor Collected {
-        private(set) var data = Data()
-
-        /// Always wants more.
-        func add(_ piece: Data) -> Bool {
-            data.append(piece)
-            return true
-        }
     }
 }
 

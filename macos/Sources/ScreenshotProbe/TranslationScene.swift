@@ -89,5 +89,8 @@ struct TranslationScene {
     let size: CGSize
     let draw: @MainActor (SceneCanvas) -> Void
 
+    /// For files, and for whoever wants to see only this one.
+    var shortName: String { name.replacing(" ", with: "-") }
+
     static var all: [TranslationScene] { [web, settings, document, chat, editor, menu, table, cards, photo, toolbar] }
 }

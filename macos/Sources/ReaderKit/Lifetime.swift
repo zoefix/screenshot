@@ -58,6 +58,9 @@ final class Lifetime: Sendable {
     /// One of the requests is getting on.
     func progress() { appoint { [limits] _ in limits.work } }
 
+    /// One of the requests waits for somebody else, who may need as many seconds.
+    func wait(_ seconds: Double) { appoint { [limits] _ in max(limits.work, seconds + limits.farewell) } }
+
     /// Nobody needs one of the requests anymore. It is about to notice.
     func abandon() { appoint { [limits] _ in limits.farewell } }
 

@@ -1,76 +1,54 @@
 import Foundation
 import ScreenshotCore
 
-/// Where models that translate can be asked. They differ in their address and in the way they are spoken to.
-public enum ModelService: String, CaseIterable, Codable, PreferenceValue {
-    case openAI = "openai"
-    case anthropic
-    case gemini
-    case deepSeek = "deepseek"
-    case qwen
-    /// Any other one that is compatible with OpenAI, at an address that the user gives.
-    case custom
-    /// Programs on this Mac. Both are compatible with OpenAI.
-    case ollama
-    case lmStudio = "lmstudio"
-
-    public static let cloud: [ModelService] = [.openAI, .anthropic, .gemini, .deepSeek, .qwen, .custom]
-    public static let local: [ModelService] = [.ollama, .lmStudio]
-
-    /// The same in every language. Nil for `custom`.
-    public var name: String? {
-        switch self {
-        case .openAI: "OpenAI"
-        case .anthropic: "Anthropic"
-        case .gemini: "Google Gemini"
-        case .deepSeek: "DeepSeek"
-        case .qwen: "Qwen"
-        case .custom: nil
-        case .ollama: "Ollama"
-        case .lmStudio: "LM Studio"
-        }
-    }
-
-    /// The address unless the user has changed it. Empty for `custom`.
-    public var usualEndpoint: String {
-        switch self {
-        case .openAI: defaultTranslationEndpoint(provider: .openAi)
-        case .anthropic: defaultTranslationEndpoint(provider: .anthropic)
-        case .gemini: defaultTranslationEndpoint(provider: .gemini)
-        case .deepSeek: "https://api.deepseek.com/v1"
-        case .qwen: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
-        case .custom: ""
-        case .ollama: "http://localhost:11434/v1"
-        case .lmStudio: "http://localhost:1234/v1"
-        }
-    }
-
-    public var provider: TranslationProvider {
-        switch self {
-        case .anthropic: .anthropic
-        case .gemini: .gemini
-        default: .openAi
-        }
-    }
-
-    /// Whether nobody gets an answer without a key. Those that the user runs on a computer of their own may do without.
-    public var needsKey: Bool { self != .custom && !Self.local.contains(self) }
-}
-
 /// A model and the way to it. The key is only ever in memory, and only for as long as the request takes.
 public struct ModelAccess: Codable, Sendable, Equatable {
     public var service: ModelService
+    public var `protocol`: ModelProtocol
     public var endpoint: String
-    /// Empty as long as none was chosen.
-    public var model: String
+    /// Without an identifier as long as none was chosen.
+    public var model: ModelChoice
+    public var options: ModelOptions
     /// Empty for a service that needs none.
     public var key: String
 
-    public init(service: ModelService, endpoint: String, model: String, key: String = "") {
+    public init(
+        _ service: ModelService, _ protocol: ModelProtocol, endpoint: String, model: ModelChoice = .none, options: ModelOptions = ModelOptions(),
+        key: String = ""
+    ) {
         self.service = service
+        self.protocol = `protocol`
         self.endpoint = endpoint
         self.model = model
+        self.options = options
         self.key = key
+    }
+
+    /// The way that the preferences lead, without the key.
+    public init(_ service: ModelService, _ preferences: Preferences) {
+        let region = service.region(preferences), offered = service.protocols(in: region)
+        let own = preferences[Key.modelEndpoint(of: service)].trimmingCharacters(in: .whitespacesAndNewlines)
+        // An address of somebody else may tell what it speaks.
+        let likely = service == .custom ? ModelProtocol(translationProtocol(address: own)) : offered[0]
+        let wanted = preferences[Key.modelProtocol(of: service)].flatMap { offered.contains($0) ? $0 : nil } ?? likely
+        let options = ModelOptions(
+            effort: preferences[Key.modelEffort(of: service)], temperature: preferences[Key.modelTemperature(of: service)],
+            limit: preferences[Key.modelLimit(of: service)], sendsPicture: preferences[Key.modelSeesPicture(of: service)],
+            extras: preferences[Key.modelExtras(of: service)])
+        self.init(
+            service, wanted, endpoint: own.isEmpty ? service.endpoint(in: region, for: wanted) : own, model: preferences[Key.model(of: service)],
+            options: options)
+    }
+
+    /// What the core needs to know to write a request.
+    public var way: TranslationWay {
+        TranslationWay(service: service.rawValue, protocol: `protocol`.core, endpoint: endpoint, model: model.id)
+    }
+
+    public var wishes: TranslationWishes {
+        TranslationWishes(
+            effort: options.effort?.core, efforts: model.traits.efforts?.map(\.core), temperature: options.temperature,
+            limit: options.limit.map { UInt32(clamping: $0) }, extras: options.extras, without: model.traits.without.map(\.core))
     }
 
     /// The computer that gets everything, in small letters. Nil when the address is none.
@@ -105,16 +83,44 @@ extension ModelAccess: CustomStringConvertible, CustomDebugStringConvertible, Cu
     public var customMirror: Mirror { Mirror(self, children: ["service": service.rawValue]) }
 }
 
-/// A model that the user can choose.
+extension ModelService {
+    /// Where the user has an account, as far as anybody knows.
+    public func region(_ preferences: Preferences) -> ModelRegion {
+        preferences[Key.modelRegion(of: self)].flatMap { regions.contains($0) ? $0 : nil } ?? .usual(for: self)
+    }
+}
+
+/// A model that the user can choose, or has chosen.
 public struct ModelChoice: Codable, Sendable, Hashable, Identifiable {
+    /// None has been chosen yet.
+    public static let none = ModelChoice(id: "")
+
     /// What a request needs.
     public var id: String
     /// What people read.
     public var name: String
+    public var traits: ModelTraits
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String? = nil, traits: ModelTraits = ModelTraits()) {
         self.id = id
-        self.name = name
+        self.name = name ?? id
+        self.traits = traits
+    }
+
+    public init(_ core: TranslationModel) { self.init(id: core.id, name: core.name, traits: ModelTraits(core.traits)) }
+
+    public var isNone: Bool { id.isEmpty }
+}
+
+/// As a text in JSON, so that nobody has to ask the service again what the model can do.
+extension ModelChoice: PreferenceValue {
+    public static func read(_ object: Any) -> ModelChoice? {
+        (object as? String).flatMap { try? JSONDecoder().decode(ModelChoice.self, from: Data($0.utf8)) }
+    }
+
+    public var stored: Any? {
+        guard !isNone, let data = try? JSONEncoder().encode(self) else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 }
 
@@ -149,9 +155,15 @@ public struct ModelCheck: Codable, Sendable, Equatable {
     public var models: [ModelChoice]
     /// Nil when everything is fine.
     public var problem: ModelProblem?
+    /// What the attempt has shown about the chosen model.
+    public var traits: ModelTraits?
+    /// How long the model needed for a few words.
+    public var seconds: Double?
 
-    public init(models: [ModelChoice] = [], problem: ModelProblem? = nil) {
+    public init(models: [ModelChoice] = [], problem: ModelProblem? = nil, traits: ModelTraits? = nil, seconds: Double? = nil) {
         self.models = models
         self.problem = problem
+        self.traits = traits
+        self.seconds = seconds
     }
 }

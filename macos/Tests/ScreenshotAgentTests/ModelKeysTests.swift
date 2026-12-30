@@ -28,7 +28,7 @@ private nonisolated final class Pocket: KeyKeeping {
 }
 
 struct ModelKeysTests {
-    private let access = ModelAccess(service: .openAI, endpoint: "https://api.openai.com/v1", model: "m")
+    private let access = ModelAccess(.openAI, .responses, endpoint: "https://api.openai.com/v1", model: ModelChoice(id: "m"))
 
     private func answer(_ action: KeyOrder.Action, _ access: ModelAccess, _ pocket: Pocket) async -> (KeyAnswer, [ModelAccess]) {
         let asked = Mutex<[ModelAccess]>([])
@@ -84,7 +84,7 @@ struct ModelKeysTests {
     private func cloud(_ preferences: Preferences) {
         preferences[Key.translateTarget] = "ja"
         preferences[Key.translateEngine] = .cloud
-        preferences[Key.modelName(of: .openAI)] = "m"
+        preferences[Key.model(of: .openAI)] = ModelChoice(id: "m")
         ModelConsent(preferences).add("api.openai.com")
     }
 
@@ -101,7 +101,7 @@ struct ModelKeysTests {
         #expect(used.model == .used(.service(.openAI)) && used.job.model?.key == "sk-1")
         #expect(try plan(Pocket(), cloud).model == .incomplete(.service(.openAI)))
         #expect(try plan(pocket) { cloud($0); ModelConsent($0).remove("api.openai.com") }.model == .incomplete(.service(.openAI)))
-        #expect(try plan(pocket) { cloud($0); $0[Key.modelName(of: .openAI)] = "" }.model == .incomplete(.service(.openAI)))
+        #expect(try plan(pocket) { cloud($0); $0[Key.model(of: .openAI)] = .none }.model == .incomplete(.service(.openAI)))
         // Whoever changes the address gets neither the consent nor the key.
         #expect(try plan(pocket) { cloud($0); $0[Key.modelEndpoint(of: .openAI)] = "https://evil.example/v1" }.job.model == nil)
     }
@@ -115,7 +115,7 @@ struct ModelKeysTests {
     @Test func aModelOnThisMacMaySeeEverything() throws {
         let plan = try plan(Pocket(), app: "com.apple.Passwords") { preferences in
             preferences[Key.translateEngine] = .local
-            preferences[Key.modelName(of: .ollama)] = "m"
+            preferences[Key.model(of: .ollama)] = ModelChoice(id: "m")
         }
         #expect(plan.model == .used(.service(.ollama)) && plan.job.model?.isOnThisMac == true && plan.job.model?.key == "")
     }

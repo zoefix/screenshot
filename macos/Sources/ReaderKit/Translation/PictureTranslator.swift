@@ -12,18 +12,24 @@ public struct PictureTranslator: Translating {
 
         /// Nothing leaves this Mac. An assistant only runs on it, and thinks somewhere else.
         var isOnThisMac: Bool { if case .model(let access) = self { access.isOnThisMac } else { false } }
+
+        /// An assistant says for itself whether it does.
+        var takesPicture: Bool { if case .model(let access) = self { access.options.sendsPicture && access.model.traits.maySee } else { true } }
     }
 
-    /// What asks a source for translations into a language.
-    typealias Refiner = @Sendable (_ source: Source, _ target: String, _ glossary: Glossary) -> any TextRefining
+    /// What asks a source for translations into a language. The last one gets to know for how many seconds nothing may happen.
+    typealias Refiner = @Sendable (
+        _ source: Source, _ target: String, _ glossary: Glossary, _ onWait: @escaping @Sendable (Double) -> Void
+    ) -> any TextRefining
 
     private let words: any WordTranslating
     private let refiner: Refiner
 
     public init(words: any WordTranslating = SystemTranslator()) {
-        self.init(words: words) { source, target, glossary in
+        self.init(words: words) { source, target, glossary, onWait in
             switch source {
-            case .model(let access): ModelTranslator(access: access, target: target, glossary: glossary)
+            case .model(let access):
+                ModelTranslator(access: access, target: target, glossary: glossary) { ModelConnection(access, onWait: onWait) }
             case .assistant(let line): ModelTranslator(target: target, glossary: glossary) { line }
             }
         }
@@ -37,14 +43,14 @@ public struct PictureTranslator: Translating {
     public func translate(
         _ picture: Bitmap, job: TranslateJob, onEvent: @escaping @Sendable (TranslationEvent) -> Void
     ) async throws -> TranslationOutcome {
-        try await translate(picture, job: job, assistant: nil, onEvent: onEvent, onProgress: {}, onWaiting: {})
+        try await translate(picture, job: job, assistant: nil, onEvent: onEvent, onProgress: {}, onWait: { _ in }, onWaiting: {})
     }
 
-    /// `assistant` leads to that of the job. `onProgress` is called from time to time, and `onWaiting` when there is nothing left to
-    /// do but to wait for a model.
+    /// `assistant` leads to that of the job. `onProgress` is called from time to time, `onWait` with the seconds for which a model may
+    /// be silent, and `onWaiting` when there is nothing left to do but to wait for one.
     func translate(
         _ picture: Bitmap, job: TranslateJob, assistant: AssistantLine?, onEvent: @escaping @Sendable (TranslationEvent) -> Void,
-        onProgress: @escaping @Sendable () -> Void, onWaiting: @Sendable () -> Void
+        onProgress: @escaping @Sendable () -> Void, onWait: @escaping @Sendable (Double) -> Void, onWaiting: @Sendable () -> Void
     ) async throws -> TranslationOutcome {
         let checked = try CheckedTranslation(job, of: picture.surface), region = checked.picture.region
         let (page, contacts) = try await self.page(of: checked, job: job, onProgress: onProgress)
@@ -55,7 +61,8 @@ public struct PictureTranslator: Translating {
 
         let source = assistant.map(Source.assistant) ?? checked.model.map(Source.model)
         let material = source.flatMap { source in
-            Refinement.material(of: page, contacts: contacts, secrets: job.secrets, isOnThisMac: source.isOnThisMac)
+            Refinement.material(
+                of: page, contacts: contacts, secrets: job.secrets, finished: Set(job.finished), isOnThisMac: source.isOnThisMac)
         }
         var outcome = TranslationOutcome(secrets: source != nil && material == nil ? page.secrets.count : 0)
         let writer = PageWriter(page, onEvent: onEvent)
@@ -65,7 +72,8 @@ public struct PictureTranslator: Translating {
         async let problem = here.translate(job.onlyModel ? [] : open) { await writer.write($0) }
 
         let layout = try await PageLayout.measure(page, on: picture, region: region, scale: checked.picture.scale)
-        async let refined = refine(material, source, glossary: job.glossary, layout, writer, on: picture, checked, onEvent: onEvent)
+        async let refined = refine(
+            material, source, glossary: job.glossary, layout, writer, on: picture, checked, onEvent: onEvent, onWait: onWait)
         let gone = open.filter { layout.blocks[$0.id] != nil }
         let erased = try await ErasedPage.make(gone, among: gone, on: picture, region: region, scale: checked.picture.scale)
         await writer.begin(with: Scribe(layout: layout, erased: erased, region: region, colorSpace: picture.colorSpace))
@@ -75,8 +83,9 @@ public struct PictureTranslator: Translating {
         await writer.flush()
         onWaiting()
         let refinement = await refined
-        outcome.isRefined = refinement.isRefined
-        outcome.modelProblem = refinement.problem
+        outcome.isRefined = refinement.map { $0.problem == nil } ?? false
+        outcome.modelProblem = refinement?.problem
+        outcome.refused = refinement.map { $0.refused.sorted { $0.rawValue < $1.rawValue } } ?? []
         await writer.flush(isLast: true)
         await writer.finish()
         await isWritten
@@ -99,17 +108,18 @@ public struct PictureTranslator: Translating {
 
     private func refine(
         _ material: Refinement.Material?, _ source: Source?, glossary: Glossary, _ layout: PageLayout, _ writer: PageWriter,
-        on picture: Bitmap, _ checked: CheckedTranslation, onEvent: @Sendable (TranslationEvent) -> Void
-    ) async -> (isRefined: Bool, problem: ModelProblem?) {
-        guard let source, let material, !material.blocks.isEmpty else { return (false, nil) }
+        on picture: Bitmap, _ checked: CheckedTranslation, onEvent: @Sendable (TranslationEvent) -> Void,
+        onWait: @escaping @Sendable (Double) -> Void
+    ) async -> ModelTranslator.Outcome? {
+        guard let source, let material, !material.blocks.isEmpty else { return nil }
         let terms = glossary.entries.map { TranslationTerm(word: $0.word, translation: $0.translation) }
-        let refinement = Refinement(model: refiner(source, layout.target, glossary), target: layout.target, terms: terms)
-        let copy = ModelPicture(
-            picture.surface, region: checked.picture.region, scale: checked.picture.scale, covering: material.covered)
-        guard !Task.isCancelled else { return (false, nil) }
+        let refinement = Refinement(model: refiner(source, layout.target, glossary, onWait), target: layout.target, terms: terms)
+        let copy = source.takesPicture
+            ? ModelPicture(picture.surface, region: checked.picture.region, scale: checked.picture.scale, covering: material.covered) : nil
+        guard !Task.isCancelled else { return nil }
         onEvent(.refining)
-        let problem = await refinement.run(material, picture: copy, layout: layout, writer: writer)
-        return (problem == nil && !Task.isCancelled, problem)
+        let outcome = await refinement.run(material, picture: copy, layout: layout, writer: writer)
+        return Task.isCancelled ? nil : outcome
     }
 
     // MARK: Texts of the user

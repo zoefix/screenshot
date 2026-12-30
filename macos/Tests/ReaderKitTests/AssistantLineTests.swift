@@ -54,7 +54,7 @@ private final class FakeAssistant: Sendable {
     private func translate(_ assistant: FakeAssistant, _ texts: String...) async -> (texts: [Int: String], problem: ModelProblem?) {
         let blocks = texts.enumerated().map { TranslationBlock(id: UInt32($0.offset + 1), kind: .button, text: $0.element, maxChars: 0) }
         let received = Received()
-        let problem = await ModelTranslator(target: "zh-Hant", glossary: Glossary()) { assistant.line }.translate(blocks, of: nil) { received.add($0) }
+        let problem = await ModelTranslator(target: "zh-Hant", glossary: Glossary()) { assistant.line }.translate(blocks, of: nil) { received.add($0) }.problem
         return (received.texts, problem)
     }
 
@@ -103,7 +103,7 @@ private final class FakeAssistant: Sendable {
         for (greeting, sees) in [(Self.ready, true), (Self.blind, false)] {
             let assistant = FakeAssistant([greeting, nil, Self.end])
             let job = TranslationJob(target: "ja", blocks: [block], glossary: [], image: picture)
-            try await assistant.line.ask(job, isPlain: false, assistant.line.answer(to: [block])) { _ in }
+            try await assistant.line.ask(job, without: [], assistant.line.answer(to: [block])) { _ in }
             #expect(assistant.questions[0].contains("AAAA") == sees)
         }
     }
@@ -112,7 +112,7 @@ private final class FakeAssistant: Sendable {
         let picture = TranslationImage(base64: String(repeating: "A", count: 2_000_000), mediaType: "image/jpeg")
         let block = TranslationBlock(id: 1, kind: .button, text: "Start", maxChars: 0), assistant = FakeAssistant([Self.ready, nil, Self.end])
         try await assistant.line.ask(
-            TranslationJob(target: "ja", blocks: [block], glossary: [], image: picture), isPlain: false, assistant.line.answer(to: [block])) { _ in }
+            TranslationJob(target: "ja", blocks: [block], glossary: [], image: picture), without: [], assistant.line.answer(to: [block])) { _ in }
         #expect(assistant.questions[0].utf8.count > 2_000_000)
     }
 

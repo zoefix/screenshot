@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ScreenshotCore
 import ScreenshotKit
 
 /// Connects a service: asks the user for the consent, tries the key, has it kept, and gets the models to choose from.
@@ -12,23 +13,42 @@ final class ModelSetup {
         case failed(ModelProblem)
     }
 
+    /// For a model that nobody knows anything about. What it does not accept shows a test.
+    private static let usualEfforts: [ModelEffort] = [.off, .low, .medium, .high]
+
     private(set) var state = State.idle
+    /// The youngest ones first, as far as the service says how old they are.
     private(set) var models: [ModelChoice] = []
     /// Of the address that is set. Nil until somebody has looked.
     private(set) var hasKey: Bool?
+    /// How long the chosen model has needed for a few words. Nil until it was tested.
+    private(set) var seconds: Double?
     /// What the user has typed. It only stays until the service has accepted it.
     var key = ""
     /// The user has to agree before anything may go to this computer.
     var asksAboutHost: String?
+    /// Stores what the user has typed into another field without finishing it. Whoever clicks on a button is done with it.
+    @ObservationIgnored var draft: (() -> Void)?
 
     @ObservationIgnored private let preferences: PreferenceModel
     @ObservationIgnored private let desk: any KeyDesk
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// The address that everything here is about.
+    @ObservationIgnored private var place: Place?
+
+    /// Whatever leads somewhere else than before.
+    struct Place: Hashable {
+        let service: ModelService, `protocol`: ModelProtocol, endpoint: String
+
+        init(_ access: ModelAccess) { (service, `protocol`, endpoint) = (access.service, access.protocol, access.endpoint) }
+    }
 
     init(preferences: PreferenceModel, desk: any KeyDesk) {
         self.preferences = preferences
         self.desk = desk
     }
+
+    // MARK: What there is
 
     /// Nil when only this Mac translates.
     var service: ModelService? {
@@ -39,22 +59,39 @@ final class ModelSetup {
         }
     }
 
-    var access: ModelAccess? {
-        guard let service else { return nil }
-        let endpoint = preferences[Key.modelEndpoint(of: service)].trimmingCharacters(in: .whitespacesAndNewlines)
-        return ModelAccess(service: service, endpoint: endpoint, model: preferences[Key.modelName(of: service)])
-    }
+    var access: ModelAccess? { service.map { ModelAccess($0, preferences.store) } }
+
+    var region: ModelRegion { service?.region(preferences.store) ?? .world }
 
     /// The user has agreed, and there is a key if one is needed.
     var isConnected: Bool {
         guard let access, let host = access.host, hasConsent(host, access) else { return false }
-        return hasKey == true || !access.service.needsKey && (!access.model.isEmpty || !models.isEmpty)
+        // The user needs the field to put in another one.
+        if state == .failed(.badKey) || state == .failed(.noKey) { return false }
+        return hasKey == true || !access.service.needsKey && (!access.model.isNone || !models.isEmpty)
     }
+
+    /// The user has set another address than the usual one.
+    var hasOwnAddress: Bool { service.map { !preferences[Key.modelEndpoint(of: $0)].isEmpty } ?? false }
+
+    var choice: ModelChoice { service.map { preferences[Key.model(of: $0)] } ?? .none }
+
+    /// How long the chosen model can be asked to think. Empty if there is no choice.
+    var efforts: [ModelEffort] { choice.traits.efforts ?? Self.usualEfforts }
+
+    /// Nil leaves it to the app.
+    var effort: ModelEffort? { service.flatMap { preferences[Key.modelEffort(of: $0)] }.flatMap { efforts.contains($0) ? $0 : nil } }
+
+    // MARK: Connecting
 
     /// Another service or another address. Shows what is known about it.
     func open() {
+        let now = access.map(Place.init)
+        // Whoever has connected this very address goes on with that.
+        if now == place, state == .busy || state == .ready { return }
+        place = now
         work?.cancel()
-        (state, models, hasKey, key, asksAboutHost) = (.idle, [], nil, "", nil)
+        (state, models, hasKey, seconds, key, asksAboutHost) = (.idle, [], nil, nil, "", nil)
         guard let access else { return }
         run { [self] in
             hasKey = (try? await desk.ask(KeyOrder(.look, access)))?.isKept ?? false
@@ -63,11 +100,15 @@ final class ModelSetup {
     }
 
     func connect() {
+        keepDraft()
         guard var access else { return }
+        place = Place(access)
         access.key = Self.clean(key)
         guard let host = access.host else { return state = .failed(.badAddress) }
         guard !access.key.isEmpty || hasKey == true || !access.service.needsKey else { return state = .failed(.noKey) }
         guard hasConsent(host, access) else { return asksAboutHost = host }
+        // From this moment on, or the view would begin all over when it notices the address.
+        state = .busy
         run { [self, access] in await getModels(access) }
     }
 
@@ -78,14 +119,26 @@ final class ModelSetup {
         connect()
     }
 
-    /// Has the chosen model translate a word.
+    /// Looks whether there are new models.
+    func refresh() {
+        keepDraft()
+        guard let access, isConnected else { return }
+        run { [self] in await getModels(access) }
+    }
+
+    /// Has the chosen model translate a word the way the user wants it.
     func test() {
-        guard let access else { return }
+        keepDraft()
+        guard let access, let service else { return }
         run { [self] in
             state = .busy
             let answer = try? await desk.ask(KeyOrder(.check, access))
             guard !Task.isCancelled else { return }
+            // What it says is only true for what it was asked.
+            guard self.access == access else { return state = .idle }
             state = Self.state(after: answer?.check)
+            seconds = answer?.check?.seconds
+            if let traits = answer?.check?.traits { preferences[Key.model(of: service)].traits = traits }
         }
     }
 
@@ -93,22 +146,58 @@ final class ModelSetup {
     func disconnect() {
         guard let access, let host = access.host else { return }
         ModelConsent(preferences.store).remove(host)
+        // Without a key, it is the model that makes a connection.
+        if !access.service.needsKey { preferences[Key.model(of: access.service)] = .none }
         run { [self] in
             hasKey = (try? await desk.ask(KeyOrder(.forget, access)))?.isKept ?? hasKey
-            (state, models) = (.idle, [])
+            (state, models, seconds) = (.idle, [], nil)
         }
     }
 
-    func choose(_ model: String) {
+    // MARK: Choosing
+
+    func choose(_ model: ModelChoice) {
         guard let service else { return }
-        preferences[Key.modelName(of: service)] = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        if case .failed = state { state = .idle }
+        preferences[Key.model(of: service)] = model
+        // What the last one could do may be something that this one refuses, or that nobody can see any more.
+        if let effort = preferences[Key.modelEffort(of: service)], !(model.traits.efforts ?? Self.usualEfforts).contains(effort) {
+            preferences[Key.modelEffort(of: service)] = nil
+        }
+        changed()
+    }
+
+    /// A model that is not in the list. Its name may still say what it can do.
+    func choose(named name: String) {
+        guard var access else { return }
+        let id = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let known = models.first(where: { $0.id == id }) { return choose(known) }
+        access.model = ModelChoice(id: id)
+        choose(ModelChoice(id: id, traits: ModelTraits(translationTraits(way: access.way, body: Data()))))
+    }
+
+    /// Changes how the model works. Whatever it has refused before gets another chance with that.
+    func change<Value>(_ key: (ModelService) -> PreferenceKey<Value>, to value: Value, about wish: ModelWish) {
+        guard let service else { return }
+        preferences[key(service)] = value
+        if choice.traits.without.contains(wish) { preferences[Key.model(of: service)].traits.forget(wish) }
+        changed()
     }
 
     /// For tests, which have to know when it is over.
     func settle() async { await work?.value }
 
     // MARK: Steps
+
+    private func keepDraft() {
+        draft?()
+        draft = nil
+    }
+
+    /// What was found out about the model before does not hold any more.
+    private func changed() {
+        seconds = nil
+        if case .failed = state { state = .idle }
+    }
 
     private func run(_ steps: @escaping () async -> Void) {
         work?.cancel()
@@ -119,18 +208,27 @@ final class ModelSetup {
     private func getModels(_ access: ModelAccess) async {
         state = .busy
         var listing = access
-        listing.model = ""
+        listing.model = .none
         let answer = try? await desk.ask(KeyOrder(.check, listing))
         guard !Task.isCancelled else { return }
         state = Self.state(after: answer?.check)
         guard state == .ready else { return }
-        models = (answer?.check?.models ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        models = answer?.check?.models ?? []
         if !access.key.isEmpty {
             let kept = try? await desk.ask(KeyOrder(.keep, access))
             hasKey = kept?.isKept ?? false
             if hasKey == true { key = "" }
         }
-        if access.model.isEmpty, let model = Self.suggestion(models) { choose(model.id) }
+        if access.model.isNone {
+            if let model = Self.suggestion(models) { choose(model) }
+        } else if var model = models.first(where: { $0.id == access.model.id }) {
+            // The service may know more about it by now, or less than an attempt has shown.
+            let known = choice.id == model.id ? choice.traits : access.model.traits
+            model.traits.without = known.without
+            model.traits.sees = model.traits.sees ?? known.sees
+            model.traits.efforts = model.traits.efforts ?? known.efforts
+            if choice.id == model.id, model != choice { choose(model) }
+        }
     }
 
     private func hasConsent(_ host: String, _ access: ModelAccess) -> Bool {
@@ -149,9 +247,7 @@ final class ModelSetup {
 
     /// The small and fast ones translate well enough, and cost a fraction. The user can choose any other.
     static func suggestion(_ models: [ModelChoice]) -> ModelChoice? {
-        let families = ["haiku", "flash", "mini", "luna", "turbo"]
-        let small = models.filter { model in families.contains { model.id.localizedCaseInsensitiveContains($0) } }
-        // The names of later versions come later.
-        return small.last ?? models.first
+        let families = ["flash", "haiku", "luna", "mini", "small", "turbo", "lite"]
+        return models.first { model in families.contains { model.id.localizedCaseInsensitiveContains($0) } } ?? models.first
     }
 }

@@ -4,4 +4,5 @@ mod inline;
 mod lines;
 
 pub(super) use inline::inline;
+pub use lines::code_lengths;
 pub(super) use lines::lines;

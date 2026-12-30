@@ -36,14 +36,14 @@ final class AssistantLine: ModelLine {
         _ = fcntl(questions.fileDescriptor, F_SETNOSIGPIPE, 1)
     }
 
-    func answer(to blocks: [TranslationBlock]) -> TranslationAnswer { TranslationAnswer(provider: .openAi, blocks: blocks) }
+    func answer(to blocks: [TranslationBlock]) -> TranslationAnswer { TranslationAnswer(protocol: .chat, blocks: blocks) }
 
     func ask(
-        _ job: TranslationJob, isPlain: Bool, _ answer: TranslationAnswer, onItems: @Sendable ([TranslationItem]) async -> Void
+        _ job: TranslationJob, without: Set<ModelWish>, _ answer: TranslationAnswer, onItems: @Sendable ([TranslationItem]) async -> Void
     ) async throws(ModelRefusal) {
         var job = job
         // Getting ready takes longer than anything else, so whatever stands in the way is known before anything is sent.
-        if try await !sees() || isPlain { job.image = nil }
+        if try await !sees() || without.contains(.image) { job.image = nil }
         // Why nobody takes it says the next line.
         _ = await write(translationQuestion(job: job))
         while true {

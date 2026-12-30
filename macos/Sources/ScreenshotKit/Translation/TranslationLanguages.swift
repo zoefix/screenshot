@@ -5,7 +5,7 @@ import ScreenshotCore
 public enum TranslationLanguages {
     /// Each with its name in the language of the app, such as 英文.
     public static func name(of tag: String) -> String {
-        Locale(identifier: Localization.current).localizedString(forIdentifier: tag) ?? tag
+        Localization.locale.localizedString(forIdentifier: tag) ?? tag
     }
 
     /// The one that the user has chosen, or the one the app speaks.

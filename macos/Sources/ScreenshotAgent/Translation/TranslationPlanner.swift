@@ -59,9 +59,8 @@ struct TranslationPlanner: TranslationPlanning {
 
     private func way(_ app: String?, _ service: ModelService) -> Way {
         let incomplete = Way.here(.incomplete(.service(service)))
-        var access = ModelAccess(
-            service: service, endpoint: preferences[Key.modelEndpoint(of: service)], model: preferences[Key.modelName(of: service)])
-        guard let host = access.host, !access.model.isEmpty else { return incomplete }
+        var access = ModelAccess(service, preferences)
+        guard let host = access.host, !access.model.isNone else { return incomplete }
         if !access.isOnThisMac {
             if isPrivate(app) { return .here(.excluded) }
             guard ModelConsent(preferences).includes(host) else { return incomplete }

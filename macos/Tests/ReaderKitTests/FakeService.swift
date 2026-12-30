@@ -36,8 +36,11 @@ final class FakeService: Sendable {
 
     var questions: [Question] { asked.withLock { $0 } }
 
-    func access(_ service: ModelService = .custom, model: String = "m", key: String = "sk-1") -> ModelAccess {
-        ModelAccess(service: service, endpoint: "https://\(host)/v1", model: model, key: key)
+    func access(
+        _ service: ModelService = .custom, _ protocol: ModelProtocol = .chat, model: String = "m", options: ModelOptions = ModelOptions(),
+        key: String = "sk-1"
+    ) -> ModelAccess {
+        ModelAccess(service, `protocol`, endpoint: "https://\(host)/v1", model: ModelChoice(id: model), options: options, key: key)
     }
 
     func connect(_ access: ModelAccess) -> ModelConnection {
@@ -48,24 +51,46 @@ final class FakeService: Sendable {
 
     func translator(_ access: ModelAccess? = nil, target: String = "zh-Hant", glossary: Glossary = Glossary()) -> ModelTranslator {
         let access = access ?? self.access()
-        return ModelTranslator(target: target, glossary: glossary) { ServiceLine(self.connect(access)) }
+        return ModelTranslator(access: access, target: target, glossary: glossary) { self.connect(access) }
     }
 
-    /// What services that are compatible with OpenAI send while a model writes these translations.
-    static func stream(_ texts: [Int: String], isComplete: Bool = true) -> String {
-        let items = texts.sorted { $0.key < $1.key }.map { ["id": $0.key, "text": $0.value] as [String: Any] }
-        let written = String(decoding: try! JSONSerialization.data(withJSONObject: ["items": items]), as: UTF8.self)
-        var events: [String] = [], rest = Substring(written)
+    /// What services send while a model writes these translations.
+    static func stream(_ texts: [Int: String], _ protocol: ModelProtocol = .chat, isComplete: Bool = true) -> String {
+        var events: [String] = [], rest = Substring(written(texts))
         while !rest.isEmpty {
-            events.append(event(["choices": [["index": 0, "delta": ["content": String(rest.prefix(7))]] as [String: Any]]]))
+            let part = String(rest.prefix(7))
+            let content: [String: Any] = switch `protocol` {
+            case .chat: ["choices": [["index": 0, "delta": ["content": part]] as [String: Any]]]
+            case .responses: ["type": "response.output_text.delta", "delta": part]
+            case .messages: ["type": "content_block_delta", "delta": ["type": "text_delta", "text": part]]
+            case .interactions: ["event_type": "step.delta", "delta": ["type": "text", "text": part]]
+            }
+            events.append(event(content))
             rest = rest.dropFirst(7)
         }
-        if isComplete { events.append(event(["choices": [["index": 0, "delta": [:], "finish_reason": "stop"] as [String: Any]]]) + "data: [DONE]\n\n") }
-        return events.joined()
+        guard isComplete else { return events.joined() }
+        let end: [String: Any] = switch `protocol` {
+        case .chat: ["choices": [["index": 0, "delta": [:], "finish_reason": "stop"] as [String: Any]]]
+        case .responses: ["type": "response.completed", "response": ["status": "completed"]]
+        case .messages: ["type": "message_stop"]
+        case .interactions: ["event_type": "interaction.completed", "interaction": ["status": "completed"]]
+        }
+        return (events + [event(end)]).joined()
     }
 
-    private static func event(_ content: [String: Any]) -> String {
-        "data: " + String(decoding: try! JSONSerialization.data(withJSONObject: content), as: UTF8.self) + "\n\n"
+    /// The same all at once, from a service that does not stream.
+    static func whole(_ texts: [Int: String]) -> String {
+        json(["choices": [["index": 0, "message": ["role": "assistant", "content": written(texts)], "finish_reason": "stop"] as [String: Any]]])
+    }
+
+    private static func written(_ texts: [Int: String]) -> String {
+        json(["items": texts.sorted { $0.key < $1.key }.map { ["id": $0.key, "text": $0.value] as [String: Any] }])
+    }
+
+    private static func event(_ content: [String: Any]) -> String { "data: " + json(content) + "\n\n" }
+
+    private static func json(_ content: [String: Any]) -> String {
+        String(decoding: try! JSONSerialization.data(withJSONObject: content), as: UTF8.self)
     }
 
     private func reply(to question: Question) -> Answer {

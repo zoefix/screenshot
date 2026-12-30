@@ -8,8 +8,8 @@ struct CheckedTranslation: Sendable {
     static let mostBlocks = 5_000, mostLetters = 200_000
     /// A line has a few letters at least.
     private static let mostBoxes = 100_000
-    /// Of an address, a key or the name of a model, in bytes.
-    private static let longestSetting = 4_096
+    /// Of an address, a key or the name of a model, in bytes. What the user adds to requests may be longer.
+    private static let longestSetting = 4_096, longestExtras = 8_192
 
     /// The picture, with the languages to read it in.
     let picture: CheckedJob
@@ -20,7 +20,9 @@ struct CheckedTranslation: Sendable {
         let languages = [job.target, job.second] + [job.source].compactMap(\.self)
         guard languages.allSatisfy(CheckedJob.isLanguage) else { throw ReaderError.badInput }
         if let model = job.model {
-            guard [model.endpoint, model.model, model.key].allSatisfy({ $0.utf8.count <= Self.longestSetting }) else { throw ReaderError.badInput }
+            guard [model.endpoint, model.model.id, model.key].allSatisfy({ $0.utf8.count <= Self.longestSetting }),
+                  model.options.extras.utf8.count <= Self.longestExtras
+            else { throw ReaderError.badInput }
         }
         // English is nearly everywhere. Without a wish the reader goes by the languages of the user.
         let languagesToRead: [String] = job.source.map { isSameLanguage(one: $0, other: "en") ? [] : [$0, "en"] } ?? []

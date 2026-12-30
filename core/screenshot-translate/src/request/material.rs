@@ -26,30 +26,22 @@ what it says.
 Answer only with JSON in this form: {\"items\":[{\"id\":1,\"text\":\"…\"}]}
 `items` has one entry for every id in `blocks`, in the same order, until the last one.";
 
-/// What goes into the body of a request, whatever its format is.
+/// The same for `closed_schema`.
+pub(super) fn closed_instructions() -> String {
+    let form = INSTRUCTIONS.replace("\"text\":\"…\"}", "\"text\":\"…\",\"whole\":true}");
+    form + "\n`whole` says that nothing of the text is missing."
+}
+
+/// What goes into the body of a request, whatever its protocol is.
 pub(super) struct Material<'a> {
-    pub model: &'a str,
     /// Everything that comes from the screen or from the user, as JSON.
     pub texts: String,
     pub image: Option<&'a Image>,
-    /// Leaves out everything that not every model knows.
-    pub is_plain: bool,
 }
 
 impl<'a> Material<'a> {
-    pub fn new(model: &'a str, job: &'a Job, is_plain: bool) -> Self {
-        let image = if is_plain { None } else { job.image.as_ref() };
-        Self { model: model.trim(), texts: texts(job), image, is_plain }
-    }
-
-    /// Writes a body that contains this. It has enough room from the start, so that no image is copied while it grows.
-    pub fn write(&self, body: &impl Serialize) -> Vec<u8> {
-        let image = self.image.map_or(0, |image| image.base64.len());
-        let mut bytes = Vec::with_capacity(image + 2 * self.texts.len() + 8 * 1024);
-        match serde_json::to_writer(&mut bytes, body) {
-            Ok(()) => bytes,
-            Err(_) => Vec::new(),
-        }
+    pub fn new(job: &'a Job, has_image: bool) -> Self {
+        Self { texts: texts(job), image: job.image.as_ref().filter(|_| has_image) }
     }
 }
 

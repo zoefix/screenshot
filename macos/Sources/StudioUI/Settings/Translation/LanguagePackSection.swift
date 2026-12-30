@@ -17,9 +17,8 @@ struct LanguagePackSection: View {
         Section {
             ForEach(packs.first) { row($0, target) }
             if !packs.others.isEmpty {
-                DisclosureGroup(L("translation.packs.others", packs.others.count), isExpanded: $showsAll) {
-                    ForEach(packs.others) { row($0, target) }
-                }
+                DisclosureRow(L("translation.packs.others", packs.others.count), isOpen: $showsAll)
+                if showsAll { ForEach(packs.others) { row($0, target) } }
             }
             HStack {
                 Spacer()

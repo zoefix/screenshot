@@ -3,7 +3,7 @@
 use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use crate::Provider;
+use crate::Protocol;
 
 /// Why nothing can be sent to an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,12 +33,14 @@ impl std::error::Error for EndpointError {}
 pub(crate) struct Endpoint {
     /// In lowercase, without the port.
     pub host: String,
+    /// Without any path.
+    pub origin: String,
     base: String,
 }
 
 impl Endpoint {
     /// Checks an address and completes it with the version of the interface, if that is missing.
-    pub fn new(provider: Provider, address: &str) -> Result<Self, EndpointError> {
+    pub fn new(protocol: Protocol, address: &str) -> Result<Self, EndpointError> {
         let address = address.trim_ascii();
         // Parsers disagree about anything unusual, so nothing unusual gets as far as being parsed.
         let is_usual = address.bytes().all(|byte| byte.is_ascii_graphic() && !b"\\\"'<>^`{|}%?#".contains(&byte));
@@ -60,8 +62,9 @@ impl Endpoint {
             return Err(EndpointError::Malformed);
         }
         let scheme = if is_encrypted { "https" } else { "http" };
-        let base = format!("{scheme}://{}{}", authority.to_ascii_lowercase(), complete(provider, path));
-        Ok(Self { host, base })
+        let origin = format!("{scheme}://{}", authority.to_ascii_lowercase());
+        let base = format!("{origin}{}", complete(protocol, path));
+        Ok(Self { host, origin, base })
     }
 
     /// The address of one of the services behind it.
@@ -71,20 +74,17 @@ impl Endpoint {
 }
 
 /// The path that all addresses of an interface have in common.
-fn complete(provider: Provider, path: &str) -> String {
-    let action = match provider {
-        Provider::OpenAi => "/chat/completions",
-        Provider::Anthropic => "/messages",
-        Provider::Gemini => "/interactions",
-    };
+fn complete(protocol: Protocol, path: &str) -> String {
     // Some copy the whole address from an example.
-    let path = path.strip_suffix(action).unwrap_or(path);
-    let is_complete = match provider {
-        Provider::OpenAi => !path.is_empty(),
-        Provider::Anthropic => path.ends_with("/v1"),
-        Provider::Gemini => path.ends_with("/v1") || path.ends_with("/v1beta"),
+    let actions = [Protocol::Chat, Protocol::Responses, Protocol::Messages, Protocol::Interactions];
+    let path = actions.iter().find_map(|protocol| path.strip_suffix(protocol.path())).unwrap_or(path);
+    let version = match protocol {
+        Protocol::Chat | Protocol::Responses if path.is_empty() => "/v1",
+        Protocol::Messages if !path.ends_with("/v1") => "/v1",
+        Protocol::Interactions if !path.ends_with("/v1") && !path.ends_with("/v1beta") => "/v1beta",
+        _ => "",
     };
-    if is_complete { path.to_owned() } else { format!("{path}/v1") }
+    format!("{path}{version}")
 }
 
 /// The host of an address in lowercase, and whether it is this very computer.
@@ -124,32 +124,33 @@ fn host(authority: &str) -> Option<(String, bool)> {
 #[cfg(test)]
 mod tests {
     use super::EndpointError::{HasCredentials, Malformed, NotEncrypted};
-    use super::Provider::{Anthropic, Gemini, OpenAi};
+    use super::Protocol::{Chat, Interactions, Messages, Responses};
     use super::*;
 
-    fn base(provider: Provider, address: &str) -> Result<String, EndpointError> {
-        Endpoint::new(provider, address).map(|endpoint| endpoint.join(""))
+    fn base(protocol: Protocol, address: &str) -> Result<String, EndpointError> {
+        Endpoint::new(protocol, address).map(|endpoint| endpoint.join(""))
     }
 
     #[test]
     fn completes_addresses() {
-        for (provider, address, expected) in [
-            (OpenAi, "https://api.openai.com", "https://api.openai.com/v1"),
-            (OpenAi, "https://api.openai.com/v1/", "https://api.openai.com/v1"),
-            (OpenAi, " HTTPS://API.OpenAI.com/v1/chat/completions\n", "https://api.openai.com/v1"),
-            (OpenAi, "https://example.com/Proxy/v4", "https://example.com/Proxy/v4"),
-            (OpenAi, "http://localhost:11434", "http://localhost:11434/v1"),
-            (Anthropic, "https://api.anthropic.com", "https://api.anthropic.com/v1"),
-            (Anthropic, "https://api.anthropic.com/v1/messages", "https://api.anthropic.com/v1"),
-            (Anthropic, "https://example.com/anthropic", "https://example.com/anthropic/v1"),
-            (Gemini, "https://example.com", "https://example.com/v1"),
-            (Gemini, "https://example.com/v1beta/", "https://example.com/v1beta"),
+        for (protocol, address, expected) in [
+            (Chat, "https://api.openai.com", "https://api.openai.com/v1"),
+            (Chat, "https://api.openai.com/v1/", "https://api.openai.com/v1"),
+            (Chat, " HTTPS://API.OpenAI.com/v1/chat/completions\n", "https://api.openai.com/v1"),
+            (Chat, "https://example.com/Proxy/v4", "https://example.com/Proxy/v4"),
+            (Responses, "http://localhost:11434", "http://localhost:11434/v1"),
+            (Responses, "https://api.z.ai/api/v1/responses", "https://api.z.ai/api/v1"),
+            (Responses, "https://example.com/v1/chat/completions", "https://example.com/v1"),
+            (Messages, "https://api.anthropic.com", "https://api.anthropic.com/v1"),
+            (Messages, "https://api.anthropic.com/v1/messages", "https://api.anthropic.com/v1"),
+            (Messages, "https://example.com/anthropic", "https://example.com/anthropic/v1"),
+            (Interactions, "https://example.com", "https://example.com/v1beta"),
+            (Interactions, "https://example.com/v1/", "https://example.com/v1"),
         ] {
-            assert_eq!(base(provider, address).as_deref(), Ok(expected), "{address}");
+            assert_eq!(base(protocol, address).as_deref(), Ok(expected), "{address}");
         }
-        for provider in [OpenAi, Anthropic, Gemini] {
-            assert!(base(provider, provider.default_endpoint()).is_ok());
-        }
+        let endpoint = Endpoint::new(Messages, "https://Example.com:8443/api/anthropic").unwrap();
+        assert_eq!((endpoint.host.as_str(), endpoint.origin.as_str()), ("example.com", "https://example.com:8443"));
     }
 
     #[test]
@@ -162,7 +163,7 @@ mod tests {
             "https://xn--bcher-kva.example/v1",
             "https://server/v1",
         ] {
-            assert!(base(OpenAi, address).is_ok(), "{address}");
+            assert!(base(Chat, address).is_ok(), "{address}");
         }
     }
 
@@ -175,7 +176,7 @@ mod tests {
             "http://127.8.9.1",
             "http://[::1]:1234",
         ] {
-            assert!(base(OpenAi, address).is_ok(), "{address}");
+            assert!(base(Chat, address).is_ok(), "{address}");
         }
         for address in [
             "http://example.com",
@@ -188,7 +189,7 @@ mod tests {
             "http://[::]",
             "http://128.0.0.1",
         ] {
-            assert_eq!(base(OpenAi, address), Err(NotEncrypted), "{address}");
+            assert_eq!(base(Chat, address), Err(NotEncrypted), "{address}");
         }
     }
 
@@ -223,7 +224,7 @@ mod tests {
             "https://-example.com",
             "https://exa_mple.com",
         ] {
-            assert_eq!(base(OpenAi, address), Err(Malformed), "{address:?}");
+            assert_eq!(base(Chat, address), Err(Malformed), "{address:?}");
         }
     }
 
@@ -235,7 +236,7 @@ mod tests {
             "http://localhost@example.com",
             "https://@a.com",
         ] {
-            assert_eq!(base(OpenAi, address), Err(HasCredentials), "{address}");
+            assert_eq!(base(Chat, address), Err(HasCredentials), "{address}");
         }
     }
 
@@ -268,7 +269,7 @@ mod tests {
             "https://example.com/v 1",
             "https://https://example.com",
         ] {
-            assert_eq!(base(OpenAi, address), Err(Malformed), "{address:?}");
+            assert_eq!(base(Chat, address), Err(Malformed), "{address:?}");
         }
     }
 }

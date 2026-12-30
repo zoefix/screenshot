@@ -19,6 +19,21 @@ const COMMANDS: &str = "git npm npx yarn pnpm pip pip3 brew cargo rustup docker 
 const PROMPTED: &str = "cd ls cat echo rm cp mv touch open source export vim nano less tail head grep find make node \
     python ruby go swift java";
 
+/// The same for lines that are only near each other, such as those of an editor with empty ones between them. A doubtful
+/// one has to look at least a little like code, because there may also be a button beside it.
+pub fn code_lengths(lines: &[&str]) -> Vec<usize> {
+    let ends: Vec<usize> = lines.iter().map(|line| code_end(line)).collect();
+    let mut are_code: Vec<bool> = zip(lines, &ends).map(|(line, &end)| is_code(&line[..end])).collect();
+    let found = are_code.iter().filter(|&&is_code| is_code).count();
+    let filled = zip(lines, &ends).filter(|(line, end)| line[..**end].contains(char::is_alphabetic)).count();
+    if found > 1 && found * 2 > filled {
+        for (is_code, (line, &end)) in zip(&mut are_code, zip(lines, &ends)) {
+            *is_code |= is_doubtful(&line[..end]);
+        }
+    }
+    zip(ends, are_code).map(|(end, is_code)| if is_code { end } else { 0 }).collect()
+}
+
 /// How many bytes at the beginning of each line are code: all of them, those in front of a comment, or none.
 pub(in crate::protect) fn lines(lines: &[&str]) -> Vec<usize> {
     let ends: Vec<usize> = lines.iter().map(|line| code_end(line)).collect();
@@ -47,7 +62,7 @@ fn code_end(line: &str) -> usize {
     let mut is_quoted = false;
     let mut last = ' ';
     for (index, letter) in line.char_indices() {
-        let is_start = last.is_whitespace() && !is_quoted;
+        let is_start = (last.is_whitespace() || ")};".contains(last)) && !is_quoted;
         if is_start && COMMENTS.iter().any(|comment| line[index..].starts_with(comment)) {
             return line[..index].trim_end().len();
         }
@@ -55,6 +70,17 @@ fn code_end(line: &str) -> usize {
         last = letter;
     }
     line.trim_end().len()
+}
+
+/// Whether a line could be code: it has something of it, or only words that programs have as well.
+fn is_doubtful(line: &str) -> bool {
+    let bare = without_quotes(line);
+    let words: Vec<&str> = bare.split_whitespace().collect();
+    let is_known = |word: &&str| [STARTS, TYPES].iter().any(|list| contains(list, word.trim_end_matches([':', ';'])));
+    !words.is_empty()
+        && is_latin(&bare)
+        && phrases(&bare) == 0
+        && (words.iter().all(is_known) || signs(&bare, &words).iter().any(|&is_there| is_there))
 }
 
 fn is_code(line: &str) -> bool {
@@ -80,16 +106,20 @@ fn is_code(line: &str) -> bool {
         + usize::from(is_tag)
         + usize::from(bare.contains("</") || bare.contains("/>"))
         + usize::from(bare.contains("(\"") || bare.contains("('"));
-    let weak = [
+    let weak = signs(&bare, &words).into_iter().filter(|&is_there| is_there).count();
+    strong > 2 || (strong > 0 && strong + weak > 1 && phrases(&bare) == 0)
+}
+
+/// What code often has, and sentences seldom do.
+fn signs(bare: &str, words: &[&str]) -> [bool; 6] {
+    [
         words.iter().any(|word| contains(ARITHMETIC, word)),
         words.iter().any(|word| has_member(word)),
         words.iter().any(|word| has_call(word)),
         words.iter().any(|word| word.contains('=') && *word != "=" && !contains(OPERATORS, word)),
         bare.split(|letter: char| !(letter.is_ascii_alphanumeric() || letter == '_')).any(is_identifier),
         ["->", "::", "++", "--", "()"].iter().any(|sign| bare.contains(sign)),
-    ];
-    let weak = weak.into_iter().filter(|&is_there| is_there).count();
-    strong > 2 || (strong > 0 && strong + weak > 1 && phrases(&bare) == 0)
+    ]
 }
 
 fn is_import(words: &[&str]) -> bool {
@@ -244,6 +274,26 @@ mod tests {
             ["", "$ brew install ffmpeg", "$ cd project", ""]
         );
         assert_eq!(code("return a;\nPrivacy\nTerms\nHelp"), ["return a;", "", "", ""]);
+    }
+
+    #[test]
+    fn lines_nearby_tell_whether_it_is_code() {
+        let lengths = |lines: &[&str]| code_lengths(lines);
+        let lines = [
+            "1",
+            "import AppKit",
+            "// Keeps the panel in front",
+            "final class FloatingPanel: NSPanel {",
+            "return  // Nothing to do",
+            "if !area.contains(frame) { setFrameOrigin(point) }",
+            "orderFrontRegardless()// 不搶走焦點",
+            "}",
+            "Copy",
+            "Build succeeded",
+        ];
+        assert_eq!(lengths(&lines), [0, 13, 0, 36, 6, 50, 22, 1, 0, 0]);
+        // By themselves these are words.
+        assert_eq!(lengths(&["return", "Privacy", "Terms"]), [0, 0, 0]);
     }
 
     #[test]

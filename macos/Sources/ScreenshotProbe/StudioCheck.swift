@@ -19,11 +19,14 @@ final class StudioCheck {
         preferences = Preferences(suite: suite)
     }
 
-    func run() async throws {
+    /// `isQuick` leaves out everything but the settings of the translation.
+    func run(isQuick: Bool = false) async throws {
         defer { try? FileManager.default.removeItem(at: captures.root) }
         for look in [NSAppearance.Name.aqua, .darkAqua] {
             NSApp.appearance = NSAppearance(named: look)
             let suffix = look == .aqua ? "" : "-dark"
+            try await TranslationSettingsCheck(preferences, captures) { [self] in try await save($0, $1) }.run(suffix)
+            if isQuick { continue }
             try await settings(suffix)
             try await onboarding(suffix)
             try await updates(suffix)
@@ -33,7 +36,7 @@ final class StudioCheck {
     }
 
     private func settings(_ suffix: String) async throws {
-        let studio = Studio(preferences: preferences, service: service, captures: captures, keys: ScriptedKeys(), languages: ScriptedLanguages()) { _ in }
+        let studio = Studio(preferences: preferences, service: service, captures: captures, languages: ScriptedLanguages()) { _ in }
         preferences[Key.screenPermission] = true
         preferences[Key.glossary] = Glossary([.init(word: "Aurora"), .init(word: "workspace", translation: "工作區")])
         for (index, pane) in SettingsPane.allCases.enumerated() {
@@ -42,15 +45,6 @@ final class StudioCheck {
             window.setContentSize(SettingsView.size)
             try await save(window, "s\(index + 1)-\(pane.rawValue)\(suffix)")
         }
-        studio.navigation.show(.translation)
-        preferences[Key.translateEngine] = .cloud
-        preferences[Key.cloudService] = .anthropic
-        try await save(NSWindow.settings(equip(SettingsView(), studio)), "s6-translation-key\(suffix)")
-        ModelConsent(preferences).add("api.anthropic.com")
-        preferences[Key.modelName(of: .anthropic)] = "claude-haiku-5-5"
-        try await save(NSWindow.settings(equip(SettingsView(), studio)), "s6-translation-ready\(suffix)")
-        preferences.reset(Key.translateEngine)
-        ModelConsent(preferences).remove("api.anthropic.com")
         preferences[Key.outputStyle] = .backdrop
         studio.navigation.show(.style)
         try await save(NSWindow.settings(equip(SettingsView(), studio)), "s7-style-backdrop\(suffix)")
@@ -88,10 +82,6 @@ final class StudioCheck {
         }
     }
 
-    private func equip(_ content: some View, _ studio: Studio) -> some View {
-        content.environment(studio).environment(\.locale, Locale(identifier: Localization.current)).environment(\.controlActiveState, .key)
-    }
-
     private func save(_ window: NSWindow, _ name: String) async throws {
         window.level = Stage.level
         window.orderBack(nil)
@@ -100,6 +90,11 @@ final class StudioCheck {
         window.contentViewController = nil
         window.close()
     }
+}
+
+/// Everything that a view gets in the app, as if its window were the one in front.
+func equip(_ content: some View, _ studio: Studio) -> some View {
+    content.environment(studio).environment(\.locale, Localization.locale).environment(\.controlActiveState, .key)
 }
 
 private nonisolated struct ScriptedUpdates: UpdateService {
@@ -138,14 +133,7 @@ private nonisolated struct ScriptedUpdates: UpdateService {
     }
 }
 
-private nonisolated struct ScriptedKeys: KeyDesk {
-    func ask(_ order: KeyOrder) async throws -> KeyAnswer {
-        let models = [ModelChoice(id: "claude-haiku-5-5", name: "Claude Haiku 5.5"), ModelChoice(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6")]
-        return KeyAnswer(isKept: true, check: order.action == .check ? ModelCheck(models: models) : nil)
-    }
-}
-
-private nonisolated struct ScriptedLanguages: LanguagePackSource {
+nonisolated struct ScriptedLanguages: LanguagePackSource {
     func packs(into target: String) async -> [LanguagePack] {
         let tags = ["en", "ja", "ko", "zh-Hant", "de", "es", "fr", "it", "pt-BR"].filter { $0 != target }
         return tags.map { LanguagePack(id: $0, state: ["en", "ja"].contains($0) ? .installed : .missing) }

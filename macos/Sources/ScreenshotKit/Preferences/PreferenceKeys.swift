@@ -100,14 +100,29 @@ public enum Key {
     /// Bundle identifiers of apps whose pictures never leave this Mac, one on each line.
     public static let modelExcludedApps = PreferenceKey("translate.excludedApps", "")
 
-    /// The address of a service, as the user sees and changes it.
-    public static func modelEndpoint(of service: ModelService) -> PreferenceKey<String> {
-        PreferenceKey("translate.\(service.rawValue).endpoint", service.usualEndpoint)
-    }
+    /// Where the user has an account. Nil for what fits their country.
+    public static func modelRegion(of service: ModelService) -> PreferenceKey<ModelRegion?> { key(service, "region", nil) }
 
-    /// The model of a service, empty until one was chosen.
-    public static func modelName(of service: ModelService) -> PreferenceKey<String> {
-        PreferenceKey("translate.\(service.rawValue).model", "")
+    /// Nil for the one that suits the service best.
+    public static func modelProtocol(of service: ModelService) -> PreferenceKey<ModelProtocol?> { key(service, "protocol", nil) }
+
+    /// Another address than the usual one, such as that of a proxy. Empty if there is none.
+    public static func modelEndpoint(of service: ModelService) -> PreferenceKey<String> { key(service, "endpoint", "") }
+
+    /// With what is known about it.
+    public static func model(of service: ModelService) -> PreferenceKey<ModelChoice> { key(service, "model", .none) }
+
+    // How it works. Nil leaves that to the app.
+    public static func modelEffort(of service: ModelService) -> PreferenceKey<ModelEffort?> { key(service, "effort", nil) }
+    public static func modelTemperature(of service: ModelService) -> PreferenceKey<Double?> { key(service, "temperature", nil) }
+    /// The longest answer in tokens.
+    public static func modelLimit(of service: ModelService) -> PreferenceKey<Int?> { key(service, "limit", nil) }
+    public static func modelSeesPicture(of service: ModelService) -> PreferenceKey<Bool> { key(service, "picture", true) }
+    /// More fields for every request, as a JSON object.
+    public static func modelExtras(of service: ModelService) -> PreferenceKey<String> { key(service, "extras", "") }
+
+    private static func key<Value>(_ service: ModelService, _ name: String, _ value: Value) -> PreferenceKey<Value> {
+        PreferenceKey("translate.\(service.rawValue).\(name)", value)
     }
 
     /// What an assistant thinks with, and how hard. Empty for what is usual.

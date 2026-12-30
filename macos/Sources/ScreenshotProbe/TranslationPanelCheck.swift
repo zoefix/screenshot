@@ -13,7 +13,7 @@ final class TranslationPanelCheck {
         func plan(for content: ImageContent, app: String?) -> TranslationPlan {
             let region = CGRect(x: 0, y: 0, width: content.region.width, height: content.region.height)
             var job = TranslateJob(region: region, scale: content.scale, target: "zh-Hant", second: "en")
-            if case .used(.service(let service)) = model { job.model = ModelAccess(service: service, endpoint: service.usualEndpoint, model: "") }
+            if case .used(.service(let service)) = model { job.model = ModelAccess(service, .messages, endpoint: "https://api.example.com") }
             return TranslationPlan(job: job, model: model)
         }
     }

@@ -1,5 +1,8 @@
 use std::mem;
 
+/// Longer than any event. The rest of such a one is left out, so nobody can read it as JSON.
+const MAX_EVENT: usize = 4 * 1024 * 1024;
+
 /// Cuts a stream of server-sent events into the data of the single events.
 #[derive(Debug, Default)]
 pub(super) struct Events {
@@ -19,7 +22,8 @@ impl Events {
             match byte {
                 _ if is_second_half => {}
                 b'\n' | b'\r' => events.extend(self.end_line()),
-                _ => self.line.push(byte),
+                _ if self.line.len() + self.data.len() < MAX_EVENT => self.line.push(byte),
+                _ => {}
             }
         }
         events

@@ -48,6 +48,8 @@ final class PictureTranslation {
     private let planner: any TranslationPlanning
     private let client: any Translating
     private var model = TranslationPlan.Model.unwanted
+    /// What the last job has asked a model for, without the key.
+    private var asked: (way: TranslationWay, options: ModelOptions)?
     /// The language that the user has chosen for this picture.
     private var chosen: String?
     private var decision: Decision?
@@ -209,10 +211,17 @@ final class PictureTranslation {
             job.second = chosen
         }
         if decision == .stay { (job.model, job.assistant) = (nil, nil) }
+        asked = job.model.map { ($0.way, $0.options) }
+        job.finished = finished([.user])
         if decision == .cover { job.secrets = .cover }
         job.page = page
         job.onlyModel = onlyModel && page != nil && job.isRefined
         return job
+    }
+
+    /// The blocks that somebody of these has translated, into the language that is wanted now.
+    private func finished(_ origins: Set<LetteredBlock.Origin>) -> [Int] {
+        words.filter { origins.contains($0.value.block.origin) && !stale.contains($0.key) }.keys.sorted()
     }
 
     /// The strictest one: a single app that is none of a model's business is enough.
@@ -317,12 +326,23 @@ final class PictureTranslation {
         drop(Array(stale))
         stale = []
         guard let outcome else { return conclude(.notice(.failed)) }
+        if outcome.modelProblem == nil { remember(outcome.refused) }
         if case .tooManyRequests(let seconds?)? = outcome.modelProblem, case .used(let source) = model, seconds <= Self.longestWait,
            attempts < Self.mostAttempts {
             attempts += 1
             return wait(seconds: max(seconds, 1), for: source)
         }
         conclude(TranslationStatus.ended(outcome, model))
+    }
+
+    /// The model gets no more requests with what it does not accept, because each of them would come back.
+    private func remember(_ refused: [ModelWish]) {
+        guard !refused.isEmpty, case .used(.service(let service)) = model, let asked else { return }
+        // The user may have chosen something else in the meantime, of which nobody knows yet.
+        var now = ModelAccess(service, preferences)
+        guard now.way == asked.way, now.options == asked.options else { return }
+        now.model.traits.refuse(refused)
+        preferences[Key.model(of: service)] = now.model
     }
 
     private func conclude(_ new: TranslationStatus) {
@@ -338,8 +358,15 @@ final class PictureTranslation {
                 guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
                 if left > 0 { self?.status = .waiting(source, seconds: left) }
             }
-            self?.refine()
+            self?.goOn()
         }
+    }
+
+    /// Nobody pays twice for what is there already.
+    private func goOn() {
+        var job = job(onlyModel: true)
+        job.finished = finished([.model, .user])
+        run(job)
     }
 
     private func drop(_ ids: [Int]) {

@@ -1,9 +1,7 @@
 import CoreGraphics
 import Foundation
-import ImageIO
 import ScreenshotKit
 import Synchronization
-import UniformTypeIdentifiers
 @testable import ReaderKit
 
 /// Translates 60 pictures of which every text is known, and measures what people would notice (spec/TRANSLATION.md 12).
@@ -11,11 +9,15 @@ struct TranslationCheck {
     private let folder: URL
     /// Says which texts are wrong, and writes the pictures before and after.
     private let isLoud: Bool
+    private let scenes: [TranslationScene]
     private let translator = SceneTranslator()
 
-    init(folder: URL, isLoud: Bool) {
+    /// `names` are those of the only scenes to look at. All of them count when there are none.
+    init(folder: URL, isLoud: Bool, only names: [String] = []) {
         self.folder = folder
         self.isLoud = isLoud
+        let named = TranslationScene.all.filter { names.contains($0.shortName) }
+        scenes = named.isEmpty ? TranslationScene.all : named
     }
 
     /// Returns false when a limit was exceeded.
@@ -27,7 +29,7 @@ struct TranslationCheck {
 
         print(Self.row("", "", ["found", "left", "off by", "outside", "changed", "cut off", "first", "all", "memory"]))
         var total = SceneScore()
-        for scene in TranslationScene.all {
+        for scene in scenes {
             var together = SceneScore()
             for way in TranslationWay.allCases {
                 let (score, remarks) = try await translate(scene, way)
@@ -64,7 +66,7 @@ struct TranslationCheck {
     // MARK: One picture
 
     private func translate(_ scene: TranslationScene, _ way: TranslationWay) async throws -> (score: SceneScore, remarks: [String]) {
-        let (picture, known, phrases) = try draw(scene, way, hasText: true), blank = try draw(scene, way, hasText: false).picture
+        let (picture, known, phrases) = try SceneCanvas.draw(scene, way, hasText: true), blank = try SceneCanvas.draw(scene, way, hasText: false).picture
         translator.expect(phrases)
 
         let events = SceneEvents(), clock = ContinuousClock(), start = clock.now
@@ -85,18 +87,8 @@ struct TranslationCheck {
         score.first = ((result.first ?? end) - start) / .seconds(1)
         score.all = (end - start) / .seconds(1)
         score.memory = await memory.value
-        if isLoud { try write(picture, shown, to: "\(scene.name) \(way.rawValue)".replacing(" ", with: "-") + ".png") }
+        if isLoud { try SceneCanvas.write(picture, shown, to: folder.appending(path: "\(scene.name) \(way.rawValue)".replacing(" ", with: "-") + ".png")) }
         return (score, problems + verdict.remarks)
-    }
-
-    /// The canvas is gone before anything is measured, because it would count as memory.
-    private func draw(
-        _ scene: TranslationScene, _ way: TranslationWay, hasText: Bool
-    ) throws -> (picture: Bitmap, known: [TranslationScene.Known], phrases: [Phrase]) {
-        guard let canvas = SceneCanvas(scene.size, way: way, hasText: hasText) else { throw ReaderError.failed }
-        scene.draw(canvas)
-        guard let picture = canvas.picture() else { throw ReaderError.failed }
-        return (picture, canvas.known, canvas.phrases)
     }
 
     /// Until its task is cancelled. The system itself only knows the most since the process began.
@@ -110,24 +102,6 @@ struct TranslationCheck {
     }
 
     // MARK: Output
-
-    /// Both pictures next to each other.
-    private func write(_ before: Bitmap, _ after: Bitmap, to name: String) throws {
-        let gap = 40, size = CGSize(width: 2 * before.width + gap, height: before.height)
-        let context = CGContext(
-            data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: before.colorSpace,
-            bitmapInfo: Bitmap.info.rawValue)
-        guard let context, let left = before.image(), let right = after.image() else { throw ReaderError.failed }
-        context.setFillColor(CGColor(gray: 0.5, alpha: 1))
-        context.fill(CGRect(origin: .zero, size: size))
-        context.draw(left, in: CGRect(origin: .zero, size: before.size))
-        context.draw(right, in: CGRect(origin: CGPoint(x: before.width + gap, y: 0), size: before.size))
-        let file = folder.appending(path: name) as CFURL
-        guard let image = context.makeImage(), let destination = CGImageDestinationCreateWithURL(file, UTType.png.identifier as CFString, 1, nil)
-        else { throw ReaderError.failed }
-        CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { throw ReaderError.failed }
-    }
 
     private static func values(of score: SceneScore) -> [String] {
         [
@@ -145,7 +119,7 @@ struct TranslationCheck {
 }
 
 /// What a translation says while it goes on, and when it had something to show for the first time.
-private nonisolated final class SceneEvents: Sendable {
+nonisolated final class SceneEvents: Sendable {
     nonisolated struct Result: Sendable {
         var page: TranslationPage?
         var pieces: [Int: SceneJudge.Piece] = [:]

@@ -18,10 +18,12 @@ struct ModelTranslatorTests {
         texts.enumerated().map { TranslationBlock(id: UInt32($0.offset + 1), kind: .paragraph, text: $0.element, maxChars: 0) }
     }
 
-    private func translate(_ service: FakeService, _ blocks: [TranslationBlock], access: ModelAccess? = nil) async -> (texts: [Int: String], problem: ModelProblem?) {
+    private func translate(
+        _ service: FakeService, _ blocks: [TranslationBlock], access: ModelAccess? = nil, picture: ModelPicture? = nil
+    ) async -> (texts: [Int: String], problem: ModelProblem?, refused: Set<ModelWish>) {
         let received = Received()
-        let problem = await service.translator(access).translate(blocks, of: nil) { received.add($0) }
-        return (received.texts, problem)
+        let outcome = await service.translator(access).translate(blocks, of: picture) { received.add($0) }
+        return (received.texts, outcome.problem, outcome.refused)
     }
 
     @Test func translatesEverything() async {
@@ -50,13 +52,113 @@ struct ModelTranslatorTests {
         #expect(service.questions.count == 2)
     }
 
+    @Test(arguments: [ModelProtocol.chat, .responses, .messages, .interactions]) func speaksEveryProtocol(_ protocol: ModelProtocol) async {
+        let service = FakeService { _, _ in .init(body: FakeService.stream([1: "開始", 2: "儲存"], `protocol`)) }
+        let result = await translate(service, Self.blocks("Start", "Save"), access: service.access(.custom, `protocol`), picture: .blank)
+        #expect(result.texts == [1: "開始", 2: "儲存"] && result.problem == nil && result.refused.isEmpty)
+        let question = service.questions[0], path = ["chat": "chat/completions", "responses": "responses", "messages": "messages", "interactions": "interactions"]
+        #expect(service.questions.count == 1 && question.path == "/v1/" + path[`protocol`.rawValue]!)
+        // Somebody else than Anthropic may look at either header.
+        let keys: [String?] = switch `protocol` {
+        case .chat, .responses: ["Bearer sk-1", nil, nil]
+        case .messages: ["Bearer sk-1", "sk-1", nil]
+        case .interactions: [nil, nil, "sk-1"]
+        }
+        #expect(["Authorization", "x-api-key", "x-goog-api-key"].map { name in question.headers.first { $0.key.lowercased() == name.lowercased() }?.value } == keys)
+        #expect(question.body.contains("image/jpeg"))
+    }
+
+    @Test func theUserDecidesHowTheModelWorks() async {
+        let service = FakeService { _, _ in .init(body: FakeService.stream([1: "開始"])) }
+        let options = ModelOptions(effort: .high, temperature: 0.4, limit: 9_000, extras: #"{"service_tier":"flex"}"#)
+        _ = await translate(service, Self.blocks("Start"), access: service.access(options: options))
+        let body = service.questions[0].body
+        for part in [#""reasoning_effort":"high""#, #""temperature":0.4"#, #""max_tokens":9000"#, #""service_tier":"flex""#] {
+            #expect(body.contains(part), "\(part)")
+        }
+    }
+
     @Test(arguments: [400, 413, 422]) func asksInAPlainWayWhenItWasNotUnderstood(status: Int) async {
         let service = FakeService { question, _ in
             question.body.contains("response_format") ? .init(status: status, body: "{}") : .init(body: FakeService.stream([1: "開始"]))
         }
         let result = await translate(service, Self.blocks("Start"))
-        #expect(result.texts == [1: "開始"] && result.problem == nil)
+        #expect(result.texts == [1: "開始"] && result.problem == nil && result.refused.isEmpty)
         #expect(service.questions.count == 2)
+    }
+
+    /// Whoever gives up too early pays for an answer that nobody reads.
+    @Test func whoeverThinksGetsMoreTime() throws {
+        func patience(_ effort: ModelEffort?, without: [ModelWish] = [], isOnThisMac: Bool = false) throws -> Double {
+            var access = FakeService { _, _ in .init() }.access(options: ModelOptions(effort: effort))
+            access.model.traits.without = without
+            let job = TranslationJob(target: "ja", blocks: Self.blocks("A"), glossary: [], image: nil)
+            let request = try translationRequest(way: access.way, job: job, wishes: access.wishes)
+            return ModelConnection.patience(with: request, isOnThisMac: isOnThisMac)
+        }
+        #expect(try patience(.low) == 90 && patience(.high) == 240 && patience(.max) == 540)
+        // Nobody knows how long this one thinks by itself.
+        #expect(try patience(nil) == 240)
+        #expect(try patience(.low, isOnThisMac: true) == 240)
+        // Everything at once comes at the end.
+        #expect(try patience(.low, without: [.stream]) == 330)
+        // The app chooses for the user, and this one always thinks for a while.
+        let pro = ModelAccess(.openAI, .responses, endpoint: "https://api.openai.com/v1", model: ModelChoice(id: "gpt-5.5-pro"))
+        let job = TranslationJob(target: "ja", blocks: Self.blocks("A"), glossary: [], image: nil)
+        #expect(ModelConnection.patience(with: try translationRequest(way: pro.way, job: job, wishes: pro.wishes), isOnThisMac: false) == 240)
+    }
+
+    @Test func aModelOnThisMacAnswersOneAfterTheOther() {
+        let here = ModelAccess(.ollama, .chat, endpoint: "http://localhost:11434/v1", model: ModelChoice(id: "m"))
+        #expect(ServiceLine(ModelConnection(here)).mostRequests == 1)
+        let elsewhere = ModelAccess(.ollama, .chat, endpoint: "https://ollama.example/v1", model: ModelChoice(id: "m"))
+        #expect(ServiceLine(ModelConnection(elsewhere)).mostRequests == 3)
+    }
+
+    /// Only what the service names is left out, and everything else stays.
+    @Test func leavesOutWhatTheServiceNames() async {
+        let service = FakeService { question, _ in
+            if question.body.contains("temperature") { return .init(status: 400, body: #"{"error":{"param":"temperature","message":"No"}}"#) }
+            if question.body.contains("image_url") { return .init(status: 400, body: #"{"error":"this model does not support images"}"#) }
+            return .init(body: FakeService.stream([1: "開始"]))
+        }
+        let access = service.access(options: ModelOptions(effort: .low, temperature: 1))
+        let result = await translate(service, Self.blocks("Start"), access: access, picture: .blank)
+        #expect(result.texts == [1: "開始"] && result.problem == nil && result.refused == [.temperature, .image])
+        #expect(service.questions.count == 3)
+        #expect(service.questions[2].body.contains("reasoning_effort") && service.questions[2].body.contains("response_format"))
+        // Nobody has to find out twice.
+        var wiser = access
+        wiser.model.traits.refuse(result.refused)
+        _ = await translate(service, Self.blocks("Start"), access: wiser, picture: .blank)
+        #expect(service.questions.count == 4)
+    }
+
+    /// Some models do not write bit by bit.
+    @Test func takesEverythingAtOnce() async {
+        let service = FakeService { question, _ in
+            question.body.contains(#""stream":true"#)
+                ? .init(status: 400, body: #"{"error":{"message":"Your organization must be verified to stream this model.","param":"stream"}}"#)
+                : .init(headers: ["Content-Type": "application/json"], body: FakeService.whole([1: "開始"]))
+        }
+        let result = await translate(service, Self.blocks("Start"))
+        #expect(result.texts == [1: "開始"] && result.problem == nil && result.refused == [.stream])
+    }
+
+    @Test func aPictureMayBeTooLarge() async {
+        let service = FakeService { question, _ in
+            question.body.contains("image_url") ? .init(status: 413) : .init(body: FakeService.stream([1: "開始"]))
+        }
+        let result = await translate(service, Self.blocks("Start"), picture: .blank)
+        // The next one may be smaller.
+        #expect(result.texts == [1: "開始"] && result.problem == nil && result.refused.isEmpty)
+        #expect(service.questions.count == 2 && service.questions[1].body.contains("response_format"))
+    }
+
+    @Test func anUnknownModelStaysUnknown() async {
+        let service = FakeService { _, _ in .init(status: 400, body: #"{"error":{"code":"1211","message":"Unknown Model"}}"#) }
+        let result = await translate(service, Self.blocks("Start"))
+        #expect(result.problem == .unknownModel && service.questions.count == 1)
     }
 
     @Test func waitsForAMomentWhenAskedTo() async {
@@ -101,9 +203,10 @@ struct ModelTranslatorTests {
 
     @Test(arguments: ["http://example.com/v1", "nonsense", "", "https://user:word@example.com/v1", "file:///etc/hosts"])
     func refusesAddressesThatAreNotSafe(address: String) async {
-        let access = ModelAccess(service: .custom, endpoint: address, model: "m", key: "sk-1")
-        #expect(await ModelTranslator(access: access, target: "en", glossary: Glossary()).translate(Self.blocks("A"), of: nil) { _ in } == .badAddress)
-        #expect(await ModelTranslator.check(access) == ModelCheck(problem: .badAddress))
+        let access = ModelAccess(.custom, .chat, endpoint: address, model: ModelChoice(id: "m"), key: "sk-1")
+        let outcome = await ModelTranslator(access: access, target: "en", glossary: Glossary()) { ModelConnection(access) }.translate(Self.blocks("A"), of: nil) { _ in }
+        #expect(outcome.problem == .badAddress)
+        #expect(await ModelCheck.of(access) == ModelCheck(problem: .badAddress))
     }
 
     @Test(arguments: ["sk 1", "sk-1\r\nX-Other: 1", "鑰匙"]) func aKeyCannotBeMoreThanAKey(key: String) async {
@@ -139,31 +242,5 @@ struct ModelTranslatorTests {
         work.cancel()
         _ = await work.value
         #expect(ContinuousClock.now - start < .seconds(5))
-    }
-
-    // MARK: Checking a service
-
-    @Test func listsModels() async {
-        let service = FakeService { question, _ in
-            question.path == "/v1/models" ? .init(body: #"{"data":[{"id":"small"},{"id":"large"}]}"#) : .init(status: 500)
-        }
-        let access = service.access(model: "")
-        let check = await ModelTranslator.check(access) { service.connect(access) }
-        #expect(check.problem == nil && Set(check.models.map(\.id)) == ["small", "large"])
-    }
-
-    @Test func triesTheChosenModel() async {
-        let service = FakeService { question, _ in
-            question.path == "/v1/models" ? .init(status: 404) : .init(status: 404, body: #"{"error":{"code":"model_not_found"}}"#)
-        }
-        let access = service.access()
-        let check = await ModelTranslator.check(access) { service.connect(access) }
-        #expect(check.problem == .unknownModel)
-    }
-
-    @Test func tellsThatAKeyIsWrong() async {
-        let service = FakeService { _, _ in .init(status: 401, body: "{}") }
-        let access = service.access(model: "")
-        #expect(await ModelTranslator.check(access) { service.connect(access) } == ModelCheck(problem: .badKey))
     }
 }

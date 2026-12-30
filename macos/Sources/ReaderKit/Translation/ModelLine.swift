@@ -10,10 +10,10 @@ protocol ModelLine: Sendable {
     /// Reads what comes back.
     func answer(to blocks: [TranslationBlock]) -> TranslationAnswer
 
-    /// Sends a request, and hands on the translations as they come. `isPlain` leaves out everything that not every model
-    /// understands. Returns when nothing more is needed or nothing more comes.
+    /// Sends a request, and hands on the translations as they come. `without` is what the model does not accept. Returns when
+    /// nothing more is needed or nothing more comes.
     func ask(
-        _ job: TranslationJob, isPlain: Bool, _ answer: TranslationAnswer, onItems: @Sendable ([TranslationItem]) async -> Void
+        _ job: TranslationJob, without: Set<ModelWish>, _ answer: TranslationAnswer, onItems: @Sendable ([TranslationItem]) async -> Void
     ) async throws(ModelRefusal)
 
     /// Nothing more is asked this time.
@@ -25,34 +25,44 @@ struct ModelRefusal: Error {
     /// Of HTTP. 0 when there was no answer at all.
     var status = 0
     var problem: ModelProblem
+    /// What there was in the request that not every model accepts.
+    var wishes: [ModelWish] = []
+    /// What the service did not like about the request, if it says so.
+    var complaint: ModelWish?
     /// Somebody was there, but the connection broke. That happens when one was kept open for too long, and hardly ever twice.
     var isBroken = false
+
+    /// The request was wrong for this model, and not the key, the account or the texts.
+    var isAboutTheRequest: Bool {
+        guard [400, 413, 422].contains(status) else { return false }
+        return switch problem {
+        case .other, .tooLarge: true
+        default: false
+        }
+    }
 }
 
 /// A service, in the format that it understands.
 struct ServiceLine: ModelLine {
-    let mostRequests = 3
+    /// A model on this Mac answers one after the other, and those that wait for their turn would give up.
+    var mostRequests: Int { access.isOnThisMac ? 1 : 3 }
     private let access: ModelAccess
     private let connection: ModelConnection
 
-    init(_ connection: ModelConnection) {
-        access = connection.access
+    /// `access` may only differ from that of the connection in what the model is asked for.
+    init(_ connection: ModelConnection, _ access: ModelAccess? = nil) {
+        self.access = access ?? connection.access
         self.connection = connection
     }
 
-    func answer(to blocks: [TranslationBlock]) -> TranslationAnswer { TranslationAnswer(provider: access.service.provider, blocks: blocks) }
+    func answer(to blocks: [TranslationBlock]) -> TranslationAnswer { TranslationAnswer(protocol: access.protocol.core, blocks: blocks) }
 
     func ask(
-        _ job: TranslationJob, isPlain: Bool, _ answer: TranslationAnswer, onItems: @Sendable ([TranslationItem]) async -> Void
+        _ job: TranslationJob, without: Set<ModelWish>, _ answer: TranslationAnswer, onItems: @Sendable ([TranslationItem]) async -> Void
     ) async throws(ModelRefusal) {
-        let provider = access.service.provider, request: TranslationRequest
-        do {
-            request = try isPlain
-                ? plainTranslationRequest(provider: provider, endpoint: access.endpoint, model: access.model, job: job)
-                : translationRequest(provider: provider, endpoint: access.endpoint, model: access.model, job: job)
-        } catch {
-            throw ModelRefusal(problem: .badAddress)
-        }
+        var access = access
+        access.model.traits.without = Array(without)
+        guard let request = try? translationRequest(way: access.way, job: job, wishes: access.wishes) else { throw ModelRefusal(problem: .badAddress) }
         try await connection.send(request) { bytes in
             let items = answer.push(bytes: bytes)
             if !items.isEmpty { await onItems(items) }

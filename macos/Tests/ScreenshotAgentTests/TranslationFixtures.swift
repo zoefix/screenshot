@@ -93,11 +93,13 @@ nonisolated enum TranslationSample {
 struct FakePlanner: TranslationPlanning {
     static let secretApp = "com.example.bank"
     var model = TranslationPlan.Model.unwanted
+    /// Nil leads to a made-up model.
+    var access: (@Sendable () -> ModelAccess)?
 
     func plan(for content: ImageContent, app: String?) -> TranslationPlan {
         var job = TranslateJob(region: CGRect(origin: .zero, size: TranslationSample.size), scale: content.scale, target: "zh-Hant", second: "en")
         guard app != Self.secretApp else { return TranslationPlan(job: job, model: .excluded) }
-        if case .used(.service(let service)) = model { job.model = ModelAccess(service: service, endpoint: service.usualEndpoint, model: "m", key: "k") }
+        if case .used(.service(let service)) = model { job.model = access?() ?? ModelAccess(service, .chat, endpoint: "https://api.example.com/v1", model: ModelChoice(id: "m"), key: "k") }
         return TranslationPlan(job: job, model: model)
     }
 }

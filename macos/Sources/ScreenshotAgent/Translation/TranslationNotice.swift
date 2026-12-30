@@ -97,7 +97,7 @@ private extension ModelProblem {
         case .tooLarge: "tooLarge"
         case .refused: "refused"
         case .noAnswer: "noAnswer"
-        case .unreachable: if case .service(let service) = source, ModelService.local.contains(service) { "notRunning" } else { "unreachable" }
+        case .unreachable: if case .service(let service) = source, service.isLocal { "notRunning" } else { "unreachable" }
         case .missing: "missing"
         case .signedOut: "signedOut"
         case .tooOld: "tooOld"

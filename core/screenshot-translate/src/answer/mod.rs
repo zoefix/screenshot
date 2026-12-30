@@ -12,13 +12,17 @@ use std::mem;
 
 use serde_json::Value;
 
-use crate::{Block, Failure, Provider};
+use crate::{Block, Failure, Protocol};
 use check::checked;
 use events::Events;
 use items::Items;
 
-/// The most that is read of an answer, in bytes.
-const MAX_SIZE: usize = 4 * 1024 * 1024;
+/// The most that is read of an answer, in bytes. What a model thinks comes along with it, a few letters at a time and with
+/// hundreds of bytes around them, and some do so for minutes.
+const MAX_SIZE: usize = 64 * 1024 * 1024;
+/// The most that is kept of it: the text that it has written, or an answer that is no stream.
+const MAX_TEXT: usize = 4 * 1024 * 1024;
+const MAX_WHOLE: usize = 16 * 1024 * 1024;
 
 /// A translation that has passed all checks. Its markers are still there, so `restore` comes next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,12 +35,14 @@ pub struct Item {
 /// does not match its source is left out, and stays among the missing ones.
 #[derive(Debug)]
 pub struct Answer {
-    provider: Provider,
+    protocol: Protocol,
     /// The texts without a translation so far.
     open: BTreeMap<u32, String>,
     form: Form,
     items: Items,
     size: usize,
+    /// How much text of the model has been there so far.
+    length: usize,
     has_items: bool,
     failure: Option<Failure>,
     is_over: bool,
@@ -52,13 +58,14 @@ enum Form {
 
 impl Answer {
     /// The blocks are those of the request.
-    pub fn new(provider: Provider, blocks: &[Block]) -> Self {
+    pub fn new(protocol: Protocol, blocks: &[Block]) -> Self {
         Self {
-            provider,
+            protocol,
             open: blocks.iter().map(|block| (block.id, block.text.clone())).collect(),
             form: Form::Unknown,
             items: Items::default(),
             size: 0,
+            length: 0,
             has_items: false,
             failure: None,
             is_over: false,
@@ -76,7 +83,10 @@ impl Answer {
         for event in self.events(bytes) {
             found.extend(self.read(&event));
         }
-        self.is_over |= self.size == MAX_SIZE;
+        let is_whole = matches!(&self.form, Form::Plain(answer) if answer.len() > MAX_WHOLE);
+        if self.size == MAX_SIZE || is_whole {
+            self.end_too_long();
+        }
         found
     }
 
@@ -85,8 +95,6 @@ impl Answer {
         if self.is_over() {
             return Vec::new();
         }
-        self.size += text.len();
-        self.is_over |= self.size >= MAX_SIZE;
         self.found(text)
     }
 
@@ -154,13 +162,24 @@ impl Answer {
             self.items.skip();
             return Vec::new();
         };
-        let message = formats::read(self.provider, &event);
+        let message = formats::read(self.protocol, &event);
         self.is_over |= message.is_last || message.failure.is_some();
         self.failure = self.failure.or(message.failure);
         self.found(&message.text)
     }
 
+    /// Nobody writes as much as this. Asking again would only lead here once more.
+    fn end_too_long(&mut self) {
+        self.failure = self.failure.or(Some(Failure::TooLarge));
+        self.is_over = true;
+    }
+
     fn found(&mut self, text: &str) -> Vec<Item> {
+        self.length += text.len();
+        if self.length > MAX_TEXT {
+            self.end_too_long();
+            return Vec::new();
+        }
         let items = self.items.push(text);
         let found: Vec<Item> = items.into_iter().filter_map(|(id, text)| self.accept(id, &text)).collect();
         self.has_items |= !found.is_empty();
