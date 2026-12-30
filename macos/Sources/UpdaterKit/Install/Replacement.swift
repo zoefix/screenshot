@@ -17,11 +17,14 @@ struct Replacement: Sendable {
     /// Turns this process into the copy. The process stays the same for whoever started it, including its output.
     static func takeOver(app: URL, workspace: Workspace, version: String) throws -> Never {
         guard let updater = Bundle.main.executableURL else { throw UpdateError(.unknown, "The updater has no file") }
-        let library = updater.appending(path: "../../Frameworks/\(Workspace.libraryName)").standardizedFileURL
+        let frameworks = updater.appending(path: "../../Frameworks", directoryHint: .isDirectory).standardizedFileURL
         do {
             try copy(updater, to: workspace.updater)
-            // A program that was built for tests finds the library where it was built.
-            if FileManager.default.fileExists(atPath: library.path) { try copy(library, to: workspace.library) }
+            for target in workspace.libraries {
+                let library = frameworks.appending(path: target.lastPathComponent)
+                // A program that was built for tests finds the libraries where they were built, or has them in itself.
+                if FileManager.default.fileExists(atPath: library.path) { try copy(library, to: target) }
+            }
         } catch {
             throw UpdateError(.unknown, "Copying the updater", error)
         }

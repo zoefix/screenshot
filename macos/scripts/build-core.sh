@@ -41,9 +41,9 @@ LIBRARIES=()
 PROGRAMS=()
 for target in "${TARGETS[@]}"; do
     cargo build --release --locked --package screenshot-ffi --target "$target"
-    cargo build --release --locked --package screenshot-assistants --bin "$ASSISTANTS" --target "$target"
+    cargo build --profile small --locked --package screenshot-assistants --bin "$ASSISTANTS" --target "$target"
     LIBRARIES+=("$TARGET_DIR/$target/release/$LIBRARY")
-    PROGRAMS+=("$TARGET_DIR/$target/release/$ASSISTANTS")
+    PROGRAMS+=("$TARGET_DIR/$target/small/$ASSISTANTS")
 done
 
 mkdir -p "$OUT_DIR/lib" "$OUT_DIR/bin" "$OUT_DIR/uniffi" "$GENERATED_DIR"

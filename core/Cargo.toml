@@ -49,6 +49,11 @@ codegen-units = 1
 # The apps are stripped when they are linked.
 strip = false
 
+# A program of its own, which only passes on lines of text.
+[profile.small]
+inherits = "release"
+opt-level = "s"
+
 # The tests touch every pixel many times, which takes minutes without this.
 [profile.dev.package.screenshot-image]
 opt-level = 2
