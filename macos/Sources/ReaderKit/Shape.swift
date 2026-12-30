@@ -8,12 +8,25 @@ struct Shape: Sendable {
     /// Of the square around it, in pixels.
     static let side = 24
 
-    /// The kinds of fonts that people read: with even strokes, thin and thick, printed, and written. Not every Mac has
-    /// all of them. In place of the first two, the font of the system is just as good.
-    private static let fonts: [(name: String, substitute: CTFontUIFontType?)] = [
-        ("PingFangTC-Regular", .system), ("PingFangTC-Semibold", .emphasizedSystem),
+    /// The font of the system for a language.
+    struct Substitute {
+        let type: CTFontUIFontType
+        let language: String
+    }
+
+    /// The kinds of fonts that people read: with even strokes, thin and thick, printed, and written. The strokes of some
+    /// characters are different in Taiwan and in mainland China. Not every Mac has all of these fonts, but instead of the
+    /// first ones, the font of the system is just as good.
+    private static let fonts: [(name: String, substitute: Substitute?)] = [
+        ("PingFangTC-Regular", Substitute(type: .system, language: "zh-Hant")),
+        ("PingFangTC-Semibold", Substitute(type: .emphasizedSystem, language: "zh-Hant")),
+        ("PingFangSC-Regular", Substitute(type: .system, language: "zh-Hans")),
+        ("PingFangSC-Semibold", Substitute(type: .emphasizedSystem, language: "zh-Hans")),
         ("STSongti-TC-Regular", nil), ("STKaitiTC-Regular", nil),
     ]
+
+    /// Two shapes that are so much alike are the same.
+    private static let same: Float = 0.99
     private static let known = Mutex<[Character: [Shape]]>([:])
 
     private let values: [Float]
@@ -46,11 +59,15 @@ struct Shape: Sendable {
         self.init(ink, x: 0, y: 0, width: Self.side)
     }
 
-    /// How a character looks, once for each kind of font.
+    /// How a character looks, once for each kind of font in which it looks different.
     static func shapes(of character: Character) -> [Shape] {
         known.withLock { known in
             if let shapes = known[character] { return shapes }
-            let shapes = fonts.compactMap { font(named: $0.name, or: $0.substitute) }.compactMap { Shape(character, font: $0) }
+            var shapes: [Shape] = []
+            for (name, substitute) in fonts {
+                guard let font = font(named: name, or: substitute), let shape = Shape(character, font: font) else { continue }
+                if !shapes.contains(where: { $0.likeness(to: shape) > same }) { shapes.append(shape) }
+            }
             known[character] = shapes
             return shapes
         }
@@ -58,11 +75,11 @@ struct Shape: Sendable {
 
     /// Nil when there is none. Asked for in the usual way, a font that is missing would be downloaded by the system, and
     /// everything would wait for that.
-    static func font(named name: String, or substitute: CTFontUIFontType? = nil) -> CTFont? {
+    static func font(named name: String, or substitute: Substitute? = nil) -> CTFont? {
         let size = CGFloat(side)
         let font = CTFontCreateWithNameAndOptions(name as CFString, size, nil, [.preventAutoDownload, .preventAutoActivation])
         if CTFontCopyPostScriptName(font) as String == name { return font }
-        return substitute.flatMap { CTFontCreateUIFontForLanguage($0, size, "zh-Hant" as CFString) }
+        return substitute.flatMap { CTFontCreateUIFontForLanguage($0.type, size, $0.language as CFString) }
     }
 
     /// 1 for the same shape, and 0 for one that has nothing to do with it. Dark on light is the same as light on dark.
