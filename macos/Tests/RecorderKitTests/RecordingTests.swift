@@ -48,13 +48,18 @@ import Testing
         let recording = try Recording(job(sound: true), in: folder.url, source: FakeScreen(moves: 0...0), report: { _ in }, ended: { _, _ in })
         try await recording.start()
         try await Task.sleep(for: .seconds(3.5))
-        // As if the process ended here: only what is on the disk counts.
-        let copy = folder.url.appending(path: "copy.mp4")
-        try FileManager.default.copyItem(at: folder.url.appending(path: "recording.mp4"), to: copy)
-        let saved = try await MovieContents(copy)
-        #expect(saved.hasFragments && saved.seconds > 1.4 && saved.sounds == 1)
+        // As if the process ended here: only what is on the disk counts. A virtual machine needs longer until there is so much.
+        var saved: MovieContents?
+        for attempt in 0..<20 where (saved?.seconds ?? 0) <= 1.4 {
+            if attempt > 0 { try await Task.sleep(for: .milliseconds(500)) }
+            let copy = folder.url.appending(path: "copy-\(attempt).mp4")
+            try FileManager.default.copyItem(at: folder.url.appending(path: "recording.mp4"), to: copy)
+            saved = try? await MovieContents(copy)
+        }
+        let copied = try #require(saved)
+        #expect(copied.hasFragments && copied.seconds > 1.4 && copied.sounds == 1)
         let result = try await recording.stop().result, movie = try await MovieContents(folder.url.appending(path: result.file))
-        #expect(abs(movie.seconds - result.seconds) < 0.1 && (3...10).contains(movie.pictures))
+        #expect(abs(movie.seconds - result.seconds) < 0.1 && movie.pictures >= 3 && Double(movie.pictures) < 3 * movie.seconds)
     }
 
     @Test func itCanEndByItself() async throws {
