@@ -6,13 +6,16 @@ import Testing
 @testable import ReaderKit
 
 @Suite struct ProofreaderTests {
+    /// Whose characters the system draws in a text that does not say which. The strokes of some are different.
+    static let forms = ["zh-Hant", "zh-Hans"]
+
     /// What the proofreader makes of a line when the model has read something else than what is there. Each character
     /// of `read` stands for one of `text`, with `_` for those that were lost.
     private func corrected(
-        _ text: String, read: String, size: CGFloat = 26, font name: String? = nil, isDark: Bool = false
+        _ text: String, read: String, size: CGFloat = 26, font name: String? = nil, form: String = "zh-Hant", isDark: Bool = false
     ) throws -> (text: String, words: [String], areas: [CGRect]) {
         let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB)), picture = try #require(Bitmap(width: 1200, height: 80, colorSpace: sRGB))
-        let font = try #require(name.map { CTFontCreateWithNameAndOptions($0 as CFString, size, nil, .preventAutoDownload) } ?? CTFontCreateUIFontForLanguage(.system, size, nil))
+        let font = try #require(name.map { CTFontCreateWithNameAndOptions($0 as CFString, size, nil, .preventAutoDownload) } ?? CTFontCreateUIFontForLanguage(.system, size, form as CFString))
         let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: CGColor(gray: isDark ? 0.95 : 0.1, alpha: 1)] as CFDictionary
         let string = try #require(CFAttributedStringCreate(nil, text as CFString, attributes)), line = CTLineCreateWithAttributedString(string)
         try picture.write { bytes, stride in
@@ -61,10 +64,10 @@ import Testing
         return try Painter(job: job).picture(of: tile)
     }
 
-    @Test(arguments: [18, 26, 40] as [CGFloat]) func findsWhatWasLost(size: CGFloat) throws {
-        #expect(try corrected("他的意見是對的", read: "他_意見是對_", size: size).text == "他的意見是對的")
-        #expect(try corrected("的確是這樣沒錯", read: "_確是這樣沒錯", size: size).text == "的確是這樣沒錯")
-        #expect(try corrected("與系統視窗相同", read: "與系統視_相同", size: size, isDark: true).text == "與系統視窗相同")
+    @Test(arguments: [18, 26, 40] as [CGFloat], forms) func findsWhatWasLost(size: CGFloat, form: String) throws {
+        #expect(try corrected("他的意見是對的", read: "他_意見是對_", size: size, form: form).text == "他的意見是對的")
+        #expect(try corrected("的確是這樣沒錯", read: "_確是這樣沒錯", size: size, form: form).text == "的確是這樣沒錯")
+        #expect(try corrected("與系統視窗相同", read: "與系統視_相同", size: size, form: form, isDark: true).text == "與系統視窗相同")
         #expect(try corrected("這是我的書", read: "這是我_書", size: size, font: "STSongti-TC-Regular").text == "這是我的書")
     }
 
@@ -74,29 +77,31 @@ import Testing
         #expect(try corrected("用過的Mac的人", read: "用過_Mac_人").text == "用過的Mac的人")
     }
 
-    @Test func onlyWhatIsThereComesBack() throws {
+    @Test(arguments: forms) func onlyWhatIsThereComesBack(form: String) throws {
         // Another character that was lost, a wide space, and a line in which nothing is wrong.
         for (text, read) in [("他說意見是對啊", "他_意見是對_"), ("左邊　　右邊", "左邊　　右邊"), ("他的意見是對的", "他的意見是對的"), ("我的「照片」", "我的「照片」")] {
-            #expect(try corrected(text, read: read).text == read.filter { $0 != "_" })
+            #expect(try corrected(text, read: read, form: form).text == read.filter { $0 != "_" })
         }
     }
 
-    @Test func theShapeDecidesBetweenDoubles() throws {
-        #expect(try corrected("沒有更新的歷史", read: "没有更新旳歴史").text == "沒有更新的歷史")
-        #expect(try corrected("与系统窗口一同启动", read: "与系统歯口一同后动").text == "与系统窗口一同启动")
+    @Test(arguments: forms) func theShapeDecidesBetweenDoubles(form: String) throws {
+        #expect(try corrected("沒有更新的歷史", read: "没有更新旳歴史", form: form).text == "沒有更新的歷史")
+        #expect(try corrected("与系统窗口一同启动", read: "与系统歯口一同后动", form: form).text == "与系统窗口一同启动")
         // These are what they look like.
         for text in ["收録の歴史を検査", "前后左右有口井", "項目自己已經", "通過接口", "牙齒和細菌"] {
-            #expect(try corrected(text, read: text).text == text)
+            #expect(try corrected(text, read: text, form: form).text == text)
         }
         #expect(try corrected("録音と画面の設定", read: "録音と画面の設定", font: "HiraginoSans-W3").text == "録音と画面の設定")
     }
 
     @Test func fontsThatAreMissingAreNotWaitedFor() throws {
+        let substitute = Shape.Substitute(type: .system, language: "zh-Hant")
         #expect(Shape.font(named: "NoSuchFont-Regular") == nil)
-        #expect(Shape.font(named: "NoSuchFont-Regular", or: .system) != nil)
+        #expect(Shape.font(named: "NoSuchFont-Regular", or: substitute) != nil)
         // One that every Mac has.
         #expect(Shape.font(named: "Helvetica") != nil)
-        #expect(Shape.shapes(of: "的").count >= 2)
+        // Regular and bold, and once more where the strokes are different.
+        #expect(Shape.shapes(of: "的").count >= 2 && Shape.shapes(of: "窗").count > Shape.shapes(of: "的").count)
     }
 
     @Test func everyWordHasAPlaceOfItsOwn() throws {
