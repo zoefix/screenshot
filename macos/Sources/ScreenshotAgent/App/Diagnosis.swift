@@ -20,6 +20,8 @@ final class Diagnosis {
 
     static func runIfAsked() {
         guard let place = CommandLine.arguments.firstIndex(of: argument) else { return }
+        // If something never ends, the report tells what it was.
+        setlinebuf(stdout)
         // More may follow: whatever looks like `-translate.engine cloud` counts as a preference this once.
         let part = CommandLine.arguments.dropFirst(place + 1).first
         let app = NSApplication.shared

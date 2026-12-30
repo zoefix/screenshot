@@ -155,4 +155,6 @@ public enum ExportError: Error, Equatable {
     case encoder(String)
     /// The service has ended without an answer.
     case serviceLost
+    /// The service has shown no sign of life for a while, and was ended.
+    case serviceHangs
 }

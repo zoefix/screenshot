@@ -15,6 +15,8 @@ final class EncoderSession: NSObject, EncoderProtocol, Sendable {
     private let capture = Mutex<LongCapture?>(nil)
     private let exports = Mutex<[Task<Void, Never>]>([])
 
+    func ping(reply: @escaping @Sendable () -> Void) { reply() }
+
     func encode(_ surface: IOSurface, light: IOSurface?, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
         answer(reply) { try ImageFileWriter.write(surface, light: light, job: Self.read(job)) }
     }

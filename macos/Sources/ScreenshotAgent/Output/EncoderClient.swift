@@ -18,5 +18,7 @@ nonisolated struct EncoderClient: ImageEncoding {
 }
 
 nonisolated extension ServiceConnection where Service == any EncoderProtocol {
-    static func encoder() -> ServiceConnection { ServiceConnection(AppIdentity.encoderBundleID, (any EncoderProtocol).self) }
+    static func encoder() -> ServiceConnection {
+        ServiceConnection(AppIdentity.encoderBundleID, (any EncoderProtocol).self, ping: { $0.ping(reply: $1) })
+    }
 }

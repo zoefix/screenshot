@@ -25,23 +25,37 @@ nonisolated final class ServiceConnection<Service> {
         func end() { state.withLock { $0 = .over } }
     }
 
+    /// Asks the service for a sign of life. What it is given has to be called right away, whatever else the service does.
+    typealias Ping = @Sendable (Service, _ beat: @escaping @Sendable () -> Void) -> Void
+
     private let connect: () -> NSXPCConnection
+    private let ping: Ping?
+    private let pulse: Double
     private let first: FirstRequest
     private var connection: NSXPCConnection
     private var isClosed = false
 
-    /// `identifier` is that of the service; its signature is checked. `observer` is what the service may call.
-    convenience init(_ identifier: String, _ interface: Protocol, observer: (Protocol, NSObject)? = nil, onLost: (@Sendable () -> Void)? = nil) {
-        self.init(interface, observer: observer, onLost: onLost) {
+    /// `identifier` is that of the service; its signature is checked. `observer` is what the service may call. With a `ping` nobody waits for a
+    /// service that hangs: it is ended, as if it had come to an end by itself.
+    convenience init(
+        _ identifier: String, _ interface: Protocol, observer: (Protocol, NSObject)? = nil, ping: Ping? = nil, onLost: (@Sendable () -> Void)? = nil
+    ) {
+        self.init(interface, observer: observer, ping: ping, onLost: onLost) {
             let connection = NSXPCConnection(serviceName: identifier)
             connection.setCodeSigningRequirement(PeerRequirement.text(for: identifier))
             return connection
         }
     }
 
-    init(_ interface: Protocol, observer: (Protocol, NSObject)? = nil, onLost: (@Sendable () -> Void)? = nil, connect: @escaping () -> NSXPCConnection) {
+    /// `pulse` is how many seconds there are from one ping to the next.
+    init(
+        _ interface: Protocol, observer: (Protocol, NSObject)? = nil, ping: Ping? = nil, pulse: Double = 5, onLost: (@Sendable () -> Void)? = nil,
+        connect: @escaping () -> NSXPCConnection
+    ) {
         let first = FirstRequest()
         self.first = first
+        self.ping = ping
+        self.pulse = pulse
         self.connect = {
             let connection = connect()
             connection.remoteObjectInterface = NSXPCInterface(with: interface)
@@ -77,20 +91,28 @@ nonisolated final class ServiceConnection<Service> {
     ) async throws -> Answer {
         guard first.begin() else { return try await send(isolation: isolation, request) }
         defer { first.end() }
-        do {
-            return try await send(isolation: isolation, request)
-        } catch ExportError.serviceLost where !isClosed {
-            // It has probably come at the very moment when the service was about to end after its last job. The system starts a new one.
+        var losses = 0, hangs = 0
+        while true {
+            do {
+                return try await send(isolation: isolation, request)
+            } catch ExportError.serviceLost where !isClosed && losses < 1 {
+                // It has probably come at the very moment when the service was about to end after its last job. The system starts a new one.
+                losses += 1
+            } catch ExportError.serviceHangs where !isClosed && hangs < 3 {
+                // Whatever the system was waiting for takes up to half a minute.
+                hangs += 1
+            }
             connection.invalidate()
             connection = connect()
-            return try await send(isolation: isolation, request)
         }
     }
 
     private func send<Answer: Sendable>(
         isolation: isolated (any Actor)?, _ request: (Service, SingleAnswer<Answer>) -> Void
     ) async throws -> Answer {
-        try await withCheckedThrowingContinuation { continuation in
+        var pulse: ServicePulse?
+        defer { pulse?.stop() }
+        return try await withCheckedThrowingContinuation { continuation in
             let answer = SingleAnswer(continuation)
             let service = connection.remoteObjectProxyWithErrorHandler { @Sendable error in
                 let error = error as NSError, isLost = [NSXPCConnectionInterrupted, NSXPCConnectionInvalid].contains(error.code)
@@ -98,6 +120,13 @@ nonisolated final class ServiceConnection<Service> {
             } as? Service
             guard let service else { return answer.fail(.encoder("no service")) }
             request(service, answer)
+            guard let ping else { return }
+            nonisolated(unsafe) let (peer, connection) = (service, connection)
+            pulse = ServicePulse(every: self.pulse) { ping(peer, $0) } onSilence: {
+                // It would not even notice that nobody is connected any more.
+                if connection.processIdentifier > 0, connection.processIdentifier != getpid() { kill(connection.processIdentifier, SIGKILL) }
+                answer.fail(.serviceHangs)
+            }
         }
     }
 }

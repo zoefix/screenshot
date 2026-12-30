@@ -4,6 +4,9 @@ import IOSurface
 /// The service that writes every format other than PNG. Its process ends as soon as nobody needs it, and takes the
 /// memory of the system's encoders with it.
 @objc public protocol EncoderProtocol {
+    /// Replies at once, whatever the service is doing.
+    func ping(reply: @escaping @Sendable () -> Void)
+
     /// `job` is an `EncodeJob` as JSON, and `light` a `BrightPicture` if there is one. The reply carries either the finished file or the
     /// reason there is none.
     func encode(_ surface: IOSurface, light: IOSurface?, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
