@@ -65,11 +65,13 @@ final class SoundTrack {
             converter?.channelMap = given.channelCount == 1 ? [0, 0] : [0, 1]
         }
         let room = Double(sample.numSamples) * Self.format.sampleRate / given.sampleRate + 64
-        guard let converter, let source = AVAudioPCMBuffer(pcmFormat: given, frameCapacity: AVAudioFrameCount(sample.numSamples)),
+        guard let converter, let samples = AVAudioPCMBuffer(pcmFormat: given, frameCapacity: AVAudioFrameCount(sample.numSamples)),
               let target = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(room)) else { return nil }
-        source.frameLength = source.frameCapacity
-        guard (try? sample.copyPCMData(fromRange: 0..<sample.numSamples, into: source.mutableAudioBufferList)) != nil else { return nil }
-        var isGiven = false
+        samples.frameLength = samples.frameCapacity
+        guard (try? sample.copyPCMData(fromRange: 0..<sample.numSamples, into: samples.mutableAudioBufferList)) != nil else { return nil }
+        // Nobody calls it but the converter, before it returns.
+        nonisolated(unsafe) var isGiven = false
+        nonisolated(unsafe) let source = samples
         converter.convert(to: target, error: nil) { _, status in
             status.pointee = isGiven ? .noDataNow : .haveData
             defer { isGiven = true }
