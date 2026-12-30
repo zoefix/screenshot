@@ -33,6 +33,10 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         captures.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         captures.onOther = { [weak self] in self?.finish($0, $1) }
         captures.onText = { [weak self] in self?.reader.warmUp() }
+        captures.onTranslation = { [preferences] isCancelled in
+            if isCancelled { return AssistantRoom.shared.clear() }
+            if let choice = TranslationPlanner(preferences: preferences).assistant { AssistantRoom.shared.prepare(choice) }
+        }
         opener.onImage = { [weak self] in self?.take($1, for: $0) }
         NSApp.servicesProvider = service
         pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }

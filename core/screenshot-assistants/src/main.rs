@@ -4,6 +4,8 @@
 use std::env;
 use std::io;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use screenshot_assistants::{Assistant, Effort, Pick, Setup, Stop, Work, answer, tell};
@@ -25,8 +27,14 @@ fn main() -> ExitCode {
     match order {
         Order::Look(assistants) => {
             // Whoever has asked is gone when the input ends.
-            thread::spawn(|| {
+            let is_over = Arc::new(AtomicBool::new(false));
+            let stop = Stop::when({
+                let is_over = is_over.clone();
+                move || is_over.load(Ordering::Relaxed)
+            });
+            thread::spawn(move || {
                 let _ = io::copy(&mut io::stdin(), &mut io::sink());
+                is_over.store(true, Ordering::Relaxed);
             });
             let setup = |assistant: Assistant| Setup {
                 assistant,
@@ -34,7 +42,7 @@ fn main() -> ExitCode {
                 work: work.path().join(assistant.command()),
                 program: None,
             };
-            tell(&assistants, setup, &mut io::stdout(), &Stop::never());
+            tell(&assistants, setup, &mut io::stdout(), &stop);
         }
         Order::Translate(assistant, pick) => {
             let setup = Setup { assistant, pick, work: work.path().join(assistant.command()), program: None };

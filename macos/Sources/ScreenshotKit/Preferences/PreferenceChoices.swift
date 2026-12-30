@@ -86,6 +86,8 @@ public enum TranslationEngine: String, CaseIterable, PreferenceValue {
     case cloud
     /// The same with a model in another program on this Mac.
     case local
+    /// The same with an assistant that the user has installed and signed in to.
+    case assistant
 }
 
 /// How a translation begins to be shown.

@@ -8,7 +8,7 @@ import Testing
 
 @Suite struct PictureTranslationTests {
     private let store = TemporaryPreferences()
-    private let model = TranslationPlan.Model.used(.openAI)
+    private let model = TranslationPlan.Model.used(.service(.openAI))
 
     private func translation(
         _ client: FakeTranslator, _ model: TranslationPlan.Model = .unwanted, apps: [String] = []
@@ -87,7 +87,7 @@ import Testing
         translation.onWords = { changes.append($0) }
         translation.onStatus = { seen.append(translation.status) }
         #expect(await finished(translation))
-        #expect(changes == [[0, 1], [1]] && seen == [.translating, .refining(.openAI), .done(.openAI)])
+        #expect(changes == [[0, 1], [1]] && seen == [.translating, .refining(.service(.openAI)), .done(.service(.openAI))])
         #expect(texts(translation) == [0: "你好", 1: "全世界"] && translation.idleModel == nil)
     }
 
@@ -106,7 +106,7 @@ import Testing
         translation.onWords = { changes.append($0) }
         #expect(await finished(translation))
         #expect(changes == [[0, 1]] && texts(translation) == [0: "哈囉", 1: "世界"])
-        #expect(translation.status == .notice(.model(.unreachable, .openAI)) && translation.idleModel == .openAI)
+        #expect(translation.status == .notice(.model(.unreachable, .service(.openAI))) && translation.idleModel == .service(.openAI))
     }
 
     @Test func cardNumbersWaitForTheUser() async throws {
@@ -120,15 +120,15 @@ import Testing
         #expect(await finished(covered))
         #expect(covered.status == .notice(.secrets(2)))
         covered.cover()
-        #expect(covered.status == .refining(.openAI))
-        #expect(await eventually { covered.status == .done(.openAI) })
+        #expect(covered.status == .refining(.service(.openAI)))
+        #expect(await eventually { covered.status == .done(.service(.openAI)) })
         let job = try #require(client.jobs.last)
         #expect(job.onlyModel && job.secrets == .cover && job.page == TranslationSample.page())
 
         let kept = translation(client, model)
         #expect(await finished(kept))
         kept.stay()
-        #expect(kept.status == .done(nil) && kept.idleModel == .openAI)
+        #expect(kept.status == .done(nil) && kept.idleModel == .service(.openAI))
         // This also counts for everything else that happens to the picture.
         #expect(await finished(kept))
         #expect(client.jobs.last?.model == nil && kept.status == .done(nil))
@@ -145,7 +145,7 @@ import Testing
         var seen: [TranslationStatus] = []
         translation.onStatus = { seen.append(translation.status) }
         #expect(await finished(translation))
-        #expect(seen == [.translating, .waiting(.openAI, seconds: 1), .refining(.openAI), .done(.openAI)])
+        #expect(seen == [.translating, .waiting(.service(.openAI), seconds: 1), .refining(.service(.openAI)), .done(.service(.openAI))])
     }
 
     @Test func nobodyWaitsForALongTime() async {
@@ -155,7 +155,7 @@ import Testing
             return TranslationOutcome(modelProblem: problem)
         }, model)
         #expect(await finished(translation))
-        #expect(translation.status == .notice(.model(problem, .openAI)))
+        #expect(translation.status == .notice(.model(problem, .service(.openAI))))
     }
 
     @Test func oneSecretAppIsEnough() async {

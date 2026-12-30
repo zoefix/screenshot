@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the shared Rust core as a library and generates its Swift bindings.
+# Builds the shared Rust core: the library with its Swift bindings, and the program that asks the assistants.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -8,13 +8,15 @@ CORE_DIR="$(cd -- "$MACOS_DIR/../core" && pwd -P)"
 OUT_DIR="$MACOS_DIR/.core"
 GENERATED_DIR="$MACOS_DIR/Sources/ScreenshotCore/Generated"
 LIBRARY="libscreenshot_core.dylib"
+ASSISTANTS="screenshot-assistants"
 
 usage() {
     cat <<USAGE
 Usage: $(basename "$0") [--host-only]
 
 Builds core/ for arm64 and x86_64 and writes the universal library to
-macos/.core/lib and the Swift bindings to macos/Sources/ScreenshotCore/Generated.
+macos/.core/lib, the program that asks the assistants to macos/.core/bin and the
+Swift bindings to macos/Sources/ScreenshotCore/Generated.
 
   --host-only   Build only this Mac's architecture (faster, for development).
 USAGE
@@ -36,13 +38,17 @@ cd "$CORE_DIR"
 TARGET_DIR="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
 
 LIBRARIES=()
+PROGRAMS=()
 for target in "${TARGETS[@]}"; do
     cargo build --release --locked --package screenshot-ffi --target "$target"
+    cargo build --release --locked --package screenshot-assistants --bin "$ASSISTANTS" --target "$target"
     LIBRARIES+=("$TARGET_DIR/$target/release/$LIBRARY")
+    PROGRAMS+=("$TARGET_DIR/$target/release/$ASSISTANTS")
 done
 
-mkdir -p "$OUT_DIR/lib" "$OUT_DIR/uniffi" "$GENERATED_DIR"
+mkdir -p "$OUT_DIR/lib" "$OUT_DIR/bin" "$OUT_DIR/uniffi" "$GENERATED_DIR"
 lipo -create "${LIBRARIES[@]}" -output "$OUT_DIR/lib/$LIBRARY"
+lipo -create "${PROGRAMS[@]}" -output "$OUT_DIR/bin/$ASSISTANTS"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT

@@ -91,9 +91,9 @@ final class PictureTranslation {
     var text: String { TranslatedText.joined((page?.blocks ?? []).map { (block: $0, words: words(for: $0)) }) }
 
     /// A model that is ready, but has not translated what there is to see.
-    var idleModel: ModelService? {
-        guard case .used(let service) = model, page?.blocks.isEmpty == false, !status.isBusy, status != .done(service) else { return nil }
-        return service
+    var idleModel: ModelSource? {
+        guard case .used(let source) = model, page?.blocks.isEmpty == false, !status.isBusy, status != .done(source) else { return nil }
+        return source
     }
 
     /// Makes the picture with everything that is in it at this moment. Needs nothing of this object any more.
@@ -208,10 +208,10 @@ final class PictureTranslation {
             job.target = chosen
             job.second = chosen
         }
-        if decision == .stay { job.model = nil }
+        if decision == .stay { (job.model, job.assistant) = (nil, nil) }
         if decision == .cover { job.secrets = .cover }
         job.page = page
-        job.onlyModel = onlyModel && page != nil && job.model != nil
+        job.onlyModel = onlyModel && page != nil && job.isRefined
         return job
     }
 
@@ -229,9 +229,9 @@ final class PictureTranslation {
     private func run(_ job: TranslateJob) {
         stop()
         held = [:]
-        isAskingModel = job.model != nil
-        if job.onlyModel, case .used(let service) = model {
-            status = .refining(service)
+        isAskingModel = job.isRefined
+        if job.onlyModel, case .used(let source) = model {
+            status = .refining(source)
         } else {
             status = job.page == nil ? .reading : .translating
         }
@@ -258,7 +258,7 @@ final class PictureTranslation {
         switch step {
         case .event(.page(let page)): show(page)
         case .event(.lettered(let atlas, let blocks)): add(blocks, from: atlas)
-        case .event(.refining): if case .used(let service) = model { status = .refining(service) }
+        case .event(.refining): if case .used(let source) = model { status = .refining(source) }
         case .ended(let outcome): end(with: outcome)
         case .failed: end(with: nil)
         }
@@ -317,10 +317,10 @@ final class PictureTranslation {
         drop(Array(stale))
         stale = []
         guard let outcome else { return conclude(.notice(.failed)) }
-        if case .tooManyRequests(let seconds?)? = outcome.modelProblem, case .used(let service) = model, seconds <= Self.longestWait,
+        if case .tooManyRequests(let seconds?)? = outcome.modelProblem, case .used(let source) = model, seconds <= Self.longestWait,
            attempts < Self.mostAttempts {
             attempts += 1
-            return wait(seconds: max(seconds, 1), for: service)
+            return wait(seconds: max(seconds, 1), for: source)
         }
         conclude(TranslationStatus.ended(outcome, model))
     }
@@ -331,12 +331,12 @@ final class PictureTranslation {
     }
 
     /// The model wants to be left alone for a while. Then it goes on by itself.
-    private func wait(seconds: Int, for service: ModelService) {
-        status = .waiting(service, seconds: seconds)
+    private func wait(seconds: Int, for source: ModelSource) {
+        status = .waiting(source, seconds: seconds)
         work = Task { [weak self] in
             for left in (0..<seconds).reversed() {
                 guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
-                if left > 0 { self?.status = .waiting(service, seconds: left) }
+                if left > 0 { self?.status = .waiting(source, seconds: left) }
             }
             self?.refine()
         }

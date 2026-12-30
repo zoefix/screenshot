@@ -145,8 +145,8 @@ extension TranslationController {
         }
         items.forEach(menu.addItem)
         menu.addItem(.separator())
-        if let service = translation.idleModel {
-            menu.addItem(NSMenuItem(service.joined(L("translate.refine", service.title)), symbol: "wand.and.sparkles") { [weak self] in
+        if let source = translation.idleModel {
+            menu.addItem(NSMenuItem(source.joined(L("translate.refine", source.title)), symbol: "wand.and.sparkles") { [weak self] in
                 self?.translation.refineAfterAll()
             })
         }

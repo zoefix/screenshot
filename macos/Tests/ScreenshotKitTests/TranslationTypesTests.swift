@@ -84,3 +84,25 @@ struct TranslationTypesTests {
         #expect(AgentCommand(text: "translateCapture/../\(id)") == nil)
     }
 }
+
+@Suite struct AssistantTests {
+    @Test func aConsentIsForOneAssistant() {
+        for assistant in Assistant.allCases { #expect(Assistant(consent: assistant.consent) == assistant) }
+        #expect(["codex", "assistant/", "assistant/claude", "api.openai.com", ""].allSatisfy { Assistant(consent: $0) == nil })
+        #expect(!Assistant.allCases.contains { $0.name.contains("Claude") || $0.company == "Anthropic" })
+    }
+
+    @Test func argumentsLeaveNoGaps() {
+        #expect(AssistantChoice(.agy).arguments == ["translate", "agy"])
+        #expect(AssistantChoice(.agy, model: "gemini-helium", effort: "low").arguments == ["translate", "agy", "gemini-helium", "low"])
+        #expect(AssistantChoice(.agy, effort: "low").arguments == ["translate", "agy"], "an effort is nothing without a model")
+    }
+
+    @Test func aJobSaysWhetherAnybodyElseTakesPart() throws {
+        var job = TranslateJob(region: .zero, scale: 1, target: "ja", second: "en")
+        #expect(!job.isRefined)
+        job.assistant = AssistantChoice(.codex)
+        #expect(job.isRefined)
+        #expect(try JSONDecoder().decode(TranslateJob.self, from: JSONEncoder().encode(job)) == job)
+    }
+}

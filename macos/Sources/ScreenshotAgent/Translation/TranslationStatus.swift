@@ -6,11 +6,11 @@ enum TranslationStatus: Equatable {
     /// Reading for the first time after an installation takes about half a minute.
     case preparing
     case translating
-    case refining(ModelService)
+    case refining(ModelSource)
     /// The model has too much to do and goes on by itself after a while.
-    case waiting(ModelService, seconds: Int)
+    case waiting(ModelSource, seconds: Int)
     /// Nil stands for this Mac.
-    case done(ModelService?)
+    case done(ModelSource?)
     case notice(TranslationNotice)
 
     var isBusy: Bool {
@@ -25,9 +25,9 @@ enum TranslationStatus: Equatable {
         case .reading: L("read.reading")
         case .preparing: L("read.waiting")
         case .translating: L("translate.busy")
-        case .refining(let service): service.joined(L("translate.refining", service.title))
-        case .waiting(let service, let seconds): service.joined(L("translate.waiting", service.title, seconds))
-        case .done(let service): service.map { $0.joined(L("translate.refined", $0.title)) } ?? L("translate.here")
+        case .refining(let source): source.joined(L("translate.refining", source.title))
+        case .waiting(let source, let seconds): source.joined(L("translate.waiting", source.title, seconds))
+        case .done(let source): source.map { $0.joined(L("translate.refined", $0.title)) } ?? L("translate.here")
         case .notice(let notice): notice.text
         }
     }
@@ -43,7 +43,7 @@ enum TranslationStatus: Equatable {
 
     var symbol: String? {
         switch self {
-        case .done(let service): service == nil ? "laptopcomputer" : "checkmark.circle.fill"
+        case .done(let source): source == nil ? "laptopcomputer" : "checkmark.circle.fill"
         case .notice(let notice): notice.symbol
         default: nil
         }
@@ -60,10 +60,10 @@ enum TranslationStatus: Equatable {
         case .nothingToDo: return .notice(.nothingToDo)
         default: break
         }
-        if case .used(let service) = model {
-            if outcome.isRefined { return .done(service) }
+        if case .used(let source) = model {
+            if outcome.isRefined { return .done(source) }
             if outcome.secrets > 0 { return .notice(.secrets(outcome.secrets)) }
-            if let problem = outcome.modelProblem { return .notice(.model(problem, service)) }
+            if let problem = outcome.modelProblem { return .notice(.model(problem, source)) }
         }
         switch outcome.problem {
         case .missingLanguages(let source, let target): return .notice(.missingLanguages(source: source, target: target))
@@ -72,7 +72,7 @@ enum TranslationStatus: Equatable {
         case .noText, .nothingToDo, nil: break
         }
         switch model {
-        case .incomplete(let service): return .notice(.incomplete(service))
+        case .incomplete(let source): return .notice(.incomplete(source))
         case .excluded: return .notice(.excluded)
         case .used, .unwanted: return .done(nil)
         }
@@ -101,10 +101,10 @@ enum TranslationAction {
     }
 }
 
-nonisolated extension ModelService {
-    /// Who does the work: the name of the service, or only that it is a model.
+nonisolated extension ModelSource {
+    /// Who does the work: the name of the service or the assistant, or only that it is a model.
     var title: String { name ?? L("translate.model") }
-    /// Who is to be reached, paid and asked: the name of the service, or only that it is one.
+    /// Who is to be reached, paid and asked: the same name, or only that it is a service.
     var company: String { name ?? L("translate.service") }
 
     /// A text with one of these in it.

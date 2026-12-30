@@ -8,7 +8,8 @@ import ScreenshotKit
 ///     open -n -W --stdout report.txt /Applications/Screenshot.app --args --diagnose
 ///
 /// Started from Terminal directly, the program would use Terminal's permission instead of its own. With `recording` behind
-/// it, this only measures how much of the Mac a long recording takes.
+/// it, this only measures how much of the Mac a long recording takes, and with `assistants` it has each of those on this Mac
+/// translate a few words, which counts towards the plans of the user.
 final class Diagnosis {
     private static let argument = "--diagnose"
     private static let rounds = 20
@@ -18,12 +19,16 @@ final class Diagnosis {
 
     static func runIfAsked() {
         guard CommandLine.arguments.contains(argument) else { return }
-        let isLong = CommandLine.arguments.last == "recording"
+        let part = CommandLine.arguments.last
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         Task {
             let diagnosis = Diagnosis()
-            if isLong { await diagnosis.checkLoad() } else { await diagnosis.report() }
+            switch part {
+            case "recording": await diagnosis.checkLoad()
+            case "assistants": await diagnosis.checkAssistants()
+            default: await diagnosis.report()
+            }
             exit(diagnosis.hasProblem ? 1 : 0)
         }
         app.run()

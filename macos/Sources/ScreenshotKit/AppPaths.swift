@@ -35,6 +35,11 @@ public enum AppPaths {
         AppIdentity.appBundle.bundleURL.appending(path: "Contents/XPCServices/Reader.xpc/Contents/MacOS/Reader")
     }
 
+    /// The program that asks the assistants on this Mac.
+    public static var assistants: URL {
+        AppIdentity.appBundle.bundleURL.appending(path: "Contents/Helpers/screenshot-assistants")
+    }
+
     public static var updater: URL {
         AppIdentity.appBundle.bundleURL.appending(path: "Contents/Helpers/screenshot-updater")
     }

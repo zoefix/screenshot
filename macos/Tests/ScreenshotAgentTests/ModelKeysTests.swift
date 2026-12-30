@@ -98,10 +98,10 @@ struct ModelKeysTests {
     @Test func aModelNeedsAKeyANameAndTheConsent() throws {
         let pocket = Pocket(["api.openai.com": "sk-1"])
         let used = try plan(pocket, cloud)
-        #expect(used.model == .used(.openAI) && used.job.model?.key == "sk-1")
-        #expect(try plan(Pocket(), cloud).model == .incomplete(.openAI))
-        #expect(try plan(pocket) { cloud($0); ModelConsent($0).remove("api.openai.com") }.model == .incomplete(.openAI))
-        #expect(try plan(pocket) { cloud($0); $0[Key.modelName(of: .openAI)] = "" }.model == .incomplete(.openAI))
+        #expect(used.model == .used(.service(.openAI)) && used.job.model?.key == "sk-1")
+        #expect(try plan(Pocket(), cloud).model == .incomplete(.service(.openAI)))
+        #expect(try plan(pocket) { cloud($0); ModelConsent($0).remove("api.openai.com") }.model == .incomplete(.service(.openAI)))
+        #expect(try plan(pocket) { cloud($0); $0[Key.modelName(of: .openAI)] = "" }.model == .incomplete(.service(.openAI)))
         // Whoever changes the address gets neither the consent nor the key.
         #expect(try plan(pocket) { cloud($0); $0[Key.modelEndpoint(of: .openAI)] = "https://evil.example/v1" }.job.model == nil)
     }
@@ -117,6 +117,34 @@ struct ModelKeysTests {
             preferences[Key.translateEngine] = .local
             preferences[Key.modelName(of: .ollama)] = "m"
         }
-        #expect(plan.model == .used(.ollama) && plan.job.model?.isOnThisMac == true && plan.job.model?.key == "")
+        #expect(plan.model == .used(.service(.ollama)) && plan.job.model?.isOnThisMac == true && plan.job.model?.key == "")
+    }
+
+    private func assistant(_ preferences: Preferences) {
+        preferences[Key.translateEngine] = .assistant
+        preferences[Key.assistant] = .dsh
+        ModelConsent(preferences).add(Assistant.dsh.consent)
+    }
+
+    @Test func anAssistantNeedsOnlyTheConsent() throws {
+        let used = try plan(Pocket(), assistant)
+        #expect(used.model == .used(.assistant(.dsh)) && used.job.assistant == AssistantChoice(.dsh) && used.job.model == nil)
+        let chosen = try plan(Pocket()) { preferences in
+            assistant(preferences)
+            preferences[Key.assistantModel(of: .dsh)] = "deepseek-account/deepseek-v4-pro"
+            preferences[Key.assistantEffort(of: .dsh)] = "low"
+            // What was chosen for another one does not matter.
+            preferences[Key.assistantModel(of: .codex)] = "gpt-6-sol"
+        }
+        #expect(chosen.job.assistant?.arguments == ["translate", "dsh", "deepseek-account/deepseek-v4-pro", "low"])
+        // The consent is for one of them, not for all.
+        let other = try plan(Pocket()) { assistant($0); $0[Key.assistant] = .codex }
+        #expect(other.model == .incomplete(.assistant(.codex)) && other.job.assistant == nil)
+    }
+
+    /// It runs here, but thinks elsewhere.
+    @Test(arguments: ["com.apple.Passwords", "com.example.bank"]) func someAppsStayHereWithAnAssistantAsWell(app: String) throws {
+        let plan = try plan(Pocket(), app: app) { assistant($0); $0[Key.modelExcludedApps] = "com.example.bank" }
+        #expect(plan.model == .excluded && plan.job.assistant == nil)
     }
 }

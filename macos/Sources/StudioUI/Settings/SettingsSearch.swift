@@ -118,6 +118,7 @@ nonisolated enum SettingsSearch {
             name: "translation.engine",
             texts: TranslationEngine.allCases.flatMap { ["translation.engine.\($0.rawValue)", "translation.engine.\($0.rawValue).note"] }),
         Entry(name: "translation.service", words: ModelService.allCases.compactMap(\.name) + ["ChatGPT", "Claude", "GPT"]),
+        Entry(name: "translation.assistant", words: Assistant.allCases.flatMap { [$0.name, $0.company, $0.rawValue] }),
         Entry(name: "translation.key", words: ["API"]),
         Entry(name: "translation.model"),
         Entry(name: "translation.packs", texts: ["translation.packs.note"]),

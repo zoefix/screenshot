@@ -38,14 +38,20 @@ final class ReaderSession: NSObject, ReaderProtocol, Sendable {
         add(priority: step == 0 ? .userInitiated : .background) { _ in reply(await ImageReader.prepare(step: step)) }
     }
 
-    func translate(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
+    func translate(
+        _ surface: IOSurface, job: Data, questions: FileHandle?, answers: FileHandle?, reply: @escaping @Sendable (Data?, String?) -> Void
+    ) {
+        let line = questions.flatMap { questions in answers.map { AssistantLine(questions: questions, answers: $0) } }
         add(priority: .userInitiated) { [self] turn in
+            defer { line?.hangUp() }
             let result: Data
             do {
                 let job = try Self.decoded(TranslateJob.self, from: job, atMost: Self.longestPage)
-                let outcome = try await PictureTranslator().translate(
-                    Self.picture(surface), job: job, onEvent: { [self] in tell($0) }, onProgress: { [queue] in queue.lifetime.progress() },
-                    onWaiting: { turn.end() })
+                var outcome = try await PictureTranslator().translate(
+                    Self.picture(surface), job: job, assistant: job.assistant == nil ? nil : line, onEvent: { [self] in tell($0) },
+                    onProgress: { [queue] in queue.lifetime.progress() }, onWaiting: { turn.end() })
+                // The program that asks it did not start.
+                if job.assistant != nil, line == nil { outcome.modelProblem = .other(status: 0) }
                 result = try JSONEncoder().encode(outcome)
             } catch {
                 return reply(nil, ReaderError.reason(for: error))

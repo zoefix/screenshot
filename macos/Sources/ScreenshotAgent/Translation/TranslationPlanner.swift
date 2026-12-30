@@ -23,31 +23,64 @@ struct TranslationPlanner: TranslationPlanning {
     var keys: any KeyKeeping = ModelKeys()
 
     func plan(for content: ImageContent, app: String?) -> TranslationPlan {
-        let region = content.region, (access, model) = access(app)
-        let job = TranslateJob(
+        let region = content.region, way = way(app)
+        var job = TranslateJob(
             region: CGRect(x: region.x, y: region.y, width: region.width, height: region.height), scale: content.scale,
-            target: TranslationLanguages.target(preferences), second: TranslationLanguages.second(preferences), model: access,
-            glossary: preferences[Key.glossary])
-        return TranslationPlan(job: job, model: model)
+            target: TranslationLanguages.target(preferences), second: TranslationLanguages.second(preferences), glossary: preferences[Key.glossary])
+        switch way {
+        case .here(let model): return TranslationPlan(job: job, model: model)
+        case .service(let access):
+            job.model = access
+            return TranslationPlan(job: job, model: .used(.service(access.service)))
+        case .assistant(let choice):
+            job.assistant = choice
+            return TranslationPlan(job: job, model: .used(.assistant(choice.assistant)))
+        }
     }
 
-    private func access(_ app: String?) -> (ModelAccess?, TranslationPlan.Model) {
-        let service: ModelService
+    /// The assistant that would translate a picture of any harmless app, if one would.
+    var assistant: AssistantChoice? { if case .assistant(let choice) = way(nil) { choice } else { nil } }
+
+    private enum Way {
+        /// Only this Mac, for this reason.
+        case here(TranslationPlan.Model)
+        case service(ModelAccess)
+        case assistant(AssistantChoice)
+    }
+
+    private func way(_ app: String?) -> Way {
         switch preferences[Key.translateEngine] {
-        case .system: return (nil, .unwanted)
-        case .cloud: service = preferences[Key.cloudService]
-        case .local: service = preferences[Key.localService]
+        case .system: .here(.unwanted)
+        case .cloud: way(app, preferences[Key.cloudService])
+        case .local: way(app, preferences[Key.localService])
+        case .assistant: way(app, preferences[Key.assistant])
         }
+    }
+
+    private func way(_ app: String?, _ service: ModelService) -> Way {
+        let incomplete = Way.here(.incomplete(.service(service)))
         var access = ModelAccess(
             service: service, endpoint: preferences[Key.modelEndpoint(of: service)], model: preferences[Key.modelName(of: service)])
-        guard let host = access.host, !access.model.isEmpty else { return (nil, .incomplete(service)) }
+        guard let host = access.host, !access.model.isEmpty else { return incomplete }
         if !access.isOnThisMac {
-            // Unknown apps count as harmless: pictures from the clipboard or from a file come from nowhere.
-            if Self.passwordManagers.contains(app) || ExcludedApps(preferences[Key.modelExcludedApps]).contains(app) { return (nil, .excluded) }
-            guard ModelConsent(preferences).includes(host) else { return (nil, .incomplete(service)) }
+            if isPrivate(app) { return .here(.excluded) }
+            guard ModelConsent(preferences).includes(host) else { return incomplete }
         }
         access.key = keys.key(for: access) ?? ""
-        guard !access.key.isEmpty || !service.needsKey else { return (nil, .incomplete(service)) }
-        return (access, .used(service))
+        guard !access.key.isEmpty || !service.needsKey else { return incomplete }
+        return .service(access)
+    }
+
+    /// It runs on this Mac, but thinks at its company.
+    private func way(_ app: String?, _ assistant: Assistant) -> Way {
+        if isPrivate(app) { return .here(.excluded) }
+        guard ModelConsent(preferences).includes(assistant.consent) else { return .here(.incomplete(.assistant(assistant))) }
+        return .assistant(AssistantChoice(
+            assistant, model: preferences[Key.assistantModel(of: assistant)], effort: preferences[Key.assistantEffort(of: assistant)]))
+    }
+
+    /// Unknown apps count as harmless: pictures from the clipboard or from a file come from nowhere.
+    private func isPrivate(_ app: String?) -> Bool {
+        Self.passwordManagers.contains(app) || ExcludedApps(preferences[Key.modelExcludedApps]).contains(app)
     }
 }

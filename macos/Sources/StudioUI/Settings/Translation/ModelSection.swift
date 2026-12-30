@@ -155,6 +155,8 @@ extension ModelProblem {
         case .refused: L("translation.problem.refused")
         case .noAnswer: L("translation.problem.noAnswer")
         case .unreachable: ModelService.local.contains(service) ? L("translation.problem.notRunning", service.title) : L("translation.problem.unreachable")
+        // These only happen to assistants.
+        case .missing, .signedOut, .tooOld, .strange: L("translation.problem.noAnswer")
         case .other(let status): L("translation.problem.other", status)
         }
     }

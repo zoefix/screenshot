@@ -48,7 +48,7 @@ final class FakeService: Sendable {
 
     func translator(_ access: ModelAccess? = nil, target: String = "zh-Hant", glossary: Glossary = Glossary()) -> ModelTranslator {
         let access = access ?? self.access()
-        return ModelTranslator(access: access, target: target, glossary: glossary) { self.connect(access) }
+        return ModelTranslator(target: target, glossary: glossary) { ServiceLine(self.connect(access)) }
     }
 
     /// What services that are compatible with OpenAI send while a model writes these translations.

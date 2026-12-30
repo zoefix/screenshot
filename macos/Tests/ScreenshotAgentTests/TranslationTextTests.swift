@@ -7,15 +7,15 @@ import Testing
 
 /// What the bar says for everything that can happen.
 @Suite struct TranslationStatusTests {
-    private let used = TranslationPlan.Model.used(.gemini)
+    private let used = TranslationPlan.Model.used(.service(.gemini))
 
     @Test func theModelIsNamedOnceItHasImprovedEverything() {
-        #expect(TranslationStatus.ended(TranslationOutcome(isRefined: true), used) == .done(.gemini))
+        #expect(TranslationStatus.ended(TranslationOutcome(isRefined: true), used) == .done(.service(.gemini)))
         #expect(TranslationStatus.ended(TranslationOutcome(), used) == .done(nil))
         #expect(TranslationStatus.ended(TranslationOutcome(), .unwanted) == .done(nil))
         // The languages of this Mac do not matter if the model has done it without them.
         let alone = TranslationOutcome(isRefined: true, problem: .missingLanguages(source: "en", target: "ja"))
-        #expect(TranslationStatus.ended(alone, used) == .done(.gemini))
+        #expect(TranslationStatus.ended(alone, used) == .done(.service(.gemini)))
     }
 
     @Test func whatIsInTheWayComesInOrder() {
@@ -24,18 +24,18 @@ import Testing
         let secrets = TranslationOutcome(problem: .failed, modelProblem: .badKey, secrets: 3)
         #expect(TranslationStatus.ended(secrets, used) == .notice(.secrets(3)))
         let both = TranslationOutcome(problem: .failed, modelProblem: .badKey)
-        #expect(TranslationStatus.ended(both, used) == .notice(.model(.badKey, .gemini)))
+        #expect(TranslationStatus.ended(both, used) == .notice(.model(.badKey, .service(.gemini))))
         #expect(TranslationStatus.ended(both, .excluded) == .notice(.failed))
         let languages = TranslationOutcome(problem: .unsupported(source: "vi", target: "zh-Hant"))
         #expect(TranslationStatus.ended(languages, .unwanted) == .notice(.unsupported(source: "vi", target: "zh-Hant")))
         #expect(TranslationStatus.ended(TranslationOutcome(), .excluded) == .notice(.excluded))
-        #expect(TranslationStatus.ended(TranslationOutcome(), .incomplete(.gemini)) == .notice(.incomplete(.gemini)))
+        #expect(TranslationStatus.ended(TranslationOutcome(), .incomplete(.service(.gemini))) == .notice(.incomplete(.service(.gemini))))
     }
 
     private var problems: [ModelProblem] {
         [
             .badAddress, .noKey, .badKey, .noCredit, .tooManyRequests(seconds: nil), .unknownModel, .overloaded, .tooLarge, .refused, .noAnswer,
-            .unreachable, .other(status: 500),
+            .unreachable, .other(status: 500), .missing, .signedOut, .tooOld, .strange,
         ]
     }
 
@@ -48,16 +48,16 @@ import Testing
         }
         var notices: [TranslationNotice] = [
             .noText, .nothingToDo, .failed, .missingLanguages(source: "ja", target: "en"), .unsupported(source: "ja", target: "en"), .secrets(2),
-            .incomplete(.custom), .excluded, .unwritten,
+            .incomplete(.service(.custom)), .excluded, .unwritten,
         ]
-        for service in [ModelService.openAI, .ollama, .custom] { notices += problems.map { .model($0, service) } }
+        for source in [ModelSource.service(.openAI), .service(.ollama), .service(.custom), .assistant(.dsh)] { notices += problems.map { .model($0, source) } }
         for notice in notices {
             let texts = [notice.text, notice.detail] + notice.actions.map(\.name)
             #expect(keys.isSuperset(of: texts), "\(notice)")
             #expect(NSImage(systemSymbolName: notice.symbol, accessibilityDescription: nil) != nil, "\(notice)")
         }
         let states: [TranslationStatus] = [
-            .reading, .preparing, .translating, .refining(.openAI), .waiting(.openAI, seconds: 5), .done(nil), .done(.custom),
+            .reading, .preparing, .translating, .refining(.service(.openAI)), .waiting(.service(.openAI), seconds: 5), .done(nil), .done(.service(.custom)),
         ]
         for state in states {
             #expect(keys.isSuperset(of: [state.text, state.detail].compactMap { $0 }), "\(state)")
@@ -67,17 +67,17 @@ import Testing
 
     @Test func thereIsAlwaysSomethingToDoAboutWhatCanBeRepaired() {
         for problem in problems where problem != .tooLarge && problem != .refused {
-            #expect(!TranslationNotice.model(problem, .openAI).actions.isEmpty, "\(problem)")
+            #expect(!TranslationNotice.model(problem, .service(.openAI)).actions.isEmpty, "\(problem)")
         }
         #expect(TranslationNotice.secrets(1).actions == [.cover, .stay])
         #expect(TranslationNotice.missingLanguages(source: "ja", target: "en").actions == [.download])
     }
 
     @Test func onlyAWordInsteadOfANameLosesItsSpaces() {
-        #expect(ModelService.openAI.joined("用 OpenAI 翻譯") == "用 OpenAI 翻譯")
-        #expect(ModelService.joined("用 模型 翻譯", around: "模型") == "用模型翻譯")
-        #expect(ModelService.joined("模型 正在忙", around: "模型") == "模型正在忙")
-        #expect(ModelService.joined("Improved with your model", around: "your model") == "Improved with your model")
+        #expect(ModelSource.service(.openAI).joined("用 OpenAI 翻譯") == "用 OpenAI 翻譯")
+        #expect(ModelSource.joined("用 模型 翻譯", around: "模型") == "用模型翻譯")
+        #expect(ModelSource.joined("模型 正在忙", around: "模型") == "模型正在忙")
+        #expect(ModelSource.joined("Improved with your model", around: "your model") == "Improved with your model")
     }
 }
 

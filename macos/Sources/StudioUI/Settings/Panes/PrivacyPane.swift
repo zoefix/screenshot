@@ -50,7 +50,7 @@ struct PrivacyPane: View {
             if !hosts.isEmpty {
                 Section {
                     ForEach(hosts, id: \.self) { host in
-                        LabeledContent { Button(L("studio.privacy.models.stop")) { consent.remove(host) } } label: { Text(verbatim: host) }
+                        LabeledContent { Button(L("studio.privacy.models.stop")) { consent.remove(host) } } label: { Text(verbatim: name(of: host)) }
                     }
                 } header: {
                     Text(L("studio.privacy.models"))
@@ -65,6 +65,9 @@ struct PrivacyPane: View {
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
     }
+
+    /// A computer goes by its own name, and an assistant by the company that it thinks at.
+    private func name(of consent: String) -> String { Assistant(consent: consent).map { "\($0.name) (\($0.company))" } ?? consent }
 
     private func refresh() {
         studio.send(.refreshPermission)

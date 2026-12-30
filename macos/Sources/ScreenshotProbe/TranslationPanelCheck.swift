@@ -13,7 +13,7 @@ final class TranslationPanelCheck {
         func plan(for content: ImageContent, app: String?) -> TranslationPlan {
             let region = CGRect(x: 0, y: 0, width: content.region.width, height: content.region.height)
             var job = TranslateJob(region: region, scale: content.scale, target: "zh-Hant", second: "en")
-            if case .used(let service) = model { job.model = ModelAccess(service: service, endpoint: service.usualEndpoint, model: "") }
+            if case .used(.service(let service)) = model { job.model = ModelAccess(service: service, endpoint: service.usualEndpoint, model: "") }
             return TranslationPlan(job: job, model: model)
         }
     }
@@ -65,7 +65,7 @@ final class TranslationPanelCheck {
     private func desk(_ area: CGRect, _ ending: StageTranslator.Ending) throws -> TranslationDesk {
         let client = StageTranslator(try StageTranslation(of: area, scale: stage.display.scale), ending)
         return TranslationDesk(
-            preferences: preferences, planner: Planner(model: .used(.anthropic)), client: client, pasteboard: pasteboard, environment: environment)
+            preferences: preferences, planner: Planner(model: .used(.service(.anthropic))), client: client, pasteboard: pasteboard, environment: environment)
     }
 
     private func scene(
@@ -104,10 +104,11 @@ final class TranslationPanelCheck {
     /// Everything the bar can say, one below the other.
     private func messages(_ name: String) async throws {
         let states: [TranslationStatus] = [
-            .reading, .translating, .refining(.openAI), .waiting(.openAI, seconds: 12), .done(nil), .done(.openAI), .notice(.noText),
+            .reading, .translating, .refining(.service(.openAI)), .waiting(.service(.openAI), seconds: 12), .done(nil), .done(.service(.openAI)), .notice(.noText),
             .notice(.nothingToDo), .notice(.missingLanguages(source: "ja", target: "zh-Hant")), .notice(.secrets(2)),
-            .notice(.incomplete(.gemini)), .notice(.excluded), .notice(.model(.badKey, .openAI)), .notice(.model(.noCredit, .openAI)),
-            .notice(.model(.unknownModel, .custom)), .notice(.model(.unreachable, .openAI)), .notice(.model(.unreachable, .ollama)), .notice(.failed),
+            .notice(.incomplete(.service(.gemini))), .notice(.excluded), .notice(.model(.badKey, .service(.openAI))), .notice(.model(.noCredit, .service(.openAI))),
+            .notice(.model(.unknownModel, .service(.custom))), .notice(.model(.unreachable, .service(.openAI))), .notice(.model(.unreachable, .service(.ollama))), .notice(.failed),
+            .refining(.assistant(.codex)), .notice(.model(.signedOut, .assistant(.dsh))),
         ]
         let frames = try await stage.source.capture([stage.display], options: CaptureOptions())
         try await save(name, on: frames[0].picture) { desktop in

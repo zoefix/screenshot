@@ -33,7 +33,7 @@ final class ModelSetup {
     /// Nil when only this Mac translates.
     var service: ModelService? {
         switch preferences[Key.translateEngine] {
-        case .system: nil
+        case .system, .assistant: nil
         case .cloud: preferences[Key.cloudService]
         case .local: preferences[Key.localService]
         }

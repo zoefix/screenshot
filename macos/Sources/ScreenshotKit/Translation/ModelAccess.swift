@@ -137,6 +137,9 @@ public enum ModelProblem: Codable, Sendable, Equatable {
     case noAnswer
     /// Nobody answers at the address, or there is no network.
     case unreachable
+    /// Only for assistants: it is not installed, nobody is signed in to it, or its version is too old or too new to be sure that it
+    /// does nothing but translate.
+    case missing, signedOut, tooOld, strange
     case other(status: Int)
 }
 

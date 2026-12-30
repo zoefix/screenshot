@@ -7,9 +7,9 @@ struct TranslationPlan {
     enum Model: Equatable {
         /// The user keeps everything on this Mac.
         case unwanted
-        case used(ModelService)
+        case used(ModelSource)
         /// The key, the name of the model or the consent of the user is missing.
-        case incomplete(ModelService)
+        case incomplete(ModelSource)
         /// The picture shows an app that is none of a model's business.
         case excluded
     }

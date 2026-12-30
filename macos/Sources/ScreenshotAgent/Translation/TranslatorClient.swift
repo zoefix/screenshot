@@ -5,12 +5,22 @@ import ScreenshotKit
 
 /// Translates pictures in the reader service, which gets them without a copy and gives back nothing but the parts that change.
 nonisolated struct TranslatorClient: Translating {
+    var room = AssistantRoom.shared
+
     func translate(
         _ picture: Bitmap, job: TranslateJob, onEvent: @escaping @Sendable (TranslationEvent) -> Void
     ) async throws -> TranslationOutcome {
         let description = try JSONEncoder().encode(job), observer = Observer(colorSpace: picture.colorSpace, onEvent: onEvent)
+        let assistant = job.assistant.flatMap { choice in
+            do { return try room.take(choice) } catch {
+                Log.app.error("The assistants cannot be asked: \((error as NSError).domain, privacy: .public) \((error as NSError).code)")
+                return nil
+            }
+        }
+        // When the job is done, or nobody needs it any more, the assistant goes as well.
+        defer { assistant?.close() }
         let data: Data = try await ReaderRequest.send(observer: observer) {
-            $0.translate(picture.surface, job: description, reply: $1.reply)
+            $0.translate(picture.surface, job: description, questions: assistant?.questions, answers: assistant?.answers, reply: $1.reply)
         }
         return try Self.decoded(TranslationOutcome.self, from: data)
     }

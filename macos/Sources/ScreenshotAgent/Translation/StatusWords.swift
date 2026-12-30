@@ -64,7 +64,7 @@ final class StatusWords: NSStackView {
 
     private var color: NSColor {
         switch status {
-        case .done(let service): service == nil ? .white : .systemGreen
+        case .done(let source): source == nil ? .white : .systemGreen
         case .notice(let notice) where notice.isWarning: .systemYellow
         default: .white
         }

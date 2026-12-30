@@ -97,7 +97,7 @@ struct FakePlanner: TranslationPlanning {
     func plan(for content: ImageContent, app: String?) -> TranslationPlan {
         var job = TranslateJob(region: CGRect(origin: .zero, size: TranslationSample.size), scale: content.scale, target: "zh-Hant", second: "en")
         guard app != Self.secretApp else { return TranslationPlan(job: job, model: .excluded) }
-        if case .used(let service) = model { job.model = ModelAccess(service: service, endpoint: service.usualEndpoint, model: "m", key: "k") }
+        if case .used(.service(let service)) = model { job.model = ModelAccess(service: service, endpoint: service.usualEndpoint, model: "m", key: "k") }
         return TranslationPlan(job: job, model: model)
     }
 }

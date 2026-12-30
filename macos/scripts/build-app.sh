@@ -15,6 +15,8 @@ PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader Recorder)
 # What all programs share.
 CORE_LIBRARY="libscreenshot_core.dylib"
 CORE_DIR="$MACOS_DIR/.core"
+# Asks the assistants on this Mac. It is written in Rust alone and needs nothing but the system.
+ASSISTANTS="screenshot-assistants"
 SIZE_LIMIT=30000000
 
 usage() {
@@ -100,6 +102,7 @@ APP="$OUTPUT_DIR/Screenshot.app"
 CONTENTS="$APP/Contents"
 STUDIO="$CONTENTS/Helpers/Screenshot Studio.app"
 UPDATER="$CONTENTS/Helpers/screenshot-updater"
+ASSISTANTS_HELPER="$CONTENTS/Helpers/$ASSISTANTS"
 ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
 READER="$CONTENTS/XPCServices/Reader.xpc"
 RECORDER="$CONTENTS/XPCServices/Recorder.xpc"
@@ -175,6 +178,10 @@ mkdir -p "$STAGE_DIR"
 for product in "${PRODUCTS[@]}"; do prepare "$product"; done
 strip -S -x -o "$STAGE_DIR/$CORE_LIBRARY" "$CORE_DIR/lib/$CORE_LIBRARY" 2>/dev/null || die "strip failed for the core."
 info "$CORE_LIBRARY: $(lipo -archs "$STAGE_DIR/$CORE_LIBRARY"), $(($(stat -f %z "$STAGE_DIR/$CORE_LIBRARY") / 1000)) KB"
+strip -S -x -o "$STAGE_DIR/$ASSISTANTS" "$CORE_DIR/bin/$ASSISTANTS" 2>/dev/null || die "strip failed for $ASSISTANTS."
+strangers="$(otool -arch all -L "$STAGE_DIR/$ASSISTANTS" | awk '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// { print $1 }')"
+[[ -z "$strangers" ]] || die "$ASSISTANTS links something that is not part of the system:" "$strangers"
+info "$ASSISTANTS: $(lipo -archs "$STAGE_DIR/$ASSISTANTS"), $(($(stat -f %z "$STAGE_DIR/$ASSISTANTS") / 1000)) KB"
 
 # Fills in a template and leaves no gap.
 write_plist() {
@@ -200,6 +207,7 @@ cp "$STAGE_DIR/$CORE_LIBRARY" "$CONTENTS/Frameworks/$CORE_LIBRARY"
 cp "$STAGE_DIR/Screenshot" "$CONTENTS/MacOS/Screenshot"
 cp "$STAGE_DIR/ScreenshotStudio" "$STUDIO/Contents/MacOS/ScreenshotStudio"
 cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
+install -m 755 "$STAGE_DIR/$ASSISTANTS" "$ASSISTANTS_HELPER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
 cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
 cp "$STAGE_DIR/Recorder" "$RECORDER/Contents/MacOS/Recorder"
@@ -243,6 +251,7 @@ xattr -cr "$APP"
 # From the inside out, because each signature seals what is inside.
 sign "$CONTENTS/Frameworks/$CORE_LIBRARY" --identifier io.github.zoefix.screenshot.core
 sign "$UPDATER" --identifier io.github.zoefix.screenshot.updater
+sign "$ASSISTANTS_HELPER" --identifier io.github.zoefix.screenshot.assistants
 sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
 sign "$READER" --entitlements "$TEMPLATES/Reader/Reader.entitlements"
 sign "$RECORDER" --entitlements "$TEMPLATES/Recorder/Recorder.entitlements"

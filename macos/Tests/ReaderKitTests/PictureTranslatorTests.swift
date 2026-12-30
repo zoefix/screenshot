@@ -435,7 +435,7 @@ extension Bitmap {
         let surface = try? pixels(width: 8, height: 8) { _, _ in 0 }.surface
         guard let surface else { return }
         let reason = await withCheckedContinuation { (waiting: CheckedContinuation<String?, Never>) in
-            session.translate(surface, job: Data("{}".utf8)) { waiting.resume(returning: $1) }
+            session.translate(surface, job: Data("{}".utf8), questions: nil, answers: nil) { waiting.resume(returning: $1) }
         }
         #expect(reason == "badInput")
     }

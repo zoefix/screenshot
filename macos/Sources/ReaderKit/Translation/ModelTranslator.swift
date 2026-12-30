@@ -6,22 +6,18 @@ import ScreenshotKit
 struct ModelTranslator: Sendable {
     /// With more in one request the first translations come late, and models get careless towards the end.
     static let mostBlocks = 120, mostLetters = 6_000
-    private static let mostRequests = 3
     /// In seconds. Nobody wants to wait longer for a service to have time again.
     private static let patience = 10
 
-    private let access: ModelAccess
     private let target: String
     private let glossary: [TranslationTerm]
-    private let connect: @Sendable () -> ModelConnection
+    private let connect: @Sendable () -> any ModelLine
 
     init(access: ModelAccess, target: String, glossary: Glossary) {
-        self.init(access: access, target: target, glossary: glossary) { ModelConnection(access) }
+        self.init(target: target, glossary: glossary) { ServiceLine(ModelConnection(access)) }
     }
 
-    /// Tests bring a connection of their own.
-    init(access: ModelAccess, target: String, glossary: Glossary, connect: @escaping @Sendable () -> ModelConnection) {
-        self.access = access
+    init(target: String, glossary: Glossary, connect: @escaping @Sendable () -> any ModelLine) {
         self.target = target
         self.glossary = glossary.entries.map { TranslationTerm(word: $0.word, translation: $0.translation) }
         self.connect = connect
@@ -33,15 +29,15 @@ struct ModelTranslator: Sendable {
         _ blocks: [TranslationBlock], of picture: ModelPicture?, onItems: @escaping @Sendable ([TranslationItem]) async -> Void
     ) async -> ModelProblem? {
         guard !blocks.isEmpty else { return nil }
-        let connection = connect()
-        defer { connection.close() }
+        let line = connect()
+        defer { line.close() }
         return await withTaskGroup(of: ModelProblem?.self) { group in
             var parts = Self.parts(of: blocks).makeIterator(), problem: ModelProblem?
             func begin() {
                 guard let part = parts.next() else { return }
-                group.addTask { await translate(part, picture?.image, over: connection, onItems: onItems) }
+                group.addTask { await translate(part, picture?.image, over: line, onItems: onItems) }
             }
-            for _ in 0..<Self.mostRequests { begin() }
+            for _ in 0..<line.mostRequests { begin() }
             for await result in group {
                 if let result {
                     problem = problem ?? result
@@ -78,7 +74,7 @@ struct ModelTranslator: Sendable {
         let models = translationModels(provider: provider, body: await body.data).map { ModelChoice(id: $0.id, name: $0.name) }
         guard !access.model.isEmpty else { return ModelCheck(models: models) }
         let word = TranslationBlock(id: 1, kind: .button, text: "Good morning", maxChars: 0)
-        let translator = ModelTranslator(access: access, target: "ja", glossary: Glossary(), connect: connect)
+        let translator = ModelTranslator(target: "ja", glossary: Glossary()) { ServiceLine(connect()) }
         return ModelCheck(models: models, problem: await translator.translate([word], of: nil) { _ in })
     }
 
@@ -87,20 +83,16 @@ struct ModelTranslator: Sendable {
     /// Asks up to three times: again without anything special if the service does not understand the request, again after a moment
     /// if it has no time, and once more for what is missing.
     private func translate(
-        _ blocks: [TranslationBlock], _ image: TranslationImage?, over connection: ModelConnection,
+        _ blocks: [TranslationBlock], _ image: TranslationImage?, over line: any ModelLine,
         onItems: @escaping @Sendable ([TranslationItem]) async -> Void
     ) async -> ModelProblem? {
         var open = blocks, isPlain = false, hasWaited = false, hasRepeated = false
         while !Task.isCancelled {
             let job = TranslationJob(target: target, blocks: open, glossary: glossary, image: isPlain ? nil : image)
-            let answer = TranslationAnswer(provider: access.service.provider, blocks: open)
+            let answer = line.answer(to: open)
             var problem: ModelProblem?, isBroken = false
             do {
-                try await send(job, isPlain: isPlain, over: connection) { bytes in
-                    let items = answer.push(bytes: bytes)
-                    if !items.isEmpty { await onItems(items) }
-                    return !answer.isOver()
-                }
+                try await line.ask(job, isPlain: isPlain, answer, onItems: onItems)
             } catch {
                 if !isPlain, [400, 413, 422].contains(error.status) {
                     isPlain = true
@@ -125,20 +117,6 @@ struct ModelTranslator: Sendable {
             open.removeAll { !missing.contains($0.id) }
         }
         return .noAnswer
-    }
-
-    private func send(
-        _ job: TranslationJob, isPlain: Bool, over connection: ModelConnection, take: (Data) async -> Bool
-    ) async throws(ModelConnection.Refusal) {
-        let provider = access.service.provider, request: TranslationRequest
-        do {
-            request = try isPlain
-                ? plainTranslationRequest(provider: provider, endpoint: access.endpoint, model: access.model, job: job)
-                : translationRequest(provider: provider, endpoint: access.endpoint, model: access.model, job: job)
-        } catch {
-            throw ModelConnection.Refusal(problem: .badAddress)
-        }
-        try await connection.send(request, take: take)
     }
 
     /// Seconds, nil when there is no point in waiting.
@@ -181,7 +159,7 @@ extension ModelProblem {
     /// Every other request to the same service would come to the same end.
     fileprivate var isGeneral: Bool {
         switch self {
-        case .badAddress, .noKey, .badKey, .noCredit, .unknownModel, .unreachable: true
+        case .badAddress, .noKey, .badKey, .noCredit, .unknownModel, .unreachable, .missing, .signedOut, .tooOld, .strange: true
         case .tooManyRequests, .overloaded, .tooLarge, .refused, .noAnswer, .other: false
         }
     }

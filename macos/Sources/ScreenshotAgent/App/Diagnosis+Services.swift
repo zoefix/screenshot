@@ -10,6 +10,42 @@ extension Diagnosis {
         await checkLongCapture()
         await checkReading()
         await checkTranslation()
+        checkAssistantsProgram()
+    }
+
+    /// Starts it without an order, which it only complains about.
+    private func checkAssistantsProgram() {
+        do {
+            let process = try AssistantProcess(AssistantChoice(.codex, model: "--"))
+            let words = process.answers.readDataToEndOfFile()
+            if words.isEmpty { print("Assistants: the program for them starts.") } else { problem("The program for the assistants says something.") }
+        } catch {
+            problem("The program for the assistants does not start: \(error)")
+        }
+    }
+
+    /// Through everything: the reader finds the text, an assistant translates it, and the translation takes its place.
+    func checkAssistants() async {
+        guard let picture = page("Open the settings") else { return }
+        for assistant in Assistant.allCases {
+            let texts = Mutex<[String]>([]), start = ContinuousClock.now
+            let job = TranslateJob(
+                region: CGRect(origin: .zero, size: picture.size), scale: 2, target: "zh-Hant", second: "en", assistant: AssistantChoice(assistant),
+                onlyModel: true)
+            do {
+                let outcome = try await TranslatorClient().translate(picture, job: job) { event in
+                    if case .lettered(_, let blocks) = event { texts.withLock { $0 += blocks.map(\.text) } }
+                }
+                let seconds = (ContinuousClock.now - start) / .milliseconds(1000), text = texts.withLock { $0.last }
+                if let text, outcome.isRefined {
+                    print(String(format: "%@: “%@”, after %.1f seconds.", assistant.name, text, seconds))
+                } else {
+                    print("\(assistant.name): \(outcome.modelProblem.map { "\($0)" } ?? "nothing")")
+                }
+            } catch {
+                problem("\(assistant.name) failed: \(error)")
+            }
+        }
     }
 
     /// Writes a picture in every format and opens it again.

@@ -19,11 +19,15 @@ struct TranslationPane: View {
                 }
             }
 
-            if preferences[Key.translateEngine] != .system { ModelSection(setup: studio.models) }
+            switch preferences[Key.translateEngine] {
+            case .system: EmptyView()
+            case .cloud, .local: ModelSection(setup: studio.models)
+            case .assistant: AssistantSection(setup: studio.assistants)
+            }
             LanguagePackSection(packs: studio.packs)
             GlossarySection()
 
-            if preferences[Key.translateEngine] == .cloud {
+            if [.cloud, .assistant].contains(preferences[Key.translateEngine]) {
                 Section {
                     ExcludedAppRows(key: Key.modelExcludedApps, message: L("translation.excluded.message"))
                 } header: {

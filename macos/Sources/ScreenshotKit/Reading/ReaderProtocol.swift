@@ -12,8 +12,10 @@ import IOSurface
     func prepare(step: Int, reply: @escaping @Sendable (Bool) -> Void)
 
     /// `job` is a `TranslateJob` as JSON. What is ready goes to the `TranslateObserver` of the connection. The reply comes
-    /// after all of that, with a `TranslationOutcome` as JSON or the reason there is none.
-    func translate(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
+    /// after all of that, with a `TranslationOutcome` as JSON or the reason there is none. If the job has an assistant, `questions`
+    /// and `answers` lead to it, because the service may not start any programs.
+    func translate(
+        _ surface: IOSurface, job: Data, questions: FileHandle?, answers: FileHandle?, reply: @escaping @Sendable (Data?, String?) -> Void)
 
     /// `job` is a `LetterJob` as JSON. The reply carries an atlas and `[LetteredBlock]` as JSON, or the reason there is none.
     func letter(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (IOSurface?, Data?, String?) -> Void)

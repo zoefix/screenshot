@@ -22,8 +22,10 @@ public struct TranslateJob: Codable, Sendable, Equatable {
     public var second: String
     /// BCP 47: when the user knows better. Nil recognizes the language.
     public var source: String?
-    /// Improves what this Mac has translated. Nil keeps everything on this Mac.
+    /// Improves what this Mac has translated. Nil keeps everything on this Mac, unless there is an assistant.
     public var model: ModelAccess?
+    /// Does the same in place of a model. The app starts it, and the reader talks to it.
+    public var assistant: AssistantChoice?
     public var secrets: SecretPolicy
     /// What this Mac can do was done before. Only the model is asked.
     public var onlyModel: Bool
@@ -33,7 +35,7 @@ public struct TranslateJob: Codable, Sendable, Equatable {
 
     public init(
         region: CGRect, scale: Double, target: String, second: String, source: String? = nil, model: ModelAccess? = nil,
-        secrets: SecretPolicy = .ask, onlyModel: Bool = false, glossary: Glossary = Glossary(), page: TranslationPage? = nil
+        assistant: AssistantChoice? = nil, secrets: SecretPolicy = .ask, onlyModel: Bool = false, glossary: Glossary = Glossary(), page: TranslationPage? = nil
     ) {
         self.region = region
         self.scale = scale
@@ -41,11 +43,15 @@ public struct TranslateJob: Codable, Sendable, Equatable {
         self.second = second
         self.source = source
         self.model = model
+        self.assistant = assistant
         self.secrets = secrets
         self.onlyModel = onlyModel
         self.glossary = glossary
         self.page = page
     }
+
+    /// Whether anybody is to improve what this Mac translates.
+    public var isRefined: Bool { model != nil || assistant != nil }
 }
 
 /// Texts of the user to write in place of the original. Travels as JSON.

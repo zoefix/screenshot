@@ -22,7 +22,8 @@ import Testing
 
     @Test func findsSettingsInsideThePanes() {
         #expect(panes(for: "陰影") == [.style])
-        #expect(panes(for: "登入") == [.general])
+        // Some agents want that as well.
+        #expect(panes(for: "登入").first == .general)
         #expect(panes(for: "檔名") == [.capture])
         #expect(panes(for: "pointer", in: "en").contains(.capture))
     }

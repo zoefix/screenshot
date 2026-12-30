@@ -1,7 +1,7 @@
 import Foundation
 
-/// The computers that the user has allowed to get pictures and texts, as `Key.modelConsent` stores them. A changed address is
-/// another computer, and needs a new permission.
+/// The computers and assistants that the user has allowed to get pictures and texts, as `Key.modelConsent` stores them. A
+/// changed address is another computer, and needs a new permission.
 public struct ModelConsent: Sendable {
     private let preferences: Preferences
 

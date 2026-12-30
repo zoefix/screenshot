@@ -92,7 +92,9 @@ public enum Key {
     public static let translateView = PreferenceKey("translate.view", TranslationView.translation)
     public static let cloudService = PreferenceKey("translate.cloud", ModelService.openAI)
     public static let localService = PreferenceKey("translate.local", ModelService.ollama)
-    /// The computers that the user allows to get pictures and texts, one on each line. This Mac needs no permission.
+    public static let assistant = PreferenceKey("translate.assistant", Assistant.codex)
+    /// The computers and the assistants that the user allows to get pictures and texts, one on each line. This Mac needs no
+    /// permission.
     public static let modelConsent = PreferenceKey("translate.consent", "")
     public static let glossary = PreferenceKey("translate.glossary", Glossary())
     /// Bundle identifiers of apps whose pictures never leave this Mac, one on each line.
@@ -106,6 +108,15 @@ public enum Key {
     /// The model of a service, empty until one was chosen.
     public static func modelName(of service: ModelService) -> PreferenceKey<String> {
         PreferenceKey("translate.\(service.rawValue).model", "")
+    }
+
+    /// What an assistant thinks with, and how hard. Empty for what is usual.
+    public static func assistantModel(of assistant: Assistant) -> PreferenceKey<String> {
+        PreferenceKey("translate.assistant.\(assistant.rawValue).model", "")
+    }
+
+    public static func assistantEffort(of assistant: Assistant) -> PreferenceKey<String> {
+        PreferenceKey("translate.assistant.\(assistant.rawValue).effort", "")
     }
 
     // History

@@ -13,6 +13,7 @@ final class Studio {
     let recorder: ShortcutRecorder
     let updates: UpdateModel
     let models: ModelSetup
+    let assistants: AssistantSetup
     let packs: LanguagePacks
     let onboarding: OnboardingModel
     /// Asks the resident app for something.
@@ -25,7 +26,7 @@ final class Studio {
 
     init(
         preferences store: Preferences, service: any UpdateService, captures: CaptureStore = CaptureStore(),
-        reader: any TextReading = ReaderProcess(), keys: any KeyDesk = KeyProcess(),
+        reader: any TextReading = ReaderProcess(), keys: any KeyDesk = KeyProcess(), look: any AssistantLooking = AssistantLook(),
         languages: any LanguagePackSource = SystemLanguagePacks(), pasteboard: NSPasteboard = .general,
         send: @escaping (AgentCommand) -> Void
     ) {
@@ -38,6 +39,7 @@ final class Studio {
         recorder = ShortcutRecorder(preferences: preferences, send: send)
         updates = UpdateModel(preferences: preferences, service: service)
         models = ModelSetup(preferences: preferences, desk: keys)
+        assistants = AssistantSetup(preferences: preferences, look: look)
         packs = LanguagePacks(source: languages)
         onboarding = OnboardingModel(preferences: preferences, send: send)
         startLanguage = preferences[Key.language]

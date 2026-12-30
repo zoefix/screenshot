@@ -26,6 +26,8 @@ final class CaptureController {
     var onPermissionMissing: (() -> Void)?
     /// Called when somebody begins to select text, so that whatever reads it can get ready.
     var onText: (() -> Void)?
+    /// The same for whatever translates it. It gets to know if nothing comes of that.
+    var onTranslation: ((_ isCancelled: Bool) -> Void)?
     /// Takes over what becomes neither a copy nor a file.
     var onOther: ((Selection, ContentLoader) -> Void)?
 
@@ -98,6 +100,7 @@ final class CaptureController {
     }
 
     private func select(for purpose: SelectionSession.Purpose) async throws {
+        if purpose == .translation { onTranslation?(false) }
         let screens = environment.screens(), windows = source.windows(), pointer = environment.pointer()
         // The display under the pointer comes first: alone, its picture takes a third of the time of three together.
         guard let first = (screens.first { $0.display.frame.contains(pointer) } ?? screens.first)?.display else { throw CaptureError.failed("no display") }
@@ -113,6 +116,7 @@ final class CaptureController {
             guard let self else { return }
             self.session = nil
             self.isBusy = false
+            if purpose == .translation, selection?.action != .translate { self.onTranslation?(true) }
             if let selection { self.finish(selection) }
         }
         self.session = session
