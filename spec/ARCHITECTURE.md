@@ -70,7 +70,7 @@ flowchart LR
 | `screenshot-model` | 標註文件、幾何計算、繪圖指令清單、復原／重做紀錄 | `Screenshot`、`Screenshot Studio` |
 | `screenshot-image` | 圓角與陰影合成、元素邊界偵測、長截圖拼接、遮蔽、取色 | `Screenshot`、`Screenshot Studio`、`Encoder` |
 | `screenshot-codec` | PNG、WebP、GIF 編碼與串流 PNG | `Screenshot`、`Encoder` |
-| `screenshot-translate` | 文字區塊合併、供應商連線、回應檢查、排版計畫、簡轉繁 | `Reader` |
+| `screenshot-translate` | 保護不翻譯的字、組成請求、檢查回應、語言判斷、簡繁轉換（不連線，也不碰金鑰） | `Reader` |
 | `screenshot-store` | 歷史的檔案規則（每張一個資料夾）、檔名範本、清理規則 | `Screenshot`、`Screenshot Studio` |
 | `screenshot-update` | 版本比較、發布資訊解析、下載網址與校驗碼檢查 | `screenshot-updater` |
 | `screenshot-ffi` | 跨語言橋接（`uniffi` 控制介面與 C ABI 像素介面） | `Screenshot`、`Screenshot Studio`、`Reader`、`Encoder` |
@@ -196,7 +196,7 @@ screenshot/
 ### 核心安全規則
 
 - **XPC 雙向簽章互驗**：`NSXPCConnection` 兩端皆以程式碼簽章要求（相同 Team ID 與預期 Bundle ID）互驗，拒絕未授權行程連線。服務端必須對每條連線個別設定，`NSXPCListener.service()` 不支援統一設定，呼叫會使服務閃退。
-- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、歷史記錄或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。
+- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、歷史記錄或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。每把金鑰綁定它的網址，改了網址就拿不到；`Screenshot Studio` 只能請主程式代為測試、保存或移除，讀不到內容。
 - **歷史資料夾權限 `0700`**：歷史儲存目錄一律設為 `0700`（僅擁有者可存取），並支援排除指定 App；歷史文字索引預設關閉。
 - **外來圖片獨立解碼**：從檔案或剪貼簿載入的外來圖片一律送入無網路的 `Encoder` 解碼，將解析風險與常駐程式隔離。
 - **不可還原遮蔽**：像素化、模糊與純色遮蔽對目標區域像素做不可逆處理，並於輸出時壓平圖層，不得殘留可還原原圖；另提供自動偵測電子郵件、電話、卡號、金鑰並一鍵遮蔽。
@@ -216,11 +216,10 @@ screenshot/
 | `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
 | `png`、`gif` | MIT／Apache | 只在測試時解碼 PNG 與 GIF 作比對；GIF、WebP、APNG 動圖的配色與檔案由 `screenshot-codec` 自行產生 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
-| `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |
 | `libwebp`（經 `libwebp-sys`） | BSD（連結套件為 MIT） | `screenshot-codec` WebP 靜態與動圖編碼 |
 | `libvpx` | BSD | `Encoder` WebM（VP9）軟體編碼 |
 | `SVT-AV1` | BSD | `Encoder` WebM（AV1）軟體編碼 |
-| `ferrous-opencc` | Apache-2.0 | `screenshot-translate` 簡中轉繁中 |
+| OpenCC 詞庫（資料，非程式庫） | Apache-2.0 | `screenshot-translate` 簡繁轉換與台灣用語 |
 
 本專案採 MIT 授權，上表套件皆與 MIT 相容。明確排除 `gifski`（AGPL）與 `imagequant`（GPL），避免整體專案改變授權。
 

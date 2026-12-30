@@ -46,7 +46,7 @@
 | `preferredStrategy` | 指定系統翻譯策略 | 使用 `preferredStrategy` 設定偏好策略 | 採用系統預設策略 | 翻譯功能完整可用，僅依系統預設策略執行 |
 | `skipsTranslation` | 標記不翻譯的文字區段 | 不使用；一律以占位符保護，譯後還原 | 相同做法 | 結果一致，不翻譯的字詞皆保留原文 |
 
-註：系統 `Translation` 的簡體中文轉繁體中文在各版本皆為 `unsupported`，統一由核心的 `ferrous-opencc` 處理，不受 26.4 差異影響。
+註：系統 `Translation` 的簡體中文轉繁體中文在各版本皆為 `unsupported`，統一由核心內建的 OpenCC 詞庫處理，不受 26.4 差異影響。
 
 ## 5. macOS 26.0 起可直接使用的 API
 
