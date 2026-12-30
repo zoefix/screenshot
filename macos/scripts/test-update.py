@@ -34,6 +34,7 @@ BUNDLE_ID = "io.github.zoefix.screenshot"
 REPOSITORY = "https://github.com/zoefix/screenshot"
 ARCHIVE = "Screenshot-macOS.zip"
 CHECKSUMS = "SHA256SUMS.txt"
+CORE = "libscreenshot_core.dylib"
 INSTALLED_VERSION = "1.0.0"
 REGISTER = (
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -149,8 +150,14 @@ def make_app(app: Path, version: str, programs: tuple[Path, Path], log_folder: P
         (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(information))
     helper = app / "Contents/Helpers/screenshot-updater"
     shutil.copy2(updater, helper)
-    for code in (helper, studio, app):
-        run("codesign", "--sign", "-", "--force", "--options", "runtime", code)
+    parts = [helper, studio, app]
+    library = updater.parent.parent / "Frameworks" / CORE
+    if library.is_file():
+        (app / "Contents/Frameworks").mkdir()
+        parts.insert(0, Path(shutil.copy2(library, app / "Contents/Frameworks")))
+    for code in parts:
+        # Without a certificate the hardened runtime would refuse the library.
+        run("codesign", "--sign", "-", "--force", code)
 
 
 # Serving

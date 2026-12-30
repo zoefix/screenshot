@@ -20,6 +20,7 @@ import Testing
         #expect(access == 0o700)
         try Data("zip".utf8).write(to: workspace.archive)
         try Data("program".utf8).write(to: workspace.updater)
+        try Data("library".utf8).write(to: workspace.library)
         try manager.copyItem(at: app, to: workspace.candidate.app)
         try manager.copyItem(at: app, to: workspace.previousApp)
         workspace.remove()

@@ -89,9 +89,11 @@ nonisolated enum Texts {
     }
 }
 
-/// Lets work on the main actor go on until the condition holds. False after five seconds.
+/// Lets work on the main actor go on until the condition holds. False when that takes far too long.
 func eventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<500 {
+    let start = ContinuousClock.now
+    // Long, because the system reports changes of files late while somebody else writes many thousands of them.
+    while ContinuousClock.now - start < .seconds(40) {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

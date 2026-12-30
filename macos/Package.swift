@@ -26,7 +26,8 @@ let package = Package(
             name: "ScreenshotCore",
             dependencies: ["CScreenshotCore", "screenshot_coreFFI"],
             path: "Sources/ScreenshotCore",
-            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib"])]
+            // `build-app.sh` replaces the path by that of the library in the app.
+            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib", "-Xlinker", "-rpath", "-Xlinker", "\(coreDirectory)/lib"])]
         ),
 
         // Shared by every process: preferences, texts, links between processes.

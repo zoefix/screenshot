@@ -58,7 +58,7 @@ extension Diagnosis {
         }
     }
 
-    /// The first time after an installation the system prepares its models, which takes up to half a minute.
+    /// The first time after an installation the system prepares its models, which takes up to a minute.
     private func checkReading() async {
         let text = "Screenshot 2026"
         guard let picture = picture(width: 800, height: 200, { _, _ in 0xFFFFFF }) else { return }
@@ -77,6 +77,8 @@ extension Diagnosis {
             let result = try await ReaderClient().read(picture, job: ReadJob(region: CGRect(x: 0, y: 0, width: 800, height: 200), scale: 2))
             let seconds = (ContinuousClock.now - start) / .milliseconds(1000), seen = result.blocks.map(\.text).joined(separator: " ")
             if seen == text { print(String(format: "Reading text: right, after %.1f seconds.", seconds)) } else { problem("The text was read as “\(seen)”.") }
+        } catch where Machine.isVirtual {
+            print("Reading text: not possible in this virtual machine.")
         } catch {
             problem("Reading text failed: \(error)")
         }
