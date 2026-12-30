@@ -50,10 +50,11 @@ import Testing
     @Test func aLargeRegionIsCutWithoutAnyChange() throws {
         let picture = try pixels(width: 2720, height: 1510) { x, y in 0xFF00_0000 | color(x, y) }
         let parts = try paint(picture, region: CGRect(x: 20, y: 10, width: 2700, height: 1500), scale: 2)
-        #expect(parts.count == 4)
+        #expect(parts.count == 3)
         for (tile, colors) in parts {
             let left = 20 + Int(tile.area.minX), top = 10 + Int(tile.area.minY)
-            for (x, y) in [(0, 0), (2607, 0), (0, 1487), (2607, 1487), (1234, 567)] {
+            let (right, bottom) = (tile.width - 1, tile.height - 1)
+            for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom), (1034, 567)] {
                 #expect(colors[x, y] == color(left + x, top + y))
             }
         }

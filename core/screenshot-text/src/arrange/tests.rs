@@ -249,6 +249,17 @@ fn the_layout_keeps_every_place() {
 }
 
 #[test]
+fn an_inexact_edge_is_no_indentation() {
+    let mut lines = vec![sized("About pictures", 0.35, 0.0, 1.8), line("Every picture stays on this Mac", 0.0, 3.0)];
+    lines.push(line("until you decide to share it.", 0.28, 4.5));
+    lines.push(line("- One letter is one", 0.75, 6.0));
+    assert_eq!(
+        layout(&lines),
+        "About pictures\n\nEvery picture stays on this Mac\nuntil you decide to share it.\n  - One letter is one"
+    );
+}
+
+#[test]
 fn a_sidebar_comes_before_what_is_next_to_it() {
     let sidebar = ["General", "Shortcuts", "Capture", "Style", "Privacy", "About"];
     let content = ["Launch at login", "Show a thumbnail", "On the right", "Six seconds", "Language", "English", "Done"];

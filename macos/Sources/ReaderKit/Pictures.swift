@@ -1,5 +1,5 @@
 import CoreGraphics
-import Vision
+import CoreVideo
 
 /// What Vision gets to see of a region: one picture at a time, because each of them takes up as much as 15 MB.
 struct Pictures: Sendable {
@@ -18,9 +18,9 @@ struct Pictures: Sendable {
     }
 
     /// Goes no further when nobody waits for the result anymore.
-    func handler(for tile: Tile) throws -> ImageRequestHandler {
+    func picture(of tile: Tile) throws -> CVPixelBuffer {
         try Task.checkCancellation()
         progress()
-        return ImageRequestHandler(try painter.picture(of: tile))
+        return try painter.picture(of: tile)
     }
 }

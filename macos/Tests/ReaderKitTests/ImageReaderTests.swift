@@ -37,8 +37,10 @@ import Testing
         #expect(result.layout.contains("Mac until you\ndecide to share"))
 
         // The words in the picture lead to the same words in the text.
-        let words = PictureText(result)
-        let start = try #require(words.place(closestTo: CGPoint(x: 62, y: 80))), end = try #require(words.place(closestTo: CGPoint(x: 226, y: 80)))
+        let words = PictureText(result), about = try #require(words.areas(of: 0..<5).first)
+        #expect(abs(about.minX - 60) < 20 && abs(about.maxX - 226) < 20)
+        let start = try #require(words.place(closestTo: CGPoint(x: about.minX + 2, y: 80)))
+        let end = try #require(words.place(closestTo: CGPoint(x: about.maxX - 2, y: 80)))
         #expect(words[start..<end] == "About")
         let dense = try #require(words.areas(of: result.text.utf16Range(of: "截圖")).first)
         #expect(dense.minX > 110 && dense.maxX < 225 && dense.midY > 300 && dense.midY < 370)
@@ -48,6 +50,40 @@ import Testing
         #expect(area.contains(CGPoint(x: 400, y: 438)))
         // The words in front of the address stay readable, and so does the line above it.
         #expect(area.minX > 150 && area.minY > 380 && area.maxX < 640 && area.maxY < 490)
+    }
+
+    /// The models of macOS leave out half of these, or take the Chinese in the middle of English for Latin letters.
+    @Test(.enabled { await canRead.value }) func findsWhatTheModelsLose() async throws {
+        let lines = ["會在使用者的電腦上重做可以自動化的部分", "他的意見是對的，你的也是", "把 Screenshot 拖到 Applications 的旁邊", "Open the 設定 window and press OK"]
+        let page = try picture(width: 1000, height: 460) { context in
+            for (index, line) in lines.enumerated() { try context.write(line, x: 50, y: CGFloat(370 - 100 * index), size: 30) }
+        }
+        let pictures = Pictures(of: try CheckedJob(ReadJob(page, findsText: true), of: page.surface)) {}
+        // Also for somebody who does not read Chinese.
+        for preferred in [["en-TW", "zh-Hant-TW"], ["en-US"]] {
+            let found = try await LineFinder(languages: [], preferred: preferred).lines(in: pictures).sorted { $0.area.minY < $1.area.minY }
+            #expect(found.map { $0.text.filter { !$0.isWhitespace } } == lines.map { $0.filter { !$0.isWhitespace } })
+            // Every word has a place of its own, from the left to the right.
+            for line in found {
+                let words = line.words()
+                for (word, next) in zip(words, words.dropFirst()) {
+                    #expect(word.range.upperBound <= next.range.lowerBound && word.area.midX < next.area.midX)
+                }
+            }
+        }
+    }
+
+    /// In large pictures Vision overlooks small text, often all of it at once.
+    @Test(.enabled { await canRead.value }) func readsAScreenFullOfSmallText() async throws {
+        let sentences = ["Every picture stays on this Mac until you share it.", "Drag it into another app, or copy it from there.", "The shortcuts of macOS come back when you quit."]
+        let page = try picture(width: 2600, height: 1500) { context in
+            for column in 0..<4 {
+                for row in 0..<48 { try context.write(sentences[(row + column) % 3], x: CGFloat(20 + 640 * column), y: CGFloat(1464 - 30 * row), size: 20) }
+            }
+        }
+        let result = try await ImageReader.read(page.surface, job: ReadJob(page, findsText: true)), lines = result.blocks.flatMap(\.lines)
+        #expect(lines.count == 192)
+        #expect(lines.count { sentences.contains($0.text) } > 185)
     }
 
     @Test(.enabled { await canRead.value }) func readsACodeThatNoTileHasSeenAsAWhole() async throws {

@@ -106,11 +106,3 @@ struct Stitch: Sendable {
         return way.start(of: next.area) - way.end(of: word.area) > way.breadth(of: word.area) * 0.15
     }
 }
-
-extension String {
-    /// The part at a place that is counted in UTF-16 units.
-    fileprivate func part(_ range: Range<Int>) -> Substring {
-        let start = Index(utf16Offset: range.lowerBound, in: self), end = Index(utf16Offset: range.upperBound, in: self)
-        return self[start..<end]
-    }
-}

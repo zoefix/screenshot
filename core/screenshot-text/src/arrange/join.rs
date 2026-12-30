@@ -1,5 +1,6 @@
 //! The text of several lines, the way a person would type it.
 
+use super::EDGE;
 use super::strip::Strip;
 use crate::letters;
 
@@ -101,7 +102,8 @@ pub(super) fn listing(strips: &[Strip]) -> String {
     let left = strips.iter().map(|strip| strip.start).fold(f64::INFINITY, f64::min);
     let width = letter_width(strips);
     let indented = strips.iter().map(|strip| {
-        let indentation = width.map_or(0.0, |width| ((strip.start - left) / width).round().min(DEEPEST));
+        let letters = width.map_or(0.0, |width| (strip.start - left) / width);
+        let indentation = if letters < EDGE { 0.0 } else { letters.round().min(DEEPEST) };
         " ".repeat(indentation as usize) + &strip.text
     });
     indented.collect::<Vec<String>>().join("\n")

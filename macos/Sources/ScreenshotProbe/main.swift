@@ -20,6 +20,15 @@ Task { @MainActor in
             print("failed:", error)
             exit(1)
         }
+    case "reading" where arguments.count > 2:
+        do {
+            let files = arguments.dropFirst(2).filter { $0.contains(".") }.map { URL(filePath: $0) }
+            try await ReadingCheck(files: files, isLoud: arguments.contains("loud")).run(rounds: 4)
+            exit(0)
+        } catch {
+            print("failed:", error)
+            exit(1)
+        }
     case "pictures" where arguments.count > 2:
         do {
             let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
@@ -34,7 +43,7 @@ Task { @MainActor in
             exit(1)
         }
     default:
-        print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | pictures <folder> [app | work | studio]")
+        print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | reading <texts>... [loud] | pictures <folder> [app | work | studio]")
         exit(2)
     }
 }

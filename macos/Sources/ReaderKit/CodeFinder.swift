@@ -12,7 +12,7 @@ enum CodeFinder {
         let request = DetectBarcodesRequest()
         var codes: [FoundCode] = []
         for tile in tiles {
-            let observations = try await pictures.handler(for: tile).perform(request)
+            let observations = try await ImageRequestHandler(pictures.picture(of: tile)).perform(request)
             codes += observations.compactMap { FoundCode($0, in: tile) }
         }
         return distinct(codes).sorted { rank($0) < rank($1) }

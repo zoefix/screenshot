@@ -1,5 +1,6 @@
 //! Text in letters and spaces that looks the way it does on the screen.
 
+use super::EDGE;
 use super::strip::Strip;
 use crate::letters;
 
@@ -8,6 +9,9 @@ const FARTHEST: f64 = 400.0;
 
 /// The most empty lines in a row.
 const MOST_EMPTY: f64 = 2.0;
+
+/// Also at the edge, in sizes of the line's own font: large letters are measured less exactly.
+const OWN_EDGE: f64 = 0.3;
 
 /// Puts lines where they are. They come from top to bottom.
 pub(super) fn text(strips: Vec<Strip>) -> String {
@@ -26,7 +30,9 @@ pub(super) fn text(strips: Vec<Strip>) -> String {
         last = Some(center);
         let (mut length, mut end) = (0, left);
         for strip in row {
-            let place = ((strip.start - left) / width).round().min(FARTHEST) as usize;
+            let distance = strip.start - left;
+            let is_at_edge = length == 0 && distance < (EDGE * width).max(OWN_EDGE * strip.size);
+            let place = if is_at_edge { 0 } else { (distance / width).round().min(FARTHEST) as usize };
             // Letters are not equally wide in most fonts, so the place may be taken already.
             let least = if length == 0 {
                 0
