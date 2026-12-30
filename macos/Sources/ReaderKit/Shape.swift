@@ -8,8 +8,12 @@ struct Shape: Sendable {
     /// Of the square around it, in pixels.
     static let side = 24
 
-    /// The kinds of fonts that people read: with even strokes, thin and thick, printed, and written.
-    private static let fonts = ["PingFangTC-Regular", "PingFangTC-Semibold", "STSongti-TC-Regular", "STKaitiTC-Regular"]
+    /// The kinds of fonts that people read: with even strokes, thin and thick, printed, and written. Not every Mac has
+    /// all of them. In place of the first two, the font of the system is just as good.
+    private static let fonts: [(name: String, substitute: CTFontUIFontType?)] = [
+        ("PingFangTC-Regular", .system), ("PingFangTC-Semibold", .emphasizedSystem),
+        ("STSongti-TC-Regular", nil), ("STKaitiTC-Regular", nil),
+    ]
     private static let known = Mutex<[Character: [Shape]]>([:])
 
     private let values: [Float]
@@ -30,8 +34,7 @@ struct Shape: Sendable {
         self.values = values
     }
 
-    private init?(_ character: Character, font name: String) {
-        let font = CTFontCreateWithName(name as CFString, CGFloat(Self.side), nil)
+    private init?(_ character: Character, font: CTFont) {
         let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1)] as CFDictionary
         guard let text = CFAttributedStringCreate(nil, String(character) as CFString, attributes) else { return nil }
         let line = CTLineCreateWithAttributedString(text), bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
@@ -47,10 +50,19 @@ struct Shape: Sendable {
     static func shapes(of character: Character) -> [Shape] {
         known.withLock { known in
             if let shapes = known[character] { return shapes }
-            let shapes = fonts.compactMap { Shape(character, font: $0) }
+            let shapes = fonts.compactMap { font(named: $0.name, or: $0.substitute) }.compactMap { Shape(character, font: $0) }
             known[character] = shapes
             return shapes
         }
+    }
+
+    /// Nil when there is none. Asked for in the usual way, a font that is missing would be downloaded by the system, and
+    /// everything would wait for that.
+    static func font(named name: String, or substitute: CTFontUIFontType? = nil) -> CTFont? {
+        let size = CGFloat(side)
+        let font = CTFontCreateWithNameAndOptions(name as CFString, size, nil, [.preventAutoDownload, .preventAutoActivation])
+        if CTFontCopyPostScriptName(font) as String == name { return font }
+        return substitute.flatMap { CTFontCreateUIFontForLanguage($0, size, "zh-Hant" as CFString) }
     }
 
     /// 1 for the same shape, and 0 for one that has nothing to do with it. Dark on light is the same as light on dark.

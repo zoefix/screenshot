@@ -12,7 +12,7 @@ import Testing
         _ text: String, read: String, size: CGFloat = 26, font name: String? = nil, isDark: Bool = false
     ) throws -> (text: String, words: [String], areas: [CGRect]) {
         let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB)), picture = try #require(Bitmap(width: 1200, height: 80, colorSpace: sRGB))
-        let font = try #require(name.map { CTFontCreateWithName($0 as CFString, size, nil) } ?? CTFontCreateUIFontForLanguage(.system, size, nil))
+        let font = try #require(name.map { CTFontCreateWithNameAndOptions($0 as CFString, size, nil, .preventAutoDownload) } ?? CTFontCreateUIFontForLanguage(.system, size, nil))
         let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: CGColor(gray: isDark ? 0.95 : 0.1, alpha: 1)] as CFDictionary
         let string = try #require(CFAttributedStringCreate(nil, text as CFString, attributes)), line = CTLineCreateWithAttributedString(string)
         try picture.write { bytes, stride in
@@ -89,6 +89,14 @@ import Testing
             #expect(try corrected(text, read: text).text == text)
         }
         #expect(try corrected("録音と画面の設定", read: "録音と画面の設定", font: "HiraginoSans-W3").text == "録音と画面の設定")
+    }
+
+    @Test func fontsThatAreMissingAreNotWaitedFor() throws {
+        #expect(Shape.font(named: "NoSuchFont-Regular") == nil)
+        #expect(Shape.font(named: "NoSuchFont-Regular", or: .system) != nil)
+        // One that every Mac has.
+        #expect(Shape.font(named: "Helvetica") != nil)
+        #expect(Shape.shapes(of: "的").count >= 2)
     }
 
     @Test func everyWordHasAPlaceOfItsOwn() throws {
