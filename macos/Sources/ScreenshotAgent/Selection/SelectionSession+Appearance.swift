@@ -71,8 +71,12 @@ extension SelectionSession {
 
     private func showNote() {
         guard let view = view(at: point) else { return chrome.hideNote() }
-        let isRecording = purpose == .recording
-        chrome.showNote(isRecording ? "record.circle" : "text.viewfinder", L(isRecording ? "record.hint" : "read.hint"), at: point, in: view)
+        switch purpose {
+        case .text: chrome.showNote("text.viewfinder", L("read.hint"), at: point, in: view)
+        case .translation: chrome.showNote("translate", L("translate.hint"), at: point, in: view)
+        case .recording: chrome.showNote("record.circle", L("record.hint"), at: point, in: view)
+        case .image, .window: chrome.hideNote()
+        }
     }
 
     private func showLoupe() {

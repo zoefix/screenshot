@@ -60,8 +60,9 @@ extension SelectionSession {
         switch stage {
         case .proposing:
             guard !command else { return false }
-            if letter == "o" || letter == "r" {
-                changePurpose(to: letter == "o" ? .text : .recording)
+            let purposes: [String: Purpose] = ["o": .text, "t": .translation, "r": .recording]
+            if let wanted = purposes[letter] {
+                changePurpose(to: wanted)
                 return true
             }
             guard purpose.decision == nil else { return false }

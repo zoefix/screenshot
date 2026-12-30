@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Takes images from elsewhere: files, the clipboard and what other apps send. Only the encoder service, which can do
 /// nothing else, ever decodes them.
 final class ImageOpener {
-    enum Purpose { case edit, read, pin }
+    enum Purpose { case edit, read, translate, pin }
 
     /// Takes over what does not go into the editor.
     var onImage: ((Purpose, ImageContent) -> Void)?

@@ -109,6 +109,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(delayed)
         menu.addItem(.separator())
         add(L("menu.text"), "text.viewfinder", to: menu, #selector(captureText), preferences[Key.textShortcut])
+        add(L("selection.translate"), "translate", to: menu, #selector(captureTranslation), preferences[Key.translateShortcut])
         if !recorder.isRunning { addRecording(to: menu) }
         if pins.count > 0 {
             menu.addItem(.separator())
@@ -150,7 +151,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let menu = NSMenu()
         for (title, symbol, purpose) in [
             ("selection.edit", "slider.horizontal.below.rectangle", ImageOpener.Purpose.edit), ("menu.text", "text.viewfinder", .read),
-            ("selection.pin", "pin", .pin),
+            ("selection.translate", "translate", .translate), ("selection.pin", "pin", .pin),
         ] {
             menu.addItem(NSMenuItem(L(title), symbol: symbol) { [opener] in opener.openClipboard(for: purpose) })
         }
@@ -197,6 +198,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func captureScreen() { captures.start(.screen) }
     @objc private func captureLastArea() { captures.start(.lastArea) }
     @objc private func captureText() { captures.start(.text) }
+    @objc private func captureTranslation() { captures.start(.translation) }
     @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
     @objc private func togglePins() { pins.setHidden(!pins.hasHidden) }
     @objc private func closePins() { pins.closeAll() }

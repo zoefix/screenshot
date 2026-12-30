@@ -14,6 +14,7 @@ nonisolated struct SelectionKey: Identifiable, Sendable {
         SelectionKey(caps: ["E"], meaning: "selection.edit"),
         SelectionKey(caps: ["P"], meaning: "selection.pin"),
         SelectionKey(caps: ["O"], meaning: "selection.read"),
+        SelectionKey(caps: ["T"], meaning: "selection.translate"),
         SelectionKey(caps: ["L"], meaning: "selection.scroll"),
         SelectionKey(caps: ["R"], meaning: "selection.record"),
         SelectionKey(caps: ["1 – 0"], meaning: "keys.tools"),

@@ -7,8 +7,19 @@ final class CaptureController {
         case area, window, screen, lastArea
         /// The text of an area instead of an image.
         case text
+        /// An area in the user's language.
+        case translation
         /// Everything that happens in an area.
         case recording
+
+        /// What becomes of an area that is selected already.
+        var decision: Selection.Action? {
+            switch self {
+            case .text: .read
+            case .translation: .translate
+            case .area, .window, .screen, .lastArea, .recording: nil
+            }
+        }
     }
 
     /// Called when a capture failed because macOS does not allow it.
@@ -39,9 +50,12 @@ final class CaptureController {
     var currentSession: SelectionSession? { session }
 
     func start(_ mode: Mode, after seconds: Int = 0) {
-        if mode == .text { onText?() }
-        // The shortcut works as a switch: pressed again, it puts the screen back. The one for text takes what is selected.
-        if let session { return mode == .text && session.stage == .selected ? session.complete(.read) : session.cancel() }
+        if mode.decision != nil { onText?() }
+        // The shortcut works as a switch: pressed again, it puts the screen back. Those for text take what is selected.
+        if let session {
+            if let decision = mode.decision, session.stage == .selected { return session.complete(decision) }
+            return session.cancel()
+        }
         if let countdown { return countdown.cancel() }
         guard !isBusy else { return }
         guard seconds > 0 else { return begin(mode) }
@@ -59,6 +73,7 @@ final class CaptureController {
                 case .area: try await select(for: .image)
                 case .window: try await select(for: .window)
                 case .text: try await select(for: .text)
+                case .translation: try await select(for: .translation)
                 case .recording: try await select(for: .recording)
                 case .screen: try await captureScreen()
                 case .lastArea: try await captureLastArea()
@@ -146,7 +161,7 @@ final class CaptureController {
         let loader = ContentLoader(source: source, options: options)
         switch selection.action {
         case .copy, .save: delivery.deliver(selection, using: loader)
-        case .pin, .read, .scroll, .edit, .record: onOther?(selection, loader)
+        case .pin, .read, .translate, .scroll, .edit, .record: onOther?(selection, loader)
         }
     }
 }

@@ -24,6 +24,17 @@ nonisolated enum Placement {
         return CGPoint(x: x, y: above >= limits.minY ? above : max(area.minY, limits.minY) + gap)
     }
 
+    /// Right of the area, left of it, below or above it, wherever there is room first, so that the area stays in sight.
+    static func beside(_ area: CGRect, size: CGSize, in visible: CGRect, gap: CGFloat = 10) -> CGPoint {
+        let limits = visible.insetBy(dx: margin, dy: margin), right = area.maxX + gap, left = area.minX - gap - size.width
+        let isBeside = right + size.width <= limits.maxX || left >= limits.minX
+        let x = !isBeside ? area.minX : right + size.width <= limits.maxX ? right : left
+        let below = area.maxY + gap, above = area.minY - gap - size.height
+        let y = isBeside ? area.minY - margin : below + size.height <= limits.maxY ? below : above
+        // The area itself may lie outside.
+        return CGPoint(x: x.clamped(limits.minX, limits.maxX - size.width), y: y.clamped(limits.minY, limits.maxY - size.height))
+    }
+
     /// Next to the pointer, on the side with room.
     static func loupe(size: CGSize, at point: CGPoint, in visible: CGRect, distance: CGFloat = 22) -> CGPoint {
         let x = point.x + distance + size.width <= visible.maxX - margin ? point.x + distance : point.x - distance - size.width

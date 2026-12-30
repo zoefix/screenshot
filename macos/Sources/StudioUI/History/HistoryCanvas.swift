@@ -134,6 +134,7 @@ final class HistoryCanvasView: NSScrollView {
         case 53 where model.viewer.text.isLit: model.viewer.text.isLit = false
         case 49, 53: if isFirst { model.endViewing() }
         case 31: if isFirst { model.perform(.read) }
+        case 17: if isFirst { model.perform(.translate) }
         case 36, 76: if isFirst { model.perform(.edit) }
         case 51, 117: if isFirst { model.perform(.delete) }
         case 123: step(-1)

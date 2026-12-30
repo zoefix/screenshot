@@ -11,7 +11,7 @@ final class KeySheet: NSView {
             ("⇥", L("keys.level")), ("⇧", L("keys.proportional")), ("⌥", L("keys.fromCenter")), ("␣", L("keys.move")),
             ("← ↑ ↓ →", L("keys.arrows")), ("C", L("keys.copyColor")), ("M", L("keys.ruler")), ("↩", L("keys.display")),
         ])
-        let actions: [SelectionBar.Action] = [.copy, .save, .edit, .pin, .read, .scroll, .record]
+        let actions: [SelectionBar.Action] = [.copy, .save, .edit, .pin, .read, .translate, .scroll, .record]
         let selected = Self.column(L("keys.selected"), actions.map { ($0.key, $0.name) } + [
             ("F", L("action.style")), ("1 – 0", L("keys.tools")), ("I", L("marks.pickColor")), ("⌘Z", L("action.undo")),
             ("⌘ ← ↑ ↓ →", L("keys.resize")), ("⇧", L("keys.add")), ("esc", L("action.cancel")),

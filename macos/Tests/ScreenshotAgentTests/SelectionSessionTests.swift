@@ -125,6 +125,24 @@ private nonisolated struct FakeReader: TextReading {
         #expect(whole.isOver && hand.selection?.action == .read && hand.selection?.rect == FakeSource.left.frame)
     }
 
+    @Test func whatIsToBeTranslatedIsTakenAtOnce() async throws {
+        let dragged = try await session(for: .translation)
+        drag(dragged, from: CGPoint(x: 20, y: 30), to: CGPoint(x: 220, y: 130))
+        #expect(try #require(hand.selection).action == .translate)
+        #expect(hand.selection?.rect == CGRect(x: 20, y: 30, width: 200, height: 100))
+
+        // T turns a capture into a translation and back again, and O turns that into text.
+        let changed = try await session()
+        var announced = 0
+        changed.onText = { announced += 1 }
+        #expect(changed.keyPressed(key(17, "t")) && changed.purpose == .translation && announced == 1)
+        #expect(changed.keyPressed(key(17, "t")) && changed.purpose == .image && announced == 1)
+        #expect(changed.keyPressed(key(17, "t")) && changed.keyPressed(key(31, "o")) && changed.purpose == .text)
+        #expect(changed.keyPressed(key(17, "t")))
+        _ = changed.keyPressed(key(KeyCode.returnKey))
+        #expect(changed.isOver && hand.selection?.action == .translate && hand.selection?.rect == FakeSource.left.frame)
+    }
+
     @Test func tabReachesTheWholeDisplay() async throws {
         let session = try await session()
         hand.point = CGPoint(x: 100, y: 100)
@@ -203,7 +221,7 @@ private nonisolated struct FakeReader: TextReading {
         #expect(session.marks?.isEmpty == false)
     }
 
-    @Test(arguments: [("p", Selection.Action.pin), ("o", .read), ("l", .scroll), ("e", .edit)])
+    @Test(arguments: [("p", Selection.Action.pin), ("o", .read), ("t", .translate), ("l", .scroll), ("e", .edit)])
     func lettersDecide(letter: String, action: Selection.Action) async throws {
         let session = try await session()
         click(session, at: CGPoint(x: 100, y: 100))

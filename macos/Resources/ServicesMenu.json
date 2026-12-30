@@ -1,3 +1,4 @@
 {
-  "Copy Text from Image": { "zh-Hant": "複製圖片裡的文字", "zh-Hans": "复制图片中的文字", "en": "Copy Text from Image", "ja": "画像からテキストをコピー" }
+  "Copy Text from Image": { "zh-Hant": "複製圖片裡的文字", "zh-Hans": "复制图片中的文字", "en": "Copy Text from Image", "ja": "画像からテキストをコピー" },
+  "Translate Image": { "zh-Hant": "翻譯圖片", "zh-Hans": "翻译图片", "en": "Translate Image", "ja": "画像を翻訳" }
 }

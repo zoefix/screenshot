@@ -22,7 +22,7 @@ final class SelectionChrome {
     init(actions: [SelectionBar.Action], showsHints: Bool) {
         bar = SelectionBar(actions: actions)
         self.showsHints = showsHints
-        let named: [SelectionBar.Action] = [.copy, .save, .read, .pin, .cancel]
+        let named: [SelectionBar.Action] = [.copy, .save, .read, .translate, .pin, .cancel]
         hints = KeyHints(named.filter { $0 == .copy || actions.contains($0) }.map { ($0.key, $0.name) } + [("?", L("keys.all"))])
         bar.onDescribe = { [weak self] in self?.describe($0) }
         options.onDescribe = { [weak self] in self?.describe($0.map { ("", $0) }) }

@@ -22,11 +22,12 @@ struct EditorView: View {
             .inspector(isPresented: $model.showsInspector) {
                 EditorInspector(model: model).inspectorColumnWidth(264)
             }
-            .toolbar { EditorToolbar(model: model, actions: EditorActions(copy: copy, save: save, share: share)) }
+            .toolbar { EditorToolbar(model: model, actions: EditorActions(copy: copy, save: save, share: share, translate: translate)) }
             .navigationTitle(model.entry.appName ?? L("editor.title"))
             .navigationSubtitle(subtitle)
             .task {
                 model.onText = { show(EditorNotice(text: $0, symbol: "text.viewfinder")) }
+                model.onTranslate = translate
                 await model.load()
             }
             .alert(L("editor.save.failed"), isPresented: hasFailed, presenting: failure) { _ in
@@ -84,6 +85,13 @@ struct EditorView: View {
         }
     }
 
+    /// The resident app does it with what is in the history. Whatever was covered a moment ago has to be covered there as well.
+    private func translate() {
+        Task {
+            if await model.save() { studio.send(.translateCapture(model.entry.id)) } else { failure = L("translate.editor.failed") }
+        }
+    }
+
     private func run(_ work: @escaping () async throws -> Void) {
         Task {
             do {
@@ -109,6 +117,7 @@ struct EditorActions {
     let copy: () -> Void
     let save: () -> Void
     let share: () -> Void
+    let translate: () -> Void
 }
 
 /// Says that something worked, and goes away by itself.

@@ -3,7 +3,7 @@ import ScreenshotKit
 
 /// What can be done with the captures that are selected.
 nonisolated enum HistoryAction: String, CaseIterable, Sendable {
-    case preview, edit, copy, read, save, reveal, stack, line, delete
+    case preview, edit, copy, read, translate, save, reveal, stack, line, delete
 
     /// More at once would take long, open too many windows or fill the clipboard.
     static let mostTogether = 20
@@ -14,6 +14,7 @@ nonisolated enum HistoryAction: String, CaseIterable, Sendable {
         case .edit: L("studio.menu.edit")
         case .copy: L("action.copy")
         case .read: L("history.read")
+        case .translate: L("selection.translate")
         case .save: L("action.save")
         case .reveal: L("thumbnail.reveal")
         case .stack: L("history.combine.down")
@@ -28,6 +29,7 @@ nonisolated enum HistoryAction: String, CaseIterable, Sendable {
         case .edit: "pencil.tip"
         case .copy: "doc.on.doc"
         case .read: "text.viewfinder"
+        case .translate: "translate"
         case .save: "square.and.arrow.down"
         case .reveal: "folder"
         case .stack: "rectangle.split.1x2"
@@ -41,6 +43,7 @@ nonisolated enum HistoryAction: String, CaseIterable, Sendable {
         switch self {
         case .preview, .save, .reveal, .delete: 1...Int.max
         case .edit, .copy, .read: 1...Self.mostTogether
+        case .translate: 1...1
         case .stack, .line: 2...Self.mostTogether
         }
     }

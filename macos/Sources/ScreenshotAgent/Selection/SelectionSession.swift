@@ -14,6 +14,8 @@ final class SelectionSession {
         // For these the area is all there is to choose, without any tools.
         /// The text in it.
         case text
+        /// The same text in another language.
+        case translation
         /// Everything that happens in it.
         case recording
 
@@ -21,6 +23,7 @@ final class SelectionSession {
             switch self {
             case .image, .window: nil
             case .text: .read
+            case .translation: .translate
             case .recording: .record
             }
         }
@@ -31,7 +34,7 @@ final class SelectionSession {
     let windows: [WindowInfo]
     let chrome: SelectionChrome
     private(set) var purpose: Purpose
-    /// Called when this turns out to be about text.
+    /// Called when this turns out to be about text, in whatever language.
     var onText: (() -> Void)?
     private(set) var frames: [Frame]
     private let finder: CandidateFinder
@@ -87,7 +90,8 @@ final class SelectionSession {
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, windows: windows)
         findsElements = preferences[Key.detectElements] && purpose != .window
-        chrome = SelectionChrome(actions: [.read, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
+        chrome = SelectionChrome(
+            actions: [.read, .translate, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
             let view = SelectionView(display: screen.display, picture: picture)
@@ -347,7 +351,7 @@ final class SelectionSession {
         purpose = purpose == wanted ? .image : wanted
         isMeasuring = false
         chrome.hideNote()
-        if purpose == .text { onText?() }
+        if purpose == .text || purpose == .translation { onText?() }
         refresh()
     }
 
@@ -410,6 +414,7 @@ final class SelectionSession {
         case .save: complete(.save)
         case .pin: complete(.pin)
         case .read: complete(.read)
+        case .translate: complete(.translate)
         case .scroll: complete(.scroll)
         case .record: complete(.record)
         case .edit: complete(.edit)
@@ -433,7 +438,19 @@ final class SelectionSession {
         let touches: (Display) -> Bool = { display in ([rect] + self.others).contains { display.frame.intersects($0) } }
         end(with: Selection(
             rect: rect, others: others, window: chosenWindow, frames: frames.filter { touches($0.display) }, displays: displays.filter(touches),
-            style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID, marks: drawn))
+            style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID,
+            // What is pinned may be translated later.
+            apps: action == .translate || action == .pin ? apps(in: rect, first: owner) : [], marks: drawn))
+    }
+
+    /// Bundle identifiers, each of them once. Nobody else is in the picture of a single window.
+    private func apps(in rect: CGRect, first: WindowInfo?) -> [String] {
+        let others = chosenWindow == nil ? VisibleWindows.inside(rect, of: windows) : []
+        var apps: [String] = []
+        for window in [first].compactMap({ $0 }) + others {
+            if let app = window.bundleID, !apps.contains(app) { apps.append(app) }
+        }
+        return apps
     }
 
     private func end(with selection: Selection?) {
