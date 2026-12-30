@@ -115,7 +115,7 @@ struct ReadingCheck {
             while left < CGFloat(picture.width) - 300 {
                 let own: CGFloat = [18, 20, 22, 24, 26, 26, 28, 32, 40].randomElement(using: &dice)!, size = isPlain ? common ?? own : own
                 let name = isPlain ? nil : Self.fonts.randomElement(using: &dice)!
-                let font = name.map { CTFontCreateWithName($0 as CFString, size, nil) } ?? CTFontCreateUIFontForLanguage(.system, size, nil)!
+                let font = name.map { CTFontCreateWithNameAndOptions($0 as CFString, size, nil, .preventAutoDownload) } ?? CTFontCreateUIFontForLanguage(.system, size, nil)!
                 let width = CGFloat.random(in: 400...1500, using: &dice).rounded()
                 let isBoxed = Bool.random(using: &dice) && !isPlain, column = CGRect(x: left - 16, y: 0, width: width + 24, height: CGFloat(picture.height))
                 if isBoxed {
