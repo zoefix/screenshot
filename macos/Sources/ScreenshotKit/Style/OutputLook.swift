@@ -1,8 +1,8 @@
 import Foundation
 
 /// How a finished image looks. Lengths are points.
-public struct OutputLook: Sendable, Equatable {
-    public struct Shadow: Sendable, Equatable {
+public struct OutputLook: Codable, Sendable, Equatable {
+    public struct Shadow: Codable, Sendable, Equatable {
         public var sigma: Double
         public var offsetY: Double
         public var opacity: Double
@@ -15,7 +15,7 @@ public struct OutputLook: Sendable, Equatable {
         var reach: Double { sigma * 2.8 }
     }
 
-    public struct Padding: Sendable, Equatable {
+    public struct Padding: Codable, Sendable, Equatable {
         public var top = 0.0, left = 0.0, bottom = 0.0, right = 0.0
         public init() {}
         public init(all value: Double) { (top, left, bottom, right) = (value, value, value, value) }

@@ -9,6 +9,9 @@ public final class MarkStage {
     /// Outline and handles of the selected mark. May reach beyond the content, so it goes above it.
     public let decoration = CALayer()
 
+    /// A highlight darkens the picture below it. Where nothing is known about that, it has only so much of its color.
+    private static let thinHighlight: Float = 0.42
+
     private struct Item {
         /// Of the mark, and of everything below that has an influence on what it looks like.
         let revisions: [UInt64]
@@ -26,6 +29,8 @@ public final class MarkStage {
     private var zoom: CGFloat = 1
     /// Pixels of the screen per point of the document, for which the layers have been built.
     private var resolution: CGFloat = 2
+    /// How long a mark takes to go away, in seconds. Usually it is gone at once.
+    public var fadeOut = 0.0
     /// The mark whose text is being typed. Its editor shows the text, everything else about the mark stays.
     public var hidden: UInt64? { didSet { if hidden != oldValue { applyHidden() } } }
 
@@ -75,7 +80,7 @@ public final class MarkStage {
             updateHighlights(marks.filter { $0.level == .highlight })
             updateOthers(marks.filter { $0.level == .normal })
             let known = Set(marks.map(\.id))
-            for id in items.keys where !known.contains(id) { items.removeValue(forKey: id)?.layer.removeFromSuperlayer() }
+            for id in items.keys where !known.contains(id) { if let item = items.removeValue(forKey: id) { dismiss(item.layer) } }
             updateVeil(document.veil())
             updateSelection(document.selection())
             applyHidden()
@@ -91,6 +96,20 @@ public final class MarkStage {
     }
 
     // MARK: Marks
+
+    private func dismiss(_ layer: CALayer) {
+        guard fadeOut > 0 else { return layer.removeFromSuperlayer() }
+        // To the end of the list: the order of those that stay is that of their marks.
+        layer.superlayer?.addSublayer(layer)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.opacity
+        fade.duration = fadeOut
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { layer.removeFromSuperlayer() }
+        layer.opacity = 0
+        layer.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
 
     private func forget() {
         items.values.forEach { $0.layer.removeFromSuperlayer() }
@@ -117,6 +136,9 @@ public final class MarkStage {
                 if let (bitmap, place) = picture(of: mark.area.rect, with: below + [mark]) {
                     layer.frame = place
                     layer.contents = bitmap.surface
+                } else if background == nil {
+                    mark.commands.compactMap(self.layer(for:)).forEach(layer.addSublayer)
+                    layer.opacity = Self.thinHighlight
                 }
                 return layer
             }

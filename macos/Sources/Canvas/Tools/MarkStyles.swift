@@ -4,14 +4,15 @@ import ScreenshotKit
 
 /// Remembers how each tool was used last.
 public final class MarkStyles {
-    private static let key = PreferenceKey("marks.styles", "")
-
+    private let key: PreferenceKey<String>
     private let preferences: Preferences
     private var styles: [String: StoredStyle]
 
-    public init(_ preferences: Preferences) {
+    /// `name` is that of a preference. Whoever draws for another purpose has a memory of its own.
+    public init(_ preferences: Preferences, name: String = "marks.styles") {
         self.preferences = preferences
-        styles = (try? JSONDecoder().decode([String: StoredStyle].self, from: Data(preferences[Self.key].utf8))) ?? [:]
+        key = PreferenceKey(name, "")
+        styles = (try? JSONDecoder().decode([String: StoredStyle].self, from: Data(preferences[key].utf8))) ?? [:]
     }
 
     public subscript(tool: MarkTool) -> MarkStyle {
@@ -19,7 +20,7 @@ public final class MarkStyles {
         set {
             styles[tool.key] = StoredStyle(newValue)
             guard let data = try? JSONEncoder().encode(styles) else { return }
-            preferences[Self.key] = String(decoding: data, as: UTF8.self)
+            preferences[key] = String(decoding: data, as: UTF8.self)
         }
     }
 }

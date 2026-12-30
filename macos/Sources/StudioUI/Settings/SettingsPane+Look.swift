@@ -9,6 +9,7 @@ extension SettingsPane {
         case .general: "gearshape.fill"
         case .shortcuts: "command"
         case .capture: "viewfinder"
+        case .recording: "video.fill"
         case .style: "app.shadow"
         case .history: "clock.fill"
         case .privacy: "hand.raised.fill"
@@ -21,6 +22,7 @@ extension SettingsPane {
         case .general, .about: .gray
         case .shortcuts: .indigo
         case .capture, .privacy: .blue
+        case .recording: .red
         case .style: .purple
         case .history: .teal
         }

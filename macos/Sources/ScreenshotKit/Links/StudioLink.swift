@@ -1,6 +1,7 @@
 import AppKit
 
-/// A window of Studio, written as `settings`, `settings/style`, `onboarding`, `update`, `history` or `editor/<id>`.
+/// A window of Studio, written as `settings`, `settings/style`, `onboarding`, `update`, `history`, `editor/<id>` or
+/// `movie/<path>`.
 public enum StudioWindow: Hashable, Sendable {
     case settings(SettingsPane)
     case onboarding
@@ -8,6 +9,8 @@ public enum StudioWindow: Hashable, Sendable {
     case history
     /// The editor, with the capture of this identifier.
     case editor(String)
+    /// The movie at this path, to cut and convert it. The user could open the same file in any app.
+    case movie(String)
 
     public init?(text: String) {
         let parts = text.split(separator: "/", maxSplits: 1).map(String.init)
@@ -20,6 +23,9 @@ public enum StudioWindow: Hashable, Sendable {
             // It becomes part of a path, so nothing but an identifier may pass.
             guard parts.count > 1, let id = UUID(uuidString: parts[1]) else { return nil }
             self = .editor(id.uuidString)
+        case "movie":
+            guard parts.count > 1, parts[1].hasPrefix("/"), parts[1].utf8.count <= Int(PATH_MAX) else { return nil }
+            self = .movie(parts[1])
         default: return nil
         }
     }
@@ -31,12 +37,13 @@ public enum StudioWindow: Hashable, Sendable {
         case .update: "update"
         case .history: "history"
         case .editor(let id): "editor/" + id
+        case .movie(let path): "movie/" + path
         }
     }
 }
 
 public enum SettingsPane: String, CaseIterable, Sendable {
-    case general, shortcuts, capture, style, history, privacy, about
+    case general, shortcuts, capture, recording, style, history, privacy, about
 }
 
 public enum StudioLink {

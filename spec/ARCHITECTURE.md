@@ -41,9 +41,9 @@ flowchart LR
 | `Screenshot`（常駐） | 選單列、全域快捷鍵、靜態截圖、選取畫面、就地標註、輸出樣式、PNG 編碼、剪貼簿、縮圖、貼圖、更新檢查的排程（連線由 `screenshot-updater` 進行） | Swift、`AppKit`（不連結 `SwiftUI`）、`ScreenCaptureKit`、`RegisterEventHotKey`、Rust 核心 | 使用者開啟後常駐 | 使用者結束或更新替換重開 | 純 `AppKit` 實測閒置 14.2–14.8 MB；改用 `SwiftUI` `MenuBarExtra` 升至 19.5 MB，連拍 60 張 5K 僅增 0.8 MB（15.6 MB），維持純原生活動才可穩住低水位 |
 | `Screenshot Studio`（`Contents/Helpers/`） | 設定、編輯器、歷史、影片修剪與匯出介面、首次引導、更新視窗 | Swift、`SwiftUI`、Rust 核心 | 開啟設定、編輯器、歷史、修剪、引導或更新視窗時 | 最後一個視窗關閉 3 秒後 | 實測常駐行程開一次 `SwiftUI` 設定視窗由 14.3 MB 漲至 39.4 MB，關閉 8 秒後仍 35.8 MB；獨立為輔助 App，關閉後隨行程全數歸還 |
 | `screenshot-updater`（`Contents/Helpers/`） | 查詢新版本、下載、校驗、替換並重開 App | Swift、`URLSession`、`Security`、Rust 核心 | 每 6 小時一次的檢查，或使用者按下檢查、安裝時 | 查詢或安裝完成即結束 | 網路堆疊載入後不會歸還記憶體；放在命令列小程式裡，常駐程式與設定視窗都不必連網 |
-| `Recorder`（`Contents/XPCServices/`） | 螢幕與系統聲音錄影、麥克風與相機擷取、回溯錄影（1 秒分段留 15／30／60 秒）、分段寫檔、游標軌跡、可用空間檢查 | Swift、`ScreenCaptureKit`、`VideoToolbox`、`AVAssetWriter` | 開始錄影或啟用回溯錄影時 | 停止、捨棄或寫檔完成後（僅錄影期間存在） | 5120×2880 單張 420v 佔 21.1 MB，4 張緩衝 84 MB（系統預設 8 張為 169 MB，若用 BGRA 則為 450 MB）；獨立行程於錄完後完整釋放，異常不影響常駐 |
+| `Recorder`（`Contents/XPCServices/`） | 螢幕與系統聲音錄影、麥克風與相機擷取、回溯錄影（1 秒分段留 15／30／60 秒）、分段寫檔、可用空間檢查 | Swift、`ScreenCaptureKit`、`VideoToolbox`、`AVAssetWriter` | 開始錄影或啟用回溯錄影時 | 停止、捨棄或寫檔完成後（僅錄影期間存在） | 5120×2880 單張 420v 佔 21.1 MB，4 張緩衝 84 MB（系統預設 8 張為 169 MB，若用 BGRA 則為 450 MB）；獨立行程於錄完後完整釋放，異常不影響常駐 |
 | `Reader`（`Contents/XPCServices/`） | 文字辨識、QR 辨識、裝置端與雲端翻譯、文字區塊合併、重新排版、簡轉繁 | Swift、`Vision`、`Translation`、Rust 核心 | 執行取字、QR 或翻譯時 | 閒置 10 秒後 | 實測 `Vision` 辨識 2560×1440 峰值約 189 MB，同行程 10 秒後仍佔 174 MB 不歸還；獨立行程自啟動到交出結果僅 0.45 秒（同行程 0.43 秒），結束即全部歸還 |
-| `Encoder`（`Contents/XPCServices/`） | PNG 以外的圖片格式、長截圖拼接、GIF／WebP 動圖／APNG／WebM（VP9、AV1）轉檔、進階匯出、外來圖片解碼 | Swift、`ImageIO`、`VideoToolbox`、Rust 核心 | 長截圖、轉檔、匯出或解碼外來圖片時 | 工作完成即結束 | 5120×2880 單張 BGRA 達 56.3 MB，拼接、量化與軟體編碼（VP9、AV1）需暫時大量緩衝；完工即結束可立刻釋放並隔離外來圖片解碼 |
+| `Encoder`（`Contents/XPCServices/`） | PNG 以外的圖片格式、長截圖拼接、GIF／WebP 動圖／APNG 轉檔、進階匯出、外來圖片解碼 | Swift、`ImageIO`、`VideoToolbox`、Rust 核心 | 長截圖、轉檔、匯出或解碼外來圖片時 | 工作完成即結束 | 5120×2880 單張 BGRA 達 56.3 MB，拼接、量化與軟體編碼（VP9、AV1）需暫時大量緩衝；完工即結束可立刻釋放並隔離外來圖片解碼 |
 
 任一 XPC 服務意外結束時，`Screenshot` 常駐程式不受影響，只顯示一次可重試的錯誤。
 
@@ -59,7 +59,7 @@ flowchart LR
 使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 把畫面切成寬不超過 1248 px、高不超過 1600 px 的等大小切塊（5K 為 5×2，相鄰重疊 96 到 256 px，同時最多讀兩塊）交給 `Vision`（`RecognizeTextRequest`）：圖越寬，系統越會漏掉小字，2600×1500 的圖遇到 9 點字時，有一半以上的機率整張讀不到；切小之後，滿版小字的 5K 畫面一行不漏，約 2 秒讀完。每塊在同一次呼叫裡讀兩遍：一遍讓系統替每行挑模型，一遍固定用中日文（或韓文）模型，再逐字合併，英文以前者為準、中日韓文以後者為準（`SecondLook`）。系統模型在常用字體下會漏掉約三分之一到一半的「的」，也常把「窗」認成「齒」，所以由 `Proofreader` 比對字形，補回漏字並更正認錯的字。辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。取字的結果由核心一次整理成兩種：依閱讀順序接好的全文（段落接行、程式碼保留縮排、表格以定位字元分欄）與保留版面的原樣文字；需要在圖上選字時另附每個詞（中日韓文為每個字）的位置。`Studio` 是 App 內的另一個 App，系統不允許它使用外層的 XPC 服務，因此由它直接啟動同一支 `Reader` 程式讀一張圖：像素放在沒有名稱的暫存檔、以標準輸入交付，結果由標準輸出傳回後行程立即結束（實測 0.5 秒），一樣在沙盒內執行。翻譯則在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
 
 ### 長截圖與 GIF
-長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，像素直接寫進對應到磁碟的暫存檔（檔名一建立就刪除，行程結束即消失），記憶體內僅留比對用的行記號與預覽縮圖；結束捲動後才由 `screenshot-codec` 一次編碼，寫檔完成即結束 `Encoder`。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
+長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，像素直接寫進對應到磁碟的暫存檔（檔名一建立就刪除，行程結束即消失），記憶體內僅留比對用的行記號與預覽縮圖；結束捲動後才由 `screenshot-codec` 一次編碼，寫檔完成即結束 `Encoder`。GIF、WebP 動圖與 APNG 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
 
 ## 4. Rust 核心
 
@@ -154,10 +154,10 @@ screenshot/
 | 完成一次截圖後 | 3 秒內回到原點 +5 MB 以內 | 實測參考：連續 60 張 5120×2880 結束後比原點多 0.8 MB（15.6 MB）；完整截圖流程待實測 |
 | 連續 1,000 次截圖 | 記憶體增加 ≤ 5 MB | 實測（假畫面 5120×2880，每 0.4 秒一次）：200 次後比暖機後少 4 MB，沒有殘留物件；不間斷連拍 500 次多 11 MB 後持平 |
 | 複製到剪貼簿（含圓角陰影）2560×1440／5120×2880 | ≤ 100 ms／≤ 200 ms | 實測（5120×2880）：合成並編碼 10 ms；由 5120×2880 畫面框選 1960×1280，從決定到剪貼簿、存檔與縮圖全部完成的中位數為 35 ms |
-| 5K 60 fps 錄影的畫面緩衝 | ≤ 90 MB | 計算值：4 張 5120×2880 420v 為 84 MB（單張 21.1 MB）；實際錄影待實測 |
+| 5K 60 fps 錄影的 `Recorder` | ≤ 90 MB | 實測（M5 Pro，`--diagnose recording`，40 秒）：全程 84–86 MB，開始時瞬間最高 190 MB，用掉單一核心的 9% |
 | 連續錄影 2 小時 | 記憶體增幅 ≤ 1 MB／小時 | 目標值，待實測 |
 | 關閉所有貼圖後 | 回到貼圖前 +2 MB 以內 | 目標值，待實測 |
-| 安裝大小（通用二進位） | ≤ 30 MB | 實測：單一處理器版本 12 MB，建置時超過上限即失敗 |
+| 安裝大小（通用二進位） | ≤ 30 MB | 實測：0.3.0 為 27.4 MB。程式以體積優先編譯（`-Osize`）且不輸出符號，否則會是 34 MB；建置時超過上限即失敗 |
 
 實測皆出自 2026-12-29 之測試小程式（MacBook Pro M5 Pro 64 GB、macOS 27.2.1、Xcode 27.2，非最終產品）。
 
@@ -209,19 +209,15 @@ screenshot/
 | 套件 | 授權 | 用途 |
 |---|---|---|
 | `uniffi` | MPL-2.0 | `screenshot-ffi` 控制介面綁定 |
-| `gif` | MIT／Apache | `screenshot-codec` GIF 編碼 |
-| `quantette` | MIT／Apache | `screenshot-codec` 色彩量化 |
 | `zlib-rs` | Zlib | `screenshot-codec` PNG 壓縮 |
 | `crc32fast` | MIT／Apache | `screenshot-codec` PNG 校驗碼 |
 | `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊；標註與歷史的檔案 |
 | `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體；`screenshot-image` 查詢磁碟剩餘空間 |
 | `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
-| `png` | MIT／Apache | 測試時解碼 PNG 作比對 |
+| `png`、`gif` | MIT／Apache | 只在測試時解碼 PNG 與 GIF 作比對；GIF、WebP、APNG 動圖的配色與檔案由 `screenshot-codec` 自行產生 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
 | `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |
 | `libwebp`（經 `libwebp-sys`） | BSD（連結套件為 MIT） | `screenshot-codec` WebP 靜態與動圖編碼 |
-| `libvpx` | BSD | `Encoder` WebM（VP9）軟體編碼 |
-| `SVT-AV1` | BSD | `Encoder` WebM（AV1）軟體編碼 |
 | `ferrous-opencc` | Apache-2.0 | `screenshot-translate` 簡中轉繁中 |
 
 本專案採 MIT 授權，上表套件皆與 MIT 相容。明確排除 `gifski`（AGPL）與 `imagequant`（GPL），避免整體專案改變授權。

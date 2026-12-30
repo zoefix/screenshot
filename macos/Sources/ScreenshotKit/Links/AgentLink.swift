@@ -7,6 +7,13 @@ public enum AgentCommand: Hashable, Sendable {
     case requestPermission
     /// Look again whether the permission is there, and publish `Key.screenPermission`.
     case refreshPermission
+    /// Ask the system for the microphone, and publish `Key.microphonePermission`.
+    case requestMicrophone
+    /// The same for the camera and `Key.cameraPermission`, and for the keys that are pressed and `Key.keysPermission`.
+    case requestCamera
+    case requestKeys
+    /// Look what the user allows of these three, without asking, and publish it.
+    case refreshRecorderPermissions
     /// Open the area selection, as the shortcut does.
     case capture
     /// While a shortcut is being recorded in the settings, the global ones must not fire.
@@ -20,7 +27,8 @@ public enum AgentCommand: Hashable, Sendable {
 
     private static let plain: [(String, AgentCommand)] = [
         ("requestPermission", .requestPermission), ("refreshPermission", .refreshPermission), ("capture", .capture),
-        ("suspendShortcuts", .suspendShortcuts), ("resumeShortcuts", .resumeShortcuts), ("relaunch", .relaunch),
+        ("requestCamera", .requestCamera), ("requestKeys", .requestKeys), ("refreshRecorderPermissions", .refreshRecorderPermissions),
+        ("requestMicrophone", .requestMicrophone), ("suspendShortcuts", .suspendShortcuts), ("resumeShortcuts", .resumeShortcuts), ("relaunch", .relaunch),
     ]
     private static let openImport = "openImport/"
 

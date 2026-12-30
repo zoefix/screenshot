@@ -28,13 +28,13 @@ extension SelectionSession {
         for view in views { view.update(appearance) }
         if let marks, let rect, !isCandidate { marks.show(rect, cornerRadius: appearance.cornerRadius) }
 
-        if purpose == .text {
+        if purpose.decision == nil {
+            showLoupe()
+        } else {
             chrome.hideLoupe()
             showNote()
-        } else {
-            showLoupe()
         }
-        guard !isCandidate, purpose != .text, let rect, let view = mainView(for: rect), let pixels = outputPixels else {
+        guard !isCandidate, purpose.decision == nil, let rect, let view = mainView(for: rect), let pixels = outputPixels else {
             chrome.hideSize()
             return chrome.hideBar()
         }
@@ -70,7 +70,9 @@ extension SelectionSession {
     }
 
     private func showNote() {
-        if let view = view(at: point) { chrome.showNote(at: point, in: view) } else { chrome.hideNote() }
+        guard let view = view(at: point) else { return chrome.hideNote() }
+        let isRecording = purpose == .recording
+        chrome.showNote(isRecording ? "record.circle" : "text.viewfinder", L(isRecording ? "record.hint" : "read.hint"), at: point, in: view)
     }
 
     private func showLoupe() {

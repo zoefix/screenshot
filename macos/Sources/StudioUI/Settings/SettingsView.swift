@@ -23,6 +23,7 @@ struct SettingsView: View {
         case .general: GeneralPane()
         case .shortcuts: ShortcutsPane()
         case .capture: CapturePane()
+        case .recording: RecordingPane()
         case .style: StylePane()
         case .history: HistoryPane()
         case .privacy: PrivacyPane()

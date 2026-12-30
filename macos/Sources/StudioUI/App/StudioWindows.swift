@@ -8,6 +8,8 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
         case settings, onboarding, update, history
         /// With the capture of this identifier.
         case editor(String)
+        /// The one at this path.
+        case movie(String)
 
         init(_ window: StudioWindow) {
             self = switch window {
@@ -16,13 +18,14 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
             case .update: .update
             case .history: .history
             case .editor(let id): .editor(id)
+            case .movie(let path): .movie(path)
             }
         }
 
         /// People work in these for a while, so Studio behaves like any other app meanwhile.
         var isWorkplace: Bool {
             switch self {
-            case .history, .editor: true
+            case .history, .editor, .movie: true
             case .settings, .onboarding, .update: false
             }
         }
@@ -72,7 +75,7 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
         if !NSApp.isActive { target.orderFrontRegardless() }
         guard isNew else { return }
         if kind == .settings { target.settleSettings(in: frame) }
-        if target is EditorWindow { target.settle(in: frame) }
+        if target is EditorWindow || target is MovieWindow { target.settle(in: frame) }
     }
 
     private func prepare(for window: StudioWindow) {
@@ -80,7 +83,7 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
         case .settings(let pane): studio.navigation.show(pane)
         case .onboarding: studio.onboarding.resume()
         case .update: studio.updates.prepareForWindow()
-        case .history, .editor: break
+        case .history, .editor, .movie: break
         }
     }
 
@@ -110,6 +113,10 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
             guard let model else { return nil }
             let other = NSApp.orderedWindows.first { $0 is EditorWindow && $0.isVisible }
             return EditorWindow(model, equip(EditorView(model: model)), beside: other)
+        case .movie(let path):
+            let model = MovieModel(URL(filePath: path), preferences: studio.preferences.store)
+            let other = NSApp.orderedWindows.first { $0 is MovieWindow && $0.isVisible }
+            return MovieWindow(model, equip(MovieView(model: model)), beside: other)
         }
     }
 
@@ -188,6 +195,7 @@ public final class StudioWindows: NSObject, NSWindowDelegate {
         case .settings, .editor: if NSColorPanel.sharedColorPanelExists { NSColorPanel.shared.close() }
         case .update: studio.updates.cancel()
         case .onboarding, .history: break
+        case .movie: (window as? MovieWindow)?.rememberFrame()
         }
         if let editor = window as? EditorWindow { save(editor, kind) }
         if let history = window as? HistoryWindow { finish(history.model) }

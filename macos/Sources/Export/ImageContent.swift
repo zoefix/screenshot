@@ -130,4 +130,6 @@ public struct ImageContent: Sendable {
 public enum ExportError: Error, Equatable {
     case nothingSelected, colors, memory, unreadable
     case encoder(String)
+    /// The service has ended without an answer.
+    case serviceLost
 }

@@ -119,7 +119,7 @@ struct EditorNotice: Equatable {
     var file: URL?
 }
 
-private struct EditorNoticeView: View {
+struct EditorNoticeView: View {
     let notice: EditorNotice
 
     var body: some View {

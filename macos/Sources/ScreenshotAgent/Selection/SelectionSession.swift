@@ -11,8 +11,19 @@ final class SelectionSession {
         case image
         /// An image of a whole window.
         case window
-        /// The text in it. The first area is taken as it is, without any tools.
+        // For these the area is all there is to choose, without any tools.
+        /// The text in it.
         case text
+        /// Everything that happens in it.
+        case recording
+
+        var decision: Selection.Action? {
+            switch self {
+            case .image, .window: nil
+            case .text: .read
+            case .recording: .record
+            }
+        }
     }
 
     let preferences: Preferences
@@ -76,7 +87,7 @@ final class SelectionSession {
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, windows: windows)
         findsElements = preferences[Key.detectElements] && purpose != .window
-        chrome = SelectionChrome(actions: [.read, .pin, .scroll, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
+        chrome = SelectionChrome(actions: [.read, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
             let view = SelectionView(display: screen.display, picture: picture)
@@ -330,12 +341,13 @@ final class SelectionSession {
         settle()
     }
 
-    /// Text instead of an image, or the other way round.
-    func changePurpose() {
+    /// Something else instead of an image, or an image again the second time.
+    func changePurpose(to wanted: Purpose) {
         guard stage == .proposing else { return }
-        purpose = purpose == .text ? .image : .text
+        purpose = purpose == wanted ? .image : wanted
         isMeasuring = false
-        if purpose == .text { onText?() } else { chrome.hideNote() }
+        chrome.hideNote()
+        if purpose == .text { onText?() }
         refresh()
     }
 
@@ -350,7 +362,7 @@ final class SelectionSession {
         if let original, model.rect != original { chosenWindow = nil }
         stage = model.isEmpty ? .proposing : .selected
         isRelocating = false
-        if purpose == .text, stage == .selected { return complete(.read) }
+        if stage == .selected, let decision = purpose.decision { return complete(decision) }
         refresh()
         if stage == .selected, let size = outputPixels {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -399,6 +411,7 @@ final class SelectionSession {
         case .pin: complete(.pin)
         case .read: complete(.read)
         case .scroll: complete(.scroll)
+        case .record: complete(.record)
         case .edit: complete(.edit)
         case .cancel: cancel()
         case .undo: _ = marks?.controller.perform(.undo)
@@ -413,7 +426,7 @@ final class SelectionSession {
     func complete(_ action: Selection.Action) {
         guard let rect = model.rect, !model.isEmpty else { return }
         marks?.endTyping()
-        if purpose != .text { HintCounter.count(preferences) }
+        if purpose.decision == nil { HintCounter.count(preferences) }
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let owner = chosenWindow ?? windows.first { $0.frame.contains(center) }
         let drawn = marks.flatMap { $0.isEmpty ? nil : $0.controller.document }

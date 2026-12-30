@@ -4,7 +4,7 @@ import ScreenshotKit
 
 /// Names files after the user's template and puts them where the user wants them.
 public struct FileSaver: Sendable {
-    public enum Kind: String, Codable, Sendable { case selection, window, display }
+    public enum Kind: String, Codable, Sendable { case selection, window, display, recording }
 
     public struct Context: Sendable {
         public var date: Date
@@ -27,9 +27,14 @@ public struct FileSaver: Sendable {
     public var folderPerApp: Bool
 
     @MainActor
-    public init(_ preferences: Preferences) {
+    public static func folder(_ preferences: Preferences) -> URL {
         let path = preferences[Key.saveFolder]
-        folder = path.isEmpty ? AppPaths.defaultSaveFolder : URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+        return path.isEmpty ? AppPaths.defaultSaveFolder : URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+    }
+
+    @MainActor
+    public init(_ preferences: Preferences) {
+        folder = Self.folder(preferences)
         let chosen = preferences[Key.fileNameTemplate]
         template = chosen.isEmpty ? L("file.defaultTemplate") : chosen
         folderPerApp = preferences[Key.folderPerApp]
@@ -37,7 +42,9 @@ public struct FileSaver: Sendable {
 
     public func name(for context: Context, number: Int = 1) -> String {
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: context.date)
-        return renderFileName(template: template, context: FileNameContext(
+        // The usual name says what it is. A template of the user stays as it is.
+        let isUsual = template == L("file.defaultTemplate")
+        return renderFileName(template: isUsual && context.kind == .recording ? L("file.defaultRecordingTemplate") : template, context: FileNameContext(
             date: String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0),
             time: String(format: "%02d.%02d.%02d", parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0),
             app: context.appName, window: nil, width: UInt32(clamping: context.width), height: UInt32(clamping: context.height),
@@ -46,6 +53,15 @@ public struct FileSaver: Sendable {
 
     /// Never overwrites: a taken name gets a number.
     public func save(_ data: Data, format: ImageFormat, context: Context) throws -> URL {
+        try place(context, format.fileExtension) { try data.write(to: $0, options: [.withoutOverwriting]) }
+    }
+
+    /// Moves a finished file into the user's folder.
+    public func take(_ file: URL, context: Context) throws -> URL {
+        try place(context, file.pathExtension) { try FileManager.default.moveItem(at: file, to: $0) }
+    }
+
+    private func place(_ context: Context, _ fileExtension: String, _ put: (URL) throws -> Void) throws -> URL {
         var target = folder
         if folderPerApp, let app = context.appName {
             let name = renderFileName(template: "{app}", context: FileNameContext(date: "", time: "", app: app, window: nil, width: 0, height: 0, number: 1))
@@ -54,10 +70,10 @@ public struct FileSaver: Sendable {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         let base = name(for: context)
         for number in 1...9999 {
-            let file = target.appending(path: number == 1 ? base : "\(base) \(number)").appendingPathExtension(format.fileExtension)
+            let file = target.appending(path: number == 1 ? base : "\(base) \(number)").appendingPathExtension(fileExtension)
             do {
-                try data.write(to: file, options: [.withoutOverwriting])
-                Self.markAsScreenshot(file, kind: context.kind)
+                try put(file)
+                if context.kind != .recording { Self.markAsScreenshot(file, kind: context.kind) }
                 return file
             } catch CocoaError.fileWriteFileExists {
                 continue

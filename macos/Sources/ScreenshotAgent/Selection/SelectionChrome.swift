@@ -42,11 +42,11 @@ final class SelectionChrome {
 
     func hideLoupe() { loupe.removeFromSuperview() }
 
-    // MARK: Text
+    // MARK: Purpose
 
-    /// Says next to the pointer that this is about text.
-    func showNote(at point: CGPoint, in view: SelectionView) {
-        let note = note ?? Self.note()
+    /// Says next to the pointer what the area is for when that is not an image.
+    func showNote(_ symbol: String, _ text: String, at point: CGPoint, in view: SelectionView) {
+        let note = note ?? Self.note(symbol, text)
         self.note = note
         let position = CGPoint(x: point.x - view.display.frame.minX, y: point.y - view.display.frame.minY)
         move(note, into: view)
@@ -58,12 +58,12 @@ final class SelectionChrome {
         note = nil
     }
 
-    private static func note() -> NSView {
-        let icon = NSImageView(image: NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil) ?? NSImage())
+    private static func note(_ symbol: String, _ text: String) -> NSView {
+        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
         icon.symbolConfiguration = .init(pointSize: 12.5, weight: .semibold)
         icon.contentTintColor = .white
         let label = NSTextField.plain(size: 12, weight: .medium, color: .white)
-        label.stringValue = L("read.hint")
+        label.stringValue = text
         let row = NSStackView(views: [icon, label])
         row.spacing = 6
         let glass = GlassView(row, insets: NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 12), cornerRadius: 14, isDark: true)

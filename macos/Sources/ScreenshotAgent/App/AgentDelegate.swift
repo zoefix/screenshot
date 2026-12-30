@@ -16,6 +16,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var reader = TextReader(preferences: preferences)
     private lazy var pins = PinBoard(reader: ReaderClient())
     private lazy var service = TextService(opener)
+    private lazy var movies = MovieDelivery(preferences: preferences, thumbnails: thumbnails)
+    private lazy var recorder = RecordController(preferences: preferences, delivery: movies)
+    private lazy var replay = ReplayController(preferences: preferences, delivery: movies)
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
     private lazy var updates = UpdateWatcher(preferences: preferences)
     private var menu: StatusMenu?
@@ -39,10 +42,14 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
             self?.history.keep(
                 longCapture: png, preview: preview, scale: scale, style: order.style, appName: order.appName, bundleID: order.bundleID)
         }
+        recorder.onPermissionMissing = { [weak self] in self?.permissionMissing() }
+        recorder.onChange = { [weak self] in self?.recordingChanged() }
+        replay.onPermissionMissing = { [weak self] in self?.permissionMissing() }
         thumbnails.onCapture = { [weak self] in self?.perform($0, on: $1) }
         thumbnails.onGone = { [weak self] in self?.history.forget($0) }
         menu = StatusMenu(
-            preferences: preferences, captures: captures, pins: pins, updates: updates, history: history, opener: opener)
+            preferences: preferences, captures: captures, recorder: recorder, replay: replay, pins: pins, updates: updates, history: history,
+            opener: opener)
         observations = [
             preferences.observe { [weak self] in self?.changed($0) },
             AgentLink.observe { [weak self] in self?.perform($0) },
@@ -81,8 +88,13 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private func start() async {
         await Task.detached(priority: .utility) { RecentFiles().removeOld() }.value
         history.clean()
+        if let workshop = MovieWorkshop(leftIn: preferences) {
+            workshop.rescue(movies)
+            workshop.close()
+        }
         await ScreenPermission.refresh(preferences)
         prepare()
+        replay.begin()
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
         await prepareReading()
     }
@@ -105,7 +117,14 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .lastArea: captures.start(.lastArea)
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
         case .text: captures.start(.text)
+        case .record: if !recorder.toggle() { captures.start(.recording) }
+        case .replay: replay.save()
         }
+    }
+
+    private func recordingChanged() {
+        replay.isPaused = recorder.isBusy
+        menu?.showRecording()
     }
 
     /// What becomes neither a copy nor a file.
@@ -114,6 +133,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .pin, .edit: Task { await keep(selection, loader) }
         case .read: reader.read(beside: selection.rect) { try await loader.original(of: selection) }
         case .scroll: scrolling.start(selection)
+        case .record: recorder.prepare(selection)
         case .copy, .save: break
         }
     }
@@ -150,6 +170,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
 
     /// Goes on with a capture whose thumbnail was in the corner.
     private func perform(_ action: ThumbnailView.Action, on thumbnail: Thumbnail) {
+        if thumbnail.movieSeconds != nil { return StudioLink.show(.movie(thumbnail.file.path)) }
         guard let id = thumbnail.capture else { return }
         Task {
             if action == .edit { return await history.open(id) }
@@ -189,6 +210,10 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .requestPermission: ScreenPermission.request()
         case .refreshPermission: Task { await ScreenPermission.refresh(preferences) }
         case .capture: captures.start(.area)
+        case .requestMicrophone: Task { await recorder.requestMicrophone() }
+        case .requestCamera: Task { await recorder.requestCamera() }
+        case .requestKeys: Task { await recorder.requestKeys() }
+        case .refreshRecorderPermissions: Task { await RecorderAccess.refresh(preferences) }
         case .suspendShortcuts: shortcuts.suspend()
         case .resumeShortcuts: shortcuts.resume()
         case .relaunch: Relauncher.relaunch()

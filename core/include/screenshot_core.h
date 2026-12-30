@@ -164,4 +164,28 @@ ScStatus sc_stitcher_add(ScStitcher *stitcher, const ScImage *picture, ScStitchS
 ScStatus sc_stitcher_finish(ScStitcher *stitcher, ScImage *image);
 void sc_stitcher_free(ScStitcher *stitcher);
 
+// Animations: pictures that follow each other become a GIF, WebP or APNG. Only what changes from picture to picture is
+// written. The file is handed over piece by piece, so it never has to fit into memory.
+
+typedef struct ScAnimation ScAnimation;
+
+#define SC_ANIMATION_GIF 0
+#define SC_ANIMATION_WEBP 1
+#define SC_ANIMATION_APNG 2
+
+// Takes the next bytes of the file. Returns false when they cannot be kept, which ends the animation.
+typedef bool (*ScWrite)(void *context, const uint8_t *bytes, size_t length);
+
+// quality goes from 0 to 1 and means tolerated differences for GIF and WebP, colors and dithering for GIF, the
+// compression for WebP, and nothing for APNG, which is lossless. The animation repeats forever. NULL when the arguments
+// are invalid.
+ScAnimation *sc_animation_create(int32_t format, size_t width, size_t height, double quality, ScWrite write, void *context);
+
+// Adds a picture of the given size in sRGB, which is to stay for a number of milliseconds.
+ScStatus sc_animation_add(ScAnimation *animation, const ScImage *picture, uint32_t milliseconds);
+
+// Writes what is left. Fails when there is no picture. Nothing can be added afterwards.
+ScStatus sc_animation_finish(ScAnimation *animation);
+void sc_animation_free(ScAnimation *animation);
+
 #endif

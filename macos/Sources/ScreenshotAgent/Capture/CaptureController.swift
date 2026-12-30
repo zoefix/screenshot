@@ -7,6 +7,8 @@ final class CaptureController {
         case area, window, screen, lastArea
         /// The text of an area instead of an image.
         case text
+        /// Everything that happens in an area.
+        case recording
     }
 
     /// Called when a capture failed because macOS does not allow it.
@@ -57,6 +59,7 @@ final class CaptureController {
                 case .area: try await select(for: .image)
                 case .window: try await select(for: .window)
                 case .text: try await select(for: .text)
+                case .recording: try await select(for: .recording)
                 case .screen: try await captureScreen()
                 case .lastArea: try await captureLastArea()
                 }
@@ -83,7 +86,8 @@ final class CaptureController {
         let screens = environment.screens(), windows = source.windows(), pointer = environment.pointer()
         // The display under the pointer comes first: alone, its picture takes a third of the time of three together.
         guard let first = (screens.first { $0.display.frame.contains(pointer) } ?? screens.first)?.display else { throw CaptureError.failed("no display") }
-        let frames = preferences[Key.freezeScreen] ? try await source.capture([first], options: options) : []
+        // What is recorded goes on moving, so the screen does not freeze for that.
+        let frames = preferences[Key.freezeScreen] && purpose != .recording ? try await source.capture([first], options: options) : []
         // A display may have gone while the pictures were taken.
         guard screens == environment.screens() else { throw CaptureError.failed("displays changed") }
         let freeze = { [source, options] in try await source.capture(screens.map(\.display), options: options) }
@@ -142,7 +146,7 @@ final class CaptureController {
         let loader = ContentLoader(source: source, options: options)
         switch selection.action {
         case .copy, .save: delivery.deliver(selection, using: loader)
-        case .pin, .read, .scroll, .edit: onOther?(selection, loader)
+        case .pin, .read, .scroll, .edit, .record: onOther?(selection, loader)
         }
     }
 }

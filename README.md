@@ -85,6 +85,18 @@ All of it happens on your Mac, in a program that ends when it is done.
 - **Pinned images.** Press <kbd>P</kbd> and the image stays in front of everything. Scroll to resize it, hold <kbd>⌥</kbd> as well to see through it, or let clicks pass to what is below.
 - **History.** Captures stay on your Mac for 30 days, or as long as you like. Find one by its app, by its date or, if you turn that on, by the text in it.
 
+## Record the screen
+
+<img src="docs/images/record.webp" width="900" alt="Recording an area: red corners, a round window with the camera, the keys that are pressed, and a bar with small controls">
+
+Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd>, or <kbd>R</kbd> in a selection. Record an area, a window or a whole screen, with a clock in the menu bar and controls that are never in the movie.
+
+- **Everything it takes to explain something.** The sound of your Mac and your voice, each on a track of its own. Your camera in a round window, a ring around every click, the shortcuts you press, and a pen to draw on the screen while you talk.
+- **When it has just happened.** Turn on replay, and the last 15, 30 or 60 seconds are there to be saved.
+- **Finished on the spot.** Trim, crop, change speed and volume, add round corners and a backdrop, or make it fit into 10 MB for a chat.
+- **Nothing gets lost.** The movie is written second by second. If the Mac crashes, everything up to that second is saved the next time the app opens.
+- **MP4, MOV, GIF, WebP and APNG**, with H.264, HEVC or ProRes, also with a transparent background, or only the sound as M4A or WAV.
+
 ## Made to be sent
 
 | Transparent | Backdrop |
@@ -107,12 +119,13 @@ The app that waits in the menu bar does only what has to be instant. Settings, e
 | From the shortcut to choosing an area, with three displays of up to 5K | 59 ms |
 | From pressing <kbd>↩</kbd> to clipboard, file and thumbnail (1960 × 1280 pixels) | 35 ms |
 | Finding every element on a 5K screen | 2.5 ms |
+| Recording a 5K screen with 60 pictures per second | 85 MB, 9% of one core |
 
 The memory check is part of the automatic tests: a change that makes the app grow does not get in.
 
 ## Privacy
 
-- **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. No Accessibility, no input monitoring.
+- **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. Microphone, camera and Input Monitoring, for showing keys, are asked for only when you turn these on for a recording. Never Accessibility.
 - **You decide what is kept.** Turn the history off, set a limit, or leave out the apps that are nobody's business, such as your bank.
 - **Nothing leaves your Mac.** No account, no analytics, no server. The only connection is the check for a new version on GitHub, and you can turn it off.
 - **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything.
@@ -130,9 +143,8 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 
 | | |
 | --- | --- |
-| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures |
-| **Next** | Screen recording with sound, camera and trimming, as MP4, MOV, GIF, WebP and APNG |
-| **After that** | Translation right inside the screenshot, on the device or with a model of your choice |
+| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures, screen recording |
+| **Next** | Translation right inside the screenshot, on the device or with a model of your choice |
 | **Later** | Windows and Linux, on the same core |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).

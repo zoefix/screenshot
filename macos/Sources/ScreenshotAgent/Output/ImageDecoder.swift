@@ -14,7 +14,7 @@ nonisolated enum ImageDecoder {
     }
 
     static func decode(_ data: Data) async throws -> (Bitmap, pixelsPerPoint: Double) {
-        let connection = EncoderConnection()
+        let connection = ServiceConnection.encoder()
         defer { connection.close() }
         let picture = try await connection.call { (service: any EncoderProtocol, answer: SingleAnswer<Picture>) in
             service.decode(data) { surface, description, _ in

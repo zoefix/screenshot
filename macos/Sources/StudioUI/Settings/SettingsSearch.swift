@@ -38,6 +38,7 @@ nonisolated enum SettingsSearch {
         case .general: general
         case .shortcuts: shortcuts
         case .capture: capture
+        case .recording: recording
         case .style: style
         case .history: history
         case .privacy: privacy
@@ -74,6 +75,25 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.capture.perApp", texts: ["studio.capture.perApp.note"]),
     ]
 
+    private static let recording = [
+        Entry(
+            name: "movie.format", texts: RecordFormat.allCases.map { "record.format.\($0.rawValue)" },
+            words: RecordFormat.allCases.map(\.name)),
+        Entry(name: "record.rate"),
+        Entry(name: "studio.style.scale"),
+        Entry(name: "record.systemSound", texts: ["studio.recording.sound"]),
+        Entry(name: "record.microphone", texts: ["studio.recording.sound", "studio.recording.microphone"]),
+        Entry(name: "record.camera", texts: [
+            "studio.recording.camera.note", "studio.recording.camera", "record.camera.shape", "record.camera.mirrored",
+        ]),
+        Entry(name: "record.pointer"),
+        Entry(name: "record.clicks", texts: ["studio.recording.clicks.note"]),
+        Entry(name: "record.keys", texts: ShownKeys.allCases.flatMap { ["record.keys.\($0.rawValue)", "studio.recording.keys.\($0.rawValue)"] }),
+        Entry(name: "record.countdown"),
+        Entry(name: "studio.recording.copy", texts: ["studio.recording.copy.note"]),
+        Entry(name: "replay", texts: ["studio.recording.replay.note", "studio.recording.replay.seconds"]),
+    ]
+
     private static let style = [
         Entry(name: "studio.style.style", texts: OutputStyle.allCases.flatMap {
             ["studio.style.\($0.rawValue)", "studio.style.\($0.rawValue).note"]
@@ -102,6 +122,9 @@ nonisolated enum SettingsSearch {
 
     private static let privacy = [
         Entry(name: "permission.screen.name", texts: ["studio.privacy.permission", "studio.privacy.purpose"]),
+        Entry(name: "record.microphone", texts: ["studio.privacy.onDemand", "studio.privacy.microphone.purpose"]),
+        Entry(name: "record.camera", texts: ["studio.privacy.onDemand", "studio.privacy.camera.purpose"]),
+        Entry(name: "studio.privacy.keys", texts: ["studio.privacy.onDemand", "studio.privacy.keys.purpose"]),
         Entry(name: "studio.privacy.network", texts: ["studio.privacy.network.note"]),
         Entry(name: "studio.updates.automatic"),
     ]
