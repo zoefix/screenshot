@@ -144,6 +144,13 @@ pub fn plain_translation_request(
     screenshot_translate::plain_request(provider, endpoint, model, job)
 }
 
+/// The question for an assistant on this computer: a line for the program `screenshot-assistants`. The parts of its
+/// answer go to `TranslationAnswer.hear`.
+#[uniffi::export]
+pub fn translation_question(job: &TranslationJob) -> Vec<u8> {
+    screenshot_translate::question(job)
+}
+
 /// Asks for the models to choose from. `translation_models` reads the answer.
 #[uniffi::export]
 pub fn translation_models_request(
@@ -231,6 +238,11 @@ impl TranslationAnswer {
     /// Takes the next bytes, which may end anywhere, and returns the translations that are complete now.
     pub fn push(&self, bytes: &[u8]) -> Vec<TranslationItem> {
         self.answer().push(bytes)
+    }
+
+    /// Takes the next part of what an assistant says, and returns the translations that are complete now.
+    pub fn hear(&self, text: &str) -> Vec<TranslationItem> {
+        self.answer().hear(text)
     }
 
     /// The connection has ended. Returns the translations that were waiting for that, such as all of an answer that was

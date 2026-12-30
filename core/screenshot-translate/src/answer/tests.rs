@@ -312,3 +312,19 @@ fn an_endless_answer_comes_to_an_end() {
         assert_eq!(answer.failure(), Some(Failure::NoAnswer));
     }
 }
+
+#[test]
+fn an_assistant_only_says_what_a_model_writes() {
+    let mut answer = Answer::new(OpenAi, &blocks());
+    let text = format!("Here you are:\n{}", written(&translations()));
+    let letters: Vec<char> = text.chars().collect();
+    let found: Vec<Item> =
+        letters.chunks(9).flat_map(|letters| answer.hear(&letters.iter().collect::<String>())).collect();
+    assert_eq!(found, translations());
+    assert!(answer.is_over() && answer.finish().is_empty() && answer.failure().is_none());
+
+    let mut answer = Answer::new(OpenAi, &blocks());
+    assert!(answer.hear("I am sorry, but").is_empty() && !answer.is_over());
+    assert!(answer.finish().is_empty());
+    assert_eq!((answer.missing(), answer.failure()), (vec![1, 2, 3], Some(Failure::NoAnswer)));
+}

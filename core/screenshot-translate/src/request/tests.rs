@@ -190,3 +190,18 @@ fn nothing_goes_to_an_unsafe_address() {
         assert!(models_request(Gemini, address).is_err(), "{address}");
     }
 }
+
+#[test]
+fn an_assistant_gets_the_same_as_a_line() {
+    let line = question(&job());
+    assert_eq!(line.iter().filter(|byte| **byte == b'\n').count(), 1);
+    assert_eq!(line.last(), Some(&b'\n'));
+    let asked: Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(
+        material(&asked["text"]),
+        material(&body(OpenAi, "https://api.openai.com/v1", "m")["messages"][1]["content"][1]["text"])
+    );
+    assert_eq!(asked["image"], json!({ "data": "iVBORw0KGgo=", "type": "image/png" }));
+    let without: Value = serde_json::from_slice(&question(&Job { image: None, ..job() })).unwrap();
+    assert!(without.get("image").is_none());
+}

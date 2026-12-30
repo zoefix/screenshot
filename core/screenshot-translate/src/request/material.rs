@@ -79,7 +79,7 @@ struct Text<'a> {
 }
 
 /// The texts of a job the way every model gets them, as JSON.
-pub fn texts(job: &Job) -> String {
+pub(super) fn texts(job: &Job) -> String {
     let blocks = job.blocks.iter().map(|block| Text {
         id: block.id,
         role: role(block.kind),

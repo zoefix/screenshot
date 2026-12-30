@@ -10,12 +10,13 @@ mod tests;
 
 use std::collections::HashMap;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::endpoint::Endpoint;
 use crate::{EndpointError, Job, Provider};
-use material::Material;
-pub use material::{INSTRUCTIONS, texts};
+pub use material::INSTRUCTIONS;
+use material::{Material, texts};
 
 /// A request that is complete except for the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,27 @@ pub fn request(provider: Provider, endpoint: &str, model: &str, job: &Job) -> Re
 /// for the second attempt after a service has called the first request wrong, with status 400 or 422.
 pub fn plain_request(provider: Provider, endpoint: &str, model: &str, job: &Job) -> Result<Request, EndpointError> {
     translation(provider, endpoint, &Material::new(model, job, true))
+}
+
+/// The question for an assistant on this computer, as the line of JSON that `screenshot-assistants` expects. It brings
+/// the instructions itself. `Answer::hear` reads what comes back.
+pub fn question(job: &Job) -> Vec<u8> {
+    #[derive(Serialize)]
+    struct Question<'a> {
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        image: Option<Picture<'a>>,
+    }
+    #[derive(Serialize)]
+    struct Picture<'a> {
+        data: &'a str,
+        #[serde(rename = "type")]
+        media_type: &'a str,
+    }
+    let image = job.image.as_ref().map(|image| Picture { data: &image.base64, media_type: &image.media_type });
+    let mut line = serde_json::to_vec(&Question { text: texts(job), image }).unwrap_or_default();
+    line.push(b'\n');
+    line
 }
 
 /// Asks for the models to choose from. `models` reads the answer.

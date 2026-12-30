@@ -80,6 +80,16 @@ impl Answer {
         found
     }
 
+    /// Takes the next part of what a model says when there is nothing around it, as with the assistants on this computer.
+    pub fn hear(&mut self, text: &str) -> Vec<Item> {
+        if self.is_over() {
+            return Vec::new();
+        }
+        self.size += text.len();
+        self.is_over |= self.size >= MAX_SIZE;
+        self.found(text)
+    }
+
     /// The connection has ended. Returns the translations that were waiting for that, such as all of an answer that was
     /// no stream.
     pub fn finish(&mut self) -> Vec<Item> {
@@ -147,7 +157,11 @@ impl Answer {
         let message = formats::read(self.provider, &event);
         self.is_over |= message.is_last || message.failure.is_some();
         self.failure = self.failure.or(message.failure);
-        let items = self.items.push(&message.text);
+        self.found(&message.text)
+    }
+
+    fn found(&mut self, text: &str) -> Vec<Item> {
+        let items = self.items.push(text);
         let found: Vec<Item> = items.into_iter().filter_map(|(id, text)| self.accept(id, &text)).collect();
         self.has_items |= !found.is_empty();
         found
