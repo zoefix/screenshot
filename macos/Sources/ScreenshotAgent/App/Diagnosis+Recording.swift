@@ -41,6 +41,20 @@ extension Diagnosis {
         }
     }
 
+    /// One color after the other. Each of them changes a little all the time: a busy virtual machine may lose a picture, and the system only takes
+    /// the next one when there is something new.
+    private func play(_ window: NSWindow) async throws {
+        for color in Self.colors {
+            let other = color.blended(withFraction: 0.02, of: .white) ?? color, end = ContinuousClock.now + .seconds(Self.pause)
+            var isOther = false
+            while ContinuousClock.now < end {
+                window.backgroundColor = isOther ? other : color
+                isOther.toggle()
+                try await Task.sleep(for: .milliseconds(150))
+            }
+        }
+    }
+
     private func record(_ job: RecordJob, of window: NSWindow, in folder: URL) async throws {
         var job = job
         let cold = RecorderClient(), start = ContinuousClock.now
@@ -60,10 +74,7 @@ extension Diagnosis {
         let asked = ContinuousClock.now
         try await client.start(job)
         let delay = Self.milliseconds(since: asked)
-        for color in Self.colors {
-            window.backgroundColor = color
-            try await Task.sleep(for: .seconds(Self.pause))
-        }
+        try await play(window)
         let result = try await client.stop().result, shortest = 3 * Self.pause - 0.1
         guard (shortest...shortest + (Machine.isVirtual ? 4 : 0.9)).contains(result.seconds), result.sounds == [.system] else {
             return problem("The recording has \(result.seconds) seconds and \(result.sounds.count) sounds.")
@@ -89,10 +100,7 @@ extension Diagnosis {
         let client = RecorderClient(), place = try folder.bookmarkData()
         try await client.start(RecordJob(
             source: .window(CGWindowID(window.windowNumber)), width: job.width, height: job.height, framesPerSecond: 30, folder: place))
-        for color in Self.colors {
-            window.backgroundColor = color
-            try await Task.sleep(for: .seconds(Self.pause))
-        }
+        try await play(window)
         let result = try await client.stop().result
         try await MovieConverter().convert(result.file, in: place, MovieJob(format: .gif, framesPerSecond: 15), to: "copy.gif")
         let colors = try Self.look(at: folder.appending(path: "copy.gif")).colors
