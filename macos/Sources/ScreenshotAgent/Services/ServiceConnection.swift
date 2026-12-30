@@ -1,7 +1,6 @@
 import Export
 import Foundation
 import ScreenshotKit
-import Synchronization
 
 /// A connection to one of the app's own services. The service ends soon after the last one is gone.
 nonisolated final class ServiceConnection<Service> {

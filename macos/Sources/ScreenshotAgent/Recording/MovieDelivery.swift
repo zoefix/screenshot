@@ -57,7 +57,7 @@ nonisolated protocol MovieConverting: Sendable {
 nonisolated struct MovieConverter: MovieConverting {
     func convert(_ movie: String, in folder: Data, _ job: MovieJob, to name: String) async throws {
         let description = try JSONEncoder().encode(MovieExport(folder: folder, source: movie, target: name, job: job))
-        let connection = ServiceConnection<any EncoderProtocol>(AppIdentity.encoderBundleID, (any EncoderProtocol).self)
+        let connection = ServiceConnection.encoder()
         defer { connection.close() }
         try await connection.call { (service, answer: SingleAnswer<Void>) in
             service.export(description) { reason in
