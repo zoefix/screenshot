@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import ScreenshotCore
 import ScreenshotKit
+import Synchronization
 
 /// Reads text in a process of its own that ends with the result. Studio cannot reach the reader service, which belongs
 /// to the outer app, but it can start the program behind it. The pixels go there in a file without a name.
@@ -68,20 +69,28 @@ private nonisolated final class Run: @unchecked Sendable {
     }
 
     func output() async throws -> Data {
-        do {
-            try process.run()
-        } catch {
-            throw ReadingError.service("no reader")
-        }
-        return try await withCheckedThrowingContinuation { waiting in
-            // Waiting blocks a thread, which must not be one of those that tasks share.
-            DispatchQueue.global(qos: .userInitiated).async { [self] in
-                let data = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
-                process.waitUntilExit()
+        try await withCheckedThrowingContinuation { waiting in
+            let data = Mutex(Data()), both = DispatchGroup()
+            both.enter()
+            // The system has another way to wait for the end, but sometimes that goes on forever although the end has come.
+            process.terminationHandler = { _ in both.leave() }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                both.leave()
+                return waiting.resume(throwing: ReadingError.service("no reader"))
+            }
+            // Reading blocks a thread, which must not be one of those that tasks share.
+            DispatchQueue.global(qos: .userInitiated).async(group: both) { [self] in
+                let read = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
+                data.withLock { $0 = read }
+            }
+            both.notify(queue: .global(qos: .userInitiated)) { [self] in
+                let wasStopped = process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGTERM
                 if process.terminationStatus == 0 {
-                    waiting.resume(returning: data)
+                    waiting.resume(returning: data.withLock { $0 })
                 } else {
-                    let wasStopped = process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGTERM
                     waiting.resume(throwing: wasStopped ? CancellationError() : ReadingError.service("exit \(process.terminationStatus)"))
                 }
             }

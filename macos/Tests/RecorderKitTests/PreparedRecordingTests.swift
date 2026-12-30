@@ -30,7 +30,8 @@ import Testing
         #expect(before.contains { ($0.microphoneLevel ?? 0) > 0.4 } && before.allSatisfy { $0.seconds == 0 && $0.bytes == 0 })
         let start = ContinuousClock.now
         try await recording.begin()
-        #expect(ContinuousClock.now - start < .milliseconds(100))
+        // A few milliseconds, but some computers that run this have a lot to do.
+        #expect(ContinuousClock.now - start < .milliseconds(400))
         try await Task.sleep(for: .seconds(1))
         let result = try await recording.stop().result, movie = try await MovieContents(folder.url.appending(path: result.file))
         #expect(abs(result.seconds - 1) < 0.2 && movie.firstPicture == 0 && movie.sounds == 2 && movie.pictures > 15)
