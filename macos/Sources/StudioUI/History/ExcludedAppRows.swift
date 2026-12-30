@@ -3,8 +3,12 @@ import ScreenshotKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The apps whose windows are never kept, and the ways to add one.
+/// Apps that are left out of something, and the ways to add one.
 struct ExcludedAppRows: View {
+    /// Where they are stored, as `ExcludedApps` writes them.
+    let key: ScreenshotKit.PreferenceKey<String>
+    /// What the user is asked in the dialog that shows the applications.
+    let message: String
     @Environment(Studio.self) private var studio
     @State private var running: [InstalledApp] = []
 
@@ -34,12 +38,12 @@ struct ExcludedAppRows: View {
         }
     }
 
-    private var list: ExcludedApps { ExcludedApps(studio.preferences[Key.historyExcludedApps]) }
+    private var list: ExcludedApps { ExcludedApps(studio.preferences[key]) }
 
     private func change(_ work: (inout ExcludedApps) -> Void) {
         var list = list
         work(&list)
-        studio.preferences[Key.historyExcludedApps] = list.text
+        studio.preferences[key] = list.text
     }
 
     private func choose() {
@@ -47,7 +51,7 @@ struct ExcludedAppRows: View {
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(filePath: "/Applications", directoryHint: .isDirectory)
-        panel.message = L("history.pane.excluded.message")
+        panel.message = message
         panel.prompt = L("history.pane.excluded.add.confirm")
         let answered = { (answer: NSApplication.ModalResponse) -> Void in
             guard answer == .OK else { return }

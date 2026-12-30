@@ -40,6 +40,7 @@ nonisolated enum SettingsSearch {
         case .capture: capture
         case .recording: recording
         case .style: style
+        case .translation: translation
         case .history: history
         case .privacy: privacy
         case .about: about
@@ -103,6 +104,20 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.style.scale", texts: ImageScale.allCases.map { "studio.scale.\($0.rawValue)" }),
         Entry(name: "studio.style.colors", texts: ColorProfile.allCases.map { "studio.colors.\($0.rawValue)" }),
         Entry(name: "studio.style.copy"),
+    ]
+
+    private static let translation = [
+        Entry(name: "translation.target", texts: ["translation.languages"]),
+        Entry(name: "translation.second"),
+        Entry(
+            name: "translation.engine",
+            texts: TranslationEngine.allCases.flatMap { ["translation.engine.\($0.rawValue)", "translation.engine.\($0.rawValue).note"] }),
+        Entry(name: "translation.service", words: ModelService.allCases.compactMap(\.name) + ["ChatGPT", "Claude", "GPT"]),
+        Entry(name: "translation.key", words: ["API"]),
+        Entry(name: "translation.model"),
+        Entry(name: "translation.packs", texts: ["translation.packs.note"]),
+        Entry(name: "translation.glossary", texts: ["translation.glossary.note"]),
+        Entry(name: "translation.excluded", texts: ["translation.excluded.note"]),
     ]
 
     private static let history = [

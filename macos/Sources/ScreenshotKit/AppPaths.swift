@@ -22,6 +22,9 @@ public enum AppPaths {
         AppIdentity.appBundle.bundleURL.appending(path: "Contents/Helpers/Screenshot Studio.app", directoryHint: .isDirectory)
     }
 
+    /// The resident app itself, for what only it may do.
+    public static var agent: URL { AppIdentity.appBundle.bundleURL.appending(path: "Contents/MacOS/Screenshot") }
+
     /// The program behind the reader service, for whoever cannot reach the service.
     public static var reader: URL {
         AppIdentity.appBundle.bundleURL.appending(path: "Contents/XPCServices/Reader.xpc/Contents/MacOS/Reader")

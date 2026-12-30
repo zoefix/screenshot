@@ -25,7 +25,7 @@ struct HistoryPane: View {
             }
 
             Section {
-                ExcludedAppRows()
+                ExcludedAppRows(key: Key.historyExcludedApps, message: L("history.pane.excluded.message"))
             } header: {
                 Text(L("history.pane.excluded"))
             } footer: {

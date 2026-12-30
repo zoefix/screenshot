@@ -52,6 +52,9 @@ public enum ModelService: String, CaseIterable, Codable, PreferenceValue {
         default: .openAi
         }
     }
+
+    /// Whether nobody gets an answer without a key. Those that the user runs on a computer of their own may do without.
+    public var needsKey: Bool { self != .custom && !Self.local.contains(self) }
 }
 
 /// A model and the way to it. The key is only ever in memory, and only for as long as the request takes.
@@ -72,6 +75,12 @@ public struct ModelAccess: Codable, Sendable, Equatable {
 
     /// The computer that gets everything, in small letters. Nil when the address is none.
     public var host: String? { Self.host(of: endpoint) }
+
+    /// The computer and the program on it, such as `localhost:1234`. A key belongs to one of these.
+    public var place: String? {
+        guard let host else { return nil }
+        return URLComponents(string: endpoint)?.port.map { "\(host):\($0)" } ?? host
+    }
 
     /// Nothing leaves this Mac.
     public var isOnThisMac: Bool { host.map(Self.isThisMac) ?? false }

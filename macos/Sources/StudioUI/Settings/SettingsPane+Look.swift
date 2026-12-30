@@ -11,6 +11,7 @@ extension SettingsPane {
         case .capture: "viewfinder"
         case .recording: "video.fill"
         case .style: "app.shadow"
+        case .translation: "translate"
         case .history: "clock.fill"
         case .privacy: "hand.raised.fill"
         case .about: "info.circle.fill"
@@ -24,6 +25,7 @@ extension SettingsPane {
         case .capture, .privacy: .blue
         case .recording: .red
         case .style: .purple
+        case .translation: .green
         case .history: .teal
         }
     }

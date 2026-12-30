@@ -20,6 +20,13 @@ public enum SystemSettings {
         NSWorkspace.shared.open(url)
     }
 
+    /// The languages of the system, with those for translations.
+    @MainActor
+    public static func openLanguages() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     /// From macOS 27.3 an app may be missing from the list, and the user has to add it.
     public static var screenRecordingNeedsManualAdd: Bool {
         ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
