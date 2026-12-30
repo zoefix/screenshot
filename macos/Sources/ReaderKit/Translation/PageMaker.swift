@@ -15,9 +15,9 @@ struct PageMaker {
     let source: String?
     let glossary: Glossary
 
-    /// Everything beyond what the app may send back later stays as it is.
-    func page(of findings: Findings) -> TranslationPage {
-        let cutter = PieceCutter(seen: findings.lines, blocks: findings.arrangement.blocks)
+    /// Everything beyond what the app may send back later stays as it is. `letterHeight` tells how high the letters in a box are.
+    func page(of findings: Findings, letterHeight: @escaping (CGRect) -> CGFloat? = { _ in nil }) -> TranslationPage {
+        let cutter = PieceCutter(seen: findings.lines, blocks: findings.arrangement.blocks, letterHeight: letterHeight)
         var pieces = findings.arrangement.blocks.flatMap { cutter.pieces(of: $0) }
         for index in ShortcutFinder.shortcuts(in: pieces).union(IconFinder.icons(in: pieces, findings.lines)) { pieces[index].isKept = true }
         var blocks: [PageBlock] = [], letters = 0
@@ -26,9 +26,10 @@ struct PageMaker {
             guard blocks.count < CheckedTranslation.mostBlocks, letters <= CheckedTranslation.mostLetters else { break }
             blocks.append(PageBlock(
                 id: blocks.count + 1, kind: piece.kind, text: piece.text, area: piece.area, lines: piece.lines, language: nil,
-                isKept: piece.isKept))
+                isKept: piece.isKept, mark: piece.mark))
         }
-        return page(blocks, findings.secrets.filter { $0.kind.isConfidential })
+        let contacts = findings.secrets.filter { !$0.kind.isConfidential }.flatMap(\.areas)
+        return page(blocks, secrets: findings.secrets.filter { $0.kind.isConfidential }, contacts: contacts)
     }
 
     /// The same page once more, because the user wants to read it in another language or has changed the glossary.
@@ -37,14 +38,14 @@ struct PageMaker {
         let blocks = page.blocks.map { block in
             var block = block
             // Code was found out with the lines around it. A single word may have got a translation since then.
-            block.isKept = block.isKept && block.language == nil && !words.appear(in: block.text)
+            block.isKept = block.isKept && block.language == nil && !words.areEverything(in: block.text)
             return block
         }
-        return self.page(blocks, page.secrets)
+        return self.page(blocks, secrets: page.secrets, contacts: page.contacts)
     }
 
     /// The blocks that are kept already have nothing in them to translate. They have no language.
-    private func page(_ blocks: [PageBlock], _ secrets: [FoundSecret]) -> TranslationPage {
+    private func page(_ blocks: [PageBlock], secrets: [FoundSecret], contacts: [CGRect]) -> TranslationPage {
         var blocks = blocks
         let fixed = glossary.entries.map { TranslationTerm(word: $0.word, translation: $0.translation) }
         let passages = Passage.all(of: blocks, terms: fixed)
@@ -65,14 +66,7 @@ struct PageMaker {
         }
         // What people read as "from English to Chinese" is about the text that changes.
         let most = amounts.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
-        return TranslationPage(blocks: blocks, source: most ?? finder.main, target: goal, secrets: secrets)
-    }
-
-    /// Where the e-mail addresses and phone numbers of a page are, that somebody else has read. Only their lines are known.
-    static func contacts(on page: TranslationPage) -> [CGRect] {
-        page.blocks.filter { block in findSecrets(text: block.text).contains { $0.kind == .email || $0.kind == .phone } }.flatMap { block in
-            block.lines.isEmpty ? [block.area] : block.lines
-        }
+        return TranslationPage(blocks: blocks, source: most ?? finder.main, target: goal, secrets: secrets, contacts: contacts)
     }
 }
 

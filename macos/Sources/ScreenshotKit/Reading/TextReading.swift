@@ -16,6 +16,8 @@ extension TextReading {
 public enum ReadingError: Error, Equatable {
     /// The reader is gone, or it has refused.
     case service(String)
+    /// It has ended without an answer.
+    case lost
 }
 
 /// What the reader gets when it is started for a single picture. The pixels are in the file it has instead of a

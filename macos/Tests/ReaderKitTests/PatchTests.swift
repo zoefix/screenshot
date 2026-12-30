@@ -38,6 +38,20 @@ import Testing
         #expect(places(first).contains(40 * 17 + 20) && places(second).contains(40 * 18 + 20))
     }
 
+    /// The full stop of "1." and the first character behind it, which reading has found two pixels too late.
+    @Test func aMarkKeepsItsPixels() throws {
+        let page = try pixels(width: 60, height: 40) { x, y in
+            let isMark = (12..<15).contains(x) && (20..<23).contains(y), isLetter = (18..<38).contains(x) && (10..<24).contains(y)
+            return isMark || isLetter ? 0xFF00_0000 : 0xFFFF_FFFF
+        }
+        let blank = try pixels(width: 60, height: 40) { _, _ in 0xFFFF_FFFF }
+        let line = PixelRect(x: 20, y: 8, width: 20, height: 18), mark = PixelRect(x: 4, y: 8, width: 16, height: 18)
+        let parts = page.read { original in blank.read { letters in Patch.divided(line, from: mark, in: original, without: letters) } }
+        #expect(parts.line == PixelRect(x: 17, y: 8, width: 23, height: 18) && parts.mark == PixelRect(x: 4, y: 8, width: 13, height: 18))
+        let found = patch(page, blank, lines: [parts.line], beside: [.init(box: parts.mark, isEarlier: true)])
+        #expect(found.area == CGRect(x: 18, y: 10, width: 20, height: 14))
+    }
+
     @Test func whatIsTransparentBecomesOpaque() throws {
         let page = try pixels(width: 4, height: 4) { _, _ in 0xFF00_0000 }, blank = try pixels(width: 4, height: 4) { _, _ in 0x8010_2030 }
         let found = patch(page, blank, lines: [PixelRect(x: 0, y: 0, width: 4, height: 4)])

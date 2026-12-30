@@ -103,9 +103,11 @@ struct PageLayout: Sendable {
         let bounds = CGRect(x: 0, y: 0, width: region.width, height: region.height)
         return await Shares.map(blocks) { block -> [TextLook?] in
             let isDense = block.isDense
-            return block.lines.prefix(mostLines).map { line in
+            var looks = block.lines.prefix(mostLines).map { line in
                 picture.read(region) { TextEraser.look(of: PixelRect(around: line, in: bounds), in: $0, scale: scale, isDense: isDense) }
             }
+            if block.mark != nil, let line = block.lines.first, let look = looks[0] { looks[0] = look.beginning(with: line) }
+            return looks
         }
     }
 
@@ -142,5 +144,25 @@ struct PageLayout: Sendable {
         func isLeftward(_ language: String) -> Bool { Locale.Language(identifier: language).characterDirection == .rightToLeft }
         guard isParagraph, alignment != .center, let source, isLeftward(source) != isLeftward(target) else { return alignment }
         return isLeftward(target) ? .trailing : .leading
+    }
+}
+
+extension TextLook {
+    /// Without the mark in front of a line, which the core has taken for a letter because it is as close as one. Where a line begins is only
+    /// known to about a tenth of its height.
+    fileprivate func beginning(with line: CGRect) -> TextLook {
+        let start = Int(line.minX), end = ink.x + ink.width
+        guard CGFloat(ink.x) < line.minX - line.height / 10, start < end else { return self }
+        var look = self
+        look.ink = PixelRect(x: start, y: ink.y, width: end - start, height: ink.height)
+        return look
+    }
+}
+
+extension Bitmap {
+    /// How high the capital letters in a box of a region are, in pixels. Nil when there is no text to be seen.
+    func letterHeight(in box: CGRect, of region: PixelRect, scale: Double) -> CGFloat? {
+        let line = PixelRect(around: box, in: CGRect(x: 0, y: 0, width: region.width, height: region.height))
+        return read(region) { TextEraser.look(of: line, in: $0, scale: scale, isDense: false) }.map { CGFloat($0.height) }
     }
 }

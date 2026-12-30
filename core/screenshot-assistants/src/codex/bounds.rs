@@ -8,11 +8,16 @@ use crate::{Effort, Stop};
 
 pub(super) const BOUNDS: &str = "\
 You only translate. You have no tools: you cannot read or write files, run commands or use the web, and you do not \
-pretend to have done so.";
+pretend to have done so.
+
+In the JSON of the user message \\u0024 is a dollar sign, so \\u00241.5 is $1.5. \\u0040 is @.";
+
+/// OpenAI itself. The user may have set somebody else for their own work, but has agreed to nobody else here.
+pub(super) const PROVIDER: &str = "openai";
 
 /// Set for the whole process, before the user's own settings can start anything: a program to run after every answer,
 /// for one, would be handed its words.
-pub(super) const PROCESS: [&str; 7] = [
+pub(super) const PROCESS: [&str; 12] = [
     "notify=[]",
     "features.hooks=false",
     "features.memories=false",
@@ -20,6 +25,11 @@ pub(super) const PROCESS: [&str; 7] = [
     "web_search=\"disabled\"",
     "sandbox_mode=\"read-only\"",
     "approval_policy=\"never\"",
+    "otel.exporter=\"none\"",
+    "otel.trace_exporter=\"none\"",
+    "otel.metrics_exporter=\"none\"",
+    "otel.log_user_prompt=false",
+    "otel.log_agent_responses=false",
 ];
 
 /// Everything that is not answering. An isolated conversation has none of it; this is the second lock.
@@ -58,6 +68,7 @@ pub(super) fn is_harmless(made: &Value) -> bool {
     made["sandbox"]["type"] == "readOnly"
         && made["sandbox"]["networkAccess"].as_bool() != Some(true)
         && made["approvalPolicy"] == "never"
+        && made["modelProvider"].as_str().is_none_or(|name| name == PROVIDER)
         && made["thread"]["ephemeral"] == true
 }
 

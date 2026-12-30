@@ -2,13 +2,15 @@
 //! its settings. See `speech` for what the two say to each other.
 
 use std::env;
-use std::io;
+use std::io::{self, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use screenshot_assistants::{Assistant, Effort, Pick, Setup, Stop, Work, answer, tell};
+use screenshot_assistants::{
+    Assistant, Effort, Pick, Setup, Stop, Trouble, Work, answer, answer_trouble, give_up, tell, tell_trouble,
+};
 
 const USAGE: &str = "\
 Usage: screenshot-assistants look [<assistant>...]
@@ -17,12 +19,17 @@ Usage: screenshot-assistants look [<assistant>...]
 Assistants: codex, agy, dsh, qwen";
 
 fn main() -> ExitCode {
+    let rights = give_up();
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let Some(order) = Order::read(&args) else {
         eprintln!("{USAGE}");
         return ExitCode::from(64);
     };
+    if let Err(trouble) = rights {
+        order.refuse(&trouble, &mut io::stdout());
+        return ExitCode::FAILURE;
+    }
     let Ok(work) = Work::new() else { return ExitCode::FAILURE };
     match order {
         Order::Look(assistants) => {
@@ -72,6 +79,14 @@ impl Order {
                 Some(Self::Translate(Assistant::named(name)?, Some(pick)))
             }
             _ => None,
+        }
+    }
+
+    /// Nobody is asked, for this reason.
+    fn refuse(&self, trouble: &Trouble, output: &mut dyn Write) {
+        match self {
+            Self::Look(assistants) => tell_trouble(assistants, trouble, output),
+            Self::Translate(..) => answer_trouble(trouble, output),
         }
     }
 }

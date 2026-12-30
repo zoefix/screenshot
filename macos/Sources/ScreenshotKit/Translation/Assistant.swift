@@ -59,13 +59,16 @@ public struct AssistantChoice: Codable, Sendable, Equatable {
 
 /// Why an assistant cannot translate, in the words of the program that asks it.
 public enum AssistantTrouble: String, Codable, Sendable, CaseIterable {
-    case missing, old, strange, login, limit, offline, slow, busy, model, gone, other
+    case missing, old, strange
+    /// macOS does not let it be started without what the user has allowed this app, such as recording the screen.
+    case rights
+    case login, limit, offline, slow, busy, model, gone, other
 
     public var problem: ModelProblem {
         switch self {
         case .missing: .missing
         case .old: .tooOld
-        case .strange: .strange
+        case .strange, .rights: .strange
         case .login: .signedOut
         case .limit: .noCredit
         case .offline: .unreachable
@@ -86,9 +89,9 @@ public struct AssistantReport: Decodable, Sendable, Equatable {
         public var efforts: [String]
         /// How hard it thinks by itself, as far as anybody knows.
         public var effort: String?
-        /// Who offers it, if there is more than one way to it.
+        /// Who offers it, if there is more than one way to it. The server that gets the texts if it is paid.
         public var by: String?
-        /// Every word of it costs money.
+        /// Every word of it costs money. It is not used before the user has chosen it.
         public var paid: Bool?
 
         public init(id: String, name: String, efforts: [String] = [], effort: String? = nil, by: String? = nil, paid: Bool? = nil) {
@@ -115,7 +118,7 @@ public struct AssistantReport: Decodable, Sendable, Equatable {
     /// Nil when it can be used.
     public var trouble: AssistantTrouble?
     public var models: [Model]
-    /// What it thinks with as long as the user has not chosen.
+    /// What it thinks with as long as the user has not chosen. Nil if it does nothing before that.
     public var usual: Pick?
 
     public init(_ assistant: Assistant, trouble: AssistantTrouble? = nil, models: [Model] = [], usual: Pick? = nil) {

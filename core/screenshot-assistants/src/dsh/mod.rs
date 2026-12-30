@@ -12,7 +12,7 @@ use crate::models::Shelf;
 use crate::patience::Patience;
 use crate::process::{Child, private};
 use crate::session::Voice;
-use crate::{Assistant, End, Kind, Model, Pick, Question, Session, Setup, Stop, Trouble};
+use crate::{Assistant, Effort, End, Kind, Model, Pick, Question, Session, Setup, Stop, Trouble};
 use home::Home;
 
 /// A whole program has to get up first, on a computer that may be busy.
@@ -58,7 +58,7 @@ impl Voice for Dsh {
     fn open(&mut self, stop: &Stop) -> Result<(), Trouble> {
         let shelf = self.start(stop)?;
         let Some(acp) = &mut self.acp else { return Err(gone(Assistant::Dsh)) };
-        let using = shelf.pick(self.setup.pick.as_ref());
+        let using = shelf.pick(self.setup.pick.as_ref())?;
         let offer = self.menu.offers.iter().find(|offer| id(&offer.value).as_deref() == Some(using.model()));
         let value = offer.map(|offer| offer.value.clone()).ok_or_else(|| Trouble::new(Kind::Gone, "dsh.model"))?;
         acp.choose(&mut self.menu, &value, using.effort(), stop)?;
@@ -69,7 +69,7 @@ impl Voice for Dsh {
 
 impl Session for Dsh {
     fn ask(&mut self, question: &Question, stop: &Stop, hear: &mut dyn FnMut(&str)) -> Result<End, Trouble> {
-        let patience = Patience::new(Assistant::Dsh, self.using.as_ref().and_then(Pick::effort));
+        let patience = patience(self.using.as_ref().and_then(Pick::effort));
         let Some(acp) = &mut self.acp else { return Err(gone(Assistant::Dsh)) };
         acp.turn(question, patience, stop, hear)
     }
@@ -83,6 +83,10 @@ impl Session for Dsh {
     }
 }
 
+fn patience(effort: Option<Effort>) -> Patience {
+    Patience::new(Assistant::Dsh, effort).in_one_piece()
+}
+
 /// What the user can choose from, their account first. It tells how hard a model thinks only for the one in use, but they
 /// are all alike.
 fn models(menu: &Menu) -> Vec<Model> {
@@ -90,7 +94,7 @@ fn models(menu: &Menu) -> Vec<Model> {
     for (group, is_paid) in [(ACCOUNT, false), (BILLED, true)] {
         for offer in menu.offers.iter().filter(|offer| offer.group.as_deref() == Some(group)) {
             let model = id(&offer.value).and_then(|id| Model::listed(&id, &offer.name, menu.efforts(), menu.now()));
-            all.extend(model.map(|model| model.by(if is_paid { "API" } else { "" }, is_paid)));
+            all.extend(model.map(|model| model.by(if is_paid { Assistant::Dsh.host() } else { "" }, is_paid)));
         }
     }
     all
@@ -101,4 +105,17 @@ fn models(menu: &Menu) -> Vec<Model> {
 fn id(value: &str) -> Option<String> {
     let [whose, model]: [String; 2] = serde_json::from_str(value).ok()?;
     (model != NONE).then(|| format!("{whose}/{model}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::patience::longest;
+
+    #[test]
+    fn a_long_answer_is_not_taken_for_silence() {
+        for effort in [None, Some(Effort::Off), Some(Effort::High), Some(Effort::Max)] {
+            assert_eq!(patience(effort).silence(), longest(effort), "{effort:?}");
+        }
+    }
 }

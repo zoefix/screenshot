@@ -64,15 +64,18 @@ enum Punctuation {
 
     /// In Taiwan and in Japan quotes look different. None of them changes when one is missing.
     static func quoted(_ text: String, language: String) -> String {
-        let quotes: Set<Character> = ["\"", "“", "”"], count = text.count { quotes.contains($0) }
-        guard count > 0, count.isMultiple(of: 2), isWide(language), Locale.Language(identifier: language).script?.identifier != "Hans",
-              text.contains(where: \.isDense) else { return text }
-        var result = "", isOpen = false
+        let quotes: Set<Character> = ["\"", "“", "”"]
+        guard text.contains(where: quotes.contains), isWide(language), text.contains(where: \.isDense),
+              Locale.Language(identifier: language).script?.identifier != "Hans" else { return text }
+        var result = "", isOpen = false, last: Character = " "
         for letter in text {
-            if quotes.contains(letter) { isOpen.toggle() }
-            result.append(quotes.contains(letter) ? (isOpen ? "「" : "」") : letter)
+            // Right behind a number it stands for inches, unless there is a quote to close.
+            let isQuote = quotes.contains(letter) && (isOpen || letter == "“" || !last.isNumber)
+            if isQuote { isOpen.toggle() }
+            result.append(isQuote ? (isOpen ? "「" : "」") : letter)
+            last = letter
         }
-        return result
+        return isOpen ? text : result
     }
 
     /// Whether a sign belongs to a sentence in Chinese or Japanese, and not to a number, an address or a Latin word.

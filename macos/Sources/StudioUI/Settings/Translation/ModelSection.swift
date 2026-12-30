@@ -17,6 +17,7 @@ struct ModelSection: View {
                 WayRows(setup: setup, access: access)
                 if !setup.isConnected { ConnectRow(setup: setup, access: access) }
                 if case .failed(let problem) = setup.state { Notice(problem.text(service)) }
+                if setup.state == .undeleted { Notice(L("translation.problem.undeleted")) }
             } footer: {
                 Footnote(isLocal ? L("translation.local.note", service.title) : L(note(access), access.host ?? L("translation.address.above")))
             }
@@ -119,11 +120,12 @@ private struct ConnectRow: View {
                         .onSubmit { setup.connect() }
                 }
                 Button(L("translation.connect")) { setup.connect() }
-                    .disabled(setup.state == .busy || service.needsKey && setup.key.isEmpty)
+                    .disabled(!setup.canConnect)
                     .overlay(alignment: .center) { if setup.state == .busy { ProgressView().controlSize(.small) } }
             }
         } label: {
             Text(service.isLocal ? L("translation.connection") : L("translation.key"))
+            if setup.hasKey == true, setup.state != .failed(.badKey) { Text(L("translation.state.kept")) }
             if let page = service.keyPage(in: setup.region) { Link(L("translation.key.get"), destination: page).font(.callout) }
         }
     }

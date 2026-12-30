@@ -101,7 +101,8 @@ final class CaptureController {
 
     private func select(for purpose: SelectionSession.Purpose) async throws {
         if purpose == .translation { onTranslation?(false) }
-        let screens = environment.screens(), windows = source.windows(), pointer = environment.pointer()
+        // What opens from the menu bar closes as soon as the selection opens, but stays in the picture.
+        let screens = environment.screens(), windows = source.windows(), overlays = source.overlays(), pointer = environment.pointer()
         // The display under the pointer comes first: alone, its picture takes a third of the time of three together.
         guard let first = (screens.first { $0.display.frame.contains(pointer) } ?? screens.first)?.display else { throw CaptureError.failed("no display") }
         // What is recorded goes on moving, so the screen does not freeze for that.
@@ -110,8 +111,8 @@ final class CaptureController {
         guard screens == environment.screens() else { throw CaptureError.failed("displays changed") }
         let freeze = { [source, options] in try await source.capture(screens.map(\.display), options: options) }
         let session = SelectionSession(
-            environment: environment, screens: screens, frames: frames, windows: windows, preferences: preferences, purpose: purpose,
-            freeze: freeze
+            environment: environment, screens: screens, frames: frames, windows: windows, overlays: overlays, preferences: preferences,
+            purpose: purpose, freeze: freeze
         ) { [weak self] selection in
             guard let self else { return }
             self.session = nil
@@ -154,10 +155,12 @@ final class CaptureController {
     }
 
     private func selection(_ rect: CGRect, _ frames: [Frame], _ displays: [Display]) -> Selection {
-        let center = CGPoint(x: rect.midX, y: rect.midY), windows = source.windows(), owner = windows.first { $0.frame.contains(center) }
+        let center = CGPoint(x: rect.midX, y: rect.midY), windows = source.windows(), overlays = source.overlays()
+        let owner = windows.first { $0.frame.contains(center) }
         return Selection(
             rect: rect, window: nil, frames: frames, displays: displays, style: preferences[Key.outputStyle], action: .copy,
-            appName: owner?.appName, bundleID: owner?.bundleID, apps: VisibleWindows.apps(in: [rect], of: windows, first: owner))
+            appName: owner?.appName, bundleID: owner?.bundleID,
+            apps: VisibleWindows.apps(in: [rect], of: windows, overlays: overlays, first: owner))
     }
 
     private func finish(_ selection: Selection, remembersArea: Bool = true) {

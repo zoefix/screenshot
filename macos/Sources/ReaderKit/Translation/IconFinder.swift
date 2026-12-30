@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreText
+import Lettering
 
 /// A word of a line, or a single character of a dense writing.
 struct PlacedWord: Sendable {
@@ -57,8 +58,8 @@ enum IconFinder {
     }
 
     /// Where a line begins and ends without the icons that are in the box of its first or its last word, although nobody has read
-    /// them. Nil where there is none.
-    static func ends(of words: [PlacedWord]) -> (start: CGFloat?, end: CGFloat?) {
+    /// them. Nil where there is none. `height` is that of the letters in a box, as far as anybody can tell.
+    static func ends(of words: [PlacedWord], height: (CGRect) -> CGFloat? = { _ in nil }) -> (start: CGFloat?, end: CGFloat?) {
         guard let first = words.first, let last = words.last, words.count > 1, !words.contains(where: { $0.text.contains(where: \.isDense) })
         else { return (nil, nil) }
         /// Nothing when the word is about as wide as the others say.
@@ -68,7 +69,22 @@ enum IconFinder {
             let usual = self.width(of: String(word.text)) * size
             return word.area.width > 1.3 * usual + 0.6 * size ? usual + 0.1 * size : nil
         }
-        return (width(of: first, beside: words.dropFirst()).map { first.area.maxX - $0 }, width(of: last, beside: words.dropLast()).map { last.area.minX + $0 })
+        /// Where the word is without an icon. Nothing when there is none: a number is often larger than what it counts, and so are other words.
+        func letters(of word: PlacedWord, beside others: ArraySlice<PlacedWord>, isFirst: Bool) -> CGRect? {
+            guard !word.text.contains(where: \.isNumber), let room = width(of: word, beside: others) else { return nil }
+            let area = CGRect(x: isFirst ? word.area.maxX - room : word.area.minX, y: word.area.minY, width: room, height: word.area.height)
+            return isLarger(PlacedWord(text: word.text, area: area), than: others, height) ? nil : area
+        }
+        return (letters(of: first, beside: words.dropFirst(), isFirst: true)?.minX, letters(of: last, beside: words.dropLast(), isFirst: false)?.maxX)
+    }
+
+    /// Whether a word is written in a larger font than those beside it.
+    private static func isLarger(_ word: PlacedWord, than others: ArraySlice<PlacedWord>, _ height: (CGRect) -> CGFloat?) -> Bool {
+        /// That of capital letters. Where there is nothing as high as these, small letters were measured in their place.
+        func capitals(_ text: String, _ area: CGRect) -> CGFloat? { height(area).map { MeasuredBlock.showsHeight(text) ? $0 : $0 / 0.75 } }
+        guard let own = capitals(String(word.text), word.area), let usual = capitals(others.map(\.text).joined(), .around(others.map(\.area)))
+        else { return false }
+        return own > 1.25 * usual
     }
 
     /// The numbers of the pieces that are icons as a whole: a single character of which reading itself is not sure, or one with its name

@@ -18,6 +18,7 @@ struct ModelRows: View {
         let traits = access.model.traits
         Section {
             ModelPicker(setup: setup)
+            if setup.lacksModels { Notice(wayToOne) }
             if !access.model.isNone {
                 EffortRow(setup: setup)
                 PictureRow(setup: setup, access: access)
@@ -29,7 +30,11 @@ struct ModelRows: View {
         }
         .glides(with: access.model)
         .glides(with: showsMore)
+        .glides(with: setup.lacksModels)
     }
+
+    /// A program on this Mac tells about every model that it has. Others may have some that they do not list.
+    private var wayToOne: String { access.service.isLocal ? L("translation.model.empty", access.service.title) : L("translation.model.unlisted") }
 }
 
 /// How long to think. Every model knows other levels.
@@ -93,7 +98,7 @@ private struct ConnectionRow: View {
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
-        case .idle, .failed: Text(L(setup.hasKey == true ? "translation.state.kept" : "translation.state.idle"))
+        case .idle, .failed, .undeleted: Text(L(setup.hasKey == true ? "translation.state.kept" : "translation.state.idle"))
         }
     }
 }
@@ -107,8 +112,8 @@ private struct AdvancedRows: View {
         let service = access.service
         // Anthropic has done away with it.
         if service != .anthropic { TemperatureRow(setup: setup, value: access.options.temperature) }
-        LimitRow(setup: setup, stored: access.options.limit)
-        ExtrasRow(setup: setup, stored: access.options.extras)
+        LimitRow(setup: setup, service: service, stored: access.options.limit).id(service)
+        ExtrasRow(setup: setup, stored: access.options.extras).id(service)
         if !service.isLocal, service != .custom {
             AddressRow(
                 setup: setup, title: L("translation.address.other"), service: service, usual: service.endpoint(in: setup.region, for: access.protocol))
@@ -146,6 +151,7 @@ private struct TemperatureRow: View {
 
 private struct LimitRow: View {
     let setup: ModelSetup
+    let service: ModelService
     let stored: Int?
     @State private var text = ""
     @FocusState private var isTyping: Bool
@@ -176,7 +182,8 @@ private struct LimitRow: View {
         setup.draft = nil
         let limit = limit
         show(limit)
-        if limit != stored { setup.change(Key.modelLimit, to: limit, about: .limit) }
+        // Whoever chooses another service in the middle of a number leaves this field as well.
+        if limit != stored, setup.service == service { setup.change(Key.modelLimit, to: limit, about: .limit) }
     }
 }
 

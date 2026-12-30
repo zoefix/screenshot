@@ -27,9 +27,9 @@ struct ErasedPage: Sendable {
         guard let copy = picture.copy(place) else { throw ReaderError.failed }
 
         let bounds = CGRect(x: 0, y: 0, width: part.width, height: part.height)
-        let lines = open.flatMap { block in
-            block.lines.map { Line(block: block.id, box: PixelRect(around: $0.offsetBy(dx: -CGFloat(part.x), dy: -CGFloat(part.y)), in: bounds)) }
-        }.filter { !$0.box.isEmpty }
+        func pixels(of box: CGRect) -> PixelRect { PixelRect(around: box.offsetBy(dx: -CGFloat(part.x), dy: -CGFloat(part.y)), in: bounds) }
+        let lines = open.flatMap { block in block.lines.map { Line(block: block.id, box: pixels(of: $0)) } }.filter { !$0.box.isEmpty }
+        let marks = wanted.reduce(into: [Int: PixelRect]()) { marks, block in marks[block.id] = block.mark.map { pixels(of: $0) } }
         let kinds = try copy.write { bytes, stride in
             try TextEraser.erase(lines.map(\.box), from: bytes, width: copy.width, height: copy.height, stride: stride, scale: scale)
         }
@@ -44,7 +44,14 @@ struct ErasedPage: Sendable {
             }
             return picture.read(place) { original in
                 copy.read { letters -> Block in
-                    let patch = Patch(of: own, beside: neighbors, in: original, without: letters, origin: (part.x, part.y), scale: scale)
+                    var text = own, others = neighbors
+                    // The core may have taken it off together with the letters.
+                    if let mark = marks[id], !mark.isEmpty, !own.isEmpty {
+                        let parts = Patch.divided(own[0], from: mark, in: original, without: letters)
+                        text[0] = parts.line
+                        others.append(Patch.Neighbor(box: parts.mark, isEarlier: true))
+                    }
+                    let patch = Patch(of: text, beside: others, in: original, without: letters, origin: (part.x, part.y), scale: scale)
                     return Block(patch: patch, ground: uneven.contains(id) ? letters.grays(in: own) : nil)
                 }
             }

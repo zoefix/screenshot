@@ -34,7 +34,8 @@ final class TranslationRoutes {
         let details = TranslationDesk.Details(appName: selection.appName, kind: kind, style: selection.style)
         Task {
             do {
-                try desk.open(try await loader.load(selection).finished(), apps: selection.apps, details: details)
+                let content = try await loader.load(selection)
+                try desk.open(content.finished(), apps: content.apps, details: details)
             } catch {
                 onFailure(error)
             }

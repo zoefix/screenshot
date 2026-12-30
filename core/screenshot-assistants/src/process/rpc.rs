@@ -114,6 +114,11 @@ impl Rpc {
         self.child.is_alive()
     }
 
+    /// See `Child::noise`.
+    pub fn noise(&self) -> String {
+        self.child.noise()
+    }
+
     /// Turns a failed `call` into something to tell the user. `step` says where it happened.
     pub fn trouble(&mut self, fault: Fault, step: &str) -> Trouble {
         match fault {

@@ -14,7 +14,7 @@ struct OnThisMac: Sendable {
         for (block, passage) in zip(blocks, Passage.all(of: blocks, terms: glossary.terms)) {
             guard let passage else {
                 // There are only words in it for which the user has given a translation.
-                known.append(Wording(id: block.id, text: glossary.translated(block.text), origin: .dictionary))
+                known.append(Wording(id: block.id, text: glossary.translated(kept: block.text), origin: .dictionary))
                 continue
             }
             guard let language = block.language else { continue }

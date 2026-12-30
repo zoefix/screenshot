@@ -41,7 +41,9 @@ final class ReaderSession: NSObject, ReaderProtocol, Sendable {
     func translate(
         _ surface: IOSurface, job: Data, questions: FileHandle?, answers: FileHandle?, reply: @escaping @Sendable (Data?, String?) -> Void
     ) {
-        let line = questions.flatMap { questions in answers.map { AssistantLine(questions: questions, answers: $0) } }
+        let line = questions.flatMap { questions in
+            answers.map { AssistantLine(questions: questions, answers: $0) { [queue] in queue.lifetime.wait($0) } }
+        }
         add(priority: .userInitiated) { [self] turn in
             defer { line?.hangUp() }
             let result: Data

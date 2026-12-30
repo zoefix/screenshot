@@ -106,6 +106,24 @@ import Testing
         #expect(result.blocks.isEmpty && result.secrets.isEmpty)
     }
 
+    /// In a small code like this one macOS 27 has seen the characters ロF and 口際. A translation of them would make it useless.
+    @Test(.enabled { await canRead.value }) func aCodeIsNoText() async throws {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data("https://example.com/?q=1".utf8)
+        let pattern = try #require(filter.outputImage), renderer = CIContext(options: [.useSoftwareRenderer: true])
+        let code = try #require(renderer.createCGImage(pattern, from: pattern.extent)), side = 4 * CGFloat(code.width)
+        let page = try picture(width: 700, height: 460) { context in
+            try context.write("Scan this code to sign in", x: 60, y: 400, size: 28)
+            context.interpolationQuality = .none
+            context.draw(code, in: CGRect(x: 60, y: 360 - side, width: side, height: side))
+        }
+        let pictures = Pictures(of: try CheckedJob(ReadJob(page, findsText: true), of: page.surface)) {}
+        // A part of a larger region has no margin.
+        let tile = Tile(area: CGRect(x: 0, y: 0, width: 700, height: 460), width: 700, height: 460, inset: .zero, zoom: 1)
+        let seen = try await LineFinder(languages: ["zh-Hant", "en"]).page(of: tile, in: pictures.picture(of: tile))
+        #expect(seen.codes.count == 1 && Page.joined([[seen]]).map(\.text) == ["Scan this code to sign in"])
+    }
+
     /// What the system gets ready with.
     @Test(.enabled { await canRead.value }) func theSampleHasTextInBothScripts() async throws {
         let texts = Sample.texts(for: ["en-US", "zh-TW", "ja-JP"])

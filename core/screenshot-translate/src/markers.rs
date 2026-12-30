@@ -4,7 +4,7 @@ use std::iter;
 
 use crate::letters::digit;
 
-const OPEN: char = '⟦';
+pub(crate) const OPEN: char = '⟦';
 const CLOSE: char = '⟧';
 
 /// A part of a text with markers.
@@ -25,16 +25,22 @@ pub(crate) fn marker(number: usize) -> String {
     format!("{OPEN}{number}{CLOSE}")
 }
 
-/// Puts what `prepare` has kept back into a translation. There is none if a marker is missing, doubled or new.
+/// Puts what `prepare` has kept back into a translation. There is none if a marker is missing, doubled or new, or if
+/// two numbers would become a single one.
 pub fn restore(text: &str, kept: &[String]) -> Option<String> {
+    let is_digit = |letter: Option<char>| letter.and_then(digit).is_some();
     let mut restored = String::with_capacity(text.len());
     let mut open: Vec<Option<&String>> = kept.iter().map(Some).collect();
     for piece in pieces(text) {
-        match piece {
-            Piece::Text(text) => restored.push_str(text),
-            Piece::Marker(number) => restored.push_str(open.get_mut(number.checked_sub(1)?)?.take()?),
+        let part = match piece {
+            Piece::Text(text) => text,
+            Piece::Marker(number) => open.get_mut(number.checked_sub(1)?)?.take()?.as_str(),
             Piece::Stray => return None,
+        };
+        if is_digit(restored.chars().next_back()) && is_digit(part.chars().next()) {
+            return None;
         }
+        restored.push_str(part);
     }
     open.iter().all(Option::is_none).then_some(restored)
 }
@@ -118,6 +124,21 @@ mod tests {
             assert_eq!(restored(text), None, "{text}");
         }
         assert_eq!(restore("⟦1⟧", &[]), None);
+    }
+
+    #[test]
+    fn two_numbers_never_become_one() {
+        let kept = ["2026".to_owned(), "1,234".to_owned(), "50%".to_owned()];
+        for (text, restored) in [
+            ("⟦1⟧⟦2⟧⟦3⟧", None),
+            ("⟦3⟧⟦2⟧⟦1⟧", None),
+            ("⟦1⟧5 ⟦2⟧ ⟦3⟧", None),
+            ("⟦1⟧ 5⟦2⟧ ⟦3⟧", None),
+            ("⟦1⟧/⟦2⟧/⟦3⟧", Some("2026/1,234/50%")),
+            ("⟦3⟧⟦1⟧年⟦2⟧", Some("50%2026年1,234")),
+        ] {
+            assert_eq!(restore(text, &kept).as_deref(), restored, "{text}");
+        }
     }
 
     #[test]

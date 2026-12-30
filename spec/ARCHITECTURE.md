@@ -48,6 +48,8 @@ flowchart LR
 
 任一 XPC 服務意外結束時，`Screenshot` 常駐程式不受影響，只顯示一次可重試的錯誤。
 
+所有 Swift 程式共用 `Contents/Frameworks/` 裡的一份 `libScreenshotKit.dylib`（共用元件與它的 Rust 橋接）與一份 `libscreenshot_core.dylib`，不各自帶一份。建置 App 時由 `macos/scripts/link-app.py` 重新連結；開發時的 `swift build` 不受影響。
+
 ## 3. 資料流
 
 ### 截圖
@@ -198,7 +200,7 @@ screenshot/
 | `screenshot-updater` | 無硬體與螢幕錄製權限 | 僅連 GitHub 查詢與下載更新（可關閉自動檢查） | 強化執行環境；只替換簽章與自己相同 Team ID 的 App |
 | `Recorder` | 螢幕與系統錄音（沿用主程式的授權）；麥克風、相機、輸入監控（僅按鍵顯示）用到才問 | 不連網 | 強化執行環境；唯一持有麥克風與相機權限之行程 |
 | `Reader` | 無硬體與螢幕錄製權限 | 僅於雲端翻譯啟用時對外連線 | 強化執行環境＋App Sandbox，只給對外連線權限；只收 `IOSurface` 與文字設定，不能讀取使用者檔案 |
-| `screenshot-assistants` | 無硬體與螢幕錄製權限 | 自己不連網；它啟動的 agent 會連到所屬公司 | 強化執行環境；agent 沒有工具、在空資料夾中執行、只拿到必要的環境變數，細節見 [`TRANSLATION.md`](TRANSLATION.md) 第 8 節 |
+| `screenshot-assistants` | 無。macOS 會讓 App 啟動的程式沿用 App 的權限（例如螢幕錄製），所以它一啟動就先放棄，放棄不了就不啟動任何 agent | 自己不連網；它啟動的 agent 會連到所屬公司 | 強化執行環境；agent 沒有工具、在空資料夾中執行、只拿到必要的環境變數，細節見 [`TRANSLATION.md`](TRANSLATION.md) 第 8 節 |
 | `Encoder` | 無硬體與螢幕錄製權限 | 不連網 | 強化執行環境＋App Sandbox，不給任何網路權限，由系統強制斷網；專責轉檔、拼接與外來圖片解碼 |
 
 ### 核心安全規則

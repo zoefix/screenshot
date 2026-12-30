@@ -210,6 +210,24 @@ extension Bitmap {
         #expect(events.pages.first?.source == "zh-Hans")
     }
 
+    /// "2." right in front of a text, the way people in China write it. The box of the text begins a pixel before its first character.
+    @Test func aNumberStaysInFrontOfItsText() async throws {
+        var made = MadePage()
+        made.write("2.选择文件夹", x: 40, y: 80, size: 26)
+        let picture = try made.picture(), whole = made[1].area
+        var page = made.page()
+        page.blocks[0].text = "选择文件夹"
+        page.blocks[0].area = CGRect(x: 61, y: whole.minY, width: whole.maxX - 61, height: whole.height)
+        page.blocks[0].lines = [page.blocks[0].area]
+        page.blocks[0].mark = CGRect(x: whole.minX, y: whole.minY, width: 61 - whole.minX, height: whole.height)
+        _ = try await translate(picture, job(page), ListedWords([:]))
+        #expect(events.texts == [1: "選擇資料夾"])
+        let shown = try picture.showing(events.lettered), number = CGRect(x: 38, y: whole.minY, width: 21, height: whole.height).integral
+        #expect(shown.colors(in: number) == picture.colors(in: number))
+        let rest = CGRect(x: 62, y: whole.minY, width: 90, height: whole.height).integral
+        #expect(shown.colors(in: rest) != picture.colors(in: rest))
+    }
+
     @Test func missingLanguagesDoNotStopTheOthers() async throws {
         var made = MadePage()
         made.write("Are you sure you want to delete this file?", x: 40, y: 80)
@@ -300,6 +318,19 @@ extension Bitmap {
         let made = crowded, model = ListedModel(["Delete": long])
         _ = try await translate(try made.picture(), job(made.page()) { $0.model = Self.access }, ListedWords([:]), model)
         #expect(events.texts == [2: long] && events.lettered.last?.block.isTruncated == true)
+    }
+
+    /// What an earlier job has put into the picture is only known to the app.
+    @Test(arguments: [[1, 2], []]) func onlyBetterWordsReplaceThoseOfAnEarlierJob(lettered: [Int]) async throws {
+        let original = "Are you sure you want to delete this file?", made = crowded, model = ListedModel([original: original, "Delete": long])
+        _ = try await translate(try made.picture(), job(made.page()) {
+            $0.model = Self.access
+            $0.onlyModel = true
+            $0.lettered = lettered
+        }, ListedWords([:]), model)
+        // The first text is to be seen again. For the second one, words that are cut off are only better than none.
+        #expect(events.texts == (lettered.isEmpty ? [1: original, 2: long] : [1: original]))
+        #expect(events.lettered.filter { $0.block.id == 1 }.allSatisfy { $0.block.area.isEmpty })
     }
 
     @Test(arguments: [0, 500]) func aModelMayLeaveATextAsItIs(delay: Int) async throws {
@@ -456,6 +487,10 @@ extension Bitmap {
         var double = page(region, count: 2)
         double.blocks[1].id = double.blocks[0].id
         #expect(throws: ReaderError.badInput) { try check(double) }
+        var contact = page(region), mark = page(region)
+        contact.contacts = [CGRect(x: 60, y: 0, width: 10, height: 10)]
+        mark.blocks[0].mark = CGRect(x: -9, y: 0, width: 5, height: 10)
+        for wrong in [contact, mark] { #expect(throws: ReaderError.badInput) { try check(wrong) } }
     }
 
     @Test(.timeLimit(.minutes(1))) func nonsenseGetsNoAnswer() async {

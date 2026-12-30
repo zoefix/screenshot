@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use crate::acp::{Acp, START, gone};
+use crate::acp::{Acp, START, gone, is_since};
 use crate::models::Shelf;
 use crate::patience::Patience;
 use crate::process::{Child, basic, private};
@@ -18,6 +18,12 @@ use home::Home;
 use names::Names;
 
 const NO_MODELS: &str = "agy.models";
+/// Before this one, `agy acp` passed over what its settings forbid.
+const LEAST: [u32; 3] = [1, 5, 30];
+/// The mode in which it asks before it does anything. By itself it does a lot without asking.
+const ASKING: &str = "default";
+/// How it begins when it reports what went wrong. In an answer a line never begins like this.
+const COMPLAINT: &str = "\n⚠ ";
 
 pub(crate) struct Agy {
     setup: Setup,
@@ -45,7 +51,7 @@ impl Voice for Agy {
     fn open(&mut self, stop: &Stop) -> Result<(), Trouble> {
         let shelf = self.start(stop)?;
         let Some(acp) = &mut self.acp else { return Err(gone(Assistant::Agy)) };
-        let using = shelf.pick(self.setup.pick.as_ref());
+        let using = shelf.pick(self.setup.pick.as_ref())?;
         let id = self.names.whole(&using).ok_or_else(|| Trouble::new(Kind::Other, "agy.model"))?;
         acp.ask("session/set_model", json!({"modelId": id}), "model", stop)?;
         self.using = Some(using);
@@ -60,10 +66,10 @@ impl Session for Agy {
     fn ask(&mut self, question: &Question, stop: &Stop, hear: &mut dyn FnMut(&str)) -> Result<End, Trouble> {
         let patience = Patience::new(Assistant::Agy, self.using.as_ref().and_then(Pick::effort));
         let Some(acp) = &mut self.acp else { return Err(gone(Assistant::Agy)) };
-        // It reports what went wrong the same way as an answer, only after a warning sign.
+        // That comes the same way as an answer.
         let mut complaint = None::<String>;
         let end = acp.turn(question, patience, stop, &mut |words| {
-            if words.trim_start().starts_with('⚠') {
+            if words.starts_with(COMPLAINT) {
                 complaint.get_or_insert_default();
             }
             match &mut complaint {
@@ -95,10 +101,18 @@ impl Agy {
         let room = self.setup.room();
         private(&room).map_err(failed)?;
         let home = Home::make(self.setup.work.join("agy")).map_err(failed)?;
-        let child = Child::start(&self.program, &home.args(), home.surroundings(basic()), &room).map_err(failed)?;
-        let (mut acp, _) = Acp::hello(Assistant::Agy, child, START, stop)?;
+        let (program, args) = home.command(&self.program).map_err(failed)?;
+        let child = Child::start(&program, &args, home.surroundings(basic()), &room).map_err(failed)?;
+        let (mut acp, about) = Acp::hello(Assistant::Agy, child, START, stop)?;
+        if !is_since(&about, LEAST) {
+            return Err(Trouble::new(Kind::Old, "agy.old"));
+        }
         let system = json!({"antigravity": {"systemPrompt": {"append": screenshot_translate::INSTRUCTIONS}}});
         let made = acp.open(json!({"cwd": room, "mcpServers": [], "_meta": system}), stop)?;
+        let modes = made["modes"]["availableModes"].as_array();
+        if modes.is_some_and(|modes| modes.iter().any(|mode| mode["id"] == ASKING)) {
+            acp.ask("session/set_mode", json!({"modeId": ASKING}), "mode", stop)?;
+        }
         let (names, models) = Names::sort(&made["models"]);
         if models.is_empty() {
             return Err(Trouble::new(Kind::Offline, NO_MODELS));

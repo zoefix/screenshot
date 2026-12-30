@@ -47,7 +47,7 @@ struct LanguageFinder {
 
     func language(of text: String) -> String? {
         if let chosen, Self.canBeWritten(text, in: chosen) { return chosen }
-        guard let language = mainLanguage(text: text) else { return language(ofUnclear: text) }
+        guard let language = mainLanguage(text: text) else { return self.language(ofUnclear: text) }
         if main == "ja", Self.mayBeJapanese(text, language) { return "ja" }
         return language == "zh" ? Self.chinese(in: known) : language
     }

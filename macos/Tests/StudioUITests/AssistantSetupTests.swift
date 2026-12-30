@@ -77,6 +77,56 @@ private struct ScriptedLook: AssistantLooking {
         #expect(setup.efforts.isEmpty && setup.effort.isEmpty)
     }
 
+    /// Somebody else gets the texts with the first one, and the other two are part of a plan.
+    private static let qwen = [
+        AssistantReport.Model(id: "openrouter.ai/qwen4-max", name: "qwen4-max", efforts: ["high"], by: "openrouter.ai", paid: true),
+        AssistantReport.Model(id: "qwen4-max", name: "qwen4-max", by: "Token Plan"), AssistantReport.Model(id: "glm-5.3", name: "glm-5.3"),
+    ]
+
+    @Test func aModelOfSomebodyElseNeedsAConsentOfItsOwn() async {
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let (setup, store) = setup(ScriptedLook(known: [AssistantReport(.qwen, models: Self.qwen, usual: .init(model: "qwen4-max"))]))
+        setup.choose(.qwen)
+        setup.open()
+        await setup.settle()
+        setup.use()
+        #expect(setup.asksAbout == .qwen && setup.wanted == nil)
+        setup.agree()
+        setup.choose(model: "glm-5.3")
+        #expect(setup.isAllowed && setup.asksAbout == nil && setup.model == "glm-5.3")
+
+        setup.choose(model: Self.qwen[0].id)
+        #expect(setup.asksAbout == .qwen && setup.wanted == Self.qwen[0] && setup.model == "glm-5.3", "nothing changes before the user agrees")
+        #expect(setup.selected == Self.qwen[0].id)
+        setup.asksAbout = nil
+        setup.agree()
+        #expect(store[Key.assistantModel(of: .qwen)] == "glm-5.3" && setup.selected == "glm-5.3")
+        setup.choose(model: Self.qwen[0].id)
+        setup.agree()
+        #expect(setup.isAllowed && setup.chosen == Self.qwen[0] && setup.efforts == ["high"])
+
+        // Whoever begins again has to hear once more where the texts go.
+        setup.stop()
+        setup.use()
+        #expect(setup.wanted == Self.qwen[0])
+        setup.agree()
+        setup.choose(model: "")
+        #expect(setup.asksAbout == nil && setup.model.isEmpty && setup.selected.isEmpty && setup.hasModel)
+    }
+
+    @Test func nothingIsUsedUnaskedIfEverythingCostsExtra() async {
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let (setup, store) = setup(ScriptedLook(known: [AssistantReport(.qwen, models: [Self.qwen[0]])]))
+        setup.choose(.qwen)
+        setup.open()
+        await setup.settle()
+        #expect(!setup.hasModel && setup.usualModel == nil)
+        setup.choose(model: Self.qwen[0].id)
+        #expect(!setup.hasModel && !setup.isAllowed && setup.wanted?.by == "openrouter.ai")
+        setup.agree()
+        #expect(setup.hasModel && setup.isAllowed && store[Key.assistantModel(of: .qwen)] == Self.qwen[0].id)
+    }
+
     /// What the program says, see `core/screenshot-assistants/src/look.rs`.
     @Test func reportsAreRead() throws {
         let line = """
@@ -88,6 +138,8 @@ private struct ScriptedLook: AssistantLooking {
         #expect(report == AssistantReport(.dsh, models: [model], usual: .init(model: "deepseek-official/x", effort: "off")))
         let missing = try JSONDecoder().decode(AssistantReport.self, from: Data(#"{"assistant":"agy","trouble":"missing","models":[]}"#.utf8))
         #expect(missing == AssistantReport(.agy, trouble: .missing))
+        let refused = try JSONDecoder().decode(AssistantReport.self, from: Data(#"{"assistant":"codex","trouble":"rights","models":[]}"#.utf8))
+        #expect(refused == AssistantReport(.codex, trouble: .rights))
     }
 
     @Test func theProgramIsAskedForAllOfThem() async throws {

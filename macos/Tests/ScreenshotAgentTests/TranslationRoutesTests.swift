@@ -98,4 +98,20 @@ private nonisolated struct NoReader: TextReading {
         #expect(controller.place == area && controller.details.appName == "Notes")
         controller.close(isAnimated: false)
     }
+
+    /// It is in front of the window that was chosen, and so only in the picture if that window has gone.
+    @Test func aSecretAppInFrontOfAWindowCountsWhereItCanBeSeen() async throws {
+        defer { pasteboard.releaseGlobally() }
+        let frames = try await FakeSource().capture([FakeSource.left], options: CaptureOptions())
+        let selection = Selection(
+            rect: FakeSource.window.frame, window: FakeSource.window, frames: frames, displays: [FakeSource.left], style: .plain,
+            action: .translate, appName: "Notes", bundleID: "com.example.notes", apps: ["com.example.notes", FakePlanner.secretApp])
+        let shot = WindowShot(picture: solidPicture(400, 300, 0xFFFF_FFFF), scale: 2)
+        routes.open(selection, ContentLoader(source: FakeSource(windowShot: shot), options: CaptureOptions()))
+        let alone = try await controller()
+        #expect(alone.apps == ["com.example.notes"])
+        alone.close(isAnimated: false)
+        routes.open(selection, ContentLoader(source: FakeSource(), options: CaptureOptions()))
+        try await controller(.notice(.excluded)).close(isAnimated: false)
+    }
 }

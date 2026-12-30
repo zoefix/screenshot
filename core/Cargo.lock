@@ -578,6 +578,7 @@ dependencies = [
 name = "screenshot-assistants"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "screenshot-translate",
  "serde",
  "serde_json",

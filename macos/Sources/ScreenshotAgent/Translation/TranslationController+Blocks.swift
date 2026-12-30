@@ -119,7 +119,8 @@ extension TranslationController {
         guard let card else { return }
         self.card = nil
         if keepsText, let text = card.changedText { translation.write(text, into: card.id) }
-        environment.focus(panel)
+        // The words may come when the user is typing somewhere else already.
+        if environment.hasKeyboard(card) { environment.focus(panel) }
         card.disappear(seconds: isCalm ? 0 : 0.12)
     }
 

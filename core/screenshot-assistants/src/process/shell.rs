@@ -9,6 +9,8 @@ use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use super::group;
+
 const PATIENCE: Duration = Duration::from_secs(5);
 const MARK: &str = "--screenshot-path--";
 
@@ -40,6 +42,7 @@ fn ask(shell: &Path, patience: Duration) -> Option<Vec<PathBuf>> {
     let passed = ["HOME", "USER", "LOGNAME", "LANG", "TMPDIR"];
     command.envs(passed.into_iter().filter_map(|name| Some((name, env::var_os(name)?))));
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    group::apart(&mut command);
     let mut child = command.spawn().ok()?;
     let mut output = child.stdout.take()?;
     let (send, get) = mpsc::channel();
@@ -58,8 +61,8 @@ fn ask(shell: &Path, patience: Duration) -> Option<Vec<PathBuf>> {
         }
     });
     let path = get.recv_timeout(patience).ok();
-    let _ = child.kill();
-    let _ = child.wait();
+    // Startup files may also wait for something that never comes.
+    group::end(&mut child);
     path
 }
 
@@ -72,9 +75,20 @@ fn read(output: &str) -> Option<Vec<PathBuf>> {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::fs;
     use std::time::Instant;
 
     use super::*;
+
+    /// Stands for a shell with these startup files. They may write something down beside it.
+    fn stand_in(name: &str, script: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("shell-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let shell = folder.join("zsh");
+        fs::write(&shell, format!("#!/bin/sh\ncd '{}'\n{script}\n", folder.display())).unwrap();
+        fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        shell
+    }
 
     #[test]
     fn startup_noise_does_not_matter() {
@@ -92,17 +106,22 @@ mod tests {
 
     #[test]
     fn does_not_wait_for_what_startup_files_leave_running() {
-        let folder = env::temp_dir().join(format!("shell-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let shell = folder.join("zsh");
-        let script = format!("#!/bin/sh\nsleep 3 &\nprintf '%s\\n' hello '{MARK}' /a/bin '{MARK}'\n");
-        std::fs::write(&shell, script).unwrap();
-        std::fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let shell = stand_in("left", &format!("sleep 3 &\nprintf '%s\\n' hello '{MARK}' /a/bin '{MARK}'"));
         let began = Instant::now();
         let path = ask(&shell, PATIENCE);
-        let _ = std::fs::remove_dir_all(&folder);
+        let _ = fs::remove_dir_all(shell.parent().unwrap());
         assert_eq!(path, Some(vec!["/a/bin".into()]));
         assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn startup_files_that_never_end_leave_nothing_behind() {
+        let shell = stand_in("stuck", "sleep 300 &\necho $! >stuck\nwait");
+        let path = ask(&shell, Duration::from_secs(2));
+        let stuck = fs::read_to_string(shell.with_file_name("stuck")).unwrap();
+        let _ = fs::remove_dir_all(shell.parent().unwrap());
+        assert_eq!(path, None);
+        assert!(group::goes(stuck.trim()), "still there");
     }
 
     #[cfg(target_os = "macos")]

@@ -18,6 +18,8 @@ struct TranslationEnvironment {
     var present: (NSPanel, _ parent: NSPanel?) -> Void
     /// This panel gets the keyboard.
     var focus: (NSPanel) -> Void
+    /// Whether this one has it.
+    var hasKeyboard: (NSPanel) -> Bool = { $0.isKeyWindow }
 
     static let system = TranslationEnvironment(
         screen: { point in

@@ -42,24 +42,57 @@ final class LanguagePacks {
 
     /// Nil until the system has answered.
     private(set) var packs: [LanguagePack]?
+    /// Those that the system is asking the user about, or showing the download of.
+    private(set) var ordered: Set<String> = []
     @ObservationIgnored private let source: any LanguagePackSource
+    /// Between two looks at a download.
+    @ObservationIgnored private let pause: Duration
+    /// What the list is about.
+    @ObservationIgnored private var target = ""
+    @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
 
-    init(source: any LanguagePackSource) { self.source = source }
+    init(source: any LanguagePackSource, pause: Duration = .seconds(3)) {
+        self.source = source
+        self.pause = pause
+    }
 
     var first: [LanguagePack] { Self.common.compactMap { tag in packs?.first { $0.id == tag } } }
     var others: [LanguagePack] { (packs ?? []).filter { !Self.common.contains($0.id) } }
 
     func load(into target: String) async {
-        let found = await source.packs(into: target)
-        if !Task.isCancelled, found != packs { packs = found }
+        self.target = target
+        show(await source.packs(into: target), for: target)
     }
 
-    /// The system goes on with a download by itself and tells nobody when it is done.
-    func wait(for tag: String, into target: String) async {
-        for _ in 0..<200 where !Task.isCancelled {
-            await load(into: target)
-            if packs?.first(where: { $0.id == tag })?.state == .installed { return }
-            try? await Task.sleep(for: .seconds(3))
+    /// The user wants a language. Until it is there, or for ten minutes, this looks again and again.
+    func order(_ tag: String, into target: String) {
+        ordered.insert(tag)
+        downloads[tag]?.cancel()
+        downloads[tag] = Task {
+            await wait(for: tag, into: target)
+            if !Task.isCancelled { ordered.remove(tag) }
         }
+    }
+
+    /// Either the language is there, or the user has declined and may want to try again, or has only sent the dialog away: then the system
+    /// goes on with the download by itself and tells nobody when it is done.
+    func dialogClosed(for tag: String) async {
+        await load(into: target)
+        ordered.remove(tag)
+    }
+
+    private func wait(for tag: String, into target: String) async {
+        for _ in 0..<200 where !Task.isCancelled {
+            let found = await source.packs(into: target)
+            show(found, for: target)
+            // It may be good for more than what it was ordered for.
+            if found.contains(where: { $0.id == tag && $0.state == .installed }) { return await load(into: self.target) }
+            try? await Task.sleep(for: pause)
+        }
+    }
+
+    /// The user may have chosen another language to translate into since somebody asked.
+    private func show(_ found: [LanguagePack], for target: String) {
+        if !Task.isCancelled, target == self.target, found != packs { packs = found }
     }
 }

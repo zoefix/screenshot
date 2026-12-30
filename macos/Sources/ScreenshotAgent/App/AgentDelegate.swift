@@ -47,7 +47,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return nil }
             return history.keep(
                 content.original, marks: content.marks, style: order.style, kind: order.kind, appName: order.appName,
-                bundleID: order.bundleID, apps: order.apps)
+                bundleID: order.bundleID, apps: content.apps)
         }
         delivery.onLongCapture = { [weak self] png, preview, scale, order in
             guard let self else { return nil }
@@ -175,9 +175,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
             let content = try await loader.load(selection)
             let id = history.keep(
                 content.original, marks: content.marks, style: selection.style, kind: selection.window == nil ? .selection : .window,
-                appName: selection.appName, bundleID: selection.bundleID, apps: selection.apps)
+                appName: selection.appName, bundleID: selection.bundleID, apps: content.apps)
             if selection.action == .edit { return await history.open(id) }
-            try pins.pin(content.finished(), apps: selection.apps, appName: selection.appName)
+            try pins.pin(content.finished(), apps: content.apps, appName: selection.appName)
             history.forget(id)
         } catch {
             failed(error)

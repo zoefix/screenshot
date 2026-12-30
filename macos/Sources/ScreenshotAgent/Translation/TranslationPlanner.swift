@@ -80,6 +80,6 @@ struct TranslationPlanner: TranslationPlanning {
 
     /// Unknown apps count as harmless: pictures from the clipboard or from a file come from nowhere.
     private func isPrivate(_ app: String?) -> Bool {
-        Self.passwordManagers.contains(app) || ExcludedApps(preferences[Key.modelExcludedApps]).contains(app)
+        Self.passwordManagers.covers(app) || ExcludedApps(preferences[Key.modelExcludedApps]).covers(app)
     }
 }

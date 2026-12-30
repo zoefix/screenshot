@@ -76,14 +76,24 @@ final class TranslationDesk {
 
     private func place(of content: ImageContent, at spot: Spot) -> CGRect {
         let size = content.size
-        let wanted: CGRect? = switch spot {
-        case .home: CGRect(origin: content.origin, size: size)
-        // As wide as that, and as high as the picture then is.
-        case .over(let place): CGRect(x: place.minX, y: place.minY, width: place.width, height: size.height * place.width / max(size.width, 1))
-        case .middle: nil
-        }
         // The display it was on may be gone by now.
-        if let wanted, environment.screen(wanted.center).frame.intersects(wanted) { return wanted }
+        switch spot {
+        case .home:
+            let wanted = CGRect(origin: content.origin, size: size)
+            if environment.screen(wanted.center).frame.intersects(wanted) { return wanted }
+        case .over(let place):
+            let display = environment.screen(place.center).frame, height = size.height * place.width / max(size.width, 1)
+            if abs(height - place.height) <= 1 + 0.02 * place.height {
+                // As wide as that, and as high as the picture then is.
+                let wanted = CGRect(x: place.minX, y: place.minY, width: place.width, height: height)
+                if display.intersects(wanted) { return wanted }
+            } else {
+                // A long capture has another shape than what was there, and may need more room than there is.
+                let wanted = CGRect(origin: place.origin, size: size)
+                if display.contains(wanted) { return wanted }
+            }
+        case .middle: break
+        }
         let free = environment.screen(environment.pointer()).free, margin = Self.margin
         let room = CGRect(
             x: free.minX + margin, y: free.minY + margin, width: free.width - 2 * margin, height: free.height - margin - PairLayout.barRoom)

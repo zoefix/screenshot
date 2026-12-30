@@ -29,6 +29,9 @@ public struct TranslateJob: Codable, Sendable, Equatable {
     public var secrets: SecretPolicy
     /// What this Mac can do was done before. Only the model is asked.
     public var onlyModel: Bool
+    /// The identifiers of the blocks whose complete words are in the picture already. A job that only asks the model leaves those alone
+    /// unless the model has better ones.
+    public var lettered: [Int]
     /// The identifiers of the blocks that a model has translated before, or the user. No model is asked about them again.
     public var finished: [Int] = []
     public var glossary: Glossary
@@ -37,7 +40,8 @@ public struct TranslateJob: Codable, Sendable, Equatable {
 
     public init(
         region: CGRect, scale: Double, target: String, second: String, source: String? = nil, model: ModelAccess? = nil,
-        assistant: AssistantChoice? = nil, secrets: SecretPolicy = .ask, onlyModel: Bool = false, glossary: Glossary = Glossary(), page: TranslationPage? = nil
+        assistant: AssistantChoice? = nil, secrets: SecretPolicy = .ask, onlyModel: Bool = false, lettered: [Int] = [],
+        glossary: Glossary = Glossary(), page: TranslationPage? = nil
     ) {
         self.region = region
         self.scale = scale
@@ -48,6 +52,7 @@ public struct TranslateJob: Codable, Sendable, Equatable {
         self.assistant = assistant
         self.secrets = secrets
         self.onlyModel = onlyModel
+        self.lettered = lettered
         self.glossary = glossary
         self.page = page
     }

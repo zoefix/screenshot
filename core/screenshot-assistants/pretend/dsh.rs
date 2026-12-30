@@ -1,11 +1,11 @@
 //! DSH: its models are in groups, and there are none before somebody is signed in.
 
 use std::path::Path;
-use std::{env, fs, process};
+use std::{env, fs};
 
 use serde_json::{Value, json};
 
-use super::Pretend;
+use super::{Pretend, is_home_closed};
 
 /// Whose it is, and what it is called.
 const MODELS: [[&str; 3]; 4] = [
@@ -81,12 +81,6 @@ impl Pretend {
             {"id": "reasoning_effort", "type": "select", "currentValue": effort, "options": efforts},
         ])
     }
-}
-
-/// Whether nothing can be changed in the user's own home, wherever `HOME` points.
-fn is_home_closed() -> bool {
-    let test = "eval \"test -w ~$(/usr/bin/id -un)\"";
-    process::Command::new("/bin/sh").args(["-c", test]).status().is_ok_and(|status| !status.success())
 }
 
 fn value(whose: &str, model: &str) -> String {

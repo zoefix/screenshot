@@ -11,7 +11,7 @@ struct Patch: Sendable, Equatable {
         var count: Int
     }
 
-    /// A line of another block whose letters are gone as well.
+    /// A line of another block whose letters are gone as well, or something that stays.
     struct Neighbor {
         let box: PixelRect
         /// It gets the pixels that are equally close to both.
@@ -51,6 +51,21 @@ struct Patch: Sendable, Equatable {
         area = stretches.reduce(CGRect.null) { $0.union(CGRect(x: $1.x, y: $1.y, width: $1.count, height: 1)) }
     }
 
+    /// Finds where a line begins behind a mark that is as close to it as a letter. By the box of its first character a line may begin a little
+    /// too late, but never within the mark. So on the way from there to the mark, the gap is where the fewest pixels are different.
+    static func divided(
+        _ line: PixelRect, from mark: PixelRect, in original: PixelImage, without letters: PixelImage
+    ) -> (line: PixelRect, mark: PixelRect) {
+        func changes(in column: Int) -> Int {
+            (line.y..<line.bottom).count { original.color(x: column, y: $0) != letters.color(x: column, y: $0) }
+        }
+        let farthest = max(line.x - max(line.height / 4, 3), mark.x)
+        guard let gap = stride(from: line.x, through: farthest, by: -1).min(by: { changes(in: $0) < changes(in: $1) }) else { return (line, mark) }
+        return (
+            PixelRect(x: gap, y: line.y, width: line.right - gap, height: line.height),
+            PixelRect(x: mark.x, y: mark.y, width: gap - mark.x, height: mark.height))
+    }
+
     /// Light and shadows of letters end within this distance of their line.
     static func reach(of line: PixelRect, scale: Double) -> Int {
         let size = line.width * 8 >= line.height ? line.height : line.width * 3 / 2
@@ -86,6 +101,10 @@ extension PixelRect {
         guard across > 0 || down > 0 else { return max(across, down) - 1 }
         return max(across, 0) * max(across, 0) + max(down, 0) * max(down, 0)
     }
+}
+
+extension PixelImage {
+    fileprivate func color(x: Int, y: Int) -> UInt32 { data.load(fromByteOffset: y * stride + x * 4, as: UInt32.self) }
 }
 
 extension UInt32 {

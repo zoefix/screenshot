@@ -65,6 +65,18 @@ import Testing
         #expect(read([line], width: 7000, height: 100).map(\.text) == [line.text])
     }
 
+    /// The left tile shows only a part of the code, and something in it was read as text.
+    @Test func aCodeInTheNextTileCountsAsWell() {
+        let left = CGRect(x: 0, y: 0, width: 1229, height: 1568), right = CGRect(x: 973, y: 0, width: 1229, height: 1568)
+        let text = MadeLine("Scan this code", x: 1000, y: 200), code = CGRect(x: 1150, y: 300, width: 108, height: 108)
+        let nonsense = SeenLine(text: "口際", area: CGRect(x: 1155, y: 320, width: 60, height: 30), confidence: 0.3) { [] }
+        let pages = [
+            Page(area: left, lines: [text.seen(in: left), nonsense].compactMap(\.self)),
+            Page(area: right, lines: [text.seen(in: right)].compactMap(\.self), codes: [code]),
+        ]
+        #expect(Page.joined([pages]).map(\.text) == ["Scan this code"])
+    }
+
     @Test func thereMayBeNothing() {
         #expect(read([]).isEmpty)
         #expect(Page.joined([]).isEmpty)

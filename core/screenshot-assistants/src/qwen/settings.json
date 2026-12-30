@@ -62,6 +62,7 @@
   },
   "tools": {
     "approvalMode": "default",
+    "mode": "direct",
     "eager": [],
     "core": ["none"],
     "discoveryCommand": "",
@@ -76,7 +77,7 @@
     "listDirectory": {"enabled": false}
   },
   "permissions": {
-    "deny": ["agent", "skill", "send_message", "list_agents", "get_goal", "update_goal", "propose_goal", "prune_tool_result", "report_findings", "enter_worktree", "exit_worktree", "display_image", "image_gen", "artifact", "record_source", "record_artifact", "workflow", "structured_output", "exit_plan_mode", "enter_plan_mode", "ask_user_question", "ask_user_question_async", "wait_for_user_input", "task_stop", "tool_call", "tool_search"]
+    "deny": ["exec", "agent", "skill", "send_message", "list_agents", "get_goal", "update_goal", "propose_goal", "prune_tool_result", "report_findings", "enter_worktree", "exit_worktree", "display_image", "image_gen", "artifact", "record_source", "record_artifact", "workflow", "structured_output", "exit_plan_mode", "enter_plan_mode", "ask_user_question", "ask_user_question_async", "wait_for_user_input", "task_stop", "tool_call", "tool_search"]
   },
   "mcp": {
     "excluded": ["*"],

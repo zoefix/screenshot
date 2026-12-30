@@ -36,6 +36,20 @@ import Testing
         #expect(long.text == "Copies the image to the clipboard" && long.lines.map(\.minX) == [145, 145])
     }
 
+    /// One that is as close as a letter could be taken for a part of the text, and would go with it.
+    @Test func thePlaceOfAMarkIsRemembered() throws {
+        let number = try #require(pieces(.listItem, "1.安裝", MadeLine("1.安裝", x: 100, y: 100)).first)
+        #expect(number.text == "安裝" && number.lines == [CGRect(x: 130, y: 100, width: 60, height: 30)])
+        #expect(number.mark == CGRect(x: 100, y: 100, width: 30, height: 30))
+        // This is where macOS 27 finds a bullet and a word without any space between them. It reads one nevertheless.
+        let bullet = latin([("•", 40, 8), ("First", 50, 50), ("item", 107, 44)])
+        #expect(bullet?.text == "First item" && bullet?.mark == CGRect(x: 40, y: 62, width: 10, height: 54))
+        // In one box with the word it could be anywhere.
+        let joined = latin([("•Willow", 37, 88), ("trees", 127, 60)])
+        #expect(joined?.text == "Willow trees" && joined?.mark == nil)
+        #expect(pieces(.paragraph, "No mark", MadeLine("No mark", x: 100, y: 100)).first?.mark == nil)
+    }
+
     @Test func codeStaysAndItsCommentsDoNot() {
         let code = pieces(
             .paragraph, "func hi() {\n    // Say hello\n    print(\"Hi\") // now\n}", MadeLine("func hi() {", x: 100, y: 100),
@@ -118,6 +132,54 @@ import Testing
         #expect(line(90, 108)?.minX == 110 && line(90, 108)?.maxX == 337)
         #expect((98...112).contains(line(148, 108)?.minX ?? 0) && line(148, 108)?.maxX == 337)
         #expect(line(90, 170)?.minX == 110 && (330...342).contains(line(90, 170)?.maxX ?? 0))
+    }
+
+    /// A line whose words are where reading has found them.
+    private func latin(_ words: [(text: String, x: CGFloat, width: CGFloat)], letterHeight: @escaping (CGRect) -> CGFloat? = { _ in nil }) -> Piece? {
+        var seen: [SeenWord] = [], text = ""
+        for word in words {
+            if !text.isEmpty { text += " " }
+            let start = text.utf16.count
+            text += word.text
+            seen.append(SeenWord(range: start..<text.utf16.count, area: CGRect(x: word.x, y: 62, width: word.width, height: 54)))
+        }
+        let line = SeenLine(text: text, area: .around(seen.map(\.area)), confidence: 1) { [seen] in seen }
+        let block = ArrangedBlock(kind: .paragraph, cell: nil, lines: [0], text: text)
+        return PieceCutter(seen: [line], blocks: [block], letterHeight: letterHeight).pieces(of: block).first
+    }
+
+    /// The way macOS 27 has seen them, with the number nearly twice as large as the words. Half of it would stay beside the translation.
+    @Test func aNumberInALargerFontIsNoIcon() {
+        let total = latin([("Total", 58, 60), ("amount", 124, 87), ("$1,299.00", 217, 230)])
+        #expect(total?.text == "Total amount $1,299.00" && total?.lines == [CGRect(x: 58, y: 62, width: 389, height: 54)])
+        let count = latin([("1,284", 60, 104), ("followers", 169, 101)])
+        #expect(count?.text == "1,284 followers" && count?.lines == [CGRect(x: 60, y: 62, width: 210, height: 54)])
+    }
+
+    /// The box of a word is as high as the whole line, so only the picture can tell a larger font from an icon.
+    @Test func aWordInALargerFontIsNoIcon() {
+        let words: [(text: String, x: CGFloat, width: CGFloat)] = [
+            ("FREE", 41, 127), ("shipping", 171, 107), ("on", 281, 27), ("all", 311, 32), ("orders", 346, 75),
+        ]
+        let large = latin(words) { $0.minX < 171 ? 33 : 18 }, usual = latin(words) { _ in 18 }
+        #expect(large?.lines.first?.minX == 41 && (95...112).contains(usual?.lines.first?.minX ?? 0))
+        // Without a high letter among them small ones are measured in the place of capitals.
+        let small: [(text: String, x: CGFloat, width: CGFloat)] = [("now", 60, 99), ("in", 167, 22), ("stores", 196, 77)]
+        let news = latin(small) { $0.minX < 167 ? 27 : 18 }, icon = latin(small) { $0.minX < 167 ? 13.5 : 18 }
+        #expect(news?.lines.first?.minX == 60 && (98...116).contains(icon?.lines.first?.minX ?? 0))
+    }
+
+    @Test func lettersAreMeasuredInThePicture() throws {
+        let page = try picture(width: 620, height: 160) { context in
+            try context.write("FREE", x: 60, y: 60, size: 52)
+            try context.write("shipping on all orders", x: 210, y: 60, size: 26)
+        }
+        let region = PixelRect(x: 0, y: 0, width: 620, height: 160)
+        // Reading gives both of them the height of the line.
+        let large = try #require(page.letterHeight(in: CGRect(x: 60, y: 50, width: 118, height: 62), of: region, scale: 2))
+        let small = try #require(page.letterHeight(in: CGRect(x: 208, y: 50, width: 242, height: 62), of: region, scale: 2))
+        #expect(large > 1.7 * small && large < 2.3 * small)
+        #expect(page.letterHeight(in: CGRect(x: 500, y: 4, width: 80, height: 30), of: region, scale: 2) == nil)
     }
 
     /// The arrow above "Reply" is no word, but the days of a week are.
@@ -204,11 +266,31 @@ import Testing
         #expect(japanese.target == "ja" && japanese.blocks.map(\.isKept) == [false, false])
     }
 
+    /// "return name" and "name = 5" were found to be code by the lines around them. The others were kept because of the glossary.
+    @Test func codeStaysWhateverWordsItHas() {
+        var first = page("return name", "name = 5", "name", "Aurora 2.0", "Aurora!", "Are you sure you want to delete this file?")
+        for index in 0..<5 { first.blocks[index].isKept = true }
+        let words = Glossary([.init(word: "name", translation: "名稱"), .init(word: "Aurora", translation: "極光")])
+        let again = maker(glossary: words).page(from: first)
+        #expect(again.blocks.map(\.isKept) == [true, true, false, false, false, false])
+    }
+
+    /// An address that goes on in the next line is in the text of no block.
+    @Test func contactsAreKnownAsLongAsThePageIs() {
+        let contacts = [CGRect(x: 120, y: 0, width: 80, height: 30), CGRect(x: 0, y: 40, width: 60, height: 30)]
+        let card = CGRect(x: 0, y: 90, width: 90, height: 30)
+        let secrets = [FoundSecret(kind: .email, areas: contacts), FoundSecret(kind: .card, areas: [card])]
+        let first = maker().page(of: Findings(lines: [], arrangement: Arrangement(blocks: [], text: "", layout: ""), secrets: secrets))
+        let later = maker("ja").page(from: first)
+        #expect(first.contacts == contacts && later.contacts == contacts)
+        #expect(Refinement.material(of: later, secrets: .ask, isOnThisMac: false)?.covered == nil)
+        #expect(Refinement.material(of: later, secrets: .cover, isOnThisMac: false)?.covered == [card] + contacts)
+        #expect(Refinement.material(of: later, secrets: .ask, isOnThisMac: true)?.covered == contacts)
+    }
+
     @Test func onlyWhatIsConfidentialIsReported() {
         let secrets = FoundSecret.Kind.allCases.map { FoundSecret(kind: $0, areas: [.zero]) }
         let page = maker().page(of: Findings(lines: [], arrangement: Arrangement(blocks: [], text: "", layout: ""), secrets: secrets))
         #expect(page.blocks.isEmpty && page.source == nil && Set(page.secrets.map(\.kind)) == [.card, .key])
-        let contacts = PageMaker.contacts(on: self.page("Write to anna@example.com", "Nothing here"))
-        #expect(contacts == [CGRect(x: 0, y: 0, width: 200, height: 30)])
     }
 }

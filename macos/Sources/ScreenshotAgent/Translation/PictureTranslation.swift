@@ -119,8 +119,7 @@ final class PictureTranslation {
         preferences[Key.translateTarget] = tag
         LanguageMenu.remember(tag, preferences)
         page?.target = tag
-        stale = Set(words.keys)
-        restored = []
+        outdate()
         start()
     }
 
@@ -184,7 +183,9 @@ final class PictureTranslation {
                 let (atlas, blocks) = try await client.letter(content.picture, job: job)
                 if !Task.isCancelled { self?.written(blocks, in: atlas, for: id) }
             } catch {
-                if !(error is CancellationError), !Task.isCancelled { self?.status = .notice(.unwritten) }
+                guard !(error is CancellationError), !Task.isCancelled, let self else { return }
+                writing[id] = nil
+                status = .notice(.unwritten)
             }
         }
     }
@@ -210,13 +211,32 @@ final class PictureTranslation {
             job.target = chosen
             job.second = chosen
         }
+        // The user may have chosen another language in the settings since the last job.
+        let isStillWanted = page.map { [job.target, job.second].contains($0.target) } ?? false
+        if page != nil, !isStillWanted { outdate() }
         if decision == .stay { (job.model, job.assistant) = (nil, nil) }
         asked = job.model.map { ($0.way, $0.options) }
         job.finished = finished([.user])
         if decision == .cover { job.secrets = .cover }
         job.page = page
-        job.onlyModel = onlyModel && page != nil && job.isRefined
+        job.onlyModel = onlyModel && isStillWanted && job.isRefined
+        if job.onlyModel { job.lettered = lettered }
         return job
+    }
+
+    /// All words are in a language that is not wanted any more. Those on their way are stopped, and whoever waits for them is told.
+    private func outdate() {
+        let late = Set(writing.keys)
+        writing.values.forEach { $0.cancel() }
+        writing = [:]
+        stale = Set(words.keys)
+        restored = []
+        changed(late)
+    }
+
+    /// The blocks whose words are in the picture already and not cut off.
+    private var lettered: [Int] {
+        words.filter { !$0.value.block.isTruncated && !stale.contains($0.key) && !restored.contains($0.key) }.keys.sorted()
     }
 
     /// The blocks that somebody of these has translated, into the language that is wanted now.
@@ -275,6 +295,8 @@ final class PictureTranslation {
 
     private func show(_ new: TranslationPage) {
         let page = sound(new), open = Set(page.blocks.filter { !$0.isKept }.map(\.id))
+        // Which of the two languages it is depends on the text as well.
+        if let last = self.page, last.target != page.target { outdate() }
         self.page = page
         if status == .reading || status == .preparing { status = .translating }
         onPage?()

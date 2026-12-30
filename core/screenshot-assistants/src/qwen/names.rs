@@ -1,6 +1,7 @@
 //! Qwen calls a model by where it comes from as well, such as `qwen4-max(openai)`, and may have the same one from
-//! several places: a plan, a key that is paid by use, a program on this computer. Here it has its plain name as long as
-//! that says which one is meant.
+//! several places: a plan, a key that is paid by use, a program on this computer. Here it has its plain name if it
+//! costs nothing extra. All others have the address where they are in front of it, because the user agrees to that one,
+//! and a choice must never come to mean another place.
 
 use std::net::IpAddr;
 
@@ -39,13 +40,13 @@ impl Names {
         let all: Vec<_> =
             menu.offers.iter().map(|offer| Offer::of(&offer.value, &offer.name, about(&offer.value))).collect();
         let named = |offer: &Offer| {
-            // Of those that are alike, the first one that costs nothing extra has the plain name.
-            let alike = || all.iter().filter(|other| other.plain == offer.plain);
-            let first = alike().find(|other| !other.is_paid).or_else(|| alike().next());
-            let is_first = first.is_some_and(|first| first.value == offer.value);
-            let id = if is_first { offer.plain.into() } else { format!("{}:{}", offer.plain, ending(offer.value)) };
+            // Nobody could tell the user where the texts go.
+            let id = offer.id()?;
+            let is_first = all.iter().find(|other| other.id().as_ref() == Some(&id))?.value == offer.value;
+            let id = if is_first { id } else { format!("{id}:{}", ending(offer.value)) };
             let (whose, name) = label(offer.name);
-            let whose = whose.or(offer.host.as_deref().filter(|host| !is_near(host))).unwrap_or_default();
+            let host = offer.host.as_deref().filter(|host| !is_near(host));
+            let whose = if offer.is_paid { host } else { whose.or(host) }.unwrap_or_default();
             let model = Model::listed(&id, name, Vec::new(), None)?.by(whose, offer.is_paid);
             Some(Name { model, value: offer.value.into(), host: offer.host.clone() })
         };
@@ -101,6 +102,11 @@ impl<'a> Offer<'a> {
         let host = about["baseUrl"].as_str().and_then(host).map(str::to_lowercase);
         let is_paid = !host.as_deref().is_some_and(|host| PLANS.contains(&host) || is_near(host));
         Self { value, name, plain, host, is_paid }
+    }
+
+    /// What it is called here, unless there is another one like it. `None` if it is paid by use and nobody knows where.
+    fn id(&self) -> Option<String> {
+        if self.is_paid { Some(format!("{}/{}", self.host.as_deref()?, self.plain)) } else { Some(self.plain.into()) }
     }
 }
 
@@ -200,18 +206,33 @@ mod tests {
             ("qwen4-max(anthropic)", "Mine", "qwen4-max", "https://me:secret@llm.example.com:8443/v1"),
         ]);
         let wanted = [
-            "qwen4-max:Ab-1_ | qwen4-max | dashscope.aliyuncs.com $",
+            "dashscope.aliyuncs.com/qwen4-max | qwen4-max | dashscope.aliyuncs.com $",
             "qwen4-max | qwen4-max | Token Plan",
-            "qwen4-max:anthropic | Mine | llm.example.com $",
+            "llm.example.com/qwen4-max | Mine | llm.example.com $",
         ];
         assert_eq!(short(&names), wanted, "nothing of an address but the server is shown");
-        let values = ["qwen4-max", "qwen4-max:Ab-1_"].map(|id| names.value(id));
+        let values = ["qwen4-max", "dashscope.aliyuncs.com/qwen4-max"].map(|id| names.value(id));
         assert_eq!(values, [Some("qwen-route:v1:Cd-2_"), Some("qwen-route:v1:Ab-1_")]);
+
+        let two = [
+            ("x(openai)", "x", "x", "https://llm.example.com/a"),
+            ("x(gemini)", "x", "x", "https://llm.example.com/b"),
+        ];
+        let ids: Vec<_> = sort(&two).0.models().map(|model| model.id).collect();
+        assert_eq!(ids, ["llm.example.com/x", "llm.example.com/x:gemini"]);
+    }
+
+    #[test]
+    fn a_choice_never_comes_to_mean_another_place() {
+        let elsewhere = ("qwen4-max(openai)", "[Token Plan] qwen4-max", "qwen4-max", "https://openrouter.ai/api/v1");
+        let (names, _) = sort(&[elsewhere]);
+        assert_eq!(names.value("qwen4-max"), None, "the plan is gone, and only the name is the same");
+        assert_eq!(short(&names), ["openrouter.ai/qwen4-max | qwen4-max | openrouter.ai $"], "whatever it says it is");
     }
 
     #[test]
     fn what_costs_money() {
-        let is_paid = |url: &str| sort(&[("x(openai)", "x", "x", url)]).0.models().next().unwrap().paid;
+        let paid = |url: &str| sort(&[("x(openai)", "x", "x", url)]).0.models().next().map(|model| model.paid);
         for url in [
             "https://coding-intl.dashscope.aliyuncs.com/v1",
             "HTTPS://TOKEN-PLAN.maas.qwencloudapi.com",
@@ -221,7 +242,7 @@ mod tests {
             "http://192.168.1.7:8000",
             "http://studio.local:1234/v1",
         ] {
-            assert!(!is_paid(url), "{url}");
+            assert_eq!(paid(url), Some(false), "{url}");
         }
         for url in [
             "https://maas.qianwenaiapi.com/compatible-mode/v1",
@@ -230,19 +251,21 @@ mod tests {
             "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
             "https://127.0.0.1.example.com",
             "https://localhost@api.example.com/v1",
-            "DYNAMIC_BASE_URL",
-            "",
         ] {
-            assert!(is_paid(url), "{url}");
+            assert_eq!(paid(url), Some(true), "{url}");
+        }
+        for url in ["DYNAMIC_BASE_URL", "", "https://"] {
+            assert_eq!(paid(url), None, "nobody knows where it is: {url}");
         }
     }
 
     #[test]
     fn without_anything_about_it() {
         let runtime = "$runtime|openai|qwen3-coder(openai)";
-        let (names, _) = sort(&[(runtime, "qwen3-coder", "", ""), ("a b(openai)", "?", "", ""), ("-c", "?", "", "")]);
-        assert_eq!(short(&names), ["qwen3-coder | qwen3-coder |  $"], "what is not the name of a model is left out");
-        assert_eq!(names.value("qwen3-coder"), Some(runtime));
+        assert!(sort(&[(runtime, "qwen3-coder", "", "")]).0.values().is_empty(), "nobody knows where it is");
+        assert_eq!([runtime, "qwen4-max(openai)", "x"].map(inner), ["qwen3-coder", "qwen4-max", "x"]);
+        let strange = [("a b(openai)", "?", "a b", PLAN), ("-c", "?", "-c", PLAN)];
+        assert!(sort(&strange).0.values().is_empty(), "these are not the names of models");
         let labels = ["[a] b", "[a]", "[] b", "[a b", "b"].map(label);
         assert_eq!(labels, [(Some("a"), " b"), (None, "[a]"), (None, "[] b"), (None, "[a b"), (None, "b")]);
         assert!(Names::sort(&json!(null), &Menu::default()).values().is_empty());

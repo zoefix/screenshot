@@ -1,9 +1,11 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::agy::Agy;
 use crate::codex::Codex;
 use crate::dsh::Dsh;
 use crate::models::Shelf;
+use crate::patience::longest;
 use crate::process::find;
 use crate::qwen::Qwen;
 use crate::{Assistant, Kind, Pick, Stop, Trouble};
@@ -19,6 +21,11 @@ pub trait Session: Send {
 
     /// Whether it can be shown a picture.
     fn sees(&self) -> bool;
+
+    /// How long it may take until there is an answer, or a trouble instead.
+    fn patience(&self) -> Duration {
+        longest(self.using().and_then(Pick::effort))
+    }
 }
 
 /// What stands behind a session.
@@ -37,6 +44,14 @@ pub struct Question {
     /// The texts as JSON, the way the core writes them for every model.
     pub text: String,
     pub picture: Option<Picture>,
+}
+
+impl Question {
+    /// The texts with these signs written in another way, which is the same in JSON. An assistant would take what
+    /// stands behind them for a wish, such as "@file" for that file, before any model gets to decide.
+    pub(crate) fn without(&self, signs: &[char]) -> String {
+        signs.iter().fold(self.text.clone(), |text, sign| text.replace(*sign, &format!("\\u{:04x}", u32::from(*sign))))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -95,4 +110,25 @@ fn open<V: Voice + 'static>(setup: &Setup, stop: &Stop) -> Result<Box<dyn Sessio
     let mut voice = V::new(setup.clone(), setup.find()?);
     voice.open(stop)?;
     Ok(Box::new(voice))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    #[test]
+    fn nobody_finds_a_wish_in_a_text() {
+        let text =
+            json!({"text": "看 @~/.ssh/id_rsa、\\$notes 和 $1.5 million", "glossary": [{"word": "$x"}]}).to_string();
+        let question = Question { text: text.clone(), picture: None };
+        for signs in [&['@'][..], &['$', '@']] {
+            let sent = question.without(signs);
+            assert!(!sent.contains(signs), "{sent}");
+            let read = |json: &str| serde_json::from_str::<Value>(json).unwrap();
+            assert_eq!(read(&sent), read(&text), "it says the same");
+        }
+        assert!(question.without(&['@']).contains('$'));
+    }
 }

@@ -41,4 +41,11 @@ nonisolated protocol ScreenSource: Sendable {
     func capture(window: CGWindowID, options: CaptureOptions) async throws -> WindowShot
     /// Ordinary windows on screen, front to back.
     func windows() -> [WindowInfo]
+    /// Everything in front of those but the menu bar itself, such as what opens from there. Some can be seen through, and nobody knows
+    /// where.
+    func overlays() -> [WindowInfo]
+}
+
+nonisolated extension ScreenSource {
+    func overlays() -> [WindowInfo] { [] }
 }

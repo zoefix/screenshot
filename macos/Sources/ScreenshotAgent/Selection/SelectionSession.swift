@@ -32,6 +32,8 @@ final class SelectionSession {
     let preferences: Preferences
     let displays: [Display]
     let windows: [WindowInfo]
+    /// What was in front of those when the screen froze.
+    let overlays: [WindowInfo]
     let chrome: SelectionChrome
     private(set) var purpose: Purpose
     /// Called when this turns out to be about text, in whatever language.
@@ -72,13 +74,14 @@ final class SelectionSession {
     private var chosenWindow: WindowInfo?
 
     init(
-        environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], preferences: Preferences,
-        purpose: Purpose = .image, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
-        onFinish: @escaping (Selection?) -> Void
+        environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], overlays: [WindowInfo] = [],
+        preferences: Preferences, purpose: Purpose = .image, secrets: SecretFinder = SecretFinder(),
+        freeze: @escaping () async throws -> [Frame] = { [] }, onFinish: @escaping (Selection?) -> Void
     ) {
         self.preferences = preferences
         self.frames = frames
         self.windows = windows
+        self.overlays = overlays
         self.freeze = freeze
         self.secrets = secrets
         self.purpose = purpose
@@ -439,8 +442,7 @@ final class SelectionSession {
         end(with: Selection(
             rect: rect, others: others, window: chosenWindow, frames: frames.filter { touches($0.display) }, displays: displays.filter(touches),
             style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID,
-            // Nobody else is in the picture of a single window.
-            apps: VisibleWindows.apps(in: chosenWindow == nil ? [rect] + others : [], of: windows, first: owner), marks: drawn))
+            apps: VisibleWindows.apps(in: [rect] + others, of: windows, overlays: overlays, first: owner), marks: drawn))
     }
 
     private func end(with selection: Selection?) {

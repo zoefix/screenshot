@@ -58,6 +58,7 @@ fn is_running(_process: u32) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::process::writable;
 
     #[test]
     fn it_goes_with_its_process_or_with_the_next_one() {
@@ -68,7 +69,16 @@ mod tests {
         for name in [alive, dead, other] {
             private(&place.join(format!("{NAME}{name}")).join("home")).unwrap();
         }
+        // As AGY's was when its process came to a sudden end.
+        let (home, elsewhere) = (place.join(format!("{NAME}{dead}")).join("home"), place.join("elsewhere"));
+        private(&elsewhere).unwrap();
+        writable(&elsewhere, false).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, home.join("link")).unwrap();
+        private(&home.join("closed")).unwrap();
+        writable(&home.join("closed"), false).unwrap();
+        writable(&home, false).unwrap();
         sweep(&place);
+        assert!(fs::metadata(&elsewhere).unwrap().permissions().readonly(), "what a link leads to stays as it is");
         let is_there = |name| place.join(format!("{NAME}{name}")).exists();
         // Whoever may not ask about a process cannot tell either, so that one may stay or go.
         assert_eq!([is_there(dead), is_there(other)], [false, true]);

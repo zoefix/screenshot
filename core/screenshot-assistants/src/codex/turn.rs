@@ -50,7 +50,8 @@ impl Codex {
         hear: &mut dyn FnMut(&str),
     ) -> Result<End, Trouble> {
         self.take_in(Duration::ZERO)?;
-        let mut input = vec![json!({"type": "text", "text": question.text})];
+        // The first one would call up a skill of the user's, and the other one a plugin.
+        let mut input = vec![json!({"type": "text", "text": question.without(&['$', '@'])})];
         if let Some(picture) = &question.picture {
             let url = format!("data:{};base64,{}", picture.media_type, picture.base64);
             input.insert(0, json!({"type": "image", "url": url}));

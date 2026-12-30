@@ -56,17 +56,30 @@ final class TranslationSettingsCheck {
         preferences[Key.translateEngine] = .assistant
         ModelConsent(preferences).add(Assistant.codex.consent)
         try await pane("t6-agent\(suffix)")
-        ModelConsent(preferences).remove("api.deepseek.com")
+
+        // The message has to stay for as long as nothing else happens.
+        ModelConsent(preferences).add("api.openai.com")
+        preferences[Key.translateEngine] = .cloud
+        preferences[Key.cloudService] = .openAI
+        try await pane("t8-refused\(suffix)", after: 1) {
+            setup.key = "sk-of-somebody-else"
+            setup.connect()
+        }
+        for host in ["api.deepseek.com", "api.openai.com"] { ModelConsent(preferences).remove(host) }
     }
 
-    /// `act` happens when everything has been asked that is asked by itself.
-    private func pane(_ name: String, _ act: @escaping () -> Void = {}) async throws {
+    /// `act` happens when everything has been asked that is asked by itself, and the picture is taken so many seconds later than usual.
+    private func pane(_ name: String, after seconds: Double = 0, _ act: @escaping () -> Void = {}) async throws {
         let window = NSWindow.settings(equip(SettingsView(), studio))
         window.setContentSize(Self.size)
         Task {
             try? await Task.sleep(for: .seconds(0.35))
             act()
         }
+        // Nothing happens in a window that nobody has shown yet.
+        window.level = Stage.level
+        window.orderBack(nil)
+        try await Task.sleep(for: .seconds(seconds))
         try await save(window, name)
     }
 }
@@ -81,6 +94,7 @@ private nonisolated struct ScriptedKeys: KeyDesk {
     func ask(_ order: KeyOrder) async throws -> KeyAnswer {
         let isKept = order.access.service == .deepSeek
         guard order.action == .check else { return KeyAnswer(isKept: isKept) }
+        guard order.access.service != .openAI else { return KeyAnswer(isKept: false, check: ModelCheck(problem: .badKey)) }
         let isTest = !order.access.model.isNone
         return KeyAnswer(
             isKept: isKept, check: isTest ? ModelCheck(traits: order.access.model.traits, seconds: 0.94) : ModelCheck(models: Self.models))

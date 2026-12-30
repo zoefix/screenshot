@@ -17,7 +17,7 @@ pub struct Seen {
     pub trouble: Option<Kind>,
     /// All that it may think with, in its own order. Empty as long as it cannot be used.
     pub models: Vec<Model>,
-    /// What it thinks with as long as the user has not chosen.
+    /// What it thinks with as long as the user has not chosen. `None` if it does nothing before that.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usual: Option<Pick>,
 }
@@ -32,7 +32,7 @@ pub fn look(setup: &Setup, stop: &Stop) -> Seen {
     };
     let assistant = setup.assistant;
     match shelf {
-        Ok(shelf) => Seen { assistant, trouble: None, models: shelf.models().to_vec(), usual: Some(shelf.quick()) },
+        Ok(shelf) => Seen { assistant, trouble: None, models: shelf.models().to_vec(), usual: shelf.quick() },
         Err(trouble) => Seen { assistant, trouble: Some(trouble.kind), models: Vec::new(), usual: None },
     }
 }

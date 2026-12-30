@@ -6,6 +6,8 @@ use crate::{Assistant, Effort, Kind, Stop, Trouble};
 
 /// How often a waiting thread looks up.
 pub(crate) const TICK: Duration = Duration::from_millis(40);
+/// The longest that anybody needs from the start to the first question, with all that has to be asked and set by then.
+pub(crate) const READY: Duration = Duration::from_secs(360);
 
 #[derive(Clone, Copy)]
 struct Limits {
@@ -40,6 +42,11 @@ fn thinking(effort: Option<Effort>) -> Limits {
     Limits { quiet: Duration::from_secs(quiet), whole: Duration::from_secs(whole), ..TURN }
 }
 
+/// How long a whole answer may take.
+pub(crate) fn longest(effort: Option<Effort>) -> Duration {
+    thinking(effort).whole
+}
+
 /// Watches one turn and decides when waiting any longer makes no sense.
 pub(crate) struct Patience {
     limits: Limits,
@@ -69,6 +76,18 @@ impl Patience {
     pub fn elsewhere(mut self) -> Self {
         self.limits.doubt = self.limits.whole;
         self
+    }
+
+    /// It hands over an answer only once that is complete, so silence says nothing either.
+    pub fn in_one_piece(mut self) -> Self {
+        self.limits.quiet = self.limits.whole;
+        self
+    }
+
+    /// How long silence is put up with.
+    #[cfg(test)]
+    pub fn silence(&self) -> Duration {
+        self.limits.quiet
     }
 
     fn with(limits: Limits, host: &'static str) -> Self {
@@ -173,6 +192,15 @@ mod tests {
             patience.sign();
         }
         later(&mut patience, 70 * SECOND);
+        assert_eq!(over(&mut patience), Some(Kind::Slow));
+    }
+
+    #[test]
+    fn who_answers_in_one_piece_may_be_silent_until_then() {
+        let mut patience = Patience::with(SOON, "nowhere.invalid").in_one_piece();
+        later(&mut patience, 190 * SECOND);
+        assert_eq!(over(&mut patience), None);
+        later(&mut patience, 20 * SECOND);
         assert_eq!(over(&mut patience), Some(Kind::Slow));
     }
 

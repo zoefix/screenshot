@@ -42,14 +42,15 @@ enum Lookalikes {
 
     // MARK: Zeros
 
-    /// The fonts of programs have a zero with a stroke through it.
+    /// The fonts of programs have a zero with a stroke through it. A capital letter in front of a number stands for its diameter.
     private static func zeros(in text: String) -> String {
         guard text.contains(where: "øØ".contains) else { return text }
         var letters = Array(text)
         for index in letters.indices where "øØ".contains(letters[index]) {
             let before = index > 0 ? letters[index - 1] : " ", last = index > 1 ? letters[index - 2] : " "
             let next = index + 1 < letters.count ? letters[index + 1] : " "
-            if before.isNumber || (before == "." && last.isNumber) || next.isNumber { letters[index] = "0" }
+            let isInNumber = before.isNumber || (before == "." && last.isNumber)
+            if isInNumber || (next.isNumber && letters[index] == "ø") { letters[index] = "0" }
         }
         return String(letters)
     }

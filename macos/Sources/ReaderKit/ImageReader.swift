@@ -27,10 +27,8 @@ enum ImageReader {
     ) async throws -> Findings {
         let pictures = Pictures(of: job, progress: progress)
         let codes = try await withCodes ? CodeFinder.codes(in: pictures) : []
-        // Vision takes the pattern of a code for letters.
-        let lines = try await LineFinder(languages: job.languages).lines(in: pictures).filter { line in
-            !codes.contains { 2 * $0.area.intersection(line.area).content >= line.area.content }
-        }
+        // What is in a code that fits into one tile was left out already. These may be larger.
+        let lines = CodeFinder.texts(try await LineFinder(languages: job.languages).lines(in: pictures), outside: codes.map(\.area))
         let arrangement = arrangeLines(lines: lines.map { PlacedLine($0) })
         let secrets = withSecrets
             ? SecretFinder.secrets(

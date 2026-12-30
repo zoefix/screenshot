@@ -54,7 +54,11 @@ final class CardText: NSScrollView {
     var string: String {
         get { view.string }
         set {
-            view.string = newValue
+            if newValue != view.string {
+                view.string = newValue
+                // What there is to undo has its place in the text before, which may be beyond the end of this one.
+                view.undoManager?.removeAllActions()
+            }
             fit()
         }
     }

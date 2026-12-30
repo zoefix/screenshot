@@ -22,6 +22,8 @@ actor PageWriter {
     private static let patience = Duration.milliseconds(100)
 
     private let originals: [Int: String]
+    /// The blocks whose complete words are in the picture since an earlier job. Nil when there was none, so that there are only originals.
+    private let lettered: Set<Int>?
     private let onEvent: @Sendable (TranslationEvent) -> Void
     /// Nil until everything is measured and the originals are gone.
     private var scribe: Scribe?
@@ -37,8 +39,9 @@ actor PageWriter {
     private let preparation: AsyncStream<Void>
     private let beginning: AsyncStream<Void>.Continuation
 
-    init(_ page: TranslationPage, onEvent: @escaping @Sendable (TranslationEvent) -> Void) {
+    init(_ page: TranslationPage, lettered: Set<Int>? = nil, onEvent: @escaping @Sendable (TranslationEvent) -> Void) {
         originals = Dictionary(uniqueKeysWithValues: page.blocks.map { ($0.id, $0.text) })
+        self.lettered = lettered
         self.onEvent = onEvent
         (arrivals, arrival) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (preparation, beginning) = AsyncStream.makeStream(of: Void.self)
@@ -91,11 +94,10 @@ actor PageWriter {
             tooLong = [:]
         }
         // What a model wants to leave as it is stays so, whatever this Mac says about it later.
-        for wording in wordings.values where wording.origin == .model && written[wording.id] == nil && wording.text == originals[wording.id] {
+        for wording in wordings.values where wording.origin == .model && written[wording.id] == nil && !isNew(wording) {
             written[wording.id] = Written(text: wording.text, origin: .model, isTruncated: false)
         }
-        // A block whose text does not change gets no new picture.
-        let news = wordings.values.filter { $0.text != written[$0.id]?.text ?? originals[$0.id] }.sorted { $0.id < $1.id }
+        let news = wordings.values.filter { isNew($0) }.sorted { $0.id < $1.id }
         guard !news.isEmpty else { return }
         var drafts = drafts(of: news)
 
@@ -104,7 +106,7 @@ actor PageWriter {
             tooLong[draft.id] = draft.typeset?.isTruncated == true ? draft.wording : nil
         }
         let others = tooLong.keys.filter { written[$0] == nil }.compactMap { spare.removeValue(forKey: $0) }
-        let covered = Set(others.map(\.id) + written.filter { !$0.value.isTruncated }.map(\.key))
+        let covered = (lettered ?? []).union(others.map(\.id) + written.filter { !$0.value.isTruncated }.map(\.key))
         drafts.removeAll { tooLong[$0.id] == $0.wording && (!isLast || covered.contains($0.id)) }
         drafts += self.drafts(of: others)
         for draft in drafts {
@@ -114,11 +116,18 @@ actor PageWriter {
         for (atlas, blocks) in scribe.pictures(of: drafts) { onEvent(.lettered(atlas, blocks)) }
     }
 
+    /// A block whose text does not change gets no new picture. After an earlier job nobody here knows what there is in its place, not even
+    /// whether that is still the original.
+    private func isNew(_ wording: Wording) -> Bool {
+        if let written = written[wording.id] { return wording.text != written.text }
+        return lettered != nil || wording.text != originals[wording.id]
+    }
+
     /// Where the original is right after all it comes back as it was, without a picture over it.
     private func drafts(of wordings: [Wording]) -> [Scribe.Draft] {
-        let isNew = { [originals] (wording: Wording) in wording.text != originals[wording.id] }
-        let drafts = scribe?.drafts(of: wordings.filter(isNew)) ?? []
-        return drafts + wordings.filter { !isNew($0) }.map { Scribe.Draft(wording: $0, typeset: nil) }
+        let isTranslated = { [originals] (wording: Wording) in wording.text != originals[wording.id] }
+        let drafts = scribe?.drafts(of: wordings.filter(isTranslated)) ?? []
+        return drafts + wordings.filter { !isTranslated($0) }.map { Scribe.Draft(wording: $0, typeset: nil) }
     }
 
     /// The blocks for which a model has found words that do not fit.

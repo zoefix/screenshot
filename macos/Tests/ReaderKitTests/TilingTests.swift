@@ -62,6 +62,19 @@ import Vision
         #expect(tile.width == Tiling.widest && tile.height <= Tiling.highest)
     }
 
+    /// For a label at the edge of a small region, a part of the picture begins in the margin.
+    @Test(arguments: [1.0, 2.0]) func aPartOfAPictureLeadsToTheSamePlaces(scale: Double) {
+        let tile = Tiling.tiles(for: CGSize(width: 400, height: 200), scale: scale)[0][0], label = CGRect(x: 40, y: 45, width: 60, height: 26)
+        let boxes = [
+            CGRect(x: 0, y: 20, width: 160, height: 80), CGRect(x: 20, y: 30, width: 120, height: 60), CGRect(x: 36, y: 36, width: 120, height: 60),
+        ]
+        for box in boxes {
+            let part = tile.part(box)
+            #expect(part.width == Int(box.width) && part.height == Int(box.height) && part.zoom == tile.zoom)
+            #expect(part.place(label.offsetBy(dx: -box.minX, dy: -box.minY)) == tile.place(label))
+        }
+    }
+
     @Test func leadsFromAPictureBackToTheRegion() {
         let tile = Tiling.tiles(for: CGSize(width: 400, height: 200), scale: 1)[0][0]
         // Vision counts from the bottom.

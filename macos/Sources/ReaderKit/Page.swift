@@ -13,6 +13,8 @@ struct Page: Sendable {
     /// In pixels of the region.
     var area: CGRect
     var lines: [SeenLine]
+    /// Where QR codes and bar codes are.
+    var codes: [CGRect] = []
 
     /// Puts together what was read in all tiles, given row by row.
     static func joined(_ rows: [[Page]]) -> [SeenLine] {
@@ -20,7 +22,8 @@ struct Page: Sendable {
             row.dropFirst().reduce(row.first) { $0?.joined(with: $1, isBelow: false) }
         }
         let whole = strips.dropFirst().reduce(strips.first) { $0?.joined(with: $1, isBelow: true) }
-        return whole?.lines ?? []
+        // A tile may have cut a code that only the next one shows as a whole.
+        return whole.map { CodeFinder.texts($0.lines, outside: $0.codes) } ?? []
     }
 
     /// Adds the next tile. Lines that go on from one to the other become whole, and what both have seen appears once.
@@ -54,7 +57,7 @@ struct Page: Sendable {
             if !isKnown { kept.append(half) }
         }
         let untouched = (lines + next.lines).filter { !$0.area.intersects(overlap) }
-        return Page(area: area.union(next.area), lines: untouched + whole + kept.map(\.line))
+        return Page(area: area.union(next.area), lines: untouched + whole + kept.map(\.line), codes: codes + next.codes)
     }
 
     private func stitch(_ line: SeenLine, _ other: SeenLine, of next: Page, isBelow: Bool) -> Stitch? {

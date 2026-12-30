@@ -31,7 +31,7 @@ struct Refinement: Sendable {
 
     /// Nil when there are card numbers or keys and the user has not agreed yet. Nothing of them leaves this Mac either way.
     static func material(
-        of page: TranslationPage, contacts: [CGRect], secrets: TranslateJob.SecretPolicy, finished: Set<Int> = [], isOnThisMac: Bool
+        of page: TranslationPage, secrets: TranslateJob.SecretPolicy, finished: Set<Int> = [], isOnThisMac: Bool
     ) -> Material? {
         let confidential = isOnThisMac ? [] : page.secrets.flatMap(\.areas)
         guard confidential.isEmpty || secrets == .cover else { return nil }
@@ -40,7 +40,7 @@ struct Refinement: Sendable {
             guard !block.isKept, !finished.contains(block.id), !OnThisMac.isDictionaryEnough(from: block.language, to: page.target) else { return false }
             return !([block.area] + block.lines).contains { line in confidential.contains { $0.intersects(line) } }
         }
-        return Material(blocks: blocks, covered: confidential + contacts)
+        return Material(blocks: blocks, covered: confidential + page.contacts)
     }
 
     /// Hands every translation to the writer as soon as it is there.

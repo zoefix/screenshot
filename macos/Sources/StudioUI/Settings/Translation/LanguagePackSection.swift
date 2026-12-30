@@ -7,8 +7,8 @@ struct LanguagePackSection: View {
     let packs: LanguagePacks
     @Environment(Studio.self) private var studio
     @State private var order: TranslationSession.Configuration?
-    /// The languages that are on their way.
-    @State private var ordered: Set<String> = []
+    /// The language that it is about.
+    @State private var wanted = ""
     @State private var showsAll = false
 
     var body: some View {
@@ -34,17 +34,22 @@ struct LanguagePackSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await packs.load(into: target) }
         }
-        .translationTask(order, action: Self.prepare)
+        .translationTask(order, action: Self.preparing(wanted, in: packs))
     }
 
-    /// Shows the dialog of the system if there is something to download.
-    private nonisolated static func prepare(_ session: TranslationSession) async { try? await session.prepareTranslation() }
+    /// Shows the dialog of the system if there is something to download. An error does not tell why the user has closed it.
+    private nonisolated static func preparing(_ tag: String, in packs: LanguagePacks) -> (TranslationSession) async -> Void {
+        { session in
+            try? await session.prepareTranslation()
+            await packs.dialogClosed(for: tag)
+        }
+    }
 
     private func row(_ pack: LanguagePack, _ target: String) -> some View {
         LabeledContent(TranslationLanguages.name(of: pack.id)) {
             if pack.state == .installed {
                 Label { Text(L("translation.packs.installed")) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-            } else if ordered.contains(pack.id) {
+            } else if packs.ordered.contains(pack.id) {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(L("translation.packs.loading")).foregroundStyle(.secondary)
@@ -56,12 +61,9 @@ struct LanguagePackSection: View {
     }
 
     private func download(_ pack: LanguagePack, _ target: String) {
-        let source = Locale.Language(identifier: pack.id), wanted = Locale.Language(identifier: target)
-        if order?.source == source, order?.target == wanted { order?.invalidate() } else { order = .init(source: source, target: wanted) }
-        ordered.insert(pack.id)
-        Task {
-            await packs.wait(for: pack.id, into: target)
-            ordered.remove(pack.id)
-        }
+        let source = Locale.Language(identifier: pack.id), goal = Locale.Language(identifier: target)
+        wanted = pack.id
+        if order?.source == source, order?.target == goal { order?.invalidate() } else { order = .init(source: source, target: goal) }
+        packs.order(pack.id, into: target)
     }
 }

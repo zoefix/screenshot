@@ -20,6 +20,8 @@ final class Lifetime: Sendable {
     private struct State: Sendable {
         /// Those that wait for their turn, the one that has it, and those that only wait for somebody else, such as a model.
         var requests = 0
+        /// Until when somebody else may be silent, if one of the requests waits for that.
+        var patience: DispatchTime?
         /// The number of the appointment to end the process. All before it are off.
         var appointment = 0
     }
@@ -60,28 +62,43 @@ final class Lifetime: Sendable {
     /// One of the requests is getting on.
     func progress() { appoint { [limits] _ in limits.work } }
 
-    /// One of the requests waits for somebody else, who may need as many seconds.
-    func wait(_ seconds: Double) { appoint { [limits] _ in max(limits.work, seconds + limits.farewell) } }
+    /// One of the requests waits for somebody else, who may need as many seconds. Whatever the others do does not shorten that.
+    func wait(_ seconds: Double) {
+        appoint { [limits] state in
+            let end = DispatchTime.now() + seconds + limits.farewell
+            state.patience = state.patience.map { max($0, end) } ?? end
+            return limits.work
+        }
+    }
 
-    /// Nobody needs one of the requests anymore. It is about to notice.
-    func abandon() { appoint { [limits] _ in limits.farewell } }
+    /// Nobody needs one of the requests anymore. It is about to notice. What the others wait for goes on.
+    func abandon() {
+        appoint { [limits] state in
+            if state.requests == 1 { state.patience = nil }
+            return limits.farewell
+        }
+    }
 
     func finish() {
         appoint { [limits] state in
             state.requests -= 1
-            return state.requests > 0 ? limits.work : limits.rest
+            guard state.requests == 0 else { return limits.work }
+            state.patience = nil
+            return limits.rest
         }
     }
 
-    /// Ends the process after so many seconds, unless there is a new appointment until then.
+    /// Ends the process after so many seconds, but not before somebody else has had their time, and not if there is a new appointment until
+    /// then.
     private func appoint(_ change: (inout State) -> Double?) {
-        let appointment = state.withLock { state -> (number: Int, delay: Double)? in
+        let appointment = state.withLock { state -> (number: Int, end: DispatchTime)? in
             guard let delay = change(&state) else { return nil }
             state.appointment += 1
-            return (state.appointment, delay)
+            let end = DispatchTime.now() + delay
+            return (state.appointment, state.patience.map { max($0, end) } ?? end)
         }
         guard let appointment else { return }
-        DispatchQueue.global().asyncAfter(deadline: .now() + appointment.delay) { [self] in
+        DispatchQueue.global().asyncAfter(deadline: appointment.end) { [self] in
             // With the lock, so that nobody comes between the decision and the end.
             state.withLock { if $0.appointment == appointment.number { end() } }
         }

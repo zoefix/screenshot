@@ -15,9 +15,11 @@ use crate::process::{Child, Dialect, Fault, Next, Rpc, private, with_path};
 use crate::session::Voice;
 use crate::trouble::by_words;
 use crate::{Assistant, Effort, End, Kind, Model, Pick, Question, Session, Setup, Stop, Trouble};
-use bounds::{BOUNDS, PROCESS, is_alone, is_harmless, is_toolless, settings};
+use bounds::{BOUNDS, PROCESS, PROVIDER, is_alone, is_harmless, is_toolless, settings};
 
 const START: Duration = Duration::from_secs(20);
+/// Where it writes down what it does and hears. Without this that is in the home of the user.
+const LOG_DIR: &str = "--log-dir";
 
 pub(crate) struct Codex {
     setup: Setup,
@@ -77,7 +79,7 @@ impl Codex {
     }
 
     fn converse(&mut self, stop: &Stop) -> Result<(), Trouble> {
-        let using = self.shelf.pick(self.setup.pick.as_ref());
+        let using = self.shelf.pick(self.setup.pick.as_ref())?;
         let Some(rpc) = &mut self.rpc else { return Err(gone()) };
         let wish = json!({
             "isolatedDynamicTools": true,
@@ -87,6 +89,7 @@ impl Codex {
             "approvalPolicy": "never",
             "sandbox": "read-only",
             "ephemeral": true,
+            "modelProvider": PROVIDER,
             "model": using.model(),
             "baseInstructions": screenshot_translate::INSTRUCTIONS,
             "developerInstructions": BOUNDS,
@@ -156,27 +159,33 @@ fn start(program: &Path, setup: &Setup, stop: &Stop) -> Result<Rpc, Trouble> {
     private(&logs).map_err(failed)?;
     let mut args = vec!["app-server".to_owned()];
     args.extend(PROCESS.iter().flat_map(|setting| ["-c".to_owned(), (*setting).to_owned()]));
-    let mut own = args.clone();
-    own.extend(["--log-dir".to_owned(), logs.to_string_lossy().into_owned()]);
-    // Earlier versions cannot put their log elsewhere and leave at once.
-    let mut last = gone();
-    for args in [own, args] {
-        let child = Child::start(program, &args, with_path(program), &room).map_err(failed)?;
-        let mut rpc = Rpc::new(child, Dialect::Codex);
-        let hello = json!({
-            "clientInfo": {"name": "screenshot", "title": "Screenshot", "version": env!("CARGO_PKG_VERSION")},
-            "capabilities": {"experimentalApi": true},
-        });
-        match rpc.call("initialize", hello, START, stop) {
-            Ok(_) => {
-                rpc.tell("initialized", json!({}));
-                return Ok(rpc);
-            }
-            Err(Fault::Ended) => last = rpc.trouble(Fault::Ended, "codex.start"),
-            Err(fault) => return Err(rpc.trouble(fault, "codex.start")),
-        }
+    let own = [&args[..], &[LOG_DIR.to_owned(), logs.to_string_lossy().into_owned()]].concat();
+    let run = |args: &[String], surroundings| Child::start(program, args, surroundings, &room).map_err(failed);
+    let mut rpc = Rpc::new(run(&own, with_path(program))?, Dialect::Codex);
+    let mut told = greet(&mut rpc, stop);
+    if matches!(told, Err(Fault::Ended)) && rpc.noise().contains(LOG_DIR) {
+        // An earlier version has its log beside a list of all conversations, and can only be told where both are. It
+        // makes that list anew then, which may take long. So this is not for those that know better.
+        let mut surroundings = with_path(program);
+        surroundings.push(("CODEX_SQLITE_HOME".into(), logs.into()));
+        rpc = Rpc::new(run(&args, surroundings)?, Dialect::Codex);
+        told = greet(&mut rpc, stop);
     }
-    Err(last)
+    match told {
+        Ok(_) => {
+            rpc.tell("initialized", json!({}));
+            Ok(rpc)
+        }
+        Err(fault) => Err(rpc.trouble(fault, "codex.start")),
+    }
+}
+
+fn greet(rpc: &mut Rpc, stop: &Stop) -> Result<Value, Fault> {
+    let hello = json!({
+        "clientInfo": {"name": "screenshot", "title": "Screenshot", "version": env!("CARGO_PKG_VERSION")},
+        "capabilities": {"experimentalApi": true},
+    });
+    rpc.call("initialize", hello, START, stop)
 }
 
 /// If the question itself has failed, the first turn will tell.

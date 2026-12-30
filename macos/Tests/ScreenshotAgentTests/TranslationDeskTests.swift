@@ -19,7 +19,8 @@ import Testing
         var environment: TranslationEnvironment {
             TranslationEnvironment(
                 screen: { [display] _ in display }, pointer: { CGPoint(x: 700, y: 400) },
-                present: { [weak self] panel, _ in self?.panels.append(panel) }, focus: { [weak self] in self?.focused = $0 })
+                present: { [weak self] panel, _ in self?.panels.append(panel) }, focus: { [weak self] in self?.focused = $0 },
+                hasKeyboard: { [weak self] in self?.focused === $0 })
         }
 
         var outlets: TranslationController.Outlets {
@@ -82,6 +83,25 @@ import Testing
         try desk.open(TranslationSample.content(), at: .middle)
         #expect(desk.current?.place.size == CGSize(width: 100, height: 50))
         desk.current?.close(isAnimated: false)
+    }
+
+    /// After scrolling the picture has another shape than the area that it was taken from.
+    @Test func aLongCaptureStaysInSight() throws {
+        let desk = desk(), area = CGRect(x: 300, y: 500, width: 200, height: 150), free = room.display.free
+        func shown(_ width: Int, _ height: Int) throws -> CGRect {
+            let region = PixelRect(x: 0, y: 0, width: width, height: height)
+            let content = ImageContent(picture: solidPicture(width, height, 0xFFFF_FFFF), region: region, scale: 1, origin: .zero, display: 1)
+            try desk.open(content, at: .over(area))
+            defer { desk.current?.close(isAnimated: false) }
+            return try #require(desk.current).place
+        }
+        // There is room for this one where it was taken.
+        let short = try shown(200, 300)
+        #expect(short == CGRect(x: 300, y: 500, width: 200, height: 300))
+        for (width, height) in [(200, 500), (200, 4000), (3000, 150)] {
+            let place = try shown(width, height)
+            #expect(free.contains(place) && abs(place.midX - free.midX) < 1, "\(width) × \(height)")
+        }
     }
 
     @Test func aWholeDisplayIsCovered() throws {
@@ -220,6 +240,20 @@ import Testing
         #expect(card.id == 1 && room.delivered.isEmpty)
         card.onWrite?("全世界")
         #expect(await eventually { controller.translation.words[1]?.block.text == "全世界" })
+        controller.close(isAnimated: false)
+    }
+
+    /// The user has gone on typing in another app while the words were on their way.
+    @Test func wordsThatComeLateDoNotTakeTheKeyboard() async throws {
+        let controller = try await opened(desk())
+        controller.openCard(of: 1)
+        let card = try #require(controller.card)
+        #expect(room.focused === card)
+        room.focused = nil
+        card.isWriting = true
+        card.onWrite?("全世界")
+        #expect(await eventually { controller.card == nil })
+        #expect(room.focused == nil && controller.translation.words[1]?.block.text == "全世界")
         controller.close(isAnimated: false)
     }
 

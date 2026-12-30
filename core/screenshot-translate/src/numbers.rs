@@ -12,6 +12,8 @@ struct Number {
     /// In millionths.
     value: u128,
     has_size: bool,
+    /// What separates its thousands may be a decimal point after all, as in 1.425 billion.
+    is_unclear: bool,
 }
 
 /// Whether a translation has the numbers of its source. Words may turn into numbers and numbers into words, as in March
@@ -19,16 +21,28 @@ struct Number {
 pub(crate) fn agree(source: &str, translation: &str) -> bool {
     let (mut missing, mut added) = (numbers(source), numbers(translation));
     remove_pairs(&mut missing, &mut added, |one, other| one.value == other.value);
-    // 12 Millionen are 1200万, but not every language is known here.
+    // 12 Millionen are 1200万, but not every language is known here. If both words are, 3 billion are not 3億.
     remove_pairs(&mut missing, &mut added, |one, other| {
-        (one.has_size || other.has_size) && one.significant() == other.significant()
+        if one.has_size && other.has_size {
+            one.may_be(other) || other.may_be(one)
+        } else {
+            (one.has_size || other.has_size) && one.significant() == other.significant()
+        }
     });
+    let has_sizes = |numbers: &[Number]| numbers.iter().any(|number| number.has_size);
+    let is_known = has_sizes(&missing) && has_sizes(&added);
     let is_whole = |number: &Number| number.value.is_multiple_of(ONE);
     let is_word = |number: &Number| is_whole(number) && number.value <= 12 * ONE;
     let was_word = |number: &Number| is_whole(number) && (number.value <= 31 * ONE || number.significant() == 1);
     (added.is_empty() && (missing.iter().all(is_word) || spells_numbers(translation)))
         || (missing.is_empty() && (added.iter().all(was_word) || spells_numbers(source)))
-        || runs(source) == runs(translation)
+        || (!is_known && runs(source) == runs(translation))
+}
+
+/// Whether all numbers of a text are in its source as well.
+pub(crate) fn has_all(source: &str, text: &str) -> bool {
+    let own = numbers(source);
+    numbers(text).iter().all(|number| own.iter().any(|other| other.value == number.value))
 }
 
 /// Whether a text seems to have numbers that are written as words.
@@ -100,20 +114,25 @@ impl Number {
         }
         value
     }
+
+    fn may_be(self, other: &Self) -> bool {
+        self.is_unclear && self.value == other.value.saturating_mul(1_000)
+    }
 }
 
 /// Reads the number that the text starts with, and says how many bytes it takes.
 fn read(text: &str) -> (Number, usize) {
-    let mut number = Number { value: 0, has_size: false };
+    let mut number = Number { value: 0, has_size: false, is_unclear: false };
     let mut length = 0;
     // 1億2000万 is a single number.
     while text[length..].starts_with(|letter| digit(letter).is_some()) {
-        let (value, digits) = decimal(&text[length..]);
+        let (value, digits, is_unclear) = decimal(&text[length..]);
         length += digits;
         let size = size(&text[length..]);
         let (zeros, word) = size.unwrap_or_default();
         length += word;
         number.has_size |= size.is_some();
+        number.is_unclear = is_unclear && number.value == 0;
         number.value = number.value.saturating_add(value.saturating_mul(10_u128.saturating_pow(zeros)));
         if size.is_none() {
             break;
@@ -123,9 +142,10 @@ fn read(text: &str) -> (Number, usize) {
 }
 
 /// Digits in millionths, with their separators. One that exactly three digits follow separates thousands, any other one
-/// is a decimal point.
-fn decimal(text: &str) -> (u128, usize) {
+/// is a decimal point. Also says whether nobody can tell which of the two it is.
+fn decimal(text: &str) -> (u128, usize, bool) {
     let (mut value, mut unit, mut length) = (0_u128, ONE, 0);
+    let (mut points, mut spaces) = (0, 0);
     let mut rest = text;
     while let Some(letter) = rest.chars().next() {
         if let Some(digit) = digit(letter) {
@@ -140,7 +160,8 @@ fn decimal(text: &str) -> (u128, usize) {
             let digits = after.chars().take(4).take_while(|&letter| digit(letter).is_some()).count();
             let is_whole = unit == ONE;
             match letter {
-                '.' | ',' | '\'' | '’' | ' ' | '\u{A0}' | '\u{2009}' | '\u{202F}' if is_whole && digits == 3 => {}
+                '.' | ',' if is_whole && digits == 3 => points += 1,
+                '\'' | '’' | ' ' | '\u{A0}' | '\u{2009}' | '\u{202F}' if is_whole && digits == 3 => spaces += 1,
                 '.' | ',' if is_whole && digits > 0 => unit = ONE / 10,
                 _ => break,
             }
@@ -148,15 +169,13 @@ fn decimal(text: &str) -> (u128, usize) {
         length += letter.len_utf8();
         rest = &rest[letter.len_utf8()..];
     }
-    (value, length)
+    (value, length, unit == ONE && (points, spaces) == (1, 0))
 }
 
 /// The word for a size that follows a number, such as million: how many zeros it stands for, and how many bytes it
 /// takes together with the space in front of it.
 pub(crate) fn size(text: &str) -> Option<(u32, usize)> {
-    const WORDS: [(&str, u32); 5] = [("hundred", 2), ("thousand", 3), ("million", 6), ("billion", 9), ("trillion", 12)];
-
-    let word = text.strip_prefix([' ', '\u{A0}', '\u{202F}']).unwrap_or(text);
+    let word = without_space(text);
     let space = text.len() - word.len();
     // 百万 is a hundred times ten thousand.
     let sizes = word.chars().map_while(|letter| Some((zeros(letter)?, letter.len_utf8())));
@@ -164,10 +183,27 @@ pub(crate) fn size(text: &str) -> Option<(u32, usize)> {
     if length > 0 {
         return Some((all, space + length));
     }
+    // The same in 3 hundred thousand.
+    let (mut all, mut length) = (0, 0);
+    for _ in 0..3 {
+        let Some((zeros, word)) = named_size(&text[length..]) else { break };
+        (all, length) = (all + zeros, length + word);
+    }
+    (length > 0).then_some((all, length))
+}
+
+fn named_size(text: &str) -> Option<(u32, usize)> {
+    const WORDS: [(&str, u32); 5] = [("hundred", 2), ("thousand", 3), ("million", 6), ("billion", 9), ("trillion", 12)];
+
+    let word = without_space(text);
     let letters = word.bytes().take(10).take_while(u8::is_ascii_alphabetic).count();
     let name = word[..letters].to_ascii_lowercase();
     let known = WORDS.iter().find(|(word, _)| name.strip_suffix('s').unwrap_or(&name) == *word)?;
-    Some((known.1, space + letters))
+    Some((known.1, text.len() - word.len() + letters))
+}
+
+fn without_space(text: &str) -> &str {
+    text.strip_prefix([' ', '\u{A0}', '\u{202F}']).unwrap_or(text)
 }
 
 /// How many zeros a character stands for.
@@ -247,6 +283,27 @@ mod tests {
         agrees("2 billion", "20億");
         agrees("제3조", "Article 3");
         differs("50万人", "600,000 people");
+    }
+
+    #[test]
+    fn ten_times_as_much_is_noticed() {
+        for (source, translation) in [
+            ("1.5 million users", "15 萬名使用者"),
+            ("1.5 million users", "1500 萬名使用者"),
+            ("Raised 3 billion", "募得 3 億"),
+            ("2.5 billion people", "2.5 億人"),
+            ("120 million yen", "1200万円"),
+            ("50万人が利用", "5 million people use it"),
+            ("5 files, 3 billion bytes", "5 個檔案，3 億位元組"),
+            ("1.425 billion people", "1.425 億人"),
+        ] {
+            differs(source, translation);
+        }
+        agrees("Raised 3 billion", "募得 30 億");
+        agrees("2.5 billion people", "25 億人");
+        agrees("1.425 billion people", "14.25 億人");
+        agrees("3 hundred thousand people", "30 萬人");
+        agrees("5 files, 3 billion bytes", "30 億位元組、5 個檔案");
     }
 
     #[test]

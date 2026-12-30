@@ -11,14 +11,20 @@ final class ModelSetup {
         /// The service has answered, or the chosen model has translated something.
         case ready
         case failed(ModelProblem)
+        /// The keychain has not deleted the key.
+        case undeleted
     }
 
     /// For a model that nobody knows anything about. What it does not accept shows a test.
     private static let usualEfforts: [ModelEffort] = [.off, .low, .medium, .high]
+    /// In bytes. The reader takes no more, and a pipe would wait forever for somebody to read far longer ones.
+    private static let longestKey = 4_096
 
     private(set) var state = State.idle
     /// The youngest ones first, as far as the service says how old they are.
     private(set) var models: [ModelChoice] = []
+    /// The service has said which ones there are, even if there are none.
+    private(set) var hasAnswered = false
     /// Of the address that is set. Nil until somebody has looked.
     private(set) var hasKey: Bool?
     /// How long the chosen model has needed for a few words. Nil until it was tested.
@@ -68,8 +74,14 @@ final class ModelSetup {
         guard let access, let host = access.host, hasConsent(host, access) else { return false }
         // The user needs the field to put in another one.
         if state == .failed(.badKey) || state == .failed(.noKey) { return false }
-        return hasKey == true || !access.service.needsKey && (!access.model.isNone || !models.isEmpty)
+        return hasKey == true || !access.service.needsKey && (!access.model.isNone || hasAnswered)
     }
+
+    /// A key was typed or is kept, or nobody asks for one.
+    var canConnect: Bool { state != .busy && (!key.isEmpty || hasKey == true || service?.needsKey == false) }
+
+    /// Nothing can be translated yet, and there is nothing to choose from either.
+    var lacksModels: Bool { hasAnswered && models.isEmpty && choice.isNone }
 
     /// The user has set another address than the usual one.
     var hasOwnAddress: Bool { service.map { !preferences[Key.modelEndpoint(of: $0)].isEmpty } ?? false }
@@ -89,12 +101,16 @@ final class ModelSetup {
         let now = access.map(Place.init)
         // Whoever has connected this very address goes on with that.
         if now == place, state == .busy || state == .ready { return }
-        place = now
-        work?.cancel()
-        (state, models, hasKey, seconds, key, asksAboutHost) = (.idle, [], nil, nil, "", nil)
+        // What was typed and said belongs to its address, and the view may notice only now that `connect` has gone there.
+        if now != place { (key, asksAboutHost) = ("", nil) }
+        if now?.service != place?.service { draft = nil }
+        move(to: now)
         guard let access else { return }
         run { [self] in
-            hasKey = (try? await desk.ask(KeyOrder(.look, access)))?.isKept ?? false
+            let isKept = (try? await desk.ask(KeyOrder(.look, access)))?.isKept ?? false
+            guard !Task.isCancelled else { return }
+            hasKey = isKept
+            if state == .undeleted, !isKept { state = .idle }
             if isConnected { await getModels(access) }
         }
     }
@@ -102,10 +118,12 @@ final class ModelSetup {
     func connect() {
         keepDraft()
         guard var access else { return }
-        place = Place(access)
+        let now = Place(access)
+        if now != place { move(to: now) }
         access.key = Self.clean(key)
         guard let host = access.host else { return state = .failed(.badAddress) }
-        guard !access.key.isEmpty || hasKey == true || !access.service.needsKey else { return state = .failed(.noKey) }
+        guard access.key.utf8.count <= Self.longestKey else { return state = .failed(.badKey) }
+        guard !access.key.isEmpty || hasKey != false || !access.service.needsKey else { return state = .failed(.noKey) }
         guard hasConsent(host, access) else { return asksAboutHost = host }
         // From this moment on, or the view would begin all over when it notices the address.
         state = .busy
@@ -149,8 +167,11 @@ final class ModelSetup {
         // Without a key, it is the model that makes a connection.
         if !access.service.needsKey { preferences[Key.model(of: access.service)] = .none }
         run { [self] in
-            hasKey = (try? await desk.ask(KeyOrder(.forget, access)))?.isKept ?? hasKey
-            (state, models, seconds) = (.idle, [], nil)
+            let isKept = (try? await desk.ask(KeyOrder(.forget, access)))?.isKept
+            guard !Task.isCancelled else { return }
+            hasKey = isKept ?? hasKey
+            state = hasKey == true ? .undeleted : .idle
+            (models, hasAnswered, seconds) = ([], false, nil)
         }
     }
 
@@ -193,6 +214,13 @@ final class ModelSetup {
         draft = nil
     }
 
+    /// Nothing is known there yet.
+    private func move(to new: Place?) {
+        work?.cancel()
+        if new != place { state = .idle }
+        (place, models, hasAnswered, hasKey, seconds) = (new, [], false, nil, nil)
+    }
+
     /// What was found out about the model before does not hold any more.
     private func changed() {
         seconds = nil
@@ -212,8 +240,9 @@ final class ModelSetup {
         let answer = try? await desk.ask(KeyOrder(.check, listing))
         guard !Task.isCancelled else { return }
         state = Self.state(after: answer?.check)
+        hasKey = answer?.isKept ?? hasKey
         guard state == .ready else { return }
-        models = answer?.check?.models ?? []
+        (models, hasAnswered) = (answer?.check?.models ?? [], true)
         if !access.key.isEmpty {
             let kept = try? await desk.ask(KeyOrder(.keep, access))
             hasKey = kept?.isKept ?? false

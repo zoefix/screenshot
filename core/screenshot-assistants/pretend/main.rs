@@ -24,6 +24,9 @@ struct Pretend {
 }
 
 fn main() {
+    if env::args().nth(1).as_deref() == Some("rights") {
+        return rights();
+    }
     let me = PathBuf::from(env::args().next().unwrap_or_default());
     let folder = me.parent().map(PathBuf::from).unwrap_or_default();
     let script = fs::read_to_string(folder.join("script.json")).ok();
@@ -58,6 +61,23 @@ fn main() {
         Some("--acp") => pretend.qwen(),
         _ => process::exit(64),
     }
+}
+
+/// Stands in for the program that starts the assistants: gives up its rights, and tells what has become of it since.
+fn rights() {
+    let is_fine = screenshot_assistants::give_up().is_ok();
+    let mut heard = String::new();
+    let _ = std::io::stdin().read_line(&mut heard);
+    let args: Vec<_> = env::args().skip(1).collect();
+    let names: Vec<_> = env::vars().map(|(name, _)| name).collect();
+    println!("{}", json!({"fine": is_fine, "pid": process::id(), "args": args, "env": names, "heard": heard.trim()}));
+    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+}
+
+/// Whether nothing can be changed in the user's own home, wherever `HOME` points.
+fn is_home_closed() -> bool {
+    let test = "eval \"test -w ~$(/usr/bin/id -un)\"";
+    process::Command::new("/bin/sh").args(["-c", test]).status().is_ok_and(|status| !status.success())
 }
 
 impl Pretend {

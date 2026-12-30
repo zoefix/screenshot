@@ -61,7 +61,7 @@ impl Voice for Qwen {
 
     fn open(&mut self, stop: &Stop) -> Result<(), Trouble> {
         self.begin(stop)?;
-        let model = self.shelf()?.pick(self.setup.pick.as_ref());
+        let model = self.shelf()?.pick(self.setup.pick.as_ref())?;
         let (Some(value), Some(acp)) = (self.names.value(model.model()).map(str::to_owned), &mut self.acp) else {
             return Err(gone(Assistant::Qwen));
         };
@@ -110,6 +110,7 @@ impl Qwen {
         self.shelf()?;
         let mut look = |what, how, step| acp.ask(what, how, step, stop).map_err(signs::strange);
         signs::only_talks(&look("qwen/status/session/context_usage", json!({"detail": true}), "holds")?)?;
+        signs::has_nothing_aside(&look("qwen/status/workspace/tools", json!({}), "tools")?)?;
         signs::nobody_listens(&look("qwen/status/session/hooks", json!({}), "hooks")?)?;
         // Not before it has told what the conversation holds: to count that, it reads the instructions once more.
         home.forget().map_err(failed)?;
@@ -128,7 +129,7 @@ impl Qwen {
 
     /// As hard as was chosen.
     fn think(&mut self, stop: &Stop) -> Result<(), Trouble> {
-        let using = self.shelf()?.pick(self.setup.pick.as_ref());
+        let using = self.shelf()?.pick(self.setup.pick.as_ref())?;
         let Some(acp) = &mut self.acp else { return Err(gone(Assistant::Qwen)) };
         let value = self.menu.model.clone();
         let mut told = acp.choose(&mut self.menu, &value, using.effort(), stop);

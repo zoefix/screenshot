@@ -21,6 +21,12 @@ import Testing
         #expect(Punctuation.tidied("Hello, world (1.5 GB)", language: "en") == "Hello, world (1.5 GB)")
         #expect(Punctuation.tidied("“저장”을 선택하세요.", language: "ko") == "“저장”을 선택하세요.")
     }
+
+    @Test func inchesAreNoQuotes() {
+        #expect(Punctuation.quoted("24\" 或 27\" 的螢幕", language: "zh-Hant") == "24\" 或 27\" 的螢幕")
+        #expect(Punctuation.quoted("27\" 的 \"工作\" 螢幕", language: "zh-Hant") == "27\" 的 「工作」 螢幕")
+        #expect(Punctuation.quoted("選擇 \"第 2\"", language: "zh-Hant") == "選擇 「第 2」")
+    }
 }
 
 @Suite struct PassageTests {
@@ -52,6 +58,40 @@ import Testing
         #expect(words.appear(in: "a build") && !words.appear(in: "Aurora"))
         // There is nothing left to translate in it.
         #expect(Passage.all(of: [block("Aurora Cloud"), block("https://example.com", id: 2)], terms: words.terms) == [nil, nil])
+    }
+
+    /// A file, a command and an address may have one of these words in them.
+    @Test func whatStaysKeepsItsWords() throws {
+        let words = GlossaryWords(Glossary([
+            .init(word: "config", translation: "設定"), .init(word: "build", translation: "建置"), .init(word: "docs", translation: "文件"),
+        ]))
+        let passage = try passage("Open config.json and run `npm run build` to build https://example.com/docs/build", words)
+        #expect(passage.kept == ["config.json", "`npm run build`", "build https://example.com/docs/build"])
+        let translation = passage.restored(from: "打開 ⟦1⟧ 並用 ⟦2⟧ 來 ⟦3⟧", language: "zh-Hant", words: words)
+        #expect(translation == "打開config.json並用`npm run build`來建置 https://example.com/docs/build")
+        let plain = passage.confirmed(
+            "打開 config.json 並用 `npm run build` 來 build https://example.com/docs/build", language: "zh-Hant", words: words)
+        #expect(plain == "打開config.json並用 `npm run build` 來建置 https://example.com/docs/build")
+        #expect(words.translated(kept: "build 1,234") == "建置 1,234" && words.translated(kept: "docs build") == "文件 建置")
+    }
+
+    /// A number and its unit are kept together.
+    @Test func aUnitIsAWordAsWell() throws {
+        let words = GlossaryWords(Glossary([.init(word: "oz", translation: "盎司")]))
+        let passage = try passage("Add 8 oz of milk and 16oz of water", words)
+        #expect(passage.kept == ["8 oz", "16oz"])
+        #expect(passage.restored(from: "加入 ⟦1⟧ 牛奶和 ⟦2⟧ 水", language: "zh-Hant", words: words) == "加入8 盎司牛奶和16盎司水")
+        #expect(words.translated(kept: "16 GB 8 oz oz.txt") == "16 GB 8 盎司 oz.txt")
+    }
+
+    @Test func noWordIsTakenApart() throws {
+        let words = GlossaryWords(Glossary([
+            .init(word: "Aurora Cloud"), .init(word: "Cloud", translation: "雲"), .init(word: "Air", translation: "輕薄版"),
+        ]))
+        #expect(words.translated("Aurora Cloud in the Cloud") == "Aurora Cloud in the 雲")
+        let passage = try passage("Put the Air next to the Airtag", words)
+        #expect(passage.kept == ["Air"])
+        #expect(passage.confirmed("把 Airtag 放在 Air 旁邊", language: "zh-Hant", words: words) == "把Airtag放在輕薄版旁邊")
     }
 }
 

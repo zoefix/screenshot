@@ -12,12 +12,17 @@ public struct TranslationPage: Codable, Sendable, Equatable {
     public var target: String
     /// Card numbers and keys. Nothing of what they say is part of this.
     public var secrets: [FoundSecret]
+    /// Where e-mail addresses and phone numbers are. No model gets to see them in the picture.
+    public var contacts: [CGRect]
 
-    public init(blocks: [PageBlock] = [], source: String? = nil, target: String, secrets: [FoundSecret] = []) {
+    public init(
+        blocks: [PageBlock] = [], source: String? = nil, target: String, secrets: [FoundSecret] = [], contacts: [CGRect] = []
+    ) {
         self.blocks = blocks
         self.source = source
         self.target = target
         self.secrets = secrets
+        self.contacts = contacts
     }
 }
 
@@ -35,8 +40,12 @@ public struct PageBlock: Codable, Sendable, Equatable, Identifiable {
     public var language: String?
     /// It stays as it is: an address, code, a number, or text that is in the wanted language already.
     public var isKept: Bool
+    /// Where the bullet or the number in front of the text is. It is no part of the text and stays, even if it is as close as a letter.
+    public var mark: CGRect?
 
-    public init(id: Int, kind: TextBlock.Kind, text: String, area: CGRect, lines: [CGRect], language: String?, isKept: Bool) {
+    public init(
+        id: Int, kind: TextBlock.Kind, text: String, area: CGRect, lines: [CGRect], language: String?, isKept: Bool, mark: CGRect? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.text = text
@@ -44,6 +53,7 @@ public struct PageBlock: Codable, Sendable, Equatable, Identifiable {
         self.lines = lines
         self.language = language
         self.isKept = isKept
+        self.mark = mark
     }
 }
 

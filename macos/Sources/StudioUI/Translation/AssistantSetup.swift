@@ -44,6 +44,8 @@ final class AssistantSetup {
     private(set) var isLooking = false
     /// The user has to agree before anything may go to this one.
     var asksAbout: Assistant?
+    /// What it is going to think with then, if that is billed by use. Such a model may even be somewhere else than at its company.
+    private(set) var wanted: AssistantReport.Model?
 
     @ObservationIgnored private let preferences: PreferenceModel
     @ObservationIgnored private let look: any AssistantLooking
@@ -93,12 +95,18 @@ final class AssistantSetup {
         asksAbout = nil
     }
 
-    func use() { asksAbout = assistant }
+    func use() { ask(about: chosen) }
 
     func agree() {
         guard let assistant = asksAbout else { return }
         asksAbout = nil
         ModelConsent(preferences.store).add(assistant.consent)
+        if let wanted { take(model: wanted.id) }
+    }
+
+    private func ask(about model: AssistantReport.Model?) {
+        wanted = model?.paid == true ? model : nil
+        asksAbout = assistant
     }
 
     func stop() { ModelConsent(preferences.store).remove(assistant.consent) }
@@ -108,10 +116,23 @@ final class AssistantSetup {
     /// Empty for how hard the model thinks by itself.
     var effort: String { preferences[Key.assistantEffort(of: assistant)] }
 
+    /// The chosen model. Nil for the usual one, and for one that is gone.
+    var chosen: AssistantReport.Model? { report?.models.first { $0.id == model } }
+    /// What the list shows, empty for the usual one. While the user is asked about a model it is that one, and goes back if they do not agree.
+    var selected: String { (asksAbout == nil ? nil : wanted?.id) ?? chosen?.id ?? "" }
+
+    /// Whether there is anything that it can think with. What costs extra it does not use by itself.
+    var hasModel: Bool { chosen != nil || report?.usual != nil }
+
     /// How hard the chosen model can think. Empty as long as none is chosen, or when there is nothing to choose.
-    var efforts: [String] { report?.models.first { $0.id == model }?.efforts ?? [] }
+    var efforts: [String] { chosen?.efforts ?? [] }
 
     func choose(model: String) {
+        let found = report?.models.first { $0.id == model }
+        if let found, found.paid == true, found.id != self.model { ask(about: found) } else { take(model: model) }
+    }
+
+    private func take(model: String) {
         preferences[Key.assistantModel(of: assistant)] = model
         if !efforts.contains(effort) { choose(effort: "") }
     }

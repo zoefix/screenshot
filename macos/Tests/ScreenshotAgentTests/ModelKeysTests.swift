@@ -106,7 +106,10 @@ struct ModelKeysTests {
         #expect(try plan(pocket) { cloud($0); $0[Key.modelEndpoint(of: .openAI)] = "https://evil.example/v1" }.job.model == nil)
     }
 
-    @Test(arguments: ["com.apple.Passwords", "com.1Password.1password", "com.example.bank"]) func someAppsStayHere(app: String) throws {
+    @Test(arguments: [
+        "com.apple.Passwords", "com.apple.Passwords.MenuBarExtra", "com.1Password.1password", "com.example.bank", "com.example.Bank.helper",
+    ])
+    func someAppsStayHere(app: String) throws {
         let pocket = Pocket(["api.openai.com": "sk-1"])
         let plan = try plan(pocket, app: app) { cloud($0); $0[Key.modelExcludedApps] = "com.example.bank" }
         #expect(plan.model == .excluded && plan.job.model == nil)
@@ -143,7 +146,8 @@ struct ModelKeysTests {
     }
 
     /// It runs here, but thinks elsewhere.
-    @Test(arguments: ["com.apple.Passwords", "com.example.bank"]) func someAppsStayHereWithAnAssistantAsWell(app: String) throws {
+    @Test(arguments: ["com.apple.Passwords", "com.apple.Passwords.MenuBarExtra", "com.example.bank"])
+    func someAppsStayHereWithAnAssistantAsWell(app: String) throws {
         let plan = try plan(Pocket(), app: app) { assistant($0); $0[Key.modelExcludedApps] = "com.example.bank" }
         #expect(plan.model == .excluded && plan.job.assistant == nil)
     }

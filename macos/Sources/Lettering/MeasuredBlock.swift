@@ -118,7 +118,7 @@ extension MeasuredBlock {
     private static func middle(_ values: [CGFloat]) -> CGFloat { values.sorted()[values.count / 2] }
 
     /// Whether some of the letters are as high as capitals. Without them the core cannot tell how large the others are.
-    private static func showsHeight(_ text: String) -> Bool {
+    public static func showsHeight(_ text: String) -> Bool {
         text.unicodeScalars.contains { letter in
             letter.properties.isUppercase || letter.properties.numericType != nil || "bdfhijklt".unicodeScalars.contains(letter)
         }

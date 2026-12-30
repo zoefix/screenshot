@@ -35,5 +35,19 @@ pub(crate) fn writable(_folder: &Path, _yes: bool) -> io::Result<()> {
 }
 
 pub(crate) fn remove(folder: &Path) {
-    let _ = fs::remove_dir_all(folder);
+    if fs::remove_dir_all(folder).is_err() {
+        // Some are closed while they are in use, and stay so after a sudden end.
+        open(folder);
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+/// Makes a folder and all in it writable again. Follows no links: what they lead to belongs to somebody else.
+fn open(folder: &Path) {
+    let is_folder = fs::symlink_metadata(folder).is_ok_and(|about| about.is_dir());
+    if is_folder && writable(folder, true).is_ok() {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            open(&entry.path());
+        }
+    }
 }

@@ -10,7 +10,7 @@ mod words;
 use std::iter::zip;
 
 use crate::job::{Block, Term};
-use crate::letters::{is_unspaced, is_word};
+use crate::letters::{digit, is_unspaced, is_word};
 use crate::markers::{is_bracket, marker};
 use words::Words;
 
@@ -113,6 +113,14 @@ impl Draft {
         let word = rest.find(|letter| !is_word(letter)).unwrap_or(rest.len());
         let length = if word > 0 { word } else { rest.chars().next().map_or(0, char::len_utf8) };
         let part = &rest[..length];
+        let is_digit = |letter: char| digit(letter).is_some();
+        // The end of a number that was too long to be read at once.
+        if self.text.len() == self.end
+            && part.starts_with(is_digit)
+            && self.kept.last().is_some_and(|last| last.ends_with(is_digit))
+        {
+            return self.keep(part);
+        }
         let letters = part.chars().filter(|letter| letter.is_alphabetic()).count();
         // A single letter is mostly a label, unless it is a word on its own as in Chinese.
         self.has_words |= letters > 1 || (letters > 0 && part.starts_with(is_unspaced));
@@ -246,6 +254,10 @@ mod tests {
             if let Prepared::Text { text: draft, kept } = prepared(&text, &["Aurora"]) {
                 assert_eq!(restore(&draft, &kept), Some(text), "{part}");
             }
+        }
+        for length in [64, 65, 67, 68, 130] {
+            let number = "1".repeat(length);
+            keeps(&format!("Read {number} times"), "Read ⟦1⟧ times", &[&number]);
         }
     }
 

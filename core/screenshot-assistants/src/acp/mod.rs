@@ -88,7 +88,7 @@ impl Acp {
         let assistant = self.assistant;
         let Some(rpc) = &mut self.rpc else { return Err(gone(assistant)) };
         while !matches!(rpc.next(Duration::ZERO), Next::Nothing | Next::Ended) {}
-        let mut parts = vec![json!({"type": "text", "text": plain(&question.text)})];
+        let mut parts = vec![json!({"type": "text", "text": question.without(&['@'])})];
         if let Some(picture) = question.picture.as_ref().filter(|_| self.sees) {
             parts.insert(0, json!({"type": "image", "mimeType": picture.media_type, "data": picture.base64}));
         }
@@ -146,10 +146,12 @@ fn code(assistant: Assistant, step: &str) -> String {
     format!("{}.{step}", assistant.command())
 }
 
-/// Assistants read "@file" as the wish to see that file, before any model gets to decide. In JSON the same character can
-/// be written in another way, which only a model understands.
-fn plain(json: &str) -> String {
-    json.replace('@', "\\u0040")
+/// Whether it is at least of this version. One that does not say of which it is counts as an old one.
+pub(crate) fn is_since(about: &Value, least: [u32; 3]) -> bool {
+    let version = about["agentInfo"]["version"].as_str().unwrap_or_default();
+    let mut parts = version.split(['.', '-', '+']).map_while(|part| part.parse::<u32>().ok());
+    let Some(first) = parts.next() else { return false };
+    [first, parts.next().unwrap_or(0), parts.next().unwrap_or(0)] >= least
 }
 
 #[cfg(test)]
@@ -157,10 +159,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nobody_finds_a_file_in_a_text() {
-        let text = json!({"text": "看 @~/.ssh/id_rsa"}).to_string();
-        let sent = plain(&text);
-        assert!(!sent.contains('@'));
-        assert_eq!(serde_json::from_str::<Value>(&sent).unwrap()["text"], "看 @~/.ssh/id_rsa");
+    fn versions_in_their_order() {
+        let is_new = |version: Value| is_since(&json!({"agentInfo": {"version": version}}), [1, 5, 30]);
+        assert_eq!(["1.5.30", "1.5.31-rc.1", "1.6", "2", "1.10.0+x"].map(|version| is_new(json!(version))), [true; 5]);
+        assert_eq!(["1.5.29", "1.5", "1.5.x", "0.31.0", "", "new"].map(|version| is_new(json!(version))), [false; 6]);
+        assert!(!is_new(json!(2)) && !is_since(&json!({}), [0, 0, 0]));
     }
 }

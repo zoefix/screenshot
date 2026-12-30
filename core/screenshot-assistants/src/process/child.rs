@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::Surroundings;
+use super::group::{self, Exit};
 
 /// The longest line that an assistant may send. Anything longer is not a conversation any more.
 const LINE: u64 = 16 << 20;
@@ -101,16 +102,16 @@ impl Child {
     }
 
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.process.try_wait(), Ok(None))
+        group::exit(&mut self.process).is_none()
     }
 
     /// Its exit code, once it has ended by itself.
     pub fn code(&mut self) -> Option<i32> {
         let until = Instant::now() + ENDING;
         loop {
-            match self.process.try_wait() {
-                Ok(Some(status)) => return status.code(),
-                Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(10)),
+            match group::exit(&mut self.process) {
+                Some(Exit::Code(code)) => return Some(code),
+                None if Instant::now() < until => thread::sleep(Duration::from_millis(10)),
                 _ => return None,
             }
         }
@@ -128,19 +129,11 @@ impl Drop for Child {
     fn drop(&mut self) {
         self.write = None;
         let until = Instant::now() + LEAVE;
-        while Instant::now() < until {
-            if !self.is_alive() {
-                return;
-            }
+        while self.is_alive() && Instant::now() < until {
             thread::sleep(Duration::from_millis(10));
         }
-        #[cfg(unix)]
-        let _ = Command::new("/bin/kill")
-            .args(["-KILL", "--", &format!("-{}", self.process.id())])
-            .stderr(Stdio::null())
-            .status();
-        let _ = self.process.kill();
-        let _ = self.process.wait();
+        // Even one that has left by itself may have left others behind.
+        group::end(&mut self.process);
     }
 }
 
@@ -182,13 +175,20 @@ mod tests {
     fn a_wrapper_takes_the_real_program_with_it() {
         let mut child = shell("trap '' HUP; sleep 300 & echo \"{\\\"pid\\\": $!}\"; wait");
         let process = message(&mut child)["pid"].to_string();
-        let runs = || Command::new("/bin/ps").args(["-p", &process]).output().unwrap().status.success();
-        assert!(runs());
+        assert!(group::is_there(&process));
         drop(child);
-        let until = Instant::now() + Duration::from_secs(2);
-        while runs() {
-            assert!(Instant::now() < until, "still there");
-            thread::sleep(Duration::from_millis(20));
+        assert!(group::goes(&process), "still there");
+    }
+
+    #[test]
+    fn one_that_has_left_leaves_nobody_behind() {
+        for end in ["exit 3", "kill -9 $$"] {
+            let mut child = shell(&format!("sleep 300 >&- 2>&- & echo \"{{\\\"pid\\\": $!}}\"; {end}"));
+            let process = message(&mut child)["pid"].to_string();
+            assert_eq!(child.code(), (end == "exit 3").then_some(3));
+            assert!(!child.is_alive());
+            drop(child);
+            assert!(group::goes(&process), "still there after {end}");
         }
     }
 

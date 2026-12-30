@@ -1,8 +1,9 @@
 //! Qwen Code, with the habits of the real one that nobody may notice here: unless its settings say otherwise it has
-//! tools and memories, and programs listen to it.
+//! tools and memories, and programs listen to it. The user has made it write programs, work in a team and stay in a
+//! cage.
 
 use std::path::PathBuf;
-use std::{env, fs};
+use std::{env, fs, process};
 
 use serde_json::{Value, json};
 
@@ -15,7 +16,8 @@ const ANY: &str = "none default low medium high xhigh max";
 struct Qwen {
     home: PathBuf,
     settings: Value,
-    /// Each with `id`, and if need be `value`, `name`, `url`, `efforts`, `now`, `shut` and `stubborn`.
+    /// Each with `id`, and if need be `value`, `name`, `url`, `efforts`, `now`, `shut` and `stubborn`. Without an
+    /// address it belongs to the plan.
     models: Vec<Value>,
     model: String,
     effort: String,
@@ -77,7 +79,8 @@ impl Qwen {
 
     fn begun(&self) -> Value {
         let about = |model: &Value| {
-            let meta = json!({"baseModelId": model["id"], "baseUrl": model["url"], "authType": "openai"});
+            let url = model["url"].as_str().unwrap_or(PLAN);
+            let meta = json!({"baseModelId": model["id"], "baseUrl": url, "authType": "openai"});
             json!({"modelId": Self::value(model), "name": model["name"], "_meta": meta})
         };
         let all: Vec<_> = self.models.iter().map(about).collect();
@@ -123,7 +126,7 @@ impl Qwen {
     }
 
     fn holds(&self, script: &Value) -> Value {
-        let has_tools = self.settings["tools"]["eager"] != json!([]);
+        let has_tools = self.settings["tools"]["eager"] != json!([]) || self.settings["tools"]["mode"] != "direct";
         let tools = if has_tools { json!([{"name": "read_file", "tokens": 594}]) } else { json!([]) };
         let is_forgetful = self.settings["memory"]["enableManagedAutoMemory"] == false;
         let memories = if is_forgetful { json!([]) } else { json!([{"path": "auto memory", "tokens": 737}]) };
@@ -133,12 +136,23 @@ impl Qwen {
             "instructionFiles": [{"path": "../qwen/output-language.md", "tokens": 12}],
             "skills": [{"name": "review", "tokens": 0, "loaded": false}]}})
     }
+
+    /// All tools, also those that no model is told about.
+    fn tools(&self, script: &Value) -> Value {
+        let is_alone = self.switch("QWEN_CODE_ENABLE_AGENT_TEAM").as_deref() == Some("0");
+        let team = if is_alone { json!([]) } else { json!([{"name": "team_create", "enabled": true}]) };
+        json!({"v": 1, "initialized": true, "tools": script.get("aside").cloned().unwrap_or(team)})
+    }
 }
 
 impl Pretend {
     pub fn qwen(&mut self) {
         let mut qwen = Qwen::new(&self.script);
         self.note(&json!({"theirs": env::var("QWEN_CODE_SYSTEM_DEFAULTS_PATH").unwrap_or_default()}));
+        if qwen.switch("QWEN_SANDBOX").as_deref() != Some("false") {
+            eprintln!("Sandbox command 'sandbox-exec' is installed but cannot run");
+            process::exit(1);
+        }
         loop {
             let message = self.hear();
             let params = &message["params"];
@@ -152,6 +166,7 @@ impl Pretend {
                 "session/new" => self.qwen_begins(&qwen),
                 "session/set_config_option" => qwen.set(&params["configId"], &params["value"]),
                 "qwen/status/session/context_usage" => Ok(qwen.holds(&self.script)),
+                "qwen/status/workspace/tools" => Ok(qwen.tools(&self.script)),
                 "qwen/status/session/hooks" => {
                     let is_quiet = qwen.settings["disableAllHooks"] == true && self.script["hooks"] != true;
                     Ok(json!({"v": 1, "disabled": is_quiet, "hooks": []}))

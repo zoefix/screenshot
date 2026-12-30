@@ -16,10 +16,16 @@ nonisolated enum VisibleWindows {
         return seen
     }
 
+    /// The same for several areas, and then every overlay that touches one of them. Those hide nothing: some lie over a whole display,
+    /// and all of it can be seen through them.
+    static func inside(_ areas: [CGRect], of windows: [WindowInfo], overlays: [WindowInfo]) -> [WindowInfo] {
+        areas.flatMap { inside($0, of: windows) } + overlays.filter { overlay in areas.contains { $0.intersects(overlay.frame) } }
+    }
+
     /// The bundle identifiers of all apps in these areas, each of them once and that of `first` before the others.
-    @MainActor static func apps(in areas: [CGRect], of windows: [WindowInfo], first: WindowInfo?) -> [String] {
+    @MainActor static func apps(in areas: [CGRect], of windows: [WindowInfo], overlays: [WindowInfo], first: WindowInfo?) -> [String] {
         var apps: [String] = []
-        for window in [first].compactMap({ $0 }) + areas.flatMap({ inside($0, of: windows) }) {
+        for window in [first].compactMap({ $0 }) + inside(areas, of: windows, overlays: overlays) {
             if let app = window.bundleID, !apps.contains(app) { apps.append(app) }
         }
         return apps

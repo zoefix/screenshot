@@ -2,11 +2,12 @@
 
 use serde_json::Value;
 
+use crate::acp::is_since;
 use crate::trouble::by_words;
 use crate::{Kind, Trouble};
 
 /// The oldest version that was looked at. What our settings mean to one before that, nobody knows.
-const LEAST: (u32, u32) = (0, 31);
+const LEAST: [u32; 3] = [0, 31, 0];
 /// It tries again after about 3, 6, 12, 24 and then every 30 seconds. Nobody waits for the third time.
 const TRIES: u64 = 3;
 const PAUSE: u64 = 8000;
@@ -14,12 +15,7 @@ const PAUSE: u64 = 8000;
 const SHORTENED: &str = "IMPORTANT: This conversation ";
 
 pub(super) fn known(about: &Value) -> Result<(), Trouble> {
-    let version = || {
-        let version = about["agentInfo"]["version"].as_str()?;
-        let mut parts = version.split('.').map_while(|part| part.parse::<u32>().ok());
-        Some((parts.next()?, parts.next()?))
-    };
-    if version().is_some_and(|version| version >= LEAST) { Ok(()) } else { Err(Trouble::new(Kind::Old, "qwen.old")) }
+    if is_since(about, LEAST) { Ok(()) } else { Err(Trouble::new(Kind::Old, "qwen.old")) }
 }
 
 /// One that knows the question gives an answer.
@@ -44,6 +40,18 @@ pub(super) fn only_talks(holds: &Value) -> Result<(), Trouble> {
         // When it fails to count, it says that there is nothing at all.
         && holds["contextWindowSize"].as_u64().is_some_and(|size| size > 0);
     if is_clean { Ok(()) } else { Err(Trouble::new(Kind::Strange, "qwen.unsafe")) }
+}
+
+/// What a conversation holds is only what the model is told about. Tools that are held back are still there, and could
+/// be called by name.
+pub(super) fn has_nothing_aside(all: &Value) -> Result<(), Trouble> {
+    let is_empty = |what: &str| all[what].as_array().is_none_or(Vec::is_empty);
+    let is_told = all["initialized"] == true && all["tools"].is_array();
+    if is_told && is_empty("tools") && is_empty("errors") {
+        Ok(())
+    } else {
+        Err(Trouble::new(Kind::Strange, "qwen.aside"))
+    }
 }
 
 /// Programs of the user that are told every word.
@@ -123,6 +131,17 @@ mod tests {
             assert!(!is_fine(&usage), "{usage}");
         }
         assert!(only_talks(&json!(null)).is_err());
+        for (told, is_fine) in [
+            (json!({"initialized": true, "tools": []}), true),
+            (json!({"initialized": true, "tools": [], "errors": []}), true),
+            (json!({"initialized": true, "tools": [{"name": "team_create", "enabled": true}]}), false),
+            (json!({"initialized": true, "tools": [], "errors": [{"kind": "tools"}]}), false),
+            (json!({"initialized": false, "tools": []}), false),
+            (json!({"initialized": true}), false),
+            (json!(null), false),
+        ] {
+            assert_eq!(has_nothing_aside(&told).is_ok(), is_fine, "{told}");
+        }
         let hooks = [json!({"disabled": true, "hooks": []}), json!({"disabled": false, "hooks": []}), json!({})];
         assert_eq!(hooks.map(|hooks| nobody_listens(&hooks).is_ok()), [true, false, false]);
     }

@@ -53,7 +53,7 @@ public struct PictureTranslator: Translating {
         onProgress: @escaping @Sendable () -> Void, onWait: @escaping @Sendable (Double) -> Void, onWaiting: @Sendable () -> Void
     ) async throws -> TranslationOutcome {
         let checked = try CheckedTranslation(job, of: picture.surface), region = checked.picture.region
-        let (page, contacts) = try await self.page(of: checked, job: job, onProgress: onProgress)
+        let page = try await self.page(of: checked, on: picture, job: job, onProgress: onProgress)
         try Task.checkCancellation()
         onEvent(.page(page))
         let open = page.blocks.filter { !$0.isKept }
@@ -61,11 +61,10 @@ public struct PictureTranslator: Translating {
 
         let source = assistant.map(Source.assistant) ?? checked.model.map(Source.model)
         let material = source.flatMap { source in
-            Refinement.material(
-                of: page, contacts: contacts, secrets: job.secrets, finished: Set(job.finished), isOnThisMac: source.isOnThisMac)
+            Refinement.material(of: page, secrets: job.secrets, finished: Set(job.finished), isOnThisMac: source.isOnThisMac)
         }
         var outcome = TranslationOutcome(secrets: source != nil && material == nil ? page.secrets.count : 0)
-        let writer = PageWriter(page, onEvent: onEvent)
+        let writer = PageWriter(page, lettered: job.onlyModel ? Set(job.lettered) : nil, onEvent: onEvent)
         async let isWritten: Void = writer.run()
         // The system may begin while everything is still being measured.
         let here = OnThisMac(words: words, target: page.target, glossary: GlossaryWords(job.glossary))
@@ -95,15 +94,12 @@ public struct PictureTranslator: Translating {
 
     /// Reads the picture, unless somebody has done so before.
     private func page(
-        of checked: CheckedTranslation, job: TranslateJob, onProgress: @escaping @Sendable () -> Void
-    ) async throws -> (page: TranslationPage, contacts: [CGRect]) {
+        of checked: CheckedTranslation, on picture: Bitmap, job: TranslateJob, onProgress: @escaping @Sendable () -> Void
+    ) async throws -> TranslationPage {
         let maker = PageMaker(target: job.target, second: job.second, source: job.source, glossary: job.glossary)
-        if let known = checked.page {
-            let page = maker.page(from: known)
-            return (page, PageMaker.contacts(on: page))
-        }
+        if let known = checked.page { return maker.page(from: known) }
         let findings = try await ImageReader.findings(in: checked.picture, withCodes: false, withSecrets: true, progress: onProgress)
-        return (maker.page(of: findings), findings.secrets.filter { !$0.kind.isConfidential }.flatMap(\.areas))
+        return maker.page(of: findings) { picture.letterHeight(in: $0, of: checked.picture.region, scale: checked.picture.scale) }
     }
 
     private func refine(

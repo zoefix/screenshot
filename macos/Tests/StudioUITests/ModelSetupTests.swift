@@ -16,10 +16,13 @@ nonisolated final class ScriptedDesk: KeyDesk {
     private let check: @Sendable (ModelAccess) -> ModelCheck
     /// How long a service takes for its answer.
     private let delay: Duration
+    /// Whether the keychain deletes what it is told to.
+    private let forgets: Bool
 
-    init(delay: Duration = .zero, _ check: @escaping @Sendable (ModelAccess) -> ModelCheck = { _ in ModelCheck(models: [.init(id: "large"), .init(id: "small-flash", name: "Small", traits: ModelTraits(sees: true, efforts: [.off, .low]))]) }) {
+    init(delay: Duration = .zero, forgets: Bool = true, _ check: @escaping @Sendable (ModelAccess) -> ModelCheck = { _ in ModelCheck(models: [.init(id: "large"), .init(id: "small-flash", name: "Small", traits: ModelTraits(sees: true, efforts: [.off, .low]))]) }) {
         self.check = check
         self.delay = delay
+        self.forgets = forgets
     }
 
     var orders: [KeyOrder] { state.withLock { $0.orders } }
@@ -33,7 +36,7 @@ nonisolated final class ScriptedDesk: KeyDesk {
             switch order.action {
             case .look: break
             case .keep: state.keys[place] = order.access.key
-            case .forget: state.keys[place] = nil
+            case .forget: if forgets { state.keys[place] = nil }
             case .check: return KeyAnswer(isKept: state.keys[place] != nil, check: check(order.access))
             }
             return KeyAnswer(isKept: state.keys[place] != nil)
@@ -164,6 +167,112 @@ struct ModelSetupTests {
         setup.open()
         await setup.settle()
         #expect(setup.isConnected && setup.draft == nil && setup.hasOwnAddress && desk.keys == ["example.com": "sk-1"])
+    }
+
+    /// Nobody has agreed yet to an address that was typed a moment ago.
+    @Test func theQuestionAboutANewAddressStays() async {
+        let desk = ScriptedDesk(), setup = makeSetup(desk), model = preferences.model
+        model[Key.cloudService] = .custom
+        setup.open()
+        await setup.settle()
+        setup.key = "sk-1"
+        setup.draft = { model[Key.modelEndpoint(of: .custom)] = "https://example.com/v1" }
+        setup.connect()
+        // The view notices that there is another address.
+        setup.open()
+        await setup.settle()
+        #expect(setup.asksAboutHost == "example.com" && setup.key == "sk-1" && !setup.isConnected)
+        setup.agree()
+        await setup.settle()
+        #expect(setup.isConnected && desk.keys == ["example.com": "sk-1"])
+        // What is wrong with an address stays as well.
+        setup.draft = { model[Key.modelEndpoint(of: .custom)] = "nonsense" }
+        setup.connect()
+        setup.open()
+        await setup.settle()
+        #expect(setup.state == .failed(.badAddress))
+    }
+
+    @Test func aDraftBelongsToItsService() async {
+        let setup = makeSetup(ScriptedDesk(), .local), model = preferences.model
+        setup.open()
+        await setup.settle()
+        setup.draft = { setup.change(Key.modelLimit, to: 5_000, about: .limit) }
+        model[Key.localService] = .lmStudio
+        setup.open()
+        setup.connect()
+        await setup.settle()
+        #expect(setup.isConnected && setup.draft == nil && model[Key.modelLimit(of: .lmStudio)] == nil)
+        // Another protocol is no other service: whoever is still typing the address goes on with that.
+        model[Key.translateEngine] = .cloud
+        model[Key.cloudService] = .custom
+        setup.open()
+        setup.draft = { model[Key.modelEndpoint(of: .custom)] = "https://example.com/v1" }
+        model[Key.modelProtocol(of: .custom)] = .messages
+        setup.open()
+        setup.connect()
+        #expect(setup.hasOwnAddress && setup.asksAboutHost == "example.com")
+    }
+
+    /// Ollama is there, but nobody has got a model for it yet.
+    @Test func aServiceWithoutModelsIsConnectedAllTheSame() async {
+        let desk = ScriptedDesk { _ in ModelCheck() }, setup = makeSetup(desk, .local)
+        setup.open()
+        await setup.settle()
+        #expect(!setup.isConnected && !setup.lacksModels)
+        setup.connect()
+        await setup.settle()
+        #expect(setup.isConnected && setup.state == .ready && setup.lacksModels)
+        // The name of one is enough.
+        setup.choose(named: "gemma")
+        #expect(setup.choice.id == "gemma" && !setup.lacksModels)
+        setup.disconnect()
+        await setup.settle()
+        #expect(!setup.isConnected && setup.state == .idle)
+    }
+
+    /// Among the services that may receive captures, only the consent is taken back.
+    @Test func aKeyThatIsKeptIsEnough() async {
+        let setup = makeSetup(ScriptedDesk()), consent = ModelConsent(preferences.store)
+        consent.add("api.openai.com")
+        setup.key = "sk-1"
+        setup.connect()
+        await setup.settle()
+        consent.remove("api.openai.com")
+        #expect(!setup.isConnected && setup.key.isEmpty && setup.canConnect)
+        setup.connect()
+        setup.agree()
+        await setup.settle()
+        #expect(setup.isConnected && setup.state == .ready)
+    }
+
+    @Test func aKeyThatCannotBeDeletedIsNoSecret() async {
+        let setup = makeSetup(ScriptedDesk(forgets: false))
+        ModelConsent(preferences.store).add("api.openai.com")
+        setup.key = "sk-1"
+        setup.connect()
+        await setup.settle()
+        setup.disconnect()
+        await setup.settle()
+        #expect(!setup.isConnected && setup.state == .undeleted && setup.canConnect)
+        // The user has looked at another pane.
+        setup.open()
+        await setup.settle()
+        #expect(setup.state == .undeleted)
+    }
+
+    /// Somebody has pasted something else than a key.
+    @Test func aKeyThatIsFarTooLongGoesNowhere() async {
+        let desk = ScriptedDesk(), setup = makeSetup(desk)
+        ModelConsent(preferences.store).add("api.openai.com")
+        setup.key = String(repeating: "k", count: 4_097)
+        setup.connect()
+        await setup.settle()
+        #expect(setup.state == .failed(.badKey) && desk.orders.isEmpty)
+        setup.key = " " + String(repeating: "k", count: 4_096) + "\n"
+        setup.connect()
+        await setup.settle()
+        #expect(setup.state == .ready && setup.isConnected)
     }
 
     /// The answer is about something that nobody sees any more.

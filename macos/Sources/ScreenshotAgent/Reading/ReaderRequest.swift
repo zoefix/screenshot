@@ -1,4 +1,5 @@
 import Foundation
+import IOSurface
 import ScreenshotKit
 import Synchronization
 
@@ -7,15 +8,52 @@ nonisolated enum ReaderRequest {
     /// Sends a request and waits for the answer. Throws when the service dies, and at once when the task is cancelled. `observer` is
     /// what the service may call until then.
     static func send<Answer: Sendable>(
-        observer: (any TranslateObserver)? = nil, _ request: (any ReaderProtocol, FirstAnswer<Answer>) -> Void
+        observer: (any TranslateObserver & Sendable)? = nil, connect: () -> NSXPCConnection = ReaderRequest.connection,
+        _ request: (any ReaderProtocol, FirstAnswer<Answer>) -> Void
     ) async throws -> Answer {
-        let connection = NSXPCConnection(serviceName: AppIdentity.readerBundleID)
-        connection.remoteObjectInterface = NSXPCInterface(with: (any ReaderProtocol).self)
-        if let observer {
-            connection.exportedInterface = NSXPCInterface(with: (any TranslateObserver).self)
-            connection.exportedObject = observer
+        let listener = observer.map { Listener($0) }
+        do {
+            return try await send(over: connect(), listener, request)
+        } catch ReadingError.lost where listener?.hasHeard != true {
+            // It has probably come at the very moment when the service was about to end after its last job. The system starts a new one.
+            return try await send(over: connect(), listener, request)
         }
+    }
+
+    /// To the reader service of the app, and to nobody who only has its name.
+    static func connection() -> NSXPCConnection {
+        let connection = NSXPCConnection(serviceName: AppIdentity.readerBundleID)
         connection.setCodeSigningRequirement(PeerRequirement.text(for: AppIdentity.readerBundleID))
+        return connection
+    }
+
+    /// Hands on what the service tells, and knows whether it has told anything.
+    private nonisolated final class Listener: NSObject, TranslateObserver, Sendable {
+        private let observer: any TranslateObserver & Sendable
+        private let isTold = Mutex(false)
+
+        init(_ observer: any TranslateObserver & Sendable) { self.observer = observer }
+
+        var hasHeard: Bool { isTold.withLock { $0 } }
+
+        func found(page: Data) { hear { $0.found(page: page) } }
+        func lettered(_ atlas: IOSurface, blocks: Data) { hear { $0.lettered(atlas, blocks: blocks) } }
+        func refining() { hear { $0.refining() } }
+
+        private func hear(_ tell: (any TranslateObserver) -> Void) {
+            isTold.withLock { $0 = true }
+            tell(observer)
+        }
+    }
+
+    private static func send<Answer: Sendable>(
+        over connection: NSXPCConnection, _ listener: Listener?, _ request: (any ReaderProtocol, FirstAnswer<Answer>) -> Void
+    ) async throws -> Answer {
+        connection.remoteObjectInterface = NSXPCInterface(with: (any ReaderProtocol).self)
+        if let listener {
+            connection.exportedInterface = NSXPCInterface(with: (any TranslateObserver).self)
+            connection.exportedObject = listener
+        }
         connection.resume()
         defer { connection.invalidate() }
 
@@ -24,7 +62,9 @@ nonisolated enum ReaderRequest {
             try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<Answer, any Error>) in
                 guard answer.isExpected(by: waiting) else { return }
                 let service = connection.remoteObjectProxyWithErrorHandler { @Sendable error in
-                    answer.fail(ReadingError.service(error.localizedDescription))
+                    let error = error as NSError, isLost = [NSXPCConnectionInterrupted, NSXPCConnectionInvalid].contains(error.code)
+                    let reason = isLost && error.domain == NSCocoaErrorDomain ? ReadingError.lost : ReadingError.service(error.localizedDescription)
+                    answer.fail(reason)
                 } as? any ReaderProtocol
                 guard let service else { return answer.fail(ReadingError.service("no service")) }
                 request(service, answer)

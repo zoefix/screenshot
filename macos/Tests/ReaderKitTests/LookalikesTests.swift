@@ -24,6 +24,11 @@ import Testing
         #expect(resolved("let margin = 12.ø", "1Ø0 %", "smørrebrød") == ["let margin = 12.0", "100 %", "smørrebrød"])
     }
 
+    @Test func aDiameterIsNoZero() {
+        #expect(resolved("Ø25 mm", "M8×Ø12", "Ø 8") == ["Ø25 mm", "M8×Ø12", "Ø 8"])
+        #expect(resolved("ø8:30", "12.Ø") == ["08:30", "12.0"])
+    }
+
     @Test func aProgramHasNarrowSigns() {
         #expect(resolved("func show（at point：CGPoint）｛") == ["func show(at point:CGPoint){"])
         #expect(resolved("orderFront（） ／／不搶走焦點") == ["orderFront() //不搶走焦點"] && resolved("/／ 讓面板在前面") == ["// 讓面板在前面"])

@@ -1,9 +1,10 @@
-use std::io;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::{env, io};
 
 use serde_json::json;
 
-use crate::process::{Surroundings, private, remove, writable, write};
+use crate::process::{Surroundings, caged, private, remove, writable, write};
 
 /// Where AGY would keep every conversation, in plain text.
 const DIARIES: [&str; 4] = ["brain", "conversations", "implicit", "annotations"];
@@ -14,6 +15,9 @@ const TITLES: [&str; 4] = [
     "conversation_summaries.db-journal",
 ];
 
+/// Whether the system makes sure as well that it changes nothing but what is in our folder.
+const IS_CAGED: bool = true;
+
 const NAME: &str = "screenshot";
 const RULES: &str = "---
 name: screenshot
@@ -21,6 +25,7 @@ description: Translates and does nothing else.
 mainAgent: true
 subagent: false
 inheritMcp: false
+inheritCustomizations: false
 excludeDefaultComponents: true
 tools: []
 ---
@@ -68,14 +73,18 @@ impl Home {
         writable(&self.data(), false)
     }
 
-    pub fn args(&self) -> Vec<String> {
-        ["acp", "--sandbox", "--include-default-customizations=false", "--disable-telemetry", "--agent", NAME]
-            .into_iter()
-            .map(Into::into)
-            // Its log names the account that it is signed in with.
-            .chain(["--log-file".into(), "/dev/null".into()])
-            .chain(["--gemini-dir".into(), self.folder.to_string_lossy().into_owned()])
-            .collect()
+    /// What to start, and what to tell it. Whatever it keeps for itself has its place in our folder.
+    pub fn command(&self, program: &Path) -> io::Result<(PathBuf, Vec<OsString>)> {
+        let folder = self.folder.to_string_lossy();
+        let mut args = vec!["acp", "--sandbox", "--include-default-customizations=false", "--disable-telemetry"];
+        args.extend(["--agent", NAME, "--gemini-dir", &folder]);
+        // Its log names the account that it is signed in with.
+        args.extend(["--log-file", "/dev/null"]);
+        if !IS_CAGED {
+            return Ok((program.into(), args.iter().map(OsString::from).collect()));
+        }
+        let theirs = env::home_dir().ok_or(io::ErrorKind::NotFound)?.join(".gemini/settings.json");
+        caged(program, &args, &self.folder, &theirs)
     }
 
     pub fn surroundings(&self, mut all: Surroundings) -> Surroundings {

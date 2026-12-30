@@ -1,7 +1,7 @@
 //! What a translation has to be like. Neither the screen nor a model can be trusted.
 
 use crate::letters::{digit, is_invisible, width};
-use crate::markers::{Piece, pieces};
+use crate::markers::{OPEN, Piece, pieces};
 use crate::numbers;
 
 /// The longest translation, in characters.
@@ -14,8 +14,10 @@ const MIN_WIDTH: usize = 8;
 pub(super) fn checked(source: &str, translation: &str) -> Option<String> {
     let text = clean(translation, source.contains('\n'))?;
     let is_short = text.chars().count() <= MAX_LENGTH && width(&text) <= MAX_GROWTH * width(source).max(MIN_WIDTH);
-    let has_markers = markers(&text) == markers(source) && (!touches_digit(&text) || touches_digit(source));
-    (!text.is_empty() && is_short && has_markers && numbers::agree(source, &text)).then_some(text)
+    let has_markers = markers(&text) == markers(source);
+    let apart = with_dates_apart(&text, source);
+    let has_numbers = numbers::agree(source, &apart) && (!adds_to_kept(&apart, source) || adds_to_kept(source, source));
+    (!text.is_empty() && is_short && has_markers && has_numbers).then_some(text)
 }
 
 /// Removes invisible characters and needless spaces. Lines only stay if the source has some as well.
@@ -51,15 +53,63 @@ fn markers(text: &str) -> Option<Vec<usize>> {
     Some(markers)
 }
 
-/// Whether a digit stands right beside a marker, where it would become a part of the number that comes back there.
-fn touches_digit(text: &str) -> bool {
-    let is_digit = |letter: char| digit(letter).is_some();
-    let pieces: Vec<Piece> = pieces(text).collect();
-    pieces.windows(2).any(|pair| match pair {
-        [Piece::Marker(_), Piece::Text(text)] => text.trim_start_matches(['.', ',']).starts_with(is_digit),
+/// The same text, but in a date like 29.12.⟦1⟧ the day and the month are numbers of their own if the source has them.
+fn with_dates_apart(text: &str, source: &str) -> String {
+    let mut apart = String::with_capacity(text.len());
+    for part in text.split_inclusive(OPEN) {
+        let front = part.strip_suffix(OPEN).unwrap_or_default();
+        let date = date(front).replace('.', " ");
+        if !date.is_empty() && numbers::has_all(source, &date) {
+            apart.extend([&front[..front.len() - date.len()], &date]);
+            apart.push(OPEN);
+        } else {
+            apart.push_str(part);
+        }
+    }
+    apart
+}
+
+/// The day and the month, or only the month, if a text ends with them and a full stop.
+fn date(text: &str) -> &str {
+    let front = text.trim_end_matches(|letter| letter == '.' || is_digit(letter));
+    let date = &text[front.len()..];
+    let is_part = |part: &str| (1..=2).contains(&part.chars().count());
+    let is_date = |date: &str| date.split('.').count() <= 2 && date.split('.').all(is_part);
+    if date.strip_suffix('.').is_some_and(is_date) { date } else { "" }
+}
+
+/// Whether something beside a marker would become a part of the number that may come back there: a digit, a group of
+/// three behind a space, or a word for a size.
+fn adds_to_kept(text: &str, source: &str) -> bool {
+    let all: Vec<Piece> = pieces(text).collect();
+    all.windows(2).any(|pair| match pair {
+        [Piece::Marker(number), Piece::Text(text)] => {
+            text.trim_start_matches(['.', ',']).starts_with(is_digit)
+                || thousands(text).is_some_and(|group| !numbers::has_all(source, group))
+                || (numbers::size(text).is_some() && !has_word_behind(source, *number))
+        }
         [Piece::Text(text), Piece::Marker(_)] => text.trim_end_matches(['.', ',']).ends_with(is_digit),
         _ => false,
     })
+}
+
+/// Three digits behind a space, as at the end of 10 000.
+fn thousands(text: &str) -> Option<&str> {
+    let text = text.strip_prefix([' ', '\u{A0}', '\u{2009}', '\u{202F}'])?;
+    let group = &text[..text.len() - text.trim_start_matches(is_digit).len()];
+    (group.chars().count() == 3).then_some(group)
+}
+
+/// Whether a word follows a marker in the source. It may be one for a size in a language that is not known here.
+fn has_word_behind(source: &str, marker: usize) -> bool {
+    let all: Vec<Piece> = pieces(source).collect();
+    let is_word = |text: &str| text.trim_start().starts_with(char::is_alphabetic);
+    all.windows(2)
+        .any(|pair| matches!(pair, [Piece::Marker(number), Piece::Text(text)] if *number == marker && is_word(text)))
+}
+
+fn is_digit(letter: char) -> bool {
+    digit(letter).is_some()
 }
 
 #[cfg(test)]
@@ -101,6 +151,29 @@ mod tests {
         fails("Costs ⟦1⟧", "價格 ⟦1⟧,000");
         fails("Costs ⟦1⟧", "價格 1⟦1⟧");
         passes("Costs ⟦1⟧, 5 left", "價格 ⟦1⟧, 剩 5 個");
+    }
+
+    #[test]
+    fn nothing_beside_a_marker_makes_it_another_number() {
+        for translation in
+            ["價格 ⟦1⟧ 000", "價格 ⟦1⟧ 100 元", "價格 ⟦1⟧萬", "Kostet ⟦1⟧ million", "價格 1.⟦1⟧", "價格 1,⟦1⟧"]
+        {
+            fails("Costs ⟦1⟧", translation);
+        }
+        passes("⟦1⟧に200件", "In ⟦1⟧ 200 cases");
+        // Nobody knows here what a word behind it means, such as that this one is a million.
+        passes("⟦1⟧ Mio. Nutzer", "⟦1⟧ 百萬名使用者");
+    }
+
+    #[test]
+    fn a_date_may_end_with_the_year() {
+        passes("⟦1⟧年12月29日に更新", "Aktualisiert am 29.12.⟦1⟧");
+        passes("⟦1⟧年3月5日", "05.03.⟦1⟧");
+        passes("⟦1⟧年3月", "03.⟦1⟧");
+        passes("⟦1⟧年12月29日", "29/12/⟦1⟧");
+        for translation in ["28.12.⟦1⟧", "29.12⟦1⟧", "1.29.12.⟦1⟧", "2912.⟦1⟧"] {
+            fails("⟦1⟧年12月29日", translation);
+        }
     }
 
     #[test]

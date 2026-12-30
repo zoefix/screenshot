@@ -254,7 +254,7 @@ final class TranslationSurface: NSView {
 
     /// The system has a key for the menu. It belongs to the block that the keyboard has reached.
     override func showContextMenuForSelection(_ sender: Any?) {
-        let area = selected.flatMap { area(of: $0) } ?? arrangement.translation
+        let area = selected.flatMap { self.area(of: $0) } ?? arrangement.translation
         onMenu?(selected).popUp(positioning: nil, at: CGPoint(x: area.minX, y: area.maxY), in: self)
     }
 }

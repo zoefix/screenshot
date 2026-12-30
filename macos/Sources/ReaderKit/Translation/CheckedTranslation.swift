@@ -52,7 +52,8 @@ struct CheckedTranslation: Sendable {
             box.origin.x >= -1 && box.origin.y >= -1 && box.size.width >= 0 && box.size.height >= 0
                 && box.origin.x + box.size.width <= CGFloat(width) + 1 && box.origin.y + box.size.height <= CGFloat(height) + 1
         }
-        let boxes = page.blocks.flatMap { [$0.area] + $0.lines } + page.secrets.flatMap(\.areas)
+        let blocks = page.blocks.flatMap { (block: PageBlock) -> [CGRect] in [block.area] + block.lines + [block.mark].compactMap(\.self) }
+        let boxes = blocks + page.secrets.flatMap(\.areas) + page.contacts
         let languages = [page.target] + [page.source].compactMap(\.self) + page.blocks.compactMap(\.language)
         guard page.blocks.count <= mostBlocks, boxes.count <= mostBoxes, boxes.allSatisfy(isInside),
               page.blocks.reduce(0, { $0 + $1.text.utf16.count }) <= mostLetters, languages.allSatisfy(CheckedJob.isLanguage),

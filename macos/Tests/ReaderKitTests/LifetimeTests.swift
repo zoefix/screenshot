@@ -62,6 +62,36 @@ import Testing
         try await end.wait()
     }
 
+    /// Whoever waits for a model that thinks for long is not to be interrupted, whatever else happens in the meantime.
+    @Test func theLongestWaitCounts() async throws {
+        let lifetime = makeLifetime(work: 0.05, farewell: 0.05), start = ContinuousClock.now
+        lifetime.begin()
+        lifetime.begin()
+        lifetime.wait(1)
+        lifetime.wait(0.1)
+        lifetime.progress()
+        lifetime.abandon()
+        lifetime.finish()
+        try await end.wait()
+        #expect(ContinuousClock.now - start > .milliseconds(990))
+    }
+
+    @Test func nobodyWaitsForTheOnlyOneThatIsGone() async throws {
+        let lifetime = makeLifetime(farewell: 0.05)
+        lifetime.begin()
+        lifetime.wait(600)
+        lifetime.abandon()
+        try await end.wait()
+    }
+
+    @Test func aWaitEndsWithItsRequest() async throws {
+        let lifetime = makeLifetime(rest: 0.05)
+        lifetime.begin()
+        lifetime.wait(600)
+        lifetime.finish()
+        try await end.wait()
+    }
+
     @Test func endsWithTheApp() async throws {
         let app = Process()
         app.executableURL = URL(filePath: "/bin/sleep")

@@ -11,6 +11,8 @@ pub enum Kind {
     Old,
     /// It has not got what the versions have that were tried out, so nobody knows what it would do.
     Strange,
+    /// macOS does not let it be started without what the app may do, such as recording the screen.
+    Rights,
     /// Nobody is signed in.
     Login,
     /// The allowance is used up.
@@ -21,7 +23,8 @@ pub enum Kind {
     Slow,
     /// Too many people at once. It passes by itself.
     Busy,
-    /// There is no model of the name that was chosen, or not for this account.
+    /// There is no model of the name that was chosen, or not for this account. Or there is none that may be used before
+    /// the user has chosen it.
     Model,
     /// The conversation or its process is gone. Beginning again helps.
     Gone,

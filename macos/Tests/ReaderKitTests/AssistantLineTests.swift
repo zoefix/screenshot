@@ -15,9 +15,11 @@ private final class FakeAssistant: Sendable {
         let questions = Mutex<[String]>([])
     }
 
-    init(_ script: [String?], staysOpen: Bool = false) {
+    init(_ script: [String?], staysOpen: Bool = false, onWait: @escaping @Sendable (Double) -> Void = { _ in }) {
         let questions = Pipe(), answers = Pipe()
-        line = AssistantLine(questions: questions.fileHandleForWriting, answers: answers.fileHandleForReading)
+        // Whoever has heard enough is gone before the last line, and that must not end the tests.
+        _ = fcntl(answers.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        line = AssistantLine(questions: questions.fileHandleForWriting, answers: answers.fileHandleForReading, patience: 0.05, onWait: onWait)
         let inbox = LineInbox(questions.fileHandleForReading), output = answers.fileHandleForWriting, asked = asked
         work = Task {
             for step in script {
@@ -40,9 +42,16 @@ private final class FakeAssistant: Sendable {
 
 @Suite(.timeLimit(.minutes(1))) struct AssistantLineTests {
     private static let ready = #"{"ready":{"model":"m","sees":true}}"#, blind = #"{"ready":{"model":"m","sees":false}}"#, end = #"{"end":true}"#
+    private static let start = say(#"{"items":[{"id":1,"text":"開始"}"#), save = say(#",{"id":2,"text":"儲存"}"#)
 
     private static func say(_ text: String) -> String {
         String(decoding: try! JSONEncoder().encode(["say": text]), as: UTF8.self)
+    }
+
+    private final class Waits: Sendable {
+        private let all = Mutex<[Double]>([])
+        var seconds: [Double] { all.withLock { $0 } }
+        func add(_ new: Double) { all.withLock { $0.append(new) } }
     }
 
     private final class Received: Sendable {
@@ -78,13 +87,41 @@ private final class FakeAssistant: Sendable {
     }
 
     @Test(arguments: [
-        (AssistantTrouble.missing, ModelProblem.missing), (.old, .tooOld), (.strange, .strange), (.login, .signedOut), (.limit, .noCredit),
-        (.offline, .unreachable), (.slow, .noAnswer), (.model, .unknownModel), (.other, .other(status: 0)),
+        (AssistantTrouble.missing, ModelProblem.missing), (.old, .tooOld), (.strange, .strange), (.rights, .strange), (.login, .signedOut),
+        (.limit, .noCredit), (.offline, .unreachable), (.slow, .noAnswer), (.model, .unknownModel), (.other, .other(status: 0)),
     ]) func whatWentWrongIsKnown(trouble: AssistantTrouble, problem: ModelProblem) async {
         let line = "{\"trouble\":{\"kind\":\"\(trouble.rawValue)\",\"code\":\"x\"}}"
         let atOnce = FakeAssistant([line]), later = FakeAssistant([Self.ready, nil, Self.say("{"), line])
         #expect(await translate(atOnce, "Start").problem == problem && atOnce.questions.isEmpty)
         #expect(await translate(later, "Start").problem == problem)
+    }
+
+    /// A model may go on about something else for minutes, and nothing here says that it ends.
+    @Test func nobodyWaitsForWhatComesAfterTheLastTranslation() async {
+        let assistant = FakeAssistant([Self.ready, nil, Self.start, Self.save, Self.say("And now")], staysOpen: true)
+        let result = await translate(assistant, "Start", "Save")
+        #expect(result.texts == [1: "開始", 2: "儲存"] && result.problem == nil)
+        assistant.line.hangUp()
+        await assistant.isGone()
+    }
+
+    @Test func anAnswerThatGoesOnIsStoppedBeforeTheNextQuestion() async throws {
+        let assistant = FakeAssistant([Self.ready, nil, Self.start, nil, Self.say("And now"), Self.end, nil, Self.start, Self.end])
+        let block = TranslationBlock(id: 1, kind: .button, text: "Start", maxChars: 0)
+        for _ in 0..<2 {
+            let received = Received(), job = TranslationJob(target: "zh-Hant", blocks: [block], glossary: [], image: nil)
+            try await assistant.line.ask(job, without: [], assistant.line.answer(to: [block])) { received.add($0) }
+            #expect(received.texts == [1: "開始"])
+        }
+        #expect(assistant.questions.count == 3 && assistant.questions[1] == #"{"stop":true}"#)
+    }
+
+    /// Whoever keeps the process alive has to know. Every translation counts as a sign of life, so it is said again after each.
+    @Test func itSaysForHowLongThereMayBeNothing() async {
+        let waits = Waits()
+        let assistant = FakeAssistant([#"{"wait":360}"#, Self.ready, nil, #"{"wait":900}"#, Self.start, Self.save, Self.end]) { waits.add($0) }
+        let result = await translate(assistant, "Start", "Save")
+        #expect(result.problem == nil && waits.seconds == [360, 900, 900, 900])
     }
 
     /// It is asked again after a moment, but there is nobody any more.

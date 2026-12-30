@@ -17,22 +17,25 @@ struct AssistantSection: View {
             .pickerStyle(.radioGroup)
 
             if let report, report.trouble == nil {
-                if setup.isAllowed { ChosenRows(setup: setup, report: report) } else { UseRow(setup: setup) }
+                // Without a usual one, only the choice of a model says who gets the texts.
+                if setup.isAllowed || report.usual == nil { ModelChoiceRows(setup: setup, report: report) }
+                if setup.isAllowed { StopRow(setup: setup) } else if setup.hasModel { UseRow(setup: setup) }
             }
             if let trouble = report?.trouble { Notice(L("translation.assistant.trouble.\(trouble.key)", assistant.name)) }
         } footer: {
-            Footnote(L("translation.assistant.note", assistant.company))
+            Footnote(setup.chosen?.server.map { L("translation.cloud.note", $0) } ?? L("translation.assistant.note", assistant.company))
         }
         .glides(with: assistant)
         .glides(with: report)
         .glides(with: setup.isAllowed)
+        .glides(with: setup.hasModel)
         .onAppear { setup.open() }
         .onDisappear { setup.close() }
         .alert(L("translation.consent.title", assistant.name), isPresented: isAsking, presenting: setup.asksAbout) { _ in
             Button(L("translation.assistant.agree")) { setup.agree() }
             Button(L("action.cancel"), role: .cancel) { setup.asksAbout = nil }
         } message: { assistant in
-            Text(L("translation.assistant.consent", assistant.name, assistant.company))
+            Text(L("translation.assistant.consent", assistant.name, setup.wanted?.server ?? assistant.company))
         }
     }
 
@@ -72,16 +75,18 @@ private struct UseRow: View {
     }
 }
 
-private struct ChosenRows: View {
+/// What it thinks with.
+private struct ModelChoiceRows: View {
     let setup: AssistantSetup
     let report: AssistantReport
 
     var body: some View {
-        Picker(L("translation.model"), selection: Binding { model } set: { setup.choose(model: $0) }) {
-            Text(setup.usualModel.map { L("translation.assistant.automatic", $0) } ?? L("translation.assistant.automatic.plain")).tag("")
+        Picker(L("translation.model"), selection: Binding { setup.selected } set: { setup.choose(model: $0) }) {
+            Text(usual).tag("")
             Divider()
             ForEach(report.models) { Text(verbatim: $0.title).tag($0.id) }
         }
+        if !setup.hasModel { Notice(L("translation.assistant.choose", report.assistant.name)) }
         if !setup.efforts.isEmpty {
             Picker(selection: Binding { setup.effort } set: { setup.choose(effort: $0) }) {
                 Text(L("translation.effort.automatic")).tag("")
@@ -92,16 +97,31 @@ private struct ChosenRows: View {
                 Text(L("translation.effort.note"))
             }
         }
+    }
+
+    /// What it uses as long as nobody has chosen, if it does.
+    private var usual: String {
+        guard report.usual != nil else { return L("translation.model.none") }
+        return setup.usualModel.map { L("translation.assistant.automatic", $0) } ?? L("translation.assistant.automatic.plain")
+    }
+}
+
+/// After the user has agreed.
+private struct StopRow: View {
+    let setup: AssistantSetup
+
+    var body: some View {
         LabeledContent {
             Button(L("translation.assistant.stop")) { setup.stop() }
         } label: {
             Text(L("translation.connection"))
-            Label { Text(L("translation.state.ready")) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+            if setup.hasModel {
+                Label { Text(L("translation.state.ready")) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+            } else {
+                Text(L("translation.assistant.unused"))
+            }
         }
     }
-
-    /// One that is not there any more counts as none.
-    private var model: String { report.models.contains { $0.id == setup.model } ? setup.model : "" }
 }
 
 private extension AssistantReport.Model {
@@ -110,13 +130,16 @@ private extension AssistantReport.Model {
         let whose = [by, paid == true ? L("translation.assistant.billed") : nil].compactMap(\.self)
         return whose.isEmpty ? name : name + " – " + whose.joined(separator: ", ")
     }
+
+    /// Who gets the texts if that is not simply the company of the assistant.
+    var server: String? { paid == true ? by : nil }
 }
 
 private extension AssistantTrouble {
     /// Part of the keys of its texts. The rest is too seldom for texts of their own.
     var key: String {
         switch self {
-        case .missing, .old, .strange, .login, .limit, .offline: rawValue
+        case .missing, .old, .strange, .rights, .login, .limit, .offline: rawValue
         case .slow, .busy, .model, .gone, .other: "other"
         }
     }

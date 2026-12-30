@@ -53,6 +53,15 @@ import Testing
         #expect(VisibleWindows.inside(.zero, of: []).isEmpty)
     }
 
+    /// Some lie over a whole display without anything in them.
+    @Test func whatIsInFrontOfEverythingHidesNothing() {
+        func window(_ id: CGWindowID, _ frame: CGRect) -> WindowInfo { WindowInfo(id: id, frame: frame, appName: nil, processID: 0) }
+        let page = window(1, CGRect(x: 0, y: 0, width: 800, height: 600)), veil = window(2, screen)
+        let popOver = window(3, CGRect(x: 595, y: 20, width: 300, height: 400)), away = window(4, CGRect(x: 1000, y: 20, width: 300, height: 400))
+        let areas = [CGRect(x: 100, y: 100, width: 500, height: 300), CGRect(x: 0, y: 700, width: 50, height: 50)]
+        #expect(VisibleWindows.inside(areas, of: [page], overlays: [veil, popOver, away]).map(\.id) == [1, 2, 3])
+    }
+
     @Test func thumbnailsStackUpwardsAndStopAtTheTop() {
         let sizes = Array(repeating: CGSize(width: 200, height: 180), count: 6)
         let frames = ThumbnailLayout.frames(for: sizes, in: screen, onRight: true)

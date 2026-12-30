@@ -61,7 +61,7 @@ struct CloserLook {
         // Vision counts from the bottom, and gives the places in this part of the picture.
         request.regionOfInterest = NormalizedRect(
             imageRect: CGRect(x: area.minX, y: size.height - area.maxY, width: area.width, height: area.height), in: size)
-        let part = Tile(area: tile.place(area), width: Int(area.width), height: Int(area.height), inset: .zero, zoom: tile.zoom)
+        let part = tile.part(area)
         return try await handler.perform(request).compactMap { SeenLine($0, in: part) }.filter { $0.confidence >= Self.certain && tile.place(box).covers($0.area) }
     }
 

@@ -44,6 +44,8 @@ nonisolated final class AssistantRoom: Sendable {
     private let patience: Double
     private let start: @Sendable (AssistantChoice) throws -> AssistantProcess
     private let state = Mutex<(guest: Guest?, count: Int)>((nil, 0))
+    /// One thing after the other, so one that is just being started counts as well.
+    private let queue = DispatchQueue(label: "assistant-room", qos: .userInitiated)
 
     init(patience: Double = 45, start: @escaping @Sendable (AssistantChoice) throws -> AssistantProcess = { try AssistantProcess($0) }) {
         self.patience = patience
@@ -53,7 +55,7 @@ nonisolated final class AssistantRoom: Sendable {
     /// Somebody is probably about to need this one.
     func prepare(_ choice: AssistantChoice) {
         // Nobody has to wait for the start of a process.
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
+        queue.async { [self] in
             guard state.withLock({ $0.guest?.choice }) != choice, let process = try? start(choice) else { return }
             let number = state.withLock { state in
                 state.count += 1
@@ -68,14 +70,16 @@ nonisolated final class AssistantRoom: Sendable {
 
     /// The one that is waiting if it is the right one, or else a new one.
     func take(_ choice: AssistantChoice) throws -> AssistantProcess {
-        let guest = state.withLock { state in
-            defer { state.guest = nil }
-            return state.guest
+        let guest = queue.sync {
+            state.withLock { state in
+                defer { state.guest = nil }
+                return state.guest
+            }
         }
         if let guest, guest.choice == choice { return guest.process }
         return try start(choice)
     }
 
     /// Nobody needs one after all.
-    func clear() { state.withLock { $0.guest = nil } }
+    func clear() { queue.async { [self] in state.withLock { $0.guest = nil } } }
 }

@@ -126,4 +126,12 @@ private final class TemporaryCaptures: Sendable {
         #expect(apps.contains("com.apple.Passwords") && apps.contains("com.apple.passwords"))
         #expect(!apps.contains("com.apple.Password") && !apps.contains(nil) && !ExcludedApps("").contains(""))
     }
+
+    /// The system's own app for passwords has another part in the menu bar.
+    @Test func knowsTheirPartsAsWell() {
+        let apps = ExcludedApps("com.apple.Passwords\ncom.example.bank")
+        for app in ["com.apple.Passwords", "com.apple.passwords.MenuBarExtra", "com.example.bank.a.b"] { #expect(apps.covers(app), "\(app)") }
+        for app in ["com.apple.PasswordsAndMore", "com.example.banking", "com.example", "", nil] { #expect(!apps.covers(app), "\(app ?? "nil")") }
+        #expect(!apps.contains("com.apple.Passwords.MenuBarExtra") && !ExcludedApps("").covers("com.example"))
+    }
 }

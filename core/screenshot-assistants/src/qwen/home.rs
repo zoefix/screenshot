@@ -6,13 +6,13 @@ use crate::process::{Surroundings, caged, private, remove, write};
 
 /// No tools, and nothing besides the answer to a question: no memories, no titles, no reports, and above all no second
 /// question to the model after every answer. An empty `eager` holds back all tools that there are or will be; those in
-/// `deny` are exempt from that.
+/// `deny` are exempt from that. In any other `mode` there would be one that runs what the model writes.
 const SETTINGS: &str = include_str!("settings.json");
 /// What Qwen writes there itself for "answer in the language that you are asked in". Its own words would be
 /// instructions.
 const LANGUAGE: &str = "<!-- qwen-code:llm-output-language: auto -->\n";
 /// The same for what can only be switched in the surroundings.
-const SWITCHES: [(&str, &str); 12] = [
+const SWITCHES: [(&str, &str); 18] = [
     ("QWEN_WRITE_SYSTEM_MD", "false"),
     ("QWEN_TELEMETRY_ENABLED", "false"),
     ("QWEN_USAGE_STATISTICS_ENABLED", "false"),
@@ -21,6 +21,12 @@ const SWITCHES: [(&str, &str); 12] = [
     ("QWEN_CODE_SAFE_MODE", "false"),
     ("QWEN_CODE_SIMPLE", "false"),
     ("QWEN_CODE_ENABLE_OMNI", "0"),
+    ("QWEN_CODE_ENABLE_AGENT_TEAM", "0"),
+    ("QWEN_CODE_ENABLE_AGENT_COLLABORATION", "0"),
+    ("QWEN_CODE_ENABLE_ARTIFACT", "0"),
+    ("QWEN_CODE_ENABLE_LSP", "0"),
+    ("QWEN_CODE_ENABLE_WORKFLOWS", "0"),
+    ("QWEN_SANDBOX", "false"),
     ("QWEN_CODE_UNATTENDED_RETRY", "false"),
     ("DEBUG", "false"),
     ("DEBUG_MODE", "false"),
@@ -114,6 +120,7 @@ mod tests {
         let settings: Value = serde_json::from_str(SETTINGS).unwrap();
         for (place, wanted) in [
             ("/tools/eager", json!([])),
+            ("/tools/mode", json!("direct")),
             ("/mcp/excluded", json!(["*"])),
             ("/general/chatRecording", json!(false)),
             ("/ui/enableFollowupSuggestions", json!(false)),

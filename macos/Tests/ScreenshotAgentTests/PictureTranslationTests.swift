@@ -11,10 +11,11 @@ import Testing
     private let model = TranslationPlan.Model.used(.service(.openAI))
 
     private func translation(
-        _ client: FakeTranslator, _ model: TranslationPlan.Model = .unwanted, apps: [String] = [], access: (@Sendable () -> ModelAccess)? = nil
+        _ client: FakeTranslator, _ model: TranslationPlan.Model = .unwanted, apps: [String] = [], access: (@Sendable () -> ModelAccess)? = nil,
+        target: @escaping @Sendable () -> String = { "zh-Hant" }
     ) -> PictureTranslation {
-        PictureTranslation(
-            TranslationSample.content(), apps: apps, preferences: store.preferences, planner: FakePlanner(model: model, access: access), client: client)
+        let planner = FakePlanner(model: model, access: access, target: target)
+        return PictureTranslation(TranslationSample.content(), apps: apps, preferences: store.preferences, planner: planner, client: client)
     }
 
     /// Starts, and waits until everything is done.
@@ -167,6 +168,25 @@ import Testing
         #expect(client.jobs[2].finished == [1])
     }
 
+    /// Words that are cut off are not in the picture, and neither are those that the user does not want to see.
+    @Test func theModelIsToldWhatIsCompleteAlready() async {
+        let client = FakeTranslator { job, _, tell in
+            tell(.page(TranslationSample.page()))
+            let words = [TranslationSample.lettered(0, "你好", .system), TranslationSample.lettered(1, "世界", .system, isTruncated: true)]
+            if !job.onlyModel { tell(.lettered(TranslationSample.atlas(), words)) }
+            return TranslationOutcome(modelProblem: .unreachable)
+        }
+        let translation = translation(client, model)
+        #expect(await finished(translation))
+        translation.refineAfterAll()
+        #expect(await eventually { client.jobs.count == 2 && !translation.status.isBusy })
+        translation.restore(0, true)
+        translation.refineAfterAll()
+        #expect(await eventually { client.jobs.count == 3 && !translation.status.isBusy })
+        #expect(client.jobs.map(\.onlyModel) == [false, true, true])
+        #expect(client.jobs.map(\.lettered) == [[], [0], []])
+    }
+
     /// The user goes to the settings while a translation is under way.
     @Test func onlyTheModelThatHasRefusedSomethingIsRemembered() async {
         let preferences = store.preferences
@@ -245,6 +265,50 @@ import Testing
         translation.translate(into: "ja")
         #expect(translation.words.count == 2)
         #expect(await eventually { !translation.status.isBusy })
+        #expect(translation.words.isEmpty && translation.status == .notice(.missingLanguages(source: "en", target: "ja")))
+    }
+
+    /// The words are still on their way into the picture when the user chooses another language.
+    @Test func whatComesTooLateForItsLanguageIsLeftOut() async {
+        let client = FakeTranslator(letter: { _ in
+            // A reader that has begun does not stop at once.
+            try? await Task.sleep(for: .milliseconds(100))
+            return (TranslationSample.atlas(), [TranslationSample.lettered(0, "哈囉", .system)])
+        }) { job, _, tell in
+            tell(.page(TranslationSample.page(job.target)))
+            tell(TranslationSample.words("\(job.target) 1", "\(job.target) 2"))
+            return TranslationOutcome()
+        }
+        let translation = translation(client)
+        #expect(await finished(translation))
+        translation.write("哈囉", into: 0)
+        var changes: [[Int]] = []
+        translation.onWords = { changes.append($0) }
+        translation.translate(into: "ja")
+        #expect(changes == [[0]], "whoever waits for the words learns that there are none")
+        #expect(await eventually { !translation.status.isBusy })
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(texts(translation) == [0: "ja 1", 1: "ja 2"])
+    }
+
+    /// Nobody tells when the user chooses another language in the settings. The next job finds out.
+    @Test func theLanguageOfTheSettingsCountsAsWell() async {
+        let target = Mutex("zh-Hant")
+        let client = FakeTranslator { job, _, tell in
+            tell(.page(TranslationSample.page(job.target)))
+            guard job.target == "zh-Hant" else { return TranslationOutcome(problem: .missingLanguages(source: "en", target: job.target)) }
+            tell(TranslationSample.words())
+            return TranslationOutcome()
+        }
+        let translation = translation(client, target: { target.withLock { $0 } })
+        #expect(await finished(translation))
+        translation.write("哈囉", into: 0)
+        #expect(await eventually { texts(translation)[0] == "哈囉" })
+        // In the same one, the words of the user stay.
+        #expect(await finished(translation))
+        target.withLock { $0 = "ja" }
+        #expect(await finished(translation))
+        #expect(client.jobs.map(\.finished) == [[], [0], []])
         #expect(translation.words.isEmpty && translation.status == .notice(.missingLanguages(source: "en", target: "ja")))
     }
 

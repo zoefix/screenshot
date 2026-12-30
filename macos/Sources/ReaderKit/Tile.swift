@@ -24,6 +24,13 @@ struct Tile: Equatable, Sendable {
             x: inset.x + (part.minX - area.minX) * zoom, y: inset.y + (part.minY - area.minY) * zoom, width: part.width * zoom, height: part.height * zoom)
     }
 
+    /// A part of the picture as one of its own, given in whole pixels of it. What it has of the margin still belongs to nothing.
+    func part(_ box: CGRect) -> Tile {
+        Tile(
+            area: place(box), width: Int(box.width), height: Int(box.height),
+            inset: CGPoint(x: max(inset.x - box.minX, 0), y: max(inset.y - box.minY, 0)), zoom: zoom)
+    }
+
     func place(_ box: NormalizedRect) -> CGRect { place(pixels(of: box)) }
 
     /// Where something in the picture is in the region. What reaches beyond the part is cut off.

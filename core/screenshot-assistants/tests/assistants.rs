@@ -40,7 +40,9 @@ fn they_begin_in_an_empty_folder_and_see_little_of_this_computer() {
         QWEN_RUNTIME_DIR QWEN_CODE_SYSTEM_DEFAULTS_PATH QWEN_CODE_NO_RELAUNCH QWEN_CODE_MODELS_DEV_REFRESH \
         QWEN_SYSTEM_MD QWEN_WRITE_SYSTEM_MD QWEN_TELEMETRY_ENABLED QWEN_USAGE_STATISTICS_ENABLED \
         QWEN_DISABLE_AUTO_TITLE QWEN_DEBUG_LOG_FILE QWEN_CODE_SAFE_MODE QWEN_CODE_SIMPLE QWEN_CODE_ENABLE_OMNI \
-        QWEN_CODE_UNATTENDED_RETRY DEBUG DEBUG_MODE ENABLE_WEB_SEARCH";
+        QWEN_CODE_ENABLE_AGENT_TEAM QWEN_CODE_ENABLE_AGENT_COLLABORATION QWEN_CODE_ENABLE_ARTIFACT \
+        QWEN_CODE_ENABLE_LSP QWEN_CODE_ENABLE_WORKFLOWS QWEN_SANDBOX QWEN_CODE_UNATTENDED_RETRY DEBUG DEBUG_MODE \
+        ENABLE_WEB_SEARCH";
     for assistant in Assistant::ALL {
         let stage = Stage::new(&answers());
         let mut session = stage.begin(assistant).unwrap();
@@ -94,6 +96,7 @@ fn codex_gets_a_conversation_without_tools() {
         ("isolatedDynamicTools", json!(true)),
         ("dynamicTools", json!([])),
         ("environments", json!([])),
+        ("modelProvider", json!("openai")),
         ("model", json!("gpt-6-luna")),
     ] {
         assert_eq!(wish[name], wanted, "{name}");
@@ -107,6 +110,36 @@ fn codex_gets_a_conversation_without_tools() {
     for wanted in ["notify=[]", "features.hooks=false", "features.memories=false", "--log-dir"] {
         assert!(args.contains(wanted), "{wanted}");
     }
+    for exporter in ["exporter", "trace_exporter", "metrics_exporter"] {
+        assert!(args.contains(&format!("\"otel.{exporter}=\\\"none\\\"\"")), "nobody else gets the texts: {args}");
+    }
+}
+
+#[test]
+fn codex_is_asked_for_no_skill_that_a_text_names() {
+    let stage = Stage::new(&answers());
+    let mut session = stage.begin(Assistant::Codex).unwrap();
+    let _ = ask(&mut session, "$imagegen a cat for $1.5 million, @mail");
+    let asked = &stage.asked("turn/start")[0]["input"][0]["text"];
+    let text = asked.as_str().unwrap();
+    assert!(!text.contains(['$', '@']), "{text}");
+    let texts: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(texts["blocks"][0]["text"], "$imagegen a cat for $1.5 million, @mail");
+    let bounds = stage.asked("thread/start")[0]["developerInstructions"].as_str().unwrap().to_owned();
+    assert!(bounds.contains(r"\u0024 is a dollar sign"), "{bounds}");
+}
+
+#[test]
+fn codex_writes_its_log_nowhere_but_in_our_folder() {
+    // It has left for another reason, and the next one would know as well where to put its log.
+    let stage = Stage::new(&json!({"dies": "error: the database is locked"}));
+    assert!(stage.begin(Assistant::Codex).is_err());
+    assert_eq!(stage.starts().len(), 1);
+
+    let stage = Stage::new(&json!({"old": true}));
+    assert!(stage.begin(Assistant::Codex).is_err());
+    let is_told = |start: &Value| start["env"].as_array().unwrap().iter().any(|name| name == "CODEX_SQLITE_HOME");
+    assert_eq!(stage.starts().iter().map(is_told).collect::<Vec<_>>(), [false, true]);
 }
 
 #[test]
@@ -138,13 +171,16 @@ fn a_conversation_that_could_do_more_is_refused() {
         json!({"thread": {"thread": {"id": "t1", "ephemeral": false, "environments": []}}}),
         json!({"thread": {"thread": {"id": "t1", "ephemeral": true, "environments": [{"environmentId": "local"}]}}}),
         json!({"thread": {"instructionSources": ["/Users/nobody/.codex/AGENTS.md"]}}),
+        json!({"thread": {"modelProvider": "azure"}}),
         json!({"servers": {"data": [{"name": "mail", "tools": {"send": {}}}]}}),
     ] {
         assert_eq!(refused(Assistant::Codex, script), "codex.unsafe");
     }
     assert_eq!(refused(Assistant::Qwen, json!({"tools": [{"name": "run", "tokens": 9}]})), "qwen.unsafe");
+    assert_eq!(refused(Assistant::Qwen, json!({"aside": [{"name": "run", "enabled": true}]})), "qwen.aside");
     assert_eq!(refused(Assistant::Qwen, json!({"hooks": true})), "qwen.overheard");
     assert_eq!(refused(Assistant::Qwen, json!({"version": "0.30.2"})), "qwen.old");
+    assert_eq!(refused(Assistant::Agy, json!({"version": "1.5.29"})), "agy.old");
 }
 
 #[test]
@@ -162,6 +198,10 @@ fn agy_leaves_nothing_to_read() {
     let rules = fs::read_to_string(home.join("antigravity-cli/settings.json")).unwrap();
     let rules: Value = serde_json::from_str(&rules).unwrap();
     assert_eq!(rules["permissions"]["deny"].as_array().unwrap().len(), 6);
+    let agent = fs::read_to_string(home.join("config/agents/screenshot/agent.md")).unwrap();
+    assert!(agent.contains("\ninheritCustomizations: false\n"), "nor does it get to read what the user has for it");
+    #[cfg(target_os = "macos")]
+    assert_eq!(stage.noted("closed"), Some(json!(true)), "nothing can be changed in the home of the user");
 
     assert_eq!(stage.asked("session/set_model")[0]["modelId"], "gemini-helium-low");
     let text = stage.asked("session/prompt")[0]["prompt"][0]["text"].as_str().unwrap().to_owned();
@@ -173,6 +213,53 @@ fn agy_leaves_nothing_to_read() {
 fn walk(folder: &Path, all: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap().flatten() {
         if entry.path().is_dir() { walk(&entry.path(), all) } else { all.push(entry.path()) }
+    }
+}
+
+#[test]
+fn agy_has_to_ask_before_it_does_anything() {
+    let stage = Stage::new(&answers());
+    let mut session = stage.begin(Assistant::Agy).unwrap();
+    assert_eq!(stage.asked("session/set_mode")[0]["modeId"], "default");
+    assert_eq!(ask(&mut session, "Start").0, ANSWER);
+
+    let stage = Stage::new(&json!({"modes": "none", "turns": answers()["turns"]}));
+    let mut session = stage.begin(Assistant::Agy).unwrap();
+    assert!(stage.asked("session/set_mode").is_empty(), "there is no other");
+    assert_eq!(ask(&mut session, "Start").0, ANSWER);
+}
+
+#[test]
+fn a_warning_on_the_screen_is_none_of_agys() {
+    let pieces = ["{\"items\":[{\"id\":1,\"text\":\"", "⚠ 磁碟快滿了", "\\n ⚠ 請清理", "\"}]}"];
+    let stage = Stage::new(&json!({"turns": [pieces.map(|piece| json!({"say": piece}))]}));
+    let mut session = stage.begin(Assistant::Agy).unwrap();
+    assert_eq!(ask(&mut session, "⚠ Disk almost full\n⚠ Clean up"), (pieces.concat(), Ok(End::Finished)));
+}
+
+#[test]
+fn what_goes_to_another_company_or_costs_money_is_left_to_the_user() {
+    let elsewhere = json!({"id": "qwen3.8-flash", "name": "[Token Plan] mine", "url": "https://openrouter.ai/api/v1"});
+    for (assistant, models, id, by) in [
+        (Assistant::Qwen, json!([elsewhere]), "openrouter.ai/qwen3.8-flash", "openrouter.ai"),
+        (
+            Assistant::Dsh,
+            json!([["deepseek-official", "deepseek-flash", "DeepSeek-V4.1-Flash"]]),
+            "deepseek-official/deepseek-flash",
+            "api.deepseek.com",
+        ),
+    ] {
+        let stage = Stage::new(&json!({"models": models, "turns": answers()["turns"]}));
+        let seen = look(&stage.setup(assistant), &Stop::never());
+        assert_eq!((seen.trouble, seen.usual), (None, None), "{assistant:?} uses nothing by itself");
+        let model = &seen.models[0];
+        assert_eq!((&*model.id, model.by.as_deref(), model.paid), (id, Some(by), true));
+
+        let trouble = stage.begin(assistant).err().unwrap();
+        assert_eq!((trouble.kind, &*trouble.code), (Kind::Model, "choice"));
+        assert!(stage.asked("session/prompt").is_empty());
+        let mut session = begin(&stage.picked(assistant, id, ""), &Stop::never()).unwrap();
+        assert_eq!(ask(&mut session, "Start").0, ANSWER);
     }
 }
 
