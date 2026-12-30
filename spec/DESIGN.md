@@ -165,5 +165,5 @@ macOS 完成後再定案，以下是目前的方向與已知限制：
 - 27.3 權限變更：<https://developer.apple.com/news/?id=oqng0zjk>、<https://support.apple.com/en-us/149699>
 - 27.3 測試版授權問題：<https://developer.apple.com/forums/thread/858698>
 - 系統版本占比：TelemetryDeck 2026 年 11 月底（樣本偏向開發者工具的使用者，僅供參考）。
-- 模型價格與座標限制：列於 [TRANSLATION.md](TRANSLATION.md) 第 14 節。
+- 模型價格與座標限制：列於 [TRANSLATION.md](TRANSLATION.md) 第 16 節。
 - GitHub 測試環境：<https://github.com/actions/runner-images>

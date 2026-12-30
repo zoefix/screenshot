@@ -152,7 +152,7 @@ pub const SERVICES: &[Service] = &[
                     line(Responses, "https://dashscope-us.aliyuncs.com/compatible-mode/v1"),
                     line(Messages, "https://dashscope-us.aliyuncs.com/apps/anthropic"),
                 ],
-                "https://modelstudio.console.alibabacloud.com/us-east-1/settings/api-key",
+                "https://modelstudio.console.alibabacloud.com/us-east-1/model/settings/api-key",
             ),
         ],
     ),

@@ -40,7 +40,7 @@ final class TranslationPanelCheck {
         for (look, suffix) in [(NSAppearance.Name.aqua, ""), (.darkAqua, "-dark")] {
             NSApp.appearance = NSAppearance(named: look)
             try await scene("t1-panel" + suffix, area)
-            try await scene("t2-both" + suffix, area) { $0.change(to: .both) }
+            try await scene("t2-both" + suffix, area, .outcome(TranslationOutcome()), model: .unwanted) { $0.change(to: .both) }
             try await scene("t3-card" + suffix, area) { $0.openCard(of: 5) }
             try await messages("t4-messages" + suffix)
         }
@@ -62,17 +62,19 @@ final class TranslationPanelCheck {
             present: { [weak self] panel, _ in self?.panels.append(panel) }, focus: { _ in })
     }
 
-    private func desk(_ area: CGRect, _ ending: StageTranslator.Ending) throws -> TranslationDesk {
+    private func desk(
+        _ area: CGRect, _ ending: StageTranslator.Ending, _ model: TranslationPlan.Model = .used(.service(.anthropic))
+    ) throws -> TranslationDesk {
         let client = StageTranslator(try StageTranslation(of: area, scale: stage.display.scale), ending)
         return TranslationDesk(
-            preferences: preferences, planner: Planner(model: .used(.service(.anthropic))), client: client, pasteboard: pasteboard, environment: environment)
+            preferences: preferences, planner: Planner(model: model), client: client, pasteboard: pasteboard, environment: environment)
     }
 
     private func scene(
         _ name: String, _ area: CGRect, _ ending: StageTranslator.Ending = TranslationPanelCheck.refined,
-        _ act: (TranslationController) -> Void = { _ in }
+        model: TranslationPlan.Model = .used(.service(.anthropic)), _ act: (TranslationController) -> Void = { _ in }
     ) async throws {
-        let frames = try await stage.source.capture([stage.display], options: CaptureOptions()), desk = try desk(area, ending)
+        let frames = try await stage.source.capture([stage.display], options: CaptureOptions()), desk = try desk(area, ending, model)
         try desk.open(ContentLoader(source: stage.source, options: CaptureOptions()).content(of: area, in: frames))
         try await Task.sleep(for: .seconds(0.6))
         if let controller = desk.current { act(controller) }

@@ -72,9 +72,7 @@ class BarButton: NSButton {
         title = ""
         imagePosition = .imageOnly
         switch face {
-        case .symbol(let name):
-            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: side * 0.48, weight: .medium))
+        case .symbol(let name): image = Self.symbol(name, side)
         case .text(let text):
             imagePosition = .noImage
             attributedTitle = NSAttributedString(string: text, attributes: [
@@ -83,6 +81,14 @@ class BarButton: NSButton {
         case .dot(let diameter): image = Self.circle(diameter, .white, isTemplate: true)
         case .color(let color): image = Self.circle((side * 0.58).rounded(), color, isTemplate: false)
         }
+    }
+
+    /// One that is much wider than the others would look larger than they do.
+    private static func symbol(_ name: String, _ side: CGFloat) -> NSImage? {
+        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil), size = side * 0.48, widest = side * 0.75
+        guard let image = symbol?.withSymbolConfiguration(.init(pointSize: size, weight: .medium)) else { return nil }
+        guard image.size.width > widest else { return image }
+        return symbol?.withSymbolConfiguration(.init(pointSize: size * widest / image.size.width, weight: .medium))
     }
 
     /// The ring keeps white and black visible on any background.

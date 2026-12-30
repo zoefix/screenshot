@@ -23,7 +23,8 @@ struct StageTranslation {
         var area: CGRect { CGRect(origin: place, size: (original as NSString).size(withAttributes: [.font: font])) }
         var words: NSAttributedString {
             let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-            return NSAttributedString(string: translation, attributes: [.font: font, ink: Self.color(color).cgColor])
+            let language = NSAttributedString.Key(kCTLanguageAttributeName as String)
+            return NSAttributedString(string: translation, attributes: [.font: font, ink: Self.color(color).cgColor, language: "zh-Hant"])
         }
 
         /// Where the letters of the translation begin, on their baseline.
