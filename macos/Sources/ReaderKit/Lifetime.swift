@@ -1,3 +1,4 @@
+import Darwin
 import Dispatch
 import Foundation
 import Synchronization
@@ -28,7 +29,8 @@ final class Lifetime: Sendable {
     private let state = Mutex(State())
     private let app = Mutex<(any DispatchSourceProcess)?>(nil)
 
-    init(limits: Limits = Limits(), end: @escaping @Sendable () -> Void = { exit(0) }) {
+    /// The usual end does not wait for the libraries of the system to clean up.
+    init(limits: Limits = Limits(), end: @escaping @Sendable () -> Void = { _exit(0) }) {
         self.limits = limits
         self.end = end
     }
@@ -80,7 +82,8 @@ final class Lifetime: Sendable {
         }
         guard let appointment else { return }
         DispatchQueue.global().asyncAfter(deadline: .now() + appointment.delay) { [self] in
-            if state.withLock({ $0.appointment }) == appointment.number { end() }
+            // With the lock, so that nobody comes between the decision and the end.
+            state.withLock { if $0.appointment == appointment.number { end() } }
         }
     }
 }

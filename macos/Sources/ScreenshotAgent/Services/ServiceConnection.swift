@@ -1,23 +1,60 @@
 import Export
 import Foundation
 import ScreenshotKit
+import Synchronization
 
 /// A connection to one of the app's own services. The service ends soon after the last one is gone.
 nonisolated final class ServiceConnection<Service> {
-    private let connection: NSXPCConnection
+    /// Whether the first request is on its way. Until it is answered nobody knows whether the service has noticed this connection.
+    private final class FirstRequest: Sendable {
+        private enum State { case none, pending, over }
+
+        private let state = Mutex(State.none)
+
+        var isPending: Bool { state.withLock { $0 == .pending } }
+
+        /// Whether this is the one.
+        func begin() -> Bool {
+            state.withLock { state in
+                guard state == .none else { return false }
+                state = .pending
+                return true
+            }
+        }
+
+        func end() { state.withLock { $0 = .over } }
+    }
+
+    private let connect: () -> NSXPCConnection
+    private let first: FirstRequest
+    private var connection: NSXPCConnection
     private var isClosed = false
 
     /// `identifier` is that of the service; its signature is checked. `observer` is what the service may call.
-    init(_ identifier: String, _ interface: Protocol, observer: (Protocol, NSObject)? = nil, onLost: (@Sendable () -> Void)? = nil) {
-        connection = NSXPCConnection(serviceName: identifier)
-        connection.remoteObjectInterface = NSXPCInterface(with: interface)
-        if let observer {
-            connection.exportedInterface = NSXPCInterface(with: observer.0)
-            connection.exportedObject = observer.1
+    convenience init(_ identifier: String, _ interface: Protocol, observer: (Protocol, NSObject)? = nil, onLost: (@Sendable () -> Void)? = nil) {
+        self.init(interface, observer: observer, onLost: onLost) {
+            let connection = NSXPCConnection(serviceName: identifier)
+            connection.setCodeSigningRequirement(PeerRequirement.text(for: identifier))
+            return connection
         }
-        connection.interruptionHandler = onLost
-        connection.setCodeSigningRequirement(PeerRequirement.text(for: identifier))
-        connection.resume()
+    }
+
+    init(_ interface: Protocol, observer: (Protocol, NSObject)? = nil, onLost: (@Sendable () -> Void)? = nil, connect: @escaping () -> NSXPCConnection) {
+        let first = FirstRequest()
+        self.first = first
+        self.connect = {
+            let connection = connect()
+            connection.remoteObjectInterface = NSXPCInterface(with: interface)
+            if let observer {
+                connection.exportedInterface = NSXPCInterface(with: observer.0)
+                connection.exportedObject = observer.1
+            }
+            // Whoever waits for the first answer learns about it there.
+            connection.interruptionHandler = { if !first.isPending { onLost?() } }
+            connection.resume()
+            return connection
+        }
+        connection = self.connect()
     }
 
     deinit { close() }
@@ -35,10 +72,24 @@ nonisolated final class ServiceConnection<Service> {
 
     /// Sends a request and waits for the answer. If the service dies or the connection is closed, this throws.
     nonisolated(nonsending) func call<Answer: Sendable>(_ request: (Service, SingleAnswer<Answer>) -> Void) async throws -> Answer {
+        guard first.begin() else { return try await send(request) }
+        defer { first.end() }
+        do {
+            return try await send(request)
+        } catch ExportError.serviceLost where !isClosed {
+            // It has probably come at the very moment when the service was about to end after its last job. The system starts a new one.
+            connection.invalidate()
+            connection = connect()
+            return try await send(request)
+        }
+    }
+
+    private nonisolated(nonsending) func send<Answer: Sendable>(_ request: (Service, SingleAnswer<Answer>) -> Void) async throws -> Answer {
         try await withCheckedThrowingContinuation { continuation in
             let answer = SingleAnswer(continuation)
             let service = connection.remoteObjectProxyWithErrorHandler { @Sendable error in
-                answer.fail(.encoder(error.localizedDescription))
+                let error = error as NSError, isLost = [NSXPCConnectionInterrupted, NSXPCConnectionInvalid].contains(error.code)
+                answer.fail(isLost && error.domain == NSCocoaErrorDomain ? .serviceLost : .encoder(error.localizedDescription))
             } as? Service
             guard let service else { return answer.fail(.encoder("no service")) }
             request(service, answer)
