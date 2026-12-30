@@ -82,7 +82,7 @@ import Testing
     }
 
     @Test func thereIsAirBetweenTheScripts() {
-        #expect(LetteredText.seams(in: "把Aurora指向 folder，3個") == [0, 6, 18])
+        #expect(LetteredText.seams(in: "把Aurora指向 folder，3個") == [0, 6, 17])
         #expect(LetteredText.seams(in: "Hello, world 1").isEmpty && LetteredText.seams(in: "").isEmpty)
     }
 

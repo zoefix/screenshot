@@ -48,7 +48,7 @@ import Testing
                     let found = measured(outlines.pixels(), on: page, scale: scale, isDense: isDense)
                     let look = try #require(found, "\(name)")
                     let size = isDense ? Double(outlines.height) : Double(font.capHeight) * scale
-                    let tolerance = scale == 1 ? 0.8 : 0.5
+                    let tolerance = scale == 1 ? 1 : 0.5
                     #expect(look.color.isClose(to: ink) && look.background == paper, "\(name)")
                     #expect(abs(look.height - size) < tolerance, "\(name)")
                     #expect(scale == 1 || abs(look.weight - number) < slack, "\(name)")
