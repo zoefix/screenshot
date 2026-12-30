@@ -37,21 +37,13 @@ final class HistoryModel {
     @ObservationIgnored private var versions: [String: Int] = [:]
     @ObservationIgnored private var watcher: HistoryWatcher?
     @ObservationIgnored private var search: Task<Void, Never>?
-    @ObservationIgnored private var newDay: (any NSObjectProtocol)?
+    @ObservationIgnored private var newDay: DayObservation?
 
     init(_ studio: Studio) {
         self.studio = studio
         viewer = HistoryViewer(store: studio.captures, preferences: studio.preferences, reader: studio.reader)
         drag = HistoryDrag(store: studio.captures, preferences: studio.preferences.store)
-        newDay = NotificationCenter.default.addObserver(
-            forName: .NSCalendarDayChanged, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dayChanged() }
-        }
-    }
-
-    isolated deinit {
-        if let newDay { NotificationCenter.default.removeObserver(newDay) }
+        newDay = DayObservation { [weak self] in self?.dayChanged() }
     }
 
     var store: CaptureStore { studio.captures }
