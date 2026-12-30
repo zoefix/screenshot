@@ -120,8 +120,9 @@ nonisolated final class ServiceConnection<Service> {
             } as? Service
             guard let service else { return answer.fail(.encoder("no service")) }
             request(service, answer)
-            guard let ping else { return }
-            nonisolated(unsafe) let (peer, connection) = (service, connection)
+            // What becomes of these questions must not decide about the request.
+            guard let ping, let quiet = connection.remoteObjectProxy as? Service else { return }
+            nonisolated(unsafe) let (peer, connection) = (quiet, connection)
             pulse = ServicePulse(every: self.pulse) { ping(peer, $0) } onSilence: {
                 Log.output.error("A service hangs, and is ended: \(connection.serviceName ?? "?", privacy: .public) \(connection.processIdentifier)")
                 // It would not even notice that nobody is connected any more.
