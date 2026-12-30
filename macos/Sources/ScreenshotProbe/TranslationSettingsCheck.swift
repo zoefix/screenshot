@@ -27,6 +27,7 @@ final class TranslationSettingsCheck {
             preferences.reset(Key.model(of: .deepSeek))
             preferences.reset(Key.modelTemperature(of: .deepSeek))
             preferences.reset(Key.modelExtras(of: .deepSeek))
+            preferences.reset(Key.assistant)
         }
         preferences[Key.glossary] = Glossary([.init(word: "Aurora"), .init(word: "workspace", translation: "工作區")])
         studio.navigation.show(.translation)
@@ -56,6 +57,9 @@ final class TranslationSettingsCheck {
         preferences[Key.translateEngine] = .assistant
         ModelConsent(preferences).add(Assistant.codex.consent)
         try await pane("t6-agent\(suffix)")
+        // One that has nothing but what costs extra.
+        preferences[Key.assistant] = .qwen
+        try await pane("t9-paid\(suffix)")
 
         // The message has to stay for as long as nothing else happens.
         ModelConsent(preferences).add("api.openai.com")
@@ -106,8 +110,8 @@ private nonisolated struct ScriptedAssistants: AssistantLooking {
         let codex = AssistantReport(
             .codex, models: [.init(id: "gpt-6-luna", name: "GPT-6-Luna", efforts: ["low", "medium", "high"], effort: "low")], usual: .init(model: "gpt-6-luna", effort: "low"))
         let reports = [
-            codex, AssistantReport(.agy, models: [.init(id: "gemini-helium", name: "Gemini Helium")]), AssistantReport(.dsh, trouble: .login),
-            AssistantReport(.qwen, trouble: .missing),
+            codex, AssistantReport(.agy, trouble: .missing), AssistantReport(.dsh, trouble: .login),
+            AssistantReport(.qwen, models: [.init(id: "openrouter.ai/qwen4-max", name: "qwen4-max", by: "openrouter.ai", paid: true)]),
         ]
         return AsyncStream { continuation in
             reports.forEach { continuation.yield($0) }

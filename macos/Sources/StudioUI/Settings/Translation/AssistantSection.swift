@@ -23,7 +23,7 @@ struct AssistantSection: View {
             }
             if let trouble = report?.trouble { Notice(L("translation.assistant.trouble.\(trouble.key)", assistant.name)) }
         } footer: {
-            Footnote(setup.chosen?.server.map { L("translation.cloud.note", $0) } ?? L("translation.assistant.note", assistant.company))
+            if let note { Footnote(note) }
         }
         .glides(with: assistant)
         .glides(with: report)
@@ -40,6 +40,13 @@ struct AssistantSection: View {
     }
 
     private var isAsking: Binding<Bool> { Binding { setup.asksAbout != nil } set: { if !$0 { setup.asksAbout = nil } } }
+
+    /// Who gets the texts. Nil as long as only the choice of a model will tell.
+    private var note: String? {
+        if let server = setup.chosen?.server { return L("translation.cloud.note", server) }
+        if let report = setup.report, report.trouble == nil, !setup.hasModel { return nil }
+        return L("translation.assistant.note", setup.assistant.company)
+    }
 }
 
 /// The name of an assistant, and next to it whose it is, or why it cannot be used.
