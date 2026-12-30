@@ -32,9 +32,10 @@ struct LineFinder: Sendable {
     }
 
     func lines(in pictures: Pictures) async throws -> [SeenLine] {
-        let lines = try await look(at: pictures)
-        // When the system could not load a model, Vision finds nothing instead of saying so. The next time it works.
-        return try await lines.isEmpty ? look(at: pictures) : lines
+        // When the system could not load a model, Vision fails, or finds nothing without saying so. The next time it works.
+        if let lines = try? await look(at: pictures), !lines.isEmpty { return lines }
+        try Task.checkCancellation()
+        return try await look(at: pictures)
     }
 
     private func look(at pictures: Pictures) async throws -> [SeenLine] {
@@ -51,25 +52,28 @@ struct LineFinder: Sendable {
             return pages
         }
         var number = 0
-        return Page.joined(pictures.tiles.map { row in
+        return Lookalikes.resolved(in: Page.joined(pictures.tiles.map { row in
             defer { number += row.count }
             return row.indices.compactMap { pages[number + $0] }
-        })
+        }))
     }
 
-    /// Reads a picture twice when there may be more in it than one kind of writing. Both at once take hardly longer.
+    /// Reads a picture twice when there may be more in it than one kind of writing. Both at once take hardly longer. Then looks closer
+    /// at what has been missed.
     func lines(in picture: CVPixelBuffer, of tile: Tile) async throws -> [SeenLine] {
         let handler = ImageRequestHandler(picture)
         if let writing = languages.likely {
-            let (first, second) = try await handler.perform(request, closer(writing))
-            return lines(first, second, in: picture, of: tile)
+            let (first, second, boxes) = try await handler.perform(request, closer(writing), CloserLook.boxes)
+            return try await CloserLook(tile, request).completed(lines(first, second, in: picture, of: tile), boxes, handler)
         }
-        let first = try await handler.perform(request)
+        let (first, boxes) = try await handler.perform(request, CloserLook.boxes)
         // Pictures from elsewhere have other languages than those that somebody reads every day.
-        guard let writing = Writing(in: first.compactMap { $0.topCandidates(1).first?.string }) else {
-            return first.compactMap { SeenLine($0, in: tile) }
+        let found = if let writing = Writing(in: first.compactMap { $0.topCandidates(1).first?.string }) {
+            lines(first, try await handler.perform(closer(writing)), in: picture, of: tile)
+        } else {
+            first.compactMap { SeenLine($0, in: tile) }
         }
-        return lines(first, try await handler.perform(closer(writing)), in: picture, of: tile)
+        return try await CloserLook(tile, request).completed(found, boxes, handler)
     }
 
     /// Reads all lines with the model for this kind of writing.

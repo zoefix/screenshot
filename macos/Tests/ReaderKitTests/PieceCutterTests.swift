@@ -10,12 +10,13 @@ import Testing
     private func pieces(_ kind: BlockKind, _ text: String, _ lines: MadeLine...) -> [Piece] {
         let seen = lines.compactMap { $0.seen(in: CGRect(x: 0, y: 0, width: 4000, height: 4000)) }
         let block = ArrangedBlock(kind: kind, cell: nil, lines: seen.indices.map { UInt32($0) }, text: text)
-        return PieceCutter(seen: seen).pieces(of: block)
+        return PieceCutter(seen: seen, blocks: [block]).pieces(of: block)
     }
 
     @Test(arguments: [
         ("• First item", 2), ("•First", 1), ("- First", 2), ("1. First", 3), ("12) First", 4), ("(3) First", 4), ("a) First", 3), ("1.安裝", 2),
         ("// Say hello", 3), ("/// Says hello", 4), ("/* Hello */", 3), ("# Heading", 2), ("## Heading", 3), ("-- Comment", 3), ("<!-- Note", 5),
+        ("✓ Toolbar", 2), ("♥顯示工具列", 1), ("🎉🎉 Party", 3), ("・上着", 1), ("√ Done", 2), ("© 2026 Aurora", 0), ("㈱山田", 0), ("℃", 0),
         ("12 // Say hello", 6), ("12 files // folders", 0), ("5 -- 3", 0),
         ("First", 0), ("-5 degrees", 0), ("1.5 GB", 0), ("2026. The end", 0), ("e.g. this", 0), ("#topic", 0), ("•", 0), ("1. ", 0), ("", 0),
         ("(and) so", 0),
@@ -60,23 +61,64 @@ import Testing
     }
 
     @Test func aMagnifyingGlassIsNoLetter() {
-        func field(_ gap: CGFloat) -> SeenLine {
+        func field(_ gap: CGFloat, _ name: String = "Search") -> SeenLine {
             let icon = SeenWord(range: 0..<1, area: CGRect(x: 100, y: 100, width: 24, height: 30))
-            let word = SeenWord(range: 2..<8, area: CGRect(x: 124 + gap, y: 100, width: 90, height: 30))
-            return SeenLine(text: "Q Search", area: icon.area.union(word.area), confidence: 1) { [icon, word] }
+            let word = SeenWord(range: 2..<2 + name.count, area: CGRect(x: 124 + gap, y: 100, width: 90, height: 30))
+            return SeenLine(text: "Q " + name, area: icon.area.union(word.area), confidence: 1) { [icon, word] }
         }
         func text(_ line: SeenLine) -> [String] {
             let block = ArrangedBlock(kind: .button, cell: nil, lines: [0], text: line.text)
-            return PieceCutter(seen: [line]).pieces(of: block).map(\.text)
+            return PieceCutter(seen: [line], blocks: [block]).pieces(of: block).map(\.text)
         }
-        #expect(text(field(16)) == ["Search"] && text(field(7)) == ["Q Search"])
+        #expect(text(field(16, "Rating")) == ["Rating"] && text(field(7, "Rating")) == ["Q Rating"])
+        // Nobody has to measure what stands in front of this word.
+        #expect(text(field(7)) == ["Search"])
+    }
+
+    /// "v Show Toolbar" with a tick in front of it, the way macOS 27 has seen it: the box of the tick reaches up to the next word.
+    @Test func aTickIsNoLetter() {
+        func text(_ sign: String, step: CGFloat, _ rest: [(String, CGFloat)]) -> String? {
+            var words = [SeenWord(range: 0..<1, area: CGRect(x: 78, y: 0, width: step - 3, height: 22))], text = sign, x = 78 + step
+            for (word, width) in rest {
+                let isDense = word.count == 1, start = text.utf16.count + (isDense ? 0 : 1)
+                text += (isDense ? "" : " ") + word
+                words.append(SeenWord(range: start..<start + word.utf16.count, area: CGRect(x: x, y: 0, width: width, height: 22)))
+                x += width + (isDense ? 0 : 7)
+            }
+            let line = SeenLine(text: text, area: CGRect(x: 78, y: 0, width: x - 78, height: 22), confidence: 1) { [words] in words }
+            let block = ArrangedBlock(kind: .button, cell: nil, lines: [0], text: text)
+            return PieceCutter(seen: [line], blocks: [block]).pieces(of: block).first?.text
+        }
+        let toolbar: [(String, CGFloat)] = [("Show", 67), ("Toolbar", 91)], dense: [(String, CGFloat)] = ["顯", "示", "工", "具", "列"].map { ($0, 26) }
+        #expect(text("v", step: 36, toolbar) == "Show Toolbar" && text("v", step: 21, toolbar) == "v Show Toolbar")
+        // A battery is no mouth, but there are words that begin with one. The same with a Latin letter.
+        #expect(text("口", step: 60, dense) == "顯示工具列" && text("口", step: 26, dense) == "口顯示工具列")
+        #expect(text("V", step: 36, dense) == "顯示工具列" && text("T", step: 17, dense) == "T顯示工具列")
+        #expect(text("A", step: 36, toolbar) == "A Show Toolbar")
+        // Kana are narrower than characters, and the last box ends with the ink.
+        #expect(text("完", step: 25, ["了", "し", "ま", "し", "た"].map { ($0, 19) }) == "完了しました" && text("藍", step: 33, [("色", 23)]) == "藍色")
+        #expect(text("Q", step: 38, ["搜", "索"].map { ($0, 30) }) == "搜索")
+    }
+
+    @Test func linesOfAProgramTellAboutEachOther() {
+        let lines = [
+            MadeLine("import AppKit", x: 100, y: 0), MadeLine("final class Panel: NSPanel {", x: 100, y: 80),
+            MadeLine("return", x: 160, y: 120), MadeLine("orderFront()// Stays in front", x: 160, y: 160), MadeLine("}", x: 100, y: 200),
+            MadeLine("Copy", x: 160, y: 240), MadeLine("return", x: 100, y: 900),
+        ]
+        let seen = lines.compactMap { $0.seen(in: CGRect(x: 0, y: 0, width: 4000, height: 4000)) }
+        // Empty lines and indentations have made blocks of their own out of them.
+        let blocks = seen.enumerated().map { ArrangedBlock(kind: .button, cell: nil, lines: [UInt32($0.offset)], text: $0.element.text) }
+        let cutter = PieceCutter(seen: seen, blocks: blocks), pieces = blocks.flatMap { cutter.pieces(of: $0) }
+        #expect(pieces.map(\.isKept) == [true, true, true, false, true, false, false])
+        #expect(pieces[3].text == "Stays in front" && pieces[3].lines[0].minX > 160 + 15 * 14)
     }
 
     @Test func turnedTextHasNoPlace() {
         func piece(_ text: String, _ area: CGRect, slant: Double) -> Piece? {
             let line = SeenLine(text: text, area: area, confidence: 1, slant: slant) { [] }
             let block = ArrangedBlock(kind: .paragraph, cell: nil, lines: [0], text: text)
-            return PieceCutter(seen: [line]).pieces(of: block).first
+            return PieceCutter(seen: [line], blocks: [block]).pieces(of: block).first
         }
         let wide = CGRect(x: 0, y: 0, width: 300, height: 40), tall = CGRect(x: 0, y: 0, width: 40, height: 300)
         #expect(piece("Slanted a little", wide, slant: 8)?.lines == [wide] && piece("Slanted", wide, slant: 24)?.lines == [])

@@ -17,9 +17,11 @@ struct PageMaker {
 
     /// Everything beyond what the app may send back later stays as it is.
     func page(of findings: Findings) -> TranslationPage {
-        let cutter = PieceCutter(seen: findings.lines)
+        let cutter = PieceCutter(seen: findings.lines, blocks: findings.arrangement.blocks)
+        var pieces = findings.arrangement.blocks.flatMap { cutter.pieces(of: $0) }
+        for index in ShortcutFinder.shortcuts(in: pieces) { pieces[index].isKept = true }
         var blocks: [PageBlock] = [], letters = 0
-        for piece in findings.arrangement.blocks.flatMap({ cutter.pieces(of: $0) }) {
+        for piece in pieces {
             letters += piece.text.utf16.count
             guard blocks.count < CheckedTranslation.mostBlocks, letters <= CheckedTranslation.mostLetters else { break }
             blocks.append(PageBlock(

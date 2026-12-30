@@ -18,6 +18,12 @@ struct Tile: Equatable, Sendable {
         box.toImageCoordinates(CGSize(width: width, height: height), origin: .upperLeft)
     }
 
+    /// Where a part of the region is in the picture.
+    func pixels(of part: CGRect) -> CGRect {
+        CGRect(
+            x: inset.x + (part.minX - area.minX) * zoom, y: inset.y + (part.minY - area.minY) * zoom, width: part.width * zoom, height: part.height * zoom)
+    }
+
     func place(_ box: NormalizedRect) -> CGRect { place(pixels(of: box)) }
 
     /// Where something in the picture is in the region. What reaches beyond the part is cut off.

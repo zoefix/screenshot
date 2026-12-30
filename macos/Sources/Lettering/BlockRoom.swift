@@ -8,7 +8,8 @@ public struct BlockPlace: Sendable, Equatable {
     public var room: CGRect
     /// How far down the lines may go for as long as they are no wider than the original.
     public var depth: CGFloat
-    /// The middle of the first line of the original, or of the first column when it runs down.
+    /// The middle of the first line of the original, or of the first column when it runs down. That of all lines when they are to be
+    /// half way between two edges.
     public var middle: CGFloat
     /// The original is half way between the upper and the lower edge of what it stands on, as on a button, and the lines of the
     /// translation will be as well. Any other text begins at the top.
@@ -79,13 +80,16 @@ public enum BlockRoom {
             }
             if let clearing = site.clearing { (wide, narrow) = (min(wide, clearing.maxY), min(narrow, clearing.maxY)) }
             let above = area.minY - container.minY, below = container.maxY - area.maxY
-            let isCentered = isAlone && min(above, below) >= 0 && abs(above - below) <= max(2.5, 0.06 * container.height)
+            // Several lines in a speech bubble begin at its top, whether there will be more of them or fewer.
+            let isSingle = site.isVertical || area.maxY - site.middle <= 2 * max(site.middle - area.minY, 1)
+            let isCentered = isAlone && (isSingle || site.alignment == .center) && min(above, below) >= 0
+                && abs(above - below) <= max(2.5, 0.06 * container.height)
             if isCentered { (wide, narrow) = (container.maxY - min(lowMargin, below), container.maxY - min(lowMargin, below)) }
             let top = isCentered ? container.minY + min(lowMargin, above) : area.minY
             let room = CGRect(
                 x: span.lowerBound, y: top, width: span.upperBound - span.lowerBound, height: max(wide, area.maxY) - top)
             return BlockPlace(
-                area: area, room: room, depth: max(narrow, area.maxY), middle: site.middle, isCentered: isCentered,
+                area: area, room: room, depth: max(narrow, area.maxY), middle: isCentered && !isSingle ? area.midY : site.middle, isCentered: isCentered,
                 isVertical: site.isVertical)
         }
     }

@@ -78,6 +78,20 @@ pub(crate) fn is_code(text: &str) -> bool {
     text.ends_with([';', '{', '}']) || 8 * symbols >= letters
 }
 
+/// Whether a line belongs to a program for certain. Those above and below it do not go on in it, whatever they look like.
+pub(crate) fn is_program(text: &str) -> bool {
+    let text = text.trim();
+    let is_call = text.split_once('(').is_some_and(|(name, rest)| {
+        let is_name = name.chars().all(|letter| letter.is_ascii_alphanumeric() || "_.".contains(letter));
+        // But not (s) for the plural.
+        !name.is_empty() && is_name && !rest.starts_with("s)")
+    });
+    text.ends_with(['{', '}'])
+        || (text.ends_with(';') && text.contains(['=', '(']))
+        || ["//", "/*"].iter().any(|comment| text.starts_with(comment))
+        || is_call
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +130,13 @@ mod tests {
     fn tells_code_from_sentences() {
         for text in ["let a = b[0];", "}", "$ ls /usr/local | wc -l", "https://example.com/a/b?c=d&e=f"] {
             assert!(is_code(text), "{text}");
+        }
+        for text in ["return a;", "foo.bar(1)", "print() // Now", "// Says hello", "} else {", "int a = 5;"] {
+            assert_eq!(is_program(text), text != "return a;", "{text}");
+        }
+        for text in ["Option(s) are", "Note (see below)", "https://example.com/a", "to use it; or", "f", "", "(or not)"]
+        {
+            assert!(!is_program(text), "{text}");
         }
         for text in ["The image (a screenshot) was saved.", "圖片已經儲存（在桌面）。", "Well-known names"]
         {

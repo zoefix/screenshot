@@ -1,7 +1,9 @@
 /// What stands in front of a text without being a part of it: the bullet or the number of an item, the sign of a comment in a program.
 /// It is the same in every language, so it stays on the screen as it is.
 enum LineMark {
-    private static let bullets = "•‣◦▪▫●○■□◆◇✓✔☑☐✗✘➤►▶·∙⁃①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+    private static let bullets = "•‣◦▪▫·∙⁃・･√①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+    /// These are symbols as well, but belong to the word behind them.
+    private static let wordy = "©®™℗℃℉№℡℮"
     /// These mark something only when there is a space behind them.
     private static let dashes: Set<Character> = ["-", "–", "—", "*", "+"]
     /// The longer ones come first.
@@ -26,8 +28,17 @@ enum LineMark {
         if let comment = comments.first(where: { text.hasPrefix($0) }) { return (comment.count, comment == "--") }
         if first == "#" { return (text.prefix { $0 == "#" }.count, true) }
         if bullets.contains(first) { return (1, false) }
+        // Ticks, stars, hearts and emoji. Reading takes some icons for one of them, too.
+        let pictures = text.prefix(while: isPicture).count
+        if pictures > 0 { return (pictures, false) }
         if dashes.contains(first) { return (1, true) }
         return numberedComment(in: text) ?? number(in: text)
+    }
+
+    private static func isPicture(_ letter: Character) -> Bool {
+        guard let scalar = letter.unicodeScalars.first, scalar.properties.generalCategory == .otherSymbol else { return false }
+        // Chinese and Japanese have words in a circle or a box, such as ㈱.
+        return !wordy.contains(letter) && !(0x3200...0x33FF).contains(scalar.value) && !(0x1F100...0x1F2FF).contains(scalar.value)
     }
 
     /// "12 // ", where a program is shown with the numbers of its lines.

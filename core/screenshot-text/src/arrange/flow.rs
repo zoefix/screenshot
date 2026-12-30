@@ -141,7 +141,8 @@ impl Column {
     fn goes_on(&self, index: usize, is_first: bool, is_filled: bool) -> bool {
         let (line, next) = (&self.strips[index], &self.strips[index + 1]);
         let is_item = marker::length(&next.text).is_some();
-        if self.is_code || is_item || !self.is_full(index) || !self.is_in_place(index, is_first) {
+        let is_program = letters::is_program(&line.text) || letters::is_program(&next.text);
+        if self.is_code || is_program || is_item || !self.is_full(index) || !self.is_in_place(index, is_first) {
             return false;
         }
         if is_open(&line.text, &next.text) {

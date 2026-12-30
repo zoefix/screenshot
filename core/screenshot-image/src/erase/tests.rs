@@ -570,6 +570,38 @@ fn an_icon_stays_even_if_the_box_is_around_it() {
     }
 }
 
+/// The last line of a paragraph in Chinese: 路。
+#[test]
+fn a_single_character_is_no_icon_beside_its_full_stop() {
+    for font in [SMALL, MEDIUM, LARGE] {
+        let size = 1.3 * font.height;
+        for (number, off) in OFF.into_iter().enumerate() {
+            let (clean, (x, baseline)) = Page::for_text(&font, number, |_, _| WHITE);
+            let mut page = clean.clone();
+            let bar = |from: (f64, f64), to: (f64, f64)| Shape::Bar {
+                from: (x + from.0 * size, baseline - from.1 * size),
+                to: (x + to.0 * size, baseline - to.1 * size),
+                thickness: 0.08 * size,
+            };
+            let center = (x + 1.5 * size, baseline - 0.5 * size);
+            let shapes = [
+                bar((0.0, 0.0), (1.0, 0.0)),
+                bar((0.0, 0.5), (1.0, 0.5)),
+                bar((0.0, 1.0), (1.0, 1.0)),
+                bar((0.1, 0.0), (0.1, 1.0)),
+                bar((0.5, 0.0), (0.5, 1.0)),
+                bar((0.9, 0.0), (0.9, 1.0)),
+                Shape::Ring { center, radii: (0.15 * size, 0.15 * size), thickness: 0.08 * size },
+            ];
+            let line = page.draw(&shapes, BLACK, 0.0);
+            let look = page.look(line, font.scale, true).unwrap();
+            assert!(f64::from(look.ink.width) > 1.5 * size, "{} high, {off:?}", font.height);
+            let (page, _) = page.erased(&[enlarged(line, off)], font.scale);
+            assert_eq!(page.count_different(&clean, 0), 0, "{} high, {off:?}", font.height);
+        }
+    }
+}
+
 #[test]
 fn a_link_loses_its_line() {
     for font in [SMALL, MEDIUM, LARGE] {

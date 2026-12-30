@@ -147,7 +147,7 @@ impl Marks {
             mark.role = if is_side(region, mark, &lines) { Role::Outline } else { first_role(region, mark) };
         }
         find_outlines(region, &mut list);
-        find_icons(&mut list);
+        find_icons(&mut list, region.size);
         attach(region, &mut list, &cuts);
 
         let mut marks = Self { list, kinds, lines, parts, owners };
@@ -380,14 +380,18 @@ fn find_outlines(region: &Region, list: &mut [Mark]) {
 }
 
 /// Finds something at either end that is no letter: it keeps its distance, and is larger than the rest, colorful, or
-/// has a color of its own and does not look like a letter.
-fn find_icons(list: &mut [Mark]) {
+/// has a color of its own and does not look like a letter. `size` is about how high the line is.
+fn find_icons(list: &mut [Mark], size: usize) {
     for is_last in [false, true] {
         let stacks = stacked(letters(list));
         let ends = if is_last { stacks.split_last() } else { stacks.split_first() };
         let Some(((icon, members), others)) = ends else { return };
         let Some(text) = Area::around(others.iter().map(|(area, _)| *area)) else { return };
         let (width, height, line) = (icon.width(), icon.height(), text.height());
+        // A single character with a full stop: without it there would be no text.
+        if line * 2 < size {
+            continue;
+        }
         let gap = icon.columns_between(&text);
         if gap * 4 < line || width * 2 < height || width * 5 > height * 8 {
             continue;

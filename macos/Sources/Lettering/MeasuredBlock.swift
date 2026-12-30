@@ -36,7 +36,8 @@ extension MeasuredBlock {
             return Self.box(of: look.ink, scale: scale)
         }
         var style = BlockStyle(
-            size: 13, weight: isVertical ? 400 : Self.middle(seen.map { CGFloat($0.weight) }), isMonospaced: seen.allSatisfy(\.isMonospaced),
+            // The longest line tells more than one with a single character in it.
+            size: 13, weight: isVertical ? 400 : CGFloat(largest.weight), isMonospaced: seen.allSatisfy(\.isMonospaced),
             isDense: isDense, color: BlockStyle.readable(largest.color, on: largest.background))
         // The core measures the height of the capital letters best. In a column it would take all of the letters for a single one.
         let height = isVertical ? Self.middle(lines.map(\.width)) : Self.middle(seen.map { CGFloat($0.height) }) / scale

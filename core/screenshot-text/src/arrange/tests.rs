@@ -292,6 +292,26 @@ fn a_listing_keeps_its_lines_and_its_indentation() {
     assert_eq!(texts(&lines), [numbers.join("\n").as_str(), code]);
 }
 
+/// An empty line has made two of them out of a listing, and the first one looks like a sentence without its end.
+#[test]
+fn a_comment_does_not_go_on_in_the_code_below_it() {
+    let comment = "// Keeps the panel in front of all other windows";
+    let both = [comment, "final class FloatingPanel: NSPanel {"];
+    assert_eq!(texts(&column(&both, 4.0, 2.0, 1.5)), [both.join("\n")]);
+    let both =
+        ["if !area.contains(frame) { setFrameOrigin(point) }", "orderFrontRegardless() // Does not take the focus"];
+    assert_eq!(texts(&column(&both, 4.0, 2.0, 1.5)), [both.join("\n")]);
+}
+
+/// The box around the first line is much too high, as reading makes it now and then.
+#[test]
+fn the_last_word_stays_with_its_paragraph() {
+    let mut lines = column(&["有人看過星期六的天氣嗎？我有點擔心那段山", "路。"], 4.0, 2.0, 1.45);
+    lines[0].y -= 0.25 * SIZE;
+    lines[0].height = 1.6 * SIZE;
+    assert_eq!(texts(&lines), ["有人看過星期六的天氣嗎？我有點擔心那段山路。"]);
+}
+
 #[test]
 fn puts_the_parts_of_a_line_together() {
     let lines = [line("world", 3.0, 0.02), line("Hello", 0.0, 0.0)];

@@ -21,23 +21,41 @@ struct PieceCutter {
     private static let steepest = 15.0
 
     /// All lines of the page.
-    let seen: [SeenLine]
+    private let seen: [SeenLine]
+    /// How much of the beginning of a row is code, by the number of its first line. In UTF-16 units.
+    private var code: [UInt32: Int] = [:]
+
+    /// `blocks` are all of the page. The lines of a program may be in several of them.
+    init(seen: [SeenLine], blocks: [ArrangedBlock]) {
+        self.seen = seen
+        var lines: [(number: UInt32, line: ProgramFinder.Line)] = []
+        for block in blocks {
+            let rows = rows(of: block), texts = Self.texts(of: block)
+            guard texts.count == rows.count else { continue }
+            for (text, row) in zip(texts, rows) { lines.append((row.number, ProgramFinder.Line(text: text, area: row.area))) }
+        }
+        for (line, length) in zip(lines, ProgramFinder.code(in: lines.map(\.line))) where length > 0 { code[line.number] = length }
+    }
+
+    private static func texts(of block: ArrangedBlock) -> [String] {
+        block.text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
+    }
 
     func pieces(of block: ArrangedBlock) -> [Piece] {
-        let rows = rows(of: block), kind = TextBlock.Kind(block.kind)
-        let texts = block.text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
+        let rows = rows(of: block), kind = TextBlock.Kind(block.kind), texts = Self.texts(of: block)
         guard texts.count == rows.count else { return rows.isEmpty ? [] : [paragraph(block.text, rows, kind)] }
 
         let open = Self.openRanges(of: block.text)
         var pieces: [Piece] = [], start = 0
         for (text, row) in zip(texts, rows) {
-            let line = start..<start + text.utf16.count
+            let line = start..<start + text.utf16.count, program = code[row.number] ?? 0
             start = line.upperBound + 1
             let words = open.map { $0.clamped(to: line) }.first { part in
-                text.part(part.lowerBound - line.lowerBound..<part.upperBound - line.lowerBound).contains(where: \.isLetter)
+                let part = max(part.lowerBound - line.lowerBound, program)..<max(part.upperBound - line.lowerBound, program)
+                return text.part(part).contains(where: \.isLetter)
             }
             if let words {
-                let code = text.part(0..<words.lowerBound - line.lowerBound).count
+                let code = text.part(0..<max(words.lowerBound - line.lowerBound, program)).count
                 pieces.append(single(text, row, texts.count > 1 && kind == .paragraph ? .item : kind, code: code))
             } else if let last = pieces.last, last.isKept {
                 pieces[pieces.count - 1] = Piece(
@@ -85,8 +103,8 @@ struct PieceCutter {
         }
         let mark = LineMark.length(in: whole.text)
         if mark > 0 { return cut(whole, row, front: mark, back: 0) }
-        let icons = Self.icons(in: whole.text, row)
-        return cut(whole, row, front: icons.front, back: icons.back)
+        let placed = row.words()
+        return cut(whole, row, front: IconFinder.front(in: whole.text, placed), back: IconFinder.back(in: whole.text, placed, height: row.area.height))
     }
 
     /// Without so many characters at the beginning of the first line and at its end.
@@ -112,38 +130,12 @@ struct PieceCutter {
         return piece
     }
 
-    // MARK: Icons
-
-    /// Words of a single letter, signs at the beginning of a word and signs at the end of one. None of them is an icon.
-    private static let words = "AaIi", openings = "([{“‘\"'「『《〈【¿¡#$€£¥", closings = ".,:;!?…)]}”’\"'」』》〉】。，、！？：；）%°"
-    /// Characters that look like a box or a circle.
-    private static let boxes = "口回日田目〇"
-
-    /// How many characters at both ends of a line are icons in truth. Reading takes a magnifying glass for a Q and an arrow for a
-    /// bracket, but there is more room beside them than between words.
-    private static func icons(in text: String, _ row: Row) -> (front: Int, back: Int) {
-        let parts = text.split(separator: " ")
-        guard parts.count > 1, let first = parts.first, let last = parts.last, first.count == 1 || last.count == 1 else { return (0, 0) }
-        let words = row.words(), size = row.area.height / 1.2, end = words.count - 1
-        guard end > 1 || (end == 1 && words.contains { $0.text.count > 1 }) else { return (0, 0) }
-        var front = 0, back = 0
-        if first.count == 1, words[0].text == first, let sign = first.first {
-            let isWord = sign.isNumber || (sign.isDense ? !boxes.contains(sign) : Self.words.contains(sign) || openings.contains(sign))
-            let gap = words[1].area.minX - words[0].area.maxX
-            if !isWord, gap > (sign.isLetter ? 0.42 : 0.33) * size { front = text.count - text.dropFirst().drop(while: \.isWhitespace).count }
-        }
-        if last.count == 1, words[end].text == last, let sign = last.first {
-            let isWord = sign.isNumber || sign.isDense || (sign.isLetter ? !"vVxXyY".contains(sign) : closings.contains(sign))
-            let gap = words[end].area.minX - words[end - 1].area.maxX
-            if !isWord, gap > (sign.isLetter ? 0.6 : 0.33) * size { back = 1 + text.dropLast().reversed().prefix(while: \.isWhitespace).count }
-        }
-        return (front, back)
-    }
-
     // MARK: Lines
 
     /// What stands in one line, although it may have been read in parts.
     private struct Row {
+        /// That of its first line.
+        let number: UInt32
         var parts: [SeenLine]
 
         var area: CGRect { .around(parts.map(\.area)) }
@@ -151,8 +143,8 @@ struct PieceCutter {
         var isStraight: Bool { parts.allSatisfy { $0.slant <= PieceCutter.steepest } }
         var isLevel: Bool { !isUpright && isStraight }
 
-        func words() -> [(text: Substring, area: CGRect)] {
-            parts.flatMap { part in part.words().map { (text: part.text.part($0.range), area: $0.area) } }
+        func words() -> [PlacedWord] {
+            parts.flatMap { part in part.words().map { PlacedWord(text: part.text.part($0.range), area: $0.area) } }
         }
 
         /// Where the text begins without so many letters at its beginning, or ends without so many at its end.
@@ -173,11 +165,12 @@ struct PieceCutter {
 
     private func rows(of block: ArrangedBlock) -> [Row] {
         var rows: [Row] = []
-        for line in block.lines.map({ seen[Int($0)] }) {
+        for number in block.lines {
+            let line = seen[Int(number)]
             if let last = rows.last?.parts.last, Self.isBeside(last, line) {
                 rows[rows.count - 1].parts.append(line)
             } else {
-                rows.append(Row(parts: [line]))
+                rows.append(Row(number: number, parts: [line]))
             }
         }
         return rows

@@ -53,6 +53,32 @@ import Testing
         #expect(alignment(line(60, 40, 40), in: card, beside: [near(20, 16, 80), near(45, 64, 55)]) == .trailing)
     }
 
+    /// The title above three cards, and one that only begins where everything begins.
+    @Test func aTitleStandsInTheMiddleOfItsPage() {
+        let page = CGRect(x: 0, y: 0, width: 1100, height: 560)
+        func card(_ x: CGFloat) -> BlockAlignment.Position {
+            BlockAlignment.Position(lines: [line(x + 110, 240, 80)], container: CGRect(x: x, y: 140, width: 300, height: 320), size: 13)
+        }
+        func title(_ area: CGRect, _ others: [BlockAlignment.Position], on page: CGRect?) -> BlockAlignment? {
+            BlockAlignment.alignments(of: [BlockAlignment.Position(lines: [area], container: nil, size: 28)] + others, on: page).first
+        }
+        let cards = [card(80), card(400), card(720)]
+        #expect(title(line(430, 60, 240), cards, on: page) == .center)
+        // Only a part of the page was selected, but there are still the cards.
+        #expect(title(line(430, 60, 240), cards, on: CGRect(x: 60, y: 0, width: 1100, height: 560)) == .center)
+        #expect(title(line(80, 60, 240), cards, on: page) == .leading)
+        let paragraph = BlockAlignment.Position(lines: [line(300, 120, 200)], container: nil, size: 13)
+        #expect(title(line(300, 60, 500), [paragraph], on: page) == .leading, "it begins where the text below it does")
+    }
+
+    @Test func theChosenOneOfSeveralBelongsToThem() {
+        let bar = CGRect(x: 0, y: 0, width: 300, height: 28), chosen = CGRect(x: 2, y: 2, width: 96, height: 24)
+        let segments = [(30.0, chosen), (130, bar), (225, bar)].map { x, container in
+            BlockAlignment.Position(lines: [line(x, 7, 40)], container: container, size: 13)
+        }
+        #expect(BlockAlignment.alignments(of: segments) == [.center, .center, .center])
+    }
+
     @Test func tabsStayWhereTheyAre() {
         let tabs = [40, 120, 210].map { BlockAlignment.Position(lines: [line($0, 10, 50)], container: nil, size: 13) }
         #expect(BlockAlignment.alignments(of: tabs) == [.center, .center, .center])
@@ -101,6 +127,17 @@ import Testing
     private let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
 
     private func places(_ sites: BlockRoom.Site...) -> [BlockPlace] { BlockRoom.places(for: sites, in: bounds) }
+
+    /// Two lines fill a speech bubble as evenly as one fills a button, but the first one stays where it is.
+    @Test func severalLinesBeginAtTheTop() {
+        let bubble = CGRect(x: 0, y: 0, width: 200, height: 60), text = CGRect(x: 14, y: 10, width: 170, height: 40)
+        let bubbled = places(BlockRoom.Site(area: text, container: bubble, middle: 18))[0]
+        #expect(!bubbled.isCentered && bubbled.middle == 18 && bubbled.room.minY == text.minY)
+        let label = places(BlockRoom.Site(area: text, container: bubble, alignment: .center, middle: 18))[0]
+        #expect(label.isCentered && label.middle == 30)
+        let button = places(BlockRoom.Site(area: CGRect(x: 60, y: 22, width: 80, height: 16), container: bubble))[0]
+        #expect(button.isCentered && button.middle == 30)
+    }
 
     @Test func reachesToTheNextBlock() {
         let found = places(

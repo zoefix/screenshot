@@ -58,9 +58,10 @@ struct PageLayout: Sendable {
         }
 
         let families = BlockFamilies.unite(&shapes)
-        let alignments = BlockAlignment.alignments(of: zip(shapes, containers).map { shape, container in
+        let positions = zip(shapes, containers).map { shape, container in
             BlockAlignment.Position(lines: shape.lines, container: container, size: shape.style.size)
-        })
+        }
+        let alignments = BlockAlignment.alignments(of: positions, on: whole)
         for index in shapes.indices {
             // The columns of a text that runs down begin on the right.
             let alignment = shapes[index].isVertical ? .trailing : turned(

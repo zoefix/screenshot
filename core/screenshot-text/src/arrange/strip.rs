@@ -10,6 +10,9 @@ const FARTHEST: f64 = 1e9;
 const GAP: f64 = 0.7;
 const MARKER_GAP: f64 = 2.5;
 
+/// From this length on, in font sizes, the width of a line tells more about its size than its height does.
+const LONG: f64 = 8.0;
+
 /// A line as the eye follows it, whichever way its text runs: from `start` to `end`, and the next one is below.
 #[derive(Debug, Clone)]
 pub(super) struct Strip {
@@ -146,7 +149,10 @@ impl Direction {
             Self::TopToBottom => (line.y, -(line.x + line.width), line.height, line.width),
         };
         // The width of a line follows from its text, while its height also depends on which letters happen to be in it.
-        let size = (length / letters::measure(&text)).clamp(height / 1.25, height / 0.85);
+        // The box around a long one is sometimes much too high, but its width is still right.
+        let measure = letters::measure(&text);
+        let highest = if measure >= LONG { 1.7 } else { 1.25 };
+        let size = (length / measure).clamp(height / highest, height / 0.85);
         Strip { parts: vec![index], text, start, end: start + length, top, bottom: top + height, size }
     }
 }
