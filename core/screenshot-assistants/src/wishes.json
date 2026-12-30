@@ -1,0 +1,10 @@
+{
+  "codex": ["gpt-6-luna", "gpt-5.6-luna"],
+  "agy": ["gemini-helium", "gemini-4-hydrogen"],
+  "dsh": [
+    { "model": "deepseek-account/deepseek-flash", "effort": "off" },
+    { "model": "deepseek-official/deepseek-flash", "effort": "off" }
+  ],
+  "qwen": [{ "model": "qwen3.8-flash", "effort": "off" }],
+  "light": ["luna", "helium", "hydrogen", "flash", "mini", "lite", "fast"]
+}

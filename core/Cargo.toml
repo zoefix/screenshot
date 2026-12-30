@@ -9,6 +9,7 @@ members = [
     "screenshot-translate",
     "screenshot-update",
     "screenshot-ffi",
+    "screenshot-assistants",
     "bindgen",
 ]
 

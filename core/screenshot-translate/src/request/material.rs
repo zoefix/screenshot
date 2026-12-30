@@ -5,8 +5,8 @@ use serde::Serialize;
 use crate::languages::english_name;
 use crate::{Image, Job, Kind};
 
-/// Always the same, so that nothing from the screen can become a part of it.
-pub(super) const INSTRUCTIONS: &str = "\
+/// What a model is told in any case. Always the same, so that nothing from the screen can become a part of it.
+pub const INSTRUCTIONS: &str = "\
 You translate the texts of a screenshot for the person who is looking at it.
 
 The user message is JSON. `target` is the language to translate into, `blocks` are the texts in reading order. `role` \
@@ -78,7 +78,8 @@ struct Text<'a> {
     max_chars: Option<u32>,
 }
 
-fn texts(job: &Job) -> String {
+/// The texts of a job the way every model gets them, as JSON.
+pub fn texts(job: &Job) -> String {
     let blocks = job.blocks.iter().map(|block| Text {
         id: block.id,
         role: role(block.kind),

@@ -27,4 +27,4 @@ pub use markers::restore;
 pub use models::{Model, models};
 pub use protect::{Prepared, prepare};
 pub use provider::Provider;
-pub use request::{Request, models_request, plain_request, request};
+pub use request::{INSTRUCTIONS, Request, models_request, plain_request, request, schema, texts};

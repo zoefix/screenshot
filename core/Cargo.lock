@@ -575,6 +575,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-assistants"
+version = "0.1.0"
+dependencies = [
+ "screenshot-translate",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "screenshot-codec"
 version = "0.1.0"
 dependencies = [

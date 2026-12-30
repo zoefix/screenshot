@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::endpoint::Endpoint;
 use crate::{EndpointError, Job, Provider};
 use material::Material;
+pub use material::{INSTRUCTIONS, texts};
 
 /// A request that is complete except for the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +78,7 @@ fn empty(provider: Provider, url: String) -> Request {
 }
 
 /// The only form an answer may have, as a JSON Schema. The id comes first, so it is known while the text still arrives.
-fn schema() -> Value {
+pub fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {
