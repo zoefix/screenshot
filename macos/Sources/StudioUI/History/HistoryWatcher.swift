@@ -9,22 +9,32 @@ nonisolated enum HistoryChange: Equatable, Sendable {
 }
 
 /// Tells for as long as it lives which captures change, whoever changes them: the app, the editor or a cleaning.
-final class HistoryWatcher {
+nonisolated final class HistoryWatcher {
     let changes: AsyncStream<HistoryChange>
-    private nonisolated let report: AsyncStream<HistoryChange>.Continuation
-    private var stream: FSEventStreamRef?
+    private let report: Report
+    private let stream: FSEventStreamRef?
 
     init(_ folder: URL) {
-        (changes, report) = AsyncStream.makeStream(of: HistoryChange.self)
+        let (changes, continuation) = AsyncStream.makeStream(of: HistoryChange.self)
+        self.changes = changes
+        report = Report(continuation)
         var context = FSEventStreamContext(
-            version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil,
+            version: 0, info: Unmanaged.passUnretained(report).toOpaque(),
+            retain: { info in
+                guard let info else { return nil }
+                return UnsafeRawPointer(Unmanaged<Report>.fromOpaque(info).retain().toOpaque())
+            },
+            release: { info in
+                guard let info else { return }
+                Unmanaged<Report>.fromOpaque(info).release()
+            },
             copyDescription: nil)
         let listen: FSEventStreamCallback = { _, info, count, paths, flags, _ in
             guard let info else { return }
-            let watcher = Unmanaged<HistoryWatcher>.fromOpaque(info).takeUnretainedValue()
             let changed = Unmanaged<NSArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
             let flags = Array(UnsafeBufferPointer(start: flags, count: count))
-            watcher.report.yield(HistoryChange(paths: changed, flags: flags))
+            let report = Unmanaged<Report>.fromOpaque(info).takeUnretainedValue()
+            report.changes.yield(HistoryChange(paths: changed, flags: flags))
         }
         let options = kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
             | kFSEventStreamCreateFlagNoDefer
@@ -34,17 +44,23 @@ final class HistoryWatcher {
             nil, listen, &context, [place ?? folder.path(percentEncoded: false)] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.2, FSEventStreamCreateFlags(options))
         guard let stream else { return }
-        // The callback arrives on the same thread that ends the stream, so never after its end.
         FSEventStreamSetDispatchQueue(stream, .main)
         FSEventStreamStart(stream)
     }
 
-    isolated deinit {
-        report.finish()
+    deinit {
+        report.changes.finish()
         guard let stream else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
+    }
+
+    /// The stream keeps it, because it may still be about to report something while it is stopped.
+    private nonisolated final class Report: Sendable {
+        let changes: AsyncStream<HistoryChange>.Continuation
+
+        init(_ changes: AsyncStream<HistoryChange>.Continuation) { self.changes = changes }
     }
 }
 
