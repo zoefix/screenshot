@@ -40,7 +40,7 @@ final class RecordFrame {
     }
 }
 
-private final class RecordFrameView: NSView {
+final class RecordFrameView: NSView {
     private static let corner: CGFloat = 22
     private static let thickness: CGFloat = 3
 

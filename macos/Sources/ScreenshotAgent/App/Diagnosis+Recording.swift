@@ -31,6 +31,7 @@ extension Diagnosis {
                 framesPerSecond: 30, capturesSystemSound: true, hiddenProcesses: [getpid()], folder: try folder.bookmarkData())
             try await Task.sleep(for: .milliseconds(300))
             try await record(job, of: window, in: folder)
+            try await recordAlone(window, like: job, in: folder)
             try await replay(job, of: window, in: folder)
         } catch {
             problem("Recording failed: \(error)")
@@ -75,6 +76,25 @@ extension Diagnosis {
         print(String(
             format: "Recording: %.1f seconds, %d × %d pixels, %lld KB. As GIF %d KB with %d pictures, cut and faster %d KB.",
             result.seconds, result.width, result.height, result.bytes / 1024, bytes[0] / 1024, pictures, bytes[1] / 1024))
+    }
+
+    /// The window on its own, which goes another way through the system than a part of a display.
+    private func recordAlone(_ window: NSWindow, like job: RecordJob, in folder: URL) async throws {
+        let folder = folder.appending(path: "window", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        window.backgroundColor = Self.colors[0]
+        let client = RecorderClient(), place = try folder.bookmarkData()
+        try await client.start(RecordJob(
+            source: .window(CGWindowID(window.windowNumber)), width: job.width, height: job.height, framesPerSecond: 30, folder: place))
+        for color in Self.colors {
+            window.backgroundColor = color
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        let result = try await client.stop().result
+        try await MovieConverter().convert(result.file, in: place, MovieJob(format: .gif, framesPerSecond: 15), to: "copy.gif")
+        let colors = try Self.look(at: folder.appending(path: "copy.gif")).colors
+        guard colors == [0, 1, 2] else { return problem("The recording of a window shows the colors \(colors).") }
+        print(String(format: "Recording a window: right, %.1f seconds.", result.seconds))
     }
 
     /// Goes through the colors for longer than it keeps them, so the first one must be gone.

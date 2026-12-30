@@ -9,8 +9,9 @@ import SwiftUI
 /// Writes pictures of everything that is on the screen during a recording, above something light and above something dark.
 /// Nothing is recorded, and what the camera sees is drawn.
 final class RecordingCheck {
-    /// What seems to be recorded.
-    private static let area = CGRect(x: 250, y: 90, width: 900, height: 600)
+    /// The window on the desk, and what seems to be recorded: a little more than that.
+    private static let window = CGRect(x: 250, y: 90, width: 900, height: 600)
+    private static let area = window.insetBy(dx: -12, dy: -12)
 
     private let folder: URL
     private let preferences: Preferences
@@ -52,9 +53,10 @@ final class RecordingCheck {
         preferences[Key.recordMicrophone] = true
         preferences[Key.recordClicks] = false
         preferences[Key.recordKeys] = .off
-        let desk = Desk(isDark: isDark), bar = RecordBar(preferences: preferences, menus: menus)
+        let desk = Desk(isDark: isDark, window: Self.window), bar = RecordBar(preferences: preferences, menus: menus)
         bar.offerOptions()
         bar.show(level: 0.55)
+        putFrame(on: desk, isRecording: false)
         put(bar, on: desk, top: Self.area.maxY + 10)
         putCamera(on: desk, .circle, nil)
         try await save(desk, name)
@@ -64,8 +66,9 @@ final class RecordingCheck {
     private func running(_ isDark: Bool, _ name: String) async throws {
         preferences[Key.recordClicks] = true
         preferences[Key.recordKeys] = .shortcuts
-        let desk = Desk(isDark: isDark), bar = RecordBar(preferences: preferences, menus: menus)
+        let desk = Desk(isDark: isDark, window: Self.window), bar = RecordBar(preferences: preferences, menus: menus)
         let board = DrawingBoard(in: Self.area, preferences: preferences)
+        putFrame(on: desk, isRecording: true)
         bar.offerControls(sounds: [.system, .microphone])
         bar.show(RecordProgress(seconds: 225, bytes: 48_300_000, systemLevel: 0.3, microphoneLevel: 0.7), isPaused: false)
         bar.show(isDrawing: true)
@@ -80,9 +83,10 @@ final class RecordingCheck {
     /// Everything that is typed, the other shape, and a pause.
     private func typing(_ isDark: Bool, _ name: String) async throws {
         preferences[Key.recordKeys] = .all
-        let desk = Desk(isDark: isDark), bar = RecordBar(preferences: preferences, menus: menus)
+        let desk = Desk(isDark: isDark, window: Self.window), bar = RecordBar(preferences: preferences, menus: menus)
         bar.offerControls(sounds: [.system])
         bar.show(RecordProgress(seconds: 3723, bytes: 1_248_300_000), isPaused: true)
+        putFrame(on: desk, isRecording: true)
         put(bar, on: desk, top: Self.area.maxY + 10)
         putCamera(on: desk, .square, person)
         let typed = "Hello, Aurora".map { KeyStroke.text(String($0)) }
@@ -122,6 +126,13 @@ final class RecordingCheck {
 
     // MARK: Parts
 
+    private func putFrame(on desk: Desk, isRecording: Bool) {
+        let view = RecordFrameView(Self.area)
+        view.frame = desk.bounds
+        view.show(isRecording: isRecording)
+        desk.addSubview(view)
+    }
+
     /// What is in a panel, in the middle of the desk. That way its glass has something behind it.
     private func put(_ panel: NSPanel, on desk: Desk, top: CGFloat) {
         guard let content = panel.contentView else { return }
@@ -155,7 +166,9 @@ final class RecordingCheck {
         let view = DrawingView(controller: board.controller, size: Self.area.size)
         view.frame = Self.area
         desk.addSubview(view)
+        /// The points are those of the window.
         func stroke(_ tool: MarkTool, _ points: [CGPoint]) {
+            let points = points.map { CGPoint(x: $0.x + Self.window.minX - Self.area.minX, y: $0.y + Self.window.minY - Self.area.minY) }
             board.choose(tool)
             guard let first = points.first else { return }
             _ = board.controller.pointerDown(at: first)
@@ -223,11 +236,13 @@ final class RecordingCheck {
 /// The made-up desktop. The dark one is the same with little light.
 private final class Desk: NSView {
     private let isDark: Bool
+    private let place: CGRect
 
     override var isFlipped: Bool { true }
 
-    init(isDark: Bool) {
+    init(isDark: Bool, window: CGRect) {
         self.isDark = isDark
+        place = window
         super.init(frame: CGRect(origin: .zero, size: Stage.size))
         wantsLayer = true
     }
@@ -235,7 +250,7 @@ private final class Desk: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        StageScene.draw(in: bounds, window: CGRect(x: 250, y: 110, width: 900, height: 600))
+        StageScene.draw(in: bounds, window: place)
         guard isDark else { return }
         NSColor.black.withAlphaComponent(0.76).setFill()
         bounds.fill(using: .sourceOver)

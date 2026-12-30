@@ -22,6 +22,9 @@ nonisolated final class ServiceConnection<Service> {
 
     deinit { close() }
 
+    /// Of the service. 0 before the first answer.
+    var process: pid_t { connection.processIdentifier }
+
     /// Whoever still waits for an answer gets an error, and so does everybody who asks later.
     func close() {
         guard !isClosed else { return }

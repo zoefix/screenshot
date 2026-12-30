@@ -112,6 +112,10 @@ step "Building the core"
 
 step "Building the programs"
 SWIFT_FLAGS=(-c release --package-path "$MACOS_DIR" --scratch-path "$SCRATCH_PATH")
+# What takes time happens in the core and in the system, so the programs around them can be small.
+SWIFT_FLAGS+=(-Xswiftc -Osize)
+# Nobody looks for symbols in a program, and without them the linker leaves out whatever is not used.
+SWIFT_FLAGS+=(-Xlinker -exported_symbols_list -Xlinker /dev/null)
 for arch in "${ARCHS[@]}"; do SWIFT_FLAGS+=(--arch "$arch"); done
 for product in "${PRODUCTS[@]}"; do
     swift build "${SWIFT_FLAGS[@]}" --product "$product" || die "$product did not build."

@@ -20,6 +20,9 @@ final class RecorderClient {
     private var isRunning = false
     private var isClosed = false
 
+    /// The process that records, once it does.
+    var process: pid_t? { connection?.process }
+
     /// Lets the service do everything that takes time, about a second altogether, so that the movie can begin in the very
     /// moment somebody asks for it. Nothing is written yet. When this is called again with something else, only that counts.
     func prepare(_ job: RecordJob) {

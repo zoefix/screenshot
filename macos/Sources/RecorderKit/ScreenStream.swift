@@ -66,6 +66,9 @@ final class ScreenStream: RecordSource, @unchecked Sendable {
         switch job.source {
         case .window(let id):
             guard let window = content.windows.first(where: { $0.windowID == id }) else { throw RecordError.sourceGone }
+            // This filter asks the window server, and the system aborts a process without an interface that has never done so
+            // before. Asking for a display is enough.
+            _ = CGMainDisplayID()
             return SCContentFilter(desktopIndependentWindow: window)
         case .display(let id):
             guard let display = content.displays.first(where: { $0.displayID == id }) else { throw RecordError.sourceGone }
