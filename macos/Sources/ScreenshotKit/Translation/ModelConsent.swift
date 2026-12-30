@@ -18,5 +18,6 @@ public struct ModelConsent: Sendable {
         preferences[Key.modelConsent] = hosts.filter { $0 != host.lowercased() }.joined(separator: "\n")
     }
 
-    private var hosts: [String] { preferences[Key.modelConsent].split(whereSeparator: \.isNewline).map(String.init) }
+    /// In the order in which the user has agreed.
+    public var hosts: [String] { preferences[Key.modelConsent].split(whereSeparator: \.isNewline).map(String.init) }
 }

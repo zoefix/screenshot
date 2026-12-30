@@ -31,14 +31,24 @@ final class StudioCheck {
     }
 
     private func settings(_ suffix: String) async throws {
-        let studio = Studio(preferences: preferences, service: service, captures: captures) { _ in }
+        let studio = Studio(preferences: preferences, service: service, captures: captures, keys: ScriptedKeys(), languages: ScriptedLanguages()) { _ in }
         preferences[Key.screenPermission] = true
+        preferences[Key.glossary] = Glossary([.init(word: "Aurora"), .init(word: "workspace", translation: "工作區")])
         for (index, pane) in SettingsPane.allCases.enumerated() {
             studio.navigation.show(pane)
             let window = NSWindow.settings(equip(SettingsView(), studio))
             window.setContentSize(SettingsView.size)
             try await save(window, "s\(index + 1)-\(pane.rawValue)\(suffix)")
         }
+        studio.navigation.show(.translation)
+        preferences[Key.translateEngine] = .cloud
+        preferences[Key.cloudService] = .anthropic
+        try await save(NSWindow.settings(equip(SettingsView(), studio)), "s6-translation-key\(suffix)")
+        ModelConsent(preferences).add("api.anthropic.com")
+        preferences[Key.modelName(of: .anthropic)] = "claude-haiku-5-5"
+        try await save(NSWindow.settings(equip(SettingsView(), studio)), "s6-translation-ready\(suffix)")
+        preferences.reset(Key.translateEngine)
+        ModelConsent(preferences).remove("api.anthropic.com")
         preferences[Key.outputStyle] = .backdrop
         studio.navigation.show(.style)
         try await save(NSWindow.settings(equip(SettingsView(), studio)), "s7-style-backdrop\(suffix)")
@@ -123,5 +133,19 @@ private nonisolated struct ScriptedUpdates: UpdateService {
             for event in events { continuation.yield(event) }
             if ends { continuation.finish() }
         }
+    }
+}
+
+private nonisolated struct ScriptedKeys: KeyDesk {
+    func ask(_ order: KeyOrder) async throws -> KeyAnswer {
+        let models = [ModelChoice(id: "claude-haiku-5-5", name: "Claude Haiku 5.5"), ModelChoice(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6")]
+        return KeyAnswer(isKept: true, check: order.action == .check ? ModelCheck(models: models) : nil)
+    }
+}
+
+private nonisolated struct ScriptedLanguages: LanguagePackSource {
+    func packs(into target: String) async -> [LanguagePack] {
+        let tags = ["en", "ja", "ko", "zh-Hant", "de", "es", "fr", "it", "pt-BR"].filter { $0 != target }
+        return tags.map { LanguagePack(id: $0, state: ["en", "ja"].contains($0) ? .installed : .missing) }
     }
 }
