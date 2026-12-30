@@ -7,6 +7,9 @@ import ScreenshotKit
 extension Diagnosis {
     private static let colors: [NSColor] = [.init(srgbRed: 1, green: 0, blue: 0, alpha: 1), .init(srgbRed: 0, green: 0.75, blue: 0.25, alpha: 1), .init(srgbRed: 0.1, green: 0.3, blue: 1, alpha: 1)]
 
+    /// How many seconds each of them stays. A busy virtual machine may need one for a single picture.
+    private static let pause = Machine.isVirtual ? 1.8 : 0.6
+
     func checkRecording() async {
         guard let screen = NSScreen.main else { return }
         let size = CGSize(width: 240, height: 160), display = screen.display
@@ -59,10 +62,10 @@ extension Diagnosis {
         let delay = Self.milliseconds(since: asked)
         for color in Self.colors {
             window.backgroundColor = color
-            try await Task.sleep(for: .milliseconds(600))
+            try await Task.sleep(for: .seconds(Self.pause))
         }
-        let result = try await client.stop().result
-        guard (1.7...2.6).contains(result.seconds), result.sounds == [.system] else {
+        let result = try await client.stop().result, shortest = 3 * Self.pause - 0.1
+        guard (shortest...shortest + (Machine.isVirtual ? 4 : 0.9)).contains(result.seconds), result.sounds == [.system] else {
             return problem("The recording has \(result.seconds) seconds and \(result.sounds.count) sounds.")
         }
         try await MovieConverter().convert(result.file, in: job.folder, MovieJob(format: .gif, framesPerSecond: 15), to: "copy.gif")
@@ -88,7 +91,7 @@ extension Diagnosis {
             source: .window(CGWindowID(window.windowNumber)), width: job.width, height: job.height, framesPerSecond: 30, folder: place))
         for color in Self.colors {
             window.backgroundColor = color
-            try await Task.sleep(for: .milliseconds(500))
+            try await Task.sleep(for: .seconds(Self.pause))
         }
         let result = try await client.stop().result
         try await MovieConverter().convert(result.file, in: place, MovieJob(format: .gif, framesPerSecond: 15), to: "copy.gif")

@@ -28,8 +28,8 @@ def run(*command: object) -> str:
 class Build:
     """What SwiftPM has left behind, for one processor."""
 
-    def __init__(self, scratch: Path, products: Path, arch: str):
-        self.scratch, self.products, self.arch = scratch, products, arch
+    def __init__(self, scratch: Path, products: Path, sources: dict[str, set[str]], arch: str):
+        self.scratch, self.products, self.sources, self.arch = scratch, products, sources, arch
 
     def objects(self, target: str) -> list[Path]:
         merged = self.products / f"{target}.o"
@@ -42,10 +42,15 @@ class Build:
             for folder in self.scratch.glob(pattern)
             if folder.is_dir() and (folder.name == f"{target}.build" or folder.parents[1].name.split("-")[0] in (target, f"{target}.build"))
         ]
-        found = max(([*sorted(folder.glob("*.o"))] for folder in folders), key=len, default=[])
+        # What was compiled from a file that is gone by now is still there.
+        found = max(([file for file in sorted(folder.glob("*.o")) if self.is_current(file, target)] for folder in folders), key=len, default=[])
         if not found:
             sys.exit(f"error: Nothing was compiled for {target} ({self.arch}) in {self.scratch}.")
         return found
+
+    def is_current(self, file: Path, target: str) -> bool:
+        """`Door.o` or `Door.swift.o` for `Door.swift`."""
+        return file.name.removesuffix(".o").removesuffix(".swift") in self.sources[target]
 
     def symbols(self, files: list[Path], *options: str) -> set[str]:
         lines = run("xcrun", "nm", "-arch", self.arch, *options, *files).splitlines()
@@ -79,9 +84,12 @@ def main() -> None:
 
     description = json.loads(run("swift", "package", "--package-path", options.package, "dump-package"))
     targets = {target["name"]: target for target in description["targets"]}
+    sources = {
+        name: {file.stem for file in (options.package / target.get("path", f"Sources/{name}")).rglob("*.swift")} for name, target in targets.items()
+    }
     slices: dict[str, list[Path]] = {name: [] for name in (LIBRARY, *options.programs)}
     for arch in options.arch:
-        build = Build(options.scratch, options.products, arch)
+        build = Build(options.scratch, options.products, sources, arch)
         folder = options.output / arch
         folder.mkdir(parents=True, exist_ok=True)
         programs = {name: [file for part in parts(targets, name) for file in build.objects(part)] for name in options.programs}
