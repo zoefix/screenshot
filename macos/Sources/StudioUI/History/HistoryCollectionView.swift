@@ -23,6 +23,7 @@ final class HistoryCollectionView: NSCollectionView {
         switch event.keyCode {
         case 49 where isPlain: act(.preview, event)
         case 36 where isPlain, 76 where isPlain: act(.edit, event)
+        case 31 where isPlain: act(.read, event)
         case 51 where isPlain || modifiers == .command, 117 where isPlain: act(.delete, event)
         case 53 where isPlain: model?.select([])
         case 123...126 where selectionIndexPaths.isEmpty: selectFirst()

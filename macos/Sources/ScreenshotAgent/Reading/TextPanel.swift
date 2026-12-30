@@ -15,7 +15,9 @@ final class TextPanel: NSPanel {
     var onClose: (() -> Void)?
     var onCopy: ((String) -> Void)?
 
-    private static let width: CGFloat = 380
+    static let width: CGFloat = 380
+    /// Between the selection and the panel.
+    static let gap: CGFloat = 16
     private static let tallest: CGFloat = 340
 
     private let selection: CGRect
@@ -226,8 +228,8 @@ final class TextPanel: NSPanel {
         let area = Desktop.flipped(selection), size = frame.size
         guard let screen = Desktop.screen(at: CGPoint(x: selection.midX, y: selection.midY)) else { return }
         let limits = screen.visibleFrame.insetBy(dx: 12, dy: 12)
-        let x = area.maxX + 16 + size.width <= limits.maxX ? area.maxX + 16
-            : area.minX - 16 - size.width >= limits.minX ? area.minX - 16 - size.width : area.midX - size.width / 2
+        let x = area.maxX + Self.gap + size.width <= limits.maxX ? area.maxX + Self.gap
+            : area.minX - Self.gap - size.width >= limits.minX ? area.minX - Self.gap - size.width : area.midX - size.width / 2
         setFrameOrigin(CGPoint(x: x.rounded(), y: area.maxY - size.height))
         keepOnScreen()
     }

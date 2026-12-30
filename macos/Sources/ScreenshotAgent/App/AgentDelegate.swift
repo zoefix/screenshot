@@ -126,7 +126,10 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
             width: min(size.width, area.width), height: min(size.height, area.height))
         switch purpose {
         case .pin: do { try pins.pin(image, at: place.origin) } catch { failed(error) }
-        case .read: reader.read(beside: CGRect(x: area.midX - 190, y: area.minY + area.height / 4, width: 380, height: 0)) { image }
+        case .read:
+            // The panel goes to the right of this, which is the middle.
+            let left = area.midX - TextPanel.width / 2 - TextPanel.gap
+            reader.read(beside: CGRect(x: left, y: area.minY + area.height / 4, width: 0, height: 0)) { image }
         case .edit: break
         }
     }

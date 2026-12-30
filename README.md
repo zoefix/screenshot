@@ -5,7 +5,7 @@
 # Screenshot
 
 **Screenshots that look as if Apple had made them, from an app you never notice.**<br>
-Native, open source, and 15 MB small while it waits.
+Native, open source, and 16 MB small while it waits.
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
@@ -45,11 +45,45 @@ Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>. The screen freezes, including op
 | Key | While you choose | Key | When the area is there |
 | --- | --- | --- | --- |
 | <kbd>Tab</kbd> / <kbd>⇧</kbd><kbd>Tab</kbd> | the next larger or smaller element | <kbd>↩</kbd> or <kbd>C</kbd> | copy |
-| <kbd>C</kbd> | copy the color under the pointer | <kbd>S</kbd> | save |
-| <kbd>↩</kbd> | the whole screen | <kbd>F</kbd> | change the style |
+| <kbd>O</kbd> | take the text instead of an image | <kbd>S</kbd> | save |
+| <kbd>C</kbd> | copy the color under the pointer | <kbd>E</kbd> | open in the editor |
+| <kbd>M</kbd> | measure the space between edges | <kbd>F</kbd> | change the style |
+| <kbd>↩</kbd> | the whole screen | <kbd>⇧</kbd> and drag | add another area |
 | <kbd>⇧</kbd>, <kbd>⌥</kbd>, <kbd>Space</kbd> while dragging | square, from the center, move | arrows, with <kbd>⇧</kbd> or <kbd>⌘</kbd> | move by a pixel, by ten, resize |
 
-A thumbnail then waits in the corner for a few seconds. Drag it into any app, copy it again, or save it.
+Hold <kbd>?</kbd> to see all keys. A thumbnail then waits in the corner for a few seconds. Drag it into any app, copy it again, draw on it, or save it.
+
+## Draw on it
+
+<img src="docs/images/annotate.webp" width="900" alt="Arrow, highlighter, frame, number and pixelated text, drawn right in the selection">
+
+Right where you selected, without another window. <kbd>1</kbd> to <kbd>0</kbd> pick the tools: arrow, rectangle, ellipse, pen, highlighter, text, numbers, redaction, spotlight and magnifier.
+
+- **Hide what is private.** Pixelate it, blur it, or put a solid bar over it. One click finds e-mail addresses, phone numbers, card numbers and keys and covers them all. The pixels are replaced, not just hidden below a layer.
+- **Change your mind later.** What you draw stays apart from the image. Open a capture again tomorrow to move an arrow, crop, turn or flip it.
+
+## Take the text
+
+<img src="docs/images/text.webp" width="760" alt="A pinned image whose text lights up while everything else is dark">
+
+Press <kbd>O</kbd>, before or after you draw an area, and its text is on the clipboard.
+
+- **Select it right in the picture.** In pinned images, in the history and in the editor <kbd>O</kbd> makes the text light up. Drag over a part of it, double-click a word, press <kbd>⌘</kbd><kbd>C</kbd>, just as on a web page.
+- **It arrives in shape.** Paragraphs lose the line breaks of the page, code keeps its indentation, and a table goes into a spreadsheet as a table. QR codes and bar codes are read along with it.
+- **From any image.** Also from the one on the clipboard, and in the Finder: right-click an image and choose *Services → Copy Text from Image*.
+
+All of it happens on your Mac, in a program that ends when it is done.
+
+## Keep it at hand
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/history-dark.webp">
+  <img src="docs/images/history.webp" width="760" alt="The history: captures sorted by day, with a search field">
+</picture>
+
+- **Scrolling captures.** Press <kbd>L</kbd> and scroll: a page, a chat or a table becomes one long image, with its header and footer only once.
+- **Pinned images.** Press <kbd>P</kbd> and the image stays in front of everything. Scroll to resize it, hold <kbd>⌥</kbd> as well to see through it, or let clicks pass to what is below.
+- **History.** Captures stay on your Mac for 30 days, or as long as you like. Find one by its app, by its date or, if you turn that on, by the text in it.
 
 ## Made to be sent
 
@@ -68,7 +102,7 @@ The app that waits in the menu bar does only what has to be instant. Settings, e
 
 | Measured on a MacBook Pro (M5 Pro) | |
 | --- | --- |
-| Memory after starting | 15 MB |
+| Memory after starting | 16 MB |
 | Memory after 200 captures of a 5K screen, compared with the first five | no more than before |
 | From the shortcut to choosing an area, with three displays of up to 5K | 59 ms |
 | From pressing <kbd>↩</kbd> to clipboard, file and thumbnail (1960 × 1280 pixels) | 35 ms |
@@ -79,6 +113,7 @@ The memory check is part of the automatic tests: a change that makes the app gro
 ## Privacy
 
 - **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. No Accessibility, no input monitoring.
+- **You decide what is kept.** Turn the history off, set a limit, or leave out the apps that are nobody's business, such as your bank.
 - **Nothing leaves your Mac.** No account, no analytics, no server. The only connection is the check for a new version on GitHub, and you can turn it off.
 - **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything.
 
@@ -95,9 +130,8 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 
 | | |
 | --- | --- |
-| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails |
-| **Next** | Annotations, redaction, pinned images, history, scrolling captures, text recognition |
-| **Then** | Screen recording with sound, camera and trimming, as MP4, MOV, GIF, WebP, APNG and WebM |
+| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures |
+| **Next** | Screen recording with sound, camera and trimming, as MP4, MOV, GIF, WebP, APNG and WebM |
 | **After that** | Translation right inside the screenshot, on the device or with a model of your choice |
 | **Later** | Windows and Linux, on the same core |
 
@@ -114,7 +148,7 @@ macos/scripts/build-app.sh --host-only
 open dist/Screenshot.app
 ```
 
-The interface is Swift, with AppKit in the menu bar app and SwiftUI in the settings. Everything that touches pixels is a Rust core in [`core/`](core), tested on macOS, Linux and Windows. `swift run --package-path macos ScreenshotProbe pictures <folder>` draws every screen of the app without needing any permission.
+The interface is Swift, with AppKit in the menu bar app and SwiftUI in the settings, the history and the editor. Everything that touches pixels is a Rust core in [`core/`](core), tested on macOS, Linux and Windows. `swift run --package-path macos ScreenshotProbe pictures <folder>` draws every screen of the app without needing any permission.
 
 ## License
 
