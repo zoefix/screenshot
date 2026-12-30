@@ -66,7 +66,7 @@ pub(super) fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
     let temporary = path.with_file_name(format!("{TEMPORARY}{}-{number}", process::id()));
-    let result = fs::write(&temporary, content).and_then(|()| fs::rename(&temporary, path));
+    let result = fs::write(&temporary, content).and_then(|()| rename(&temporary, path));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -75,15 +75,35 @@ pub(super) fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
 
 /// It is fine if there is no such file.
 pub(super) fn remove_file(path: &Path) -> io::Result<()> {
-    unless_missing(fs::remove_file(path))
+    unless_missing(patiently(|| fs::remove_file(path)))
+}
+
+/// Gives a file or a folder another name.
+pub(super) fn rename(path: &Path, name: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(path, name))
 }
 
 /// Deletes a folder with everything in it. It gets another name first, so that nobody ever sees half of it. If somebody
 /// else was faster, that is fine as well.
 pub(super) fn remove_folder(folder: &Path) -> io::Result<()> {
     let hidden = temporary(folder);
-    let is_hidden = fs::rename(folder, &hidden).is_ok();
-    unless_missing(fs::remove_dir_all(if is_hidden { hidden.as_path() } else { folder }))
+    let folder = if rename(folder, &hidden).is_ok() { hidden.as_path() } else { folder };
+    unless_missing(patiently(|| fs::remove_dir_all(folder)))
+}
+
+/// Windows refuses to touch what somebody else has open, be it only for a moment. So this tries again for a while.
+fn patiently(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    #[cfg(windows)]
+    for _ in 0..50 {
+        const IN_USE: i32 = 32;
+        match work() {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied || error.raw_os_error() == Some(IN_USE) => {
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+    work()
 }
 
 fn unless_missing(result: io::Result<()>) -> io::Result<()> {

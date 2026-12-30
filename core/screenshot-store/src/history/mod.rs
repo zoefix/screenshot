@@ -133,7 +133,7 @@ impl History {
         files::create_folder(&temporary, false)?;
         let result = contents
             .try_for_each(|(name, content)| fs::write(temporary.join(name), content))
-            .and_then(|()| fs::rename(&temporary, &folder));
+            .and_then(|()| files::rename(&temporary, &folder));
         if result.is_err() {
             let _ = fs::remove_dir_all(&temporary);
         }
