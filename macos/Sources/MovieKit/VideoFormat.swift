@@ -1,5 +1,6 @@
 import AVFoundation
 import ScreenshotKit
+import VideoToolbox
 
 /// How the pictures of a movie are written.
 public struct VideoFormat: Sendable, Equatable {
@@ -40,6 +41,18 @@ public struct VideoFormat: Sendable, Equatable {
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
     ]
 
+    /// Without a chip for H.264, which only virtual machines are, the encoder keeps 14 pictures to itself. On a screen that does not
+    /// change that is so much of a recording that nothing would be left of it after a sudden end. The simplest profile needs none.
+    private static let profile = hasChip(for: kCMVideoCodecType_H264) ? AVVideoProfileLevelH264HighAutoLevel : AVVideoProfileLevelH264BaselineAutoLevel
+
+    private static func hasChip(for codec: CMVideoCodecType) -> Bool {
+        var list: CFArray?
+        guard VTCopyVideoEncoderList(nil, &list) == noErr, let encoders = list as? [[CFString: Any]] else { return true }
+        return encoders.contains { encoder in
+            encoder[kVTVideoEncoderList_CodecType] as? UInt32 == codec && encoder[kVTVideoEncoderList_IsHardwareAccelerated] as? Bool == true
+        }
+    }
+
     public var settings: [String: Any] {
         guard !isLossless else {
             return [
@@ -52,8 +65,8 @@ public struct VideoFormat: Sendable, Equatable {
             AVVideoMaxKeyFrameIntervalDurationKey: Self.secondsBetweenKeyFrames, AVVideoAllowFrameReorderingKey: false,
         ]
         if codec == .h264 {
-            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
-            compression[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
+            compression[AVVideoProfileLevelKey] = Self.profile
+            if Self.profile == AVVideoProfileLevelH264HighAutoLevel { compression[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC }
         }
         return [
             AVVideoCodecKey: codec == .h264 ? AVVideoCodecType.h264 : hasAlpha ? .hevcWithAlpha : .hevc, AVVideoWidthKey: width, AVVideoHeightKey: height,

@@ -89,8 +89,11 @@ import Testing
         recording.mute([.microphone])
         try await recording.begin()
         steps.withLock { $0 = [] }
-        try await Task.sleep(for: .seconds(1))
-        let levels = steps.withLock { $0.dropFirst(2).map { $0.microphoneLevel ?? 1 } }
+        var levels: [Double] = []
+        for _ in 0..<100 where levels.count < 6 {
+            try await Task.sleep(for: .milliseconds(100))
+            levels = steps.withLock { $0.dropFirst(2).map { Double($0.microphoneLevel ?? 1) } }
+        }
         #expect(levels.count > 4 && levels.allSatisfy { $0 == 0 })
         let result = try await recording.stop().result, file = folder.url.appending(path: result.file)
         let peaks = try await loudness(of: file)
