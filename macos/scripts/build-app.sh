@@ -197,6 +197,8 @@ cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
 cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
 python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --allow-missing
+log="$(python3 "$SCRIPT_DIR/licenses.py" --output "$CONTENTS/Resources/Acknowledgements.txt" 2>&1)" || die "The licenses are not in order." "$log"
+info "$log"
 rm -rf "$STAGE_DIR"
 
 # The hardened runtime accepts libraries of the same developer only. Without a certificate there is none, so it would

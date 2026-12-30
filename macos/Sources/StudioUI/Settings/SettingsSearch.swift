@@ -111,6 +111,7 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.updates.automatic", texts: ["studio.updates.automatic.note"]),
         Entry(name: "studio.about.source", words: ["GitHub"]),
         Entry(name: "studio.about.license", words: ["MIT"]),
+        Entry(name: "studio.about.parts"),
         Entry(name: "studio.about.identifier", words: [AppIdentity.bundleID]),
     ]
 }
