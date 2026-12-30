@@ -1,4 +1,5 @@
 import CoreGraphics
+import Export
 import Foundation
 import ScreenshotKit
 @testable import ScreenshotAgent

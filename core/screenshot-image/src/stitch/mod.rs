@@ -1,0 +1,218 @@
+//! Puts pictures of an area that scrolls together to one long image.
+//!
+//! The long image is complete at any time: it begins with the first picture and ends with the one that reached
+//! furthest, with whatever does not scroll at the top of the one and at the bottom of the other. Each picture that goes
+//! further replaces the end, from a line on that is clearly part of the page in both of them. So nothing that covers
+//! the page stays in the middle.
+
+mod long_image;
+mod marks;
+mod matching;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::io::{self, ErrorKind};
+use std::ops::Range;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::image::{Image, InvalidArgument};
+use long_image::LongImage;
+use marks::{Layout, Marks};
+use matching::{Limits, Movement, Seam};
+
+/// The greatest length of a long image, in pixels.
+const MAX_LENGTH: usize = 60_000;
+
+/// The longest side of a picture. No screen has more.
+const MAX_SIDE: usize = 16_384;
+
+/// The least two pictures have to have in common, as a part of their length and in points.
+const OVERLAP: usize = 8;
+const LEAST_OVERLAP: f64 = 16.0;
+
+/// The height of the tiles pictures are compared by, in points.
+const TILE: f64 = 24.0;
+
+/// Where in a picture the next one takes over, as a part of its length: far away from headers and footers, even if
+/// nobody has noticed them, and late enough for content that takes a moment to load.
+const SETTLED: usize = 2;
+
+/// How far something that covers the page may reach beyond its last visible trace, in points.
+const FRINGE: f64 = 16.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StitchResult {
+    /// There was something new at the end.
+    Appended,
+    /// Nothing moved, or it went back over what is there already.
+    Unchanged,
+    /// There is no overlap to rely on. The picture was left out, and the next ones may fit again.
+    Lost,
+    /// The image has reached its greatest length, or the disk is full.
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StitchStep {
+    pub result: StitchResult,
+    /// Of the long image so far, in pixels along the direction of scrolling.
+    pub length: usize,
+    /// Where the last picture that fitted begins in it.
+    pub position: usize,
+}
+
+/// A picture that has its place in the long image. It may lie before the beginning.
+#[derive(Clone)]
+struct Seen {
+    marks: Arc<Marks>,
+    position: isize,
+}
+
+pub struct Stitcher {
+    layout: Layout,
+    limits: Limits,
+    fringe: usize,
+    image: LongImage,
+    length: usize,
+    /// The marks of the long image, a list for each band.
+    marks: Vec<Vec<u32>>,
+    /// The picture at the end of the image, and the last one that fitted.
+    furthest: Option<Seen>,
+    last: Option<Seen>,
+    /// The lines of a picture that scroll, as far as that is known.
+    moving: Range<usize>,
+    is_full: bool,
+}
+
+impl Stitcher {
+    /// `path` names an empty file that belongs to the stitcher from now on. All pictures have the given size.
+    pub fn new(path: &Path, width: usize, height: usize, is_horizontal: bool, scale: f64) -> io::Result<Self> {
+        let sides = 2..=MAX_SIDE;
+        if !sides.contains(&width) || !sides.contains(&height) || !(0.5..=8.0).contains(&scale) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let layout = Layout::new(width, height, is_horizontal, scale);
+        let pixels = |points: f64| (points * scale).round() as usize;
+        let overlap = (layout.lines / OVERLAP).max(pixels(LEAST_OVERLAP));
+        Ok(Self {
+            limits: Limits { overlap, tile: pixels(TILE) },
+            fringe: pixels(FRINGE),
+            image: LongImage::create(path, &layout)?,
+            length: 0,
+            marks: vec![Vec::new(); layout.bands()],
+            furthest: None,
+            last: None,
+            moving: 1..layout.lines,
+            is_full: false,
+            layout,
+        })
+    }
+
+    pub fn add(&mut self, picture: &Image<'_>) -> Result<StitchStep, InvalidArgument> {
+        let size = if self.layout.is_horizontal {
+            (self.layout.lines, self.layout.breadth)
+        } else {
+            (self.layout.breadth, self.layout.lines)
+        };
+        if (picture.width(), picture.height()) != size {
+            return Err(InvalidArgument);
+        }
+        let result = self.fit(picture, Arc::new(Marks::read(picture, &self.layout)));
+        let position = self.last.as_ref().map_or(0, |last| last.position.max(0) as usize);
+        Ok(StitchStep { result, length: self.length, position })
+    }
+
+    /// The long image as it is now, which is complete at any time. Fails as long as there is no picture.
+    pub fn image(&self) -> Result<Image<'_>, InvalidArgument> {
+        self.image.image(self.length)
+    }
+
+    fn fit(&mut self, picture: &Image<'_>, marks: Arc<Marks>) -> StitchResult {
+        let Some(furthest) = &self.furthest else {
+            self.write(picture, &marks, 0, 0);
+            return self.arrive(marks, 0);
+        };
+        let seen = match matching::movement(&furthest.marks, &marks, &self.limits) {
+            Movement::By(movement) if movement > 0 => return self.append(picture, marks, movement as usize),
+            Movement::By(movement) => Seen { marks, position: furthest.position + movement },
+            // Without the new marks, so that movements too small to be noticed add up.
+            Movement::Still => furthest.clone(),
+            Movement::Unknown => match self.find(marks) {
+                Some(seen) => seen,
+                None => return self.give_up(),
+            },
+        };
+        self.last = Some(seen);
+        StitchResult::Unchanged
+    }
+
+    /// The place of a picture that has nothing in common with the one at the end of the image.
+    fn find(&self, marks: Arc<Marks>) -> Option<Seen> {
+        let (furthest, last) = (self.furthest.as_ref()?, self.last.as_ref()?);
+        let movement = if Arc::ptr_eq(&last.marks, &furthest.marks) {
+            Movement::Unknown
+        } else {
+            matching::movement(&last.marks, &marks, &self.limits)
+        };
+        let position = match movement {
+            Movement::Still => return Some(last.clone()),
+            Movement::By(movement) => last.position + movement,
+            Movement::Unknown => matching::place(&self.marks, &last.marks, &marks, &self.moving, &self.limits)?,
+        };
+        // Beyond the end it would have something in common with the picture there.
+        (position <= furthest.position).then_some(Seen { marks, position })
+    }
+
+    /// Goes on where the image ends: `movement` lines after the picture that is there.
+    fn append(&mut self, picture: &Image<'_>, marks: Arc<Marks>, movement: usize) -> StitchResult {
+        let Some(furthest) = &self.furthest else { return self.give_up() };
+        let Seam { shared, moving } = Seam::new(&furthest.marks, &marks, movement, &self.limits);
+        if shared.is_empty() {
+            return self.give_up();
+        }
+        let (lines, position) = (self.layout.lines, furthest.position as usize + movement);
+        if position + lines > MAX_LENGTH || !self.image.secure(position + lines) {
+            self.is_full = true;
+            return StitchResult::Full;
+        }
+        let fringe = self.fringe.min(shared.len() / 2);
+        let from = (lines / SETTLED).saturating_sub(movement).clamp(shared.start + fringe, shared.end - fringe);
+        self.moving = moving;
+        self.write(picture, &marks, from, position + from);
+        self.arrive(marks, position as isize)
+    }
+
+    /// Replaces everything from line `at` on by the lines of the picture from `from` on.
+    fn write(&mut self, picture: &Image<'_>, marks: &Marks, from: usize, at: usize) {
+        self.image.write(picture, from..self.layout.lines, at);
+        for (band, marks) in self.marks.iter_mut().zip(marks.bands(&(from..self.layout.lines))) {
+            band.truncate(at);
+            band.extend_from_slice(marks);
+        }
+        self.length = at + self.layout.lines - from;
+    }
+
+    /// Remembers the picture the image ends with now.
+    fn arrive(&mut self, marks: Arc<Marks>, position: isize) -> StitchResult {
+        let seen = Seen { marks, position };
+        self.last = Some(seen.clone());
+        self.furthest = Some(seen);
+        self.is_full = false;
+        StitchResult::Appended
+    }
+
+    fn give_up(&self) -> StitchResult {
+        // Beyond the end of a full image nothing can fit.
+        if self.is_full { StitchResult::Full } else { StitchResult::Lost }
+    }
+}
+
+impl fmt::Debug for Stitcher {
+    /// Without anything that comes from the pictures.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Layout { lines, breadth, .. } = self.layout;
+        write!(formatter, "Stitcher({} of {lines} × {breadth} at a time)", self.length)
+    }
+}

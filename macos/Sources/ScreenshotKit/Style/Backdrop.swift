@@ -33,7 +33,7 @@ public enum Backdrop: Sendable, Equatable {
     }
 }
 
-public struct RGB: Sendable, Equatable, Hashable {
+public struct RGB: Codable, Sendable, Equatable, Hashable {
     public var red: UInt8
     public var green: UInt8
     public var blue: UInt8
@@ -56,4 +56,6 @@ public struct RGB: Sendable, Equatable, Hashable {
     }
 
     public var hex: String { String(format: "#%02X%02X%02X", red, green, blue) }
+    /// 0xRRGGBB
+    public var value: UInt32 { UInt32(red) << 16 | UInt32(green) << 8 | UInt32(blue) }
 }

@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import IOSurface
+import ScreenshotCore
 import ScreenshotKit
 import Testing
 @testable import EncoderKit
@@ -56,6 +57,27 @@ import Testing
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(image, in: CGRect(x: -60, y: -20, width: 64, height: 40))
         #expect(pixel[0] > 245 && pixel[1] > 245 && pixel[2] > 245)
+    }
+
+    @Test func anOpaqueFileKeepsItsPixels() throws {
+        let page = Pixels(width: 40, height: 30) { x, y in 0xFF00_0000 | UInt32(x * 6) << 16 | UInt32(y * 8) }
+        let png = try page.read { try PixelCore.png($0) }
+        for (format, tolerance) in [(ImageFormat.tiff, 0), (.jpeg, 24)] {
+            let job = EncodeJob(format: format, quality: 1, pixelsPerPoint: 1, colorProfile: nil)
+            #expect(try Pixels(file: ImageFileWriter.convert(png, job: job)).difference(to: page) <= tolerance)
+        }
+    }
+
+    @Test func tellsWhenAFormatHasNoRoom() {
+        let column = Pixels(width: 1, height: 16_384) { _, _ in 0xFF12_3456 }
+        #expect(throws: EncoderError.tooLarge) { try column.read { try ImageFileWriter.write($0, job: job(.webp)) } }
+        let row = Pixels(width: 65_501, height: 1) { _, _ in 0xFF12_3456 }
+        #expect(throws: EncoderError.tooLarge) { try row.read { try ImageFileWriter.write($0, job: job(.jpeg)) } }
+    }
+
+    @Test func readsOnlyOrdinaryPixels() {
+        let planes = IOSurface(properties: [.width: 64, .height: 40, .bytesPerElement: 2, .pixelFormat: 0x7975_7673])!
+        #expect(throws: EncoderError.badInput) { try ImageFileWriter.write(planes, job: job(.jpeg)) }
     }
 
     @Test func refusesRubbish() {

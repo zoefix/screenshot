@@ -1,4 +1,5 @@
 use std::fmt;
+use std::ops::Range;
 
 use crate::pixel::{self, Pixel};
 
@@ -82,6 +83,52 @@ impl fmt::Debug for Image<'_> {
     }
 }
 
+/// Pixels to be changed where they are, laid out like those of an `Image`.
+pub struct ImageMut<'a> {
+    data: &'a mut [u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+}
+
+impl<'a> ImageMut<'a> {
+    pub fn new(data: &'a mut [u8], width: usize, height: usize, stride: usize) -> Result<Self, InvalidArgument> {
+        let length = Image::byte_length(width, height, stride)?;
+        let data = data.get_mut(..length).ok_or(InvalidArgument)?;
+        Ok(Self { data, width, height, stride })
+    }
+
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    /// Bytes from one row to the next.
+    pub fn stride(&self) -> usize {
+        self.stride
+    }
+
+    pub fn row(&self, y: usize) -> &[Pixel] {
+        let start = y * self.stride;
+        self.data[start..start + self.width * PIXEL_BYTES].as_chunks::<PIXEL_BYTES>().0
+    }
+
+    /// The bytes of some rows, for threads to share out. After the last row of the image there is no padding.
+    pub(crate) fn rows_mut(&mut self, rows: Range<usize>) -> &mut [u8] {
+        let end = (rows.end * self.stride).min(self.data.len());
+        &mut self.data[rows.start * self.stride..end]
+    }
+}
+
+impl fmt::Debug for ImageMut<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "ImageMut({} × {}, stride {})", self.width, self.height, self.stride)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +139,18 @@ mod tests {
         let image = Image::new(&data, 2, 3, 10).unwrap();
         assert_eq!(image.row(0), [[0, 1, 2, 3], [4, 5, 6, 7]]);
         assert_eq!(image.row(2), [[20, 21, 22, 23], [24, 25, 26, 27]]);
+    }
+
+    #[test]
+    fn hands_out_rows_to_be_changed() {
+        let mut data: Vec<u8> = (0..28).collect();
+        let mut image = ImageMut::new(&mut data, 2, 3, 10).unwrap();
+        assert_eq!(image.row(1), [[10, 11, 12, 13], [14, 15, 16, 17]]);
+        assert_eq!(image.rows_mut(0..1).len(), 10);
+        assert_eq!(image.rows_mut(1..3).len(), 18, "the last row has no padding");
+        image.rows_mut(2..3)[..4].fill(0);
+        assert_eq!(image.row(2), [[0; 4], [24, 25, 26, 27]]);
+        assert!(ImageMut::new(&mut data, 2, 4, 10).is_err());
     }
 
     #[test]

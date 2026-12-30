@@ -33,6 +33,11 @@ struct AboutPane: View {
                 LabeledContent(L("studio.about.license")) {
                     PageLink(title: "MIT", page: AppIdentity.repositoryURL.appending(path: "blob/main/LICENSE"))
                 }
+                if let notices = AppPaths.acknowledgements {
+                    LabeledContent(L("studio.about.parts")) {
+                        Button(L("studio.about.parts.show")) { NSWorkspace.shared.open(notices) }
+                    }
+                }
                 LabeledContent {
                     Text(AppIdentity.bundleID).textSelection(.enabled)
                 } label: {

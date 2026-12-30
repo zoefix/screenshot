@@ -74,3 +74,8 @@ public struct OutputLook: Sendable, Equatable {
 extension Comparable {
     public func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
 }
+
+extension CGFloat {
+    /// Unlike those of a range, these limits may cross each other. Then the lower one counts.
+    public func clamped(_ low: CGFloat, _ high: CGFloat) -> CGFloat { Swift.min(Swift.max(self, low), Swift.max(low, high)) }
+}

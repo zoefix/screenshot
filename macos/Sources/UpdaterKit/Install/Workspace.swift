@@ -39,11 +39,14 @@ struct Workspace: Equatable, Sendable {
     var archive: URL { url.appending(path: "download.zip") }
     var unpacked: URL { url.appending(path: "unpacked", directoryHint: .isDirectory) }
     var updater: URL { url.appending(path: "screenshot-updater") }
+    /// What the updater shares with the other programs of the app. It also looks for it next to itself.
+    var library: URL { url.appending(path: Self.libraryName) }
     /// The name inside the archive, whatever the installed app is called.
     var candidate: Candidate { Candidate(app: unpacked.appending(path: Self.appName, directoryHint: .isDirectory)) }
     var previousApp: URL { url.appending(path: "previous.app", directoryHint: .isDirectory) }
 
     static let appName = AppIdentity.name + ".app"
+    static let libraryName = "libscreenshot_core.dylib"
 
     func requireSpace(for bytes: Int) throws {
         let keys: Set<URLResourceKey> = [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
@@ -57,7 +60,7 @@ struct Workspace: Equatable, Sendable {
 
     /// Removes only what an update puts here. The folder itself stays should anything else be in it.
     func remove() {
-        for item in [archive, unpacked, previousApp, updater] { try? FileManager.default.removeItem(at: item) }
+        for item in [archive, unpacked, previousApp, updater, library] { try? FileManager.default.removeItem(at: item) }
         rmdir(url.path)
     }
 }

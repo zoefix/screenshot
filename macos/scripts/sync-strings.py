@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Checks the texts of the app and writes them into an app bundle.
 
-The texts live in spec/strings/*.json, the ones of the system's own dialogs in macos/Resources/InfoPlist.json. Each key
-has a text for every language: { "action.copy": { "zh-Hant": "複製", "en": "Copy", … } }.
+The texts live in spec/strings/*.json, the ones of the system's own dialogs in macos/Resources/InfoPlist.json, and the
+names of services for other apps in macos/Resources/ServicesMenu.json. Each key has a text for every language:
+{ "action.copy": { "zh-Hant": "複製", "en": "Copy", … } }.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ FALLBACKS = {"zh-Hans": "zh-Hant", "ja": "en"}
 ROOT = Path(__file__).resolve().parents[2]
 TEXTS = ROOT / "spec" / "strings"
 SYSTEM_TEXTS = ROOT / "macos" / "Resources" / "InfoPlist.json"
+SERVICE_TEXTS = ROOT / "macos" / "Resources" / "ServicesMenu.json"
 INFO_PLIST = ROOT / "macos" / "Resources" / "App" / "Info.plist"
 SOURCES = ROOT / "macos" / "Sources"
 
@@ -153,6 +155,15 @@ def check_system_texts(table: Table) -> None:
             table.problems.append(f"{table.origins[key]}: {key} differs from {INFO_PLIST.relative_to(ROOT)}")
 
 
+def check_service_texts(table: Table) -> None:
+    """Other apps look the names up by the English ones in Info.plist."""
+    with INFO_PLIST.open("rb") as file:
+        services = plistlib.load(file).get("NSServices", [])
+    names = {service["NSMenuItem"]["default"] for service in services}
+    if names != set(table.texts) or any(texts.get("en") != key for key, texts in table.texts.items()):
+        table.problems.append(f"{SERVICE_TEXTS.relative_to(ROOT)} differs from {INFO_PLIST.relative_to(ROOT)}")
+
+
 def write(table: Table, folder: Path, name: str) -> None:
     for language in LANGUAGES:
         target = folder / f"{language}.lproj"
@@ -170,22 +181,26 @@ def main() -> int:
     if not options.check and not options.output:
         parser.error("nothing to do: pass --check, --output or both")
 
-    texts, system_texts = Table(options.allow_missing), Table(options.allow_missing)
+    texts, system_texts, service_texts = (Table(options.allow_missing) for _ in range(3))
     for path in sorted(TEXTS.glob("*.json")):
         texts.load(path)
     system_texts.load(SYSTEM_TEXTS)
+    service_texts.load(SERVICE_TEXTS)
     if options.check:
         check_usage(texts)
         check_system_texts(system_texts)
+        check_service_texts(service_texts)
 
-    problems = texts.problems + system_texts.problems
+    problems = texts.problems + system_texts.problems + service_texts.problems
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
     if options.output:
         write(texts, options.output, "Localizable.strings")
         write(system_texts, options.output, "InfoPlist.strings")
-    print(f"{len(texts.texts) + len(system_texts.texts)} texts in {len(LANGUAGES)} languages")
+        write(service_texts, options.output, "ServicesMenu.strings")
+    count = sum(len(table.texts) for table in (texts, system_texts, service_texts))
+    print(f"{count} texts in {len(LANGUAGES)} languages")
     return 0
 
 

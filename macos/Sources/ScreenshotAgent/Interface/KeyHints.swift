@@ -1,6 +1,6 @@
 import AppKit
 
-/// A quiet line of keys and what they do.
+/// A quiet line of keys and what they do. Without a key only the text is shown.
 final class KeyHints: NSStackView {
     init(_ hints: [(key: String, label: String)]) {
         super.init(frame: .zero)
@@ -11,7 +11,8 @@ final class KeyHints: NSStackView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    private static func pair(_ key: String, _ label: String) -> NSView {
+    /// A key as it is on the keyboard.
+    static func cap(_ key: String) -> NSView {
         let cap = NSTextField.plain(size: 10, weight: .semibold, color: .white.withAlphaComponent(0.92))
         cap.stringValue = key
         cap.alignment = .center
@@ -29,12 +30,18 @@ final class KeyHints: NSStackView {
             cap.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 5),
             cap.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -5),
         ])
+        return holder
+    }
+
+    private static func pair(_ key: String, _ label: String) -> NSView {
+        let holder = cap(key)
         let text = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.86))
         text.stringValue = label
         let shadow = NSShadow()
         shadow.shadowColor = .black.withAlphaComponent(0.5)
         shadow.shadowBlurRadius = 3
         text.shadow = shadow
+        holder.isHidden = key.isEmpty
         let pair = NSStackView(views: [holder, text])
         pair.spacing = 5
         return pair

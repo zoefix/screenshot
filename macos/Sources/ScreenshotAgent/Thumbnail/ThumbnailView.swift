@@ -3,7 +3,7 @@ import ScreenshotKit
 
 /// A clean picture until the pointer arrives; then its actions appear. Can be dragged into any app.
 final class ThumbnailView: NSView, NSDraggingSource {
-    enum Action { case copy, save, open, close, dragged }
+    enum Action { case copy, save, open, edit, pin, read, share, reveal, close, dragged }
 
     var onAction: ((Action) -> Void)?
 
@@ -11,6 +11,8 @@ final class ThumbnailView: NSView, NSDraggingSource {
     private let seconds: Int
     private let shadowLayer = CALayer()
     private let picture = CALayer()
+    /// The picture out of focus, made when the pointer first arrives.
+    private let haze = CALayer()
     private let veil = CAGradientLayer()
     /// Built when the pointer first arrives: most thumbnails leave without having been touched.
     private var controls: NSView?
@@ -62,13 +64,16 @@ final class ThumbnailView: NSView, NSDraggingSource {
         picture.masksToBounds = true
         picture.borderWidth = 1
         picture.borderColor = NSColor.white.withAlphaComponent(0.55).cgColor
-        veil.colors = [CGColor(red: 0.1, green: 0.12, blue: 0.27, alpha: 0.8), CGColor(red: 0.18, green: 0.15, blue: 0.32, alpha: 0.74)]
+        haze.contentsGravity = .resizeAspectFill
+        haze.masksToBounds = true
+        haze.opacity = 0
+        veil.colors = [CGColor(red: 0.16, green: 0.2, blue: 0.42, alpha: 0.66), CGColor(red: 0.3, green: 0.26, blue: 0.48, alpha: 0.56)]
         veil.opacity = 0
-        for layer in [picture, veil] {
+        for layer in [picture, haze, veil] {
             layer.cornerRadius = 16
             layer.cornerCurve = .continuous
         }
-        for sublayer in [shadowLayer, picture, veil] { layer?.addSublayer(sublayer) }
+        for sublayer in [shadowLayer, picture, haze, veil] { layer?.addSublayer(sublayer) }
     }
 
     private func buildControls() -> NSView {
@@ -78,27 +83,43 @@ final class ThumbnailView: NSView, NSDraggingSource {
         let stack = NSStackView(views: [copy, save])
         stack.orientation = .vertical
         stack.spacing = 8
-        let close = BarButton(symbol: "xmark", label: L("action.close"), target: self, action: #selector(closeThumbnail))
-        let glass = GlassView(close, insets: NSEdgeInsets(), cornerRadius: BarButton.side / 2)
-        for view in [stack, glass] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            controls.addSubview(view)
-        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        controls.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: controls.centerXAnchor), stack.centerYAnchor.constraint(equalTo: controls.centerYAnchor),
-            glass.topAnchor.constraint(equalTo: controls.topAnchor, constant: 7), glass.leadingAnchor.constraint(equalTo: controls.leadingAnchor, constant: 7),
         ])
+        let isRoomy = ThumbnailLayout.hasCorners(card.size) && thumbnail.capture != nil
+        let corners: [(symbol: String, name: String, action: Action, x: CGFloat, y: CGFloat)] = [
+            ("xmark", L("action.close"), .close, 0, 0), ("text.viewfinder", L("selection.read"), .read, 1, 0),
+            ("pencil.tip", L("thumbnail.edit"), .edit, 0, 1), ("pin", L("selection.pin"), .pin, 1, 1),
+        ]
+        for corner in corners where corner.action == .close || isRoomy { place(corner, in: controls) }
         controls.appearance = NSAppearance(named: .darkAqua)
         controls.alphaValue = 0
         addSubview(controls, positioned: .below, relativeTo: message)
         return controls
     }
 
+    private func place(_ corner: (symbol: String, name: String, action: Action, x: CGFloat, y: CGFloat), in controls: NSView) {
+        let side: CGFloat = 26, margin: CGFloat = 8
+        let button = BarButton(.symbol(corner.symbol), label: corner.name, side: side) { [weak self] in self?.onAction?(corner.action) }
+        button.toolTip = corner.name
+        let glass = GlassView(button, insets: NSEdgeInsets(), cornerRadius: side / 2, isDark: true)
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        controls.addSubview(glass)
+        NSLayoutConstraint.activate([
+            corner.x == 0 ? glass.leadingAnchor.constraint(equalTo: controls.leadingAnchor, constant: margin)
+                : glass.trailingAnchor.constraint(equalTo: controls.trailingAnchor, constant: -margin),
+            corner.y == 0 ? glass.topAnchor.constraint(equalTo: controls.topAnchor, constant: margin)
+                : glass.bottomAnchor.constraint(equalTo: controls.bottomAnchor, constant: -margin),
+        ])
+    }
+
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for layer in [shadowLayer, picture, veil] { layer.frame = card }
+        for layer in [shadowLayer, picture, haze, veil] { layer.frame = card }
         shadowLayer.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: card.size), cornerWidth: 16, cornerHeight: 16, transform: nil)
         CATransaction.commit()
         controls?.frame = card
@@ -133,6 +154,28 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     override func mouseUp(with event: NSEvent) { if event.clickCount == 2 { onAction?(.open) } }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        stopTimer()
+        let menu = NSMenu()
+        menu.delegate = self
+        let actions: [(Action, String, String)?] = [
+            (.copy, L("action.copy"), "doc.on.doc"), (.save, L("action.save"), "square.and.arrow.down"),
+            (.share, L("thumbnail.share"), "square.and.arrow.up"), nil,
+            thumbnail.capture == nil ? nil : (.edit, L("thumbnail.edit"), "pencil.tip"),
+            thumbnail.capture == nil ? nil : (.pin, L("selection.pin"), "pin"),
+            thumbnail.capture == nil ? nil : (.read, L("selection.read"), "text.viewfinder"), nil,
+            (.open, L("thumbnail.open"), "eye"), (.reveal, L("thumbnail.reveal"), "folder"), nil, (.close, L("action.close"), "xmark"),
+        ]
+        for action in actions {
+            guard let (action, name, symbol) = action else {
+                if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+                continue
+            }
+            menu.addItem(NSMenuItem(name, symbol: symbol) { [weak self] in self?.onAction?(action) })
+        }
+        return menu
+    }
+
     override func scrollWheel(with event: NSEvent) {
         guard event.phase != [] || event.momentumPhase == [] else { return }
         swipe = event.phase == .began ? 0 : swipe + event.scrollingDeltaX * (event.isDirectionInvertedFromDevice ? 1 : -1)
@@ -162,12 +205,11 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     @objc private func copyImage() { onAction?(.copy) }
     @objc private func saveImage() { onAction?(.save) }
-    @objc private func closeThumbnail() { onAction?(.close) }
 
     /// Replaces the buttons with a short word.
     func confirm(_ text: String) {
         controls?.isHidden = true
-        veil.opacity = 1
+        showHaze(true)
         message.stringValue = text
         message.isHidden = false
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text])
@@ -189,22 +231,33 @@ final class ThumbnailView: NSView, NSDraggingSource {
     func release() {
         stopTimer()
         picture.contents = nil
+        haze.contents = nil
         onAction = nil
+    }
+
+    private func showHaze(_ isShown: Bool) {
+        if isShown, haze.contents == nil { haze.contents = thumbnail.image.blurred(radius: 9)?.surface }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.12)
+        haze.opacity = isShown ? 1 : 0
+        veil.opacity = isShown ? 1 : 0
+        CATransaction.commit()
     }
 
     private func setControls(visible: Bool) {
         guard message.isHidden else { return }
         if controls == nil, visible { controls = buildControls() }
         guard let controls else { return }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.12)
-        veil.opacity = visible ? 1 : 0
-        CATransaction.commit()
+        showHaze(visible)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
             controls.animator().alphaValue = visible ? 1 : 0
         }
     }
+}
+
+extension ThumbnailView: NSMenuDelegate {
+    func menuDidClose(_ menu: NSMenu) { startTimer() }
 }
 
 /// A capsule with a word in it.

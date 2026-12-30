@@ -39,6 +39,7 @@ nonisolated enum SettingsSearch {
         case .shortcuts: shortcuts
         case .capture: capture
         case .style: style
+        case .history: history
         case .privacy: privacy
         case .about: about
         }
@@ -89,6 +90,16 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.style.copy"),
     ]
 
+    private static let history = [
+        Entry(name: "history.pane.keep", texts: ["history.pane.keep.note"]),
+        Entry(name: "history.pane.days", texts: ["history.pane.days.forever", "history.pane.days.year"]),
+        Entry(name: "history.pane.size", texts: ["history.pane.size.none"], words: ["GB"]),
+        Entry(name: "history.pane.text", texts: ["history.pane.text.note"]),
+        Entry(name: "history.pane.excluded", texts: ["history.pane.excluded.note"]),
+        Entry(name: "history.pane.used", texts: ["history.pane.show", "history.pane.deleteAll"]),
+        Entry(name: "history.pane.asks"),
+    ]
+
     private static let privacy = [
         Entry(name: "permission.screen.name", texts: ["studio.privacy.permission", "studio.privacy.purpose"]),
         Entry(name: "studio.privacy.network", texts: ["studio.privacy.network.note"]),
@@ -100,6 +111,7 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.updates.automatic", texts: ["studio.updates.automatic.note"]),
         Entry(name: "studio.about.source", words: ["GitHub"]),
         Entry(name: "studio.about.license", words: ["MIT"]),
+        Entry(name: "studio.about.parts"),
         Entry(name: "studio.about.identifier", words: [AppIdentity.bundleID]),
     ]
 }

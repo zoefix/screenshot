@@ -53,13 +53,13 @@ flowchart LR
 按下快捷鍵後，`Screenshot` 以 `ScreenCaptureKit` 先擷取並凍結滑鼠所在的螢幕，立刻可以選取，其他螢幕隨後補上。螢幕與自身視窗的清單記在記憶體裡，有變動才重新詢問系統。原始像素暫存於 `Screenshot`（測試機三螢幕全部凍結暫時峰值約 142 MB）。確認選取或取消當下立刻釋放全螢幕凍結緩衝，僅留裁切範圍；就地標註與輸出樣式在 `Screenshot` 依繪圖指令合成，PNG 由核心在所有處理器核心上分段壓縮後寫入剪貼簿或磁碟；JPEG、HEIC、AVIF、TIFF、PDF 與 WebP 則以 `IOSurface` 交給 `Encoder` 寫出。輸出完成並建立降採樣縮圖後隨即釋放完整解析度像素；貼圖只保留顯示尺寸像素並於關閉時釋放；進入編輯器時改以檔案與標註文件交給 `Screenshot Studio`，視窗全關 3 秒後隨行程釋放。
 
 ### 錄影
-開始錄影時啟動 `Recorder`，以 `SCStream` 擷取 420v 影格並維持 4 張緩衝（5120×2880 約 84 MB），不用無法暫停且不能設位元率的 `SCRecordingOutput`（若階段 0 驗證 XPC 無法共用主程式螢幕權限，改由 `Screenshot` 擷取再以 `IOSurface` 零複製交給 `Recorder`）。每格在 `Recorder` 直接送入 `VideoToolbox` 硬體編碼（H.264、HEVC、HEVC 含透明、ProRes），由 `AVAssetWriter` 分段寫入磁碟，送出後立即歸還緩衝槽供下一格重用，當機仍保留已錄段落；點擊效果、按鍵與相機小窗皆為獨立視窗由系統合成，不增加程式內像素處理量。回溯錄影採 1 秒硬體編碼分段檔，僅留最近 15／30／60 秒並即時刪除過期段；錄影停止或捨棄後關閉 `Recorder` 釋放全部緩衝，修剪由 `Screenshot Studio` 讀檔預覽，需重新編碼時交給 `Encoder`。
+開始錄影時啟動 `Recorder`，以 `SCStream` 擷取 420v 影格並維持 4 張緩衝（5120×2880 約 84 MB），不用無法暫停且不能設位元率的 `SCRecordingOutput`。每格在 `Recorder` 直接送入 `VideoToolbox` 硬體編碼（H.264、HEVC、HEVC 含透明、ProRes），由 `AVAssetWriter` 分段寫入磁碟，送出後立即歸還緩衝槽供下一格重用，當機仍保留已錄段落；點擊效果、按鍵與相機小窗皆為獨立視窗由系統合成，不增加程式內像素處理量。回溯錄影採 1 秒硬體編碼分段檔，僅留最近 15／30／60 秒並即時刪除過期段；錄影停止或捨棄後關閉 `Recorder` 釋放全部緩衝，修剪由 `Screenshot Studio` 讀檔預覽，需重新編碼時交給 `Encoder`。
 
 ### 翻譯
-使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 遇到 5120×2880 等高解析度畫面時，固定切 2×2 塊（重疊 96 px）交給 `Vision`（`RecognizeDocumentsRequest`）辨識文字與版面（實測 1.67 秒找齊所有文字列，避開整張漏行），辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。接著在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
+使用者在 `Screenshot` 選取區域執行取字或翻譯時，原始畫面以 `IOSurface` 零複製共用給 `Reader`。`Reader` 把畫面切成寬不超過 1248 px、高不超過 1600 px 的等大小切塊（5K 為 5×2，相鄰重疊 96 到 256 px，同時最多讀兩塊）交給 `Vision`（`RecognizeTextRequest`）：圖越寬，系統越會漏掉小字，2600×1500 的圖遇到 9 點字時，有一半以上的機率整張讀不到；切小之後，滿版小字的 5K 畫面一行不漏，約 2 秒讀完。每塊在同一次呼叫裡讀兩遍：一遍讓系統替每行挑模型，一遍固定用中日文（或韓文）模型，再逐字合併，英文以前者為準、中日韓文以後者為準（`SecondLook`）。系統模型在常用字體下會漏掉約三分之一到一半的「的」，也常把「窗」認成「齒」，所以由 `Proofreader` 比對字形，補回漏字並更正認錯的字。辨識結束立刻釋放切塊與 `IOSurface` 參照，只留文字與座標。取字的結果由核心一次整理成兩種：依閱讀順序接好的全文（段落接行、程式碼保留縮排、表格以定位字元分欄）與保留版面的原樣文字；需要在圖上選字時另附每個詞（中日韓文為每個字）的位置。`Studio` 是 App 內的另一個 App，系統不允許它使用外層的 XPC 服務，因此由它直接啟動同一支 `Reader` 程式讀一張圖：像素放在沒有名稱的暫存檔、以標準輸入交付，結果由標準輸出傳回後行程立即結束（實測 0.5 秒），一樣在沙盒內執行。翻譯則在 `Reader` 內以 `screenshot-translate` 合併區塊，經系統 `Translation`（`TranslationSession`）或使用者自訂雲端模型取得譯文（簡中轉繁中因系統不支援而由 `ferrous-opencc` 處理），產生排版計畫經 `NSXPCConnection` 傳回 `Screenshot` 繪製；`Reader` 閒置 10 秒後結束，系統回收約 174–189 MB 辨識記憶體。
 
 ### 長截圖與 GIF
-長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，同時由 `screenshot-codec` 的串流 PNG 邊捲邊寫入磁碟，記憶體內僅留少量邊界比對條帶與預覽縮圖，寫檔完成即結束 `Encoder` 釋放全部像素。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
+長截圖由使用者手動捲動，每次新畫面自 `Screenshot` 以 `IOSurface` 交給 `Encoder`，`Encoder` 以 `screenshot-image` 計算位移並去除固定頁首頁尾，像素直接寫進對應到磁碟的暫存檔（檔名一建立就刪除，行程結束即消失），記憶體內僅留比對用的行記號與預覽縮圖；結束捲動後才由 `screenshot-codec` 一次編碼，寫檔完成即結束 `Encoder`。GIF、WebP 動圖、APNG 與 WebM 一律先由 `Recorder` 錄成硬體編碼影片檔，不把所有影格載入記憶體；轉檔與壓縮至指定大小時，由 `Encoder` 逐格解碼、量化或軟體編碼並寫出，單格完成即釋放該格像素，轉檔結束立刻關閉 `Encoder`。
 
 ## 4. Rust 核心
 
@@ -71,7 +71,7 @@ flowchart LR
 | `screenshot-image` | 圓角與陰影合成、元素邊界偵測、長截圖拼接、遮蔽、取色 | `Screenshot`、`Screenshot Studio`、`Encoder` |
 | `screenshot-codec` | PNG、WebP、GIF 編碼與串流 PNG | `Screenshot`、`Encoder` |
 | `screenshot-translate` | 文字區塊合併、供應商連線、回應檢查、排版計畫、簡轉繁 | `Reader` |
-| `screenshot-store` | 設定讀寫、歷史索引、檔名範本、清理規則 | `Screenshot`、`Screenshot Studio` |
+| `screenshot-store` | 歷史的檔案規則（每張一個資料夾）、檔名範本、清理規則 | `Screenshot`、`Screenshot Studio` |
 | `screenshot-update` | 版本比較、發布資訊解析、下載網址與校驗碼檢查 | `screenshot-updater` |
 | `screenshot-ffi` | 跨語言橋接（`uniffi` 控制介面與 C ABI 像素介面） | `Screenshot`、`Screenshot Studio`、`Reader`、`Encoder` |
 
@@ -135,13 +135,14 @@ screenshot/
 - 影像像素只在使用當下存在，選取完成、取消或輸出結束後立刻釋放凍結畫面與原圖緩衝。
 - 核心裡 128 KB 以上的記憶體直接向系統借用、用完立刻歸還。系統的配置器會把釋放的大塊留著等下次使用，實測每次截圖因此多佔 40 MB 以上。
 - 縮圖與凍結畫面直接以 `IOSurface` 顯示，不另外複製像素；縮圖上的按鈕等滑鼠移入才建立。
-- 歷史僅存磁碟檔案與資料庫索引，縮圖一律以降採樣讀取，不把原圖常駐於記憶體。
+- 歷史只有磁碟上的檔案，每張截圖一個資料夾（`entry.json`、`image.png`、`marks.json`、預覽圖），不用資料庫：不需要索引、當機不會損壞、也不必常駐。縮圖一律以降採樣讀取，不把原圖常駐於記憶體。
 - 復原與重做只保存指令清單，不保存點陣圖快照。
-- 長截圖邊捲邊以串流 PNG 寫入磁碟，不把完整拼接長圖留在記憶體。
+- 長截圖的像素放在對應到磁碟的暫存檔，不把完整拼接長圖留在記憶體。
 - GIF 與動圖一律先由 `Recorder` 錄成硬體編碼影片檔，再由 `Encoder` 逐格轉換，不將所有影格載入記憶體。
 - 錄影緩衝固定為 4 張 420v（5K 約 84 MB），為系統預設 8 張的一半；不使用 BGRA，同樣張數會多用 2.7 倍記憶體。
 - 貼圖只保留顯示尺寸像素，關閉所有貼圖後立即釋放。
-- 文字辨識遇到高解析度畫面時固定使用同一組切塊尺寸（如 5K 切 2×2、重疊 96 px），避免系統為不同尺寸重新準備模型（實測多等 16.7 秒）。
+- 文字辨識把大畫面切成寬不超過 1248 px 的切塊，避免系統漏掉小字；同一個畫面的切塊大小都相同，同時最多讀兩塊，記憶體不隨畫面變大。
+- `Vision` 為拉丁／西里爾、阿拉伯、天城等文字各備一個模型，第一次遇到（或誤認）該種文字時才編譯，每個要 12–27 秒；中文字在圖片邊緣被切掉一半就會被當成天城文。背景準備因此逐一讀過七種文字的樣本，之後任何圖片都在 0.2–1.5 秒內讀完（實測）。樣本一次一張，使用者的請求可以插在中間。
 
 ## 7. 效能與記憶體目標
 
@@ -188,14 +189,14 @@ screenshot/
 | `Screenshot` | 必要僅「螢幕與系統錄音」；不申請麥克風與相機 | 不連網 | 強化執行環境；不要求系統控制權限（「自動捲動」預設關閉且開啟前明示） |
 | `Screenshot Studio` | 無硬體與螢幕錄製權限 | 不連網（測試雲端連線時交由 `Reader`） | 強化執行環境；僅操作本機設定、歷史與使用者選定檔案 |
 | `screenshot-updater` | 無硬體與螢幕錄製權限 | 僅連 GitHub 查詢與下載更新（可關閉自動檢查） | 強化執行環境；只替換簽章與自己相同 Team ID 的 App |
-| `Recorder` | 螢幕與系統錄音（是否共用主程式授權待驗證）；麥克風、相機、輸入監控（僅按鍵顯示）用到才問 | 不連網 | 強化執行環境；唯一持有麥克風與相機權限之行程 |
+| `Recorder` | 螢幕與系統錄音（沿用主程式的授權）；麥克風、相機、輸入監控（僅按鍵顯示）用到才問 | 不連網 | 強化執行環境；唯一持有麥克風與相機權限之行程 |
 | `Reader` | 無硬體與螢幕錄製權限 | 僅於雲端翻譯啟用時對外連線 | 強化執行環境＋App Sandbox，只給對外連線權限；只收 `IOSurface` 與文字設定，不能讀取使用者檔案 |
 | `Encoder` | 無硬體與螢幕錄製權限 | 不連網 | 強化執行環境＋App Sandbox，不給任何網路權限，由系統強制斷網；專責轉檔、拼接與外來圖片解碼 |
 
 ### 核心安全規則
 
-- **XPC 雙向簽章互驗**：`NSXPCConnection` 兩端皆以程式碼簽章要求（相同 Team ID 與預期 Bundle ID）互驗，拒絕未授權行程連線。
-- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、資料庫或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。
+- **XPC 雙向簽章互驗**：`NSXPCConnection` 兩端皆以程式碼簽章要求（相同 Team ID 與預期 Bundle ID）互驗，拒絕未授權行程連線。服務端必須對每條連線個別設定，`NSXPCListener.service()` 不支援統一設定，呼叫會使服務閃退。
+- **金鑰僅存鑰匙圈**：使用者自帶的雲端翻譯金鑰只存放於系統鑰匙圈，禁止寫入程式碼、設定檔、歷史記錄或日誌。由常駐程式讀出後隨單次請求交給 `Reader`，用完即丟棄。
 - **歷史資料夾權限 `0700`**：歷史儲存目錄一律設為 `0700`（僅擁有者可存取），並支援排除指定 App；歷史文字索引預設關閉。
 - **外來圖片獨立解碼**：從檔案或剪貼簿載入的外來圖片一律送入無網路的 `Encoder` 解碼，將解析風險與常駐程式隔離。
 - **不可還原遮蔽**：像素化、模糊與純色遮蔽對目標區域像素做不可逆處理，並於輸出時壓平圖層，不得殘留可還原原圖；另提供自動偵測電子郵件、電話、卡號、金鑰並一鍵遮蔽。
@@ -212,11 +213,11 @@ screenshot/
 | `quantette` | MIT／Apache | `screenshot-codec` 色彩量化 |
 | `zlib-rs` | Zlib | `screenshot-codec` PNG 壓縮 |
 | `crc32fast` | MIT／Apache | `screenshot-codec` PNG 校驗碼 |
-| `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊 |
-| `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體 |
+| `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊；標註與歷史的檔案 |
+| `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體；`screenshot-image` 查詢磁碟剩餘空間 |
+| `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
 | `png` | MIT／Apache | 測試時解碼 PNG 作比對 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
-| `rusqlite` | MIT／Apache | `screenshot-store` 歷史索引 |
 | `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |
 | `libwebp`（經 `libwebp-sys`） | BSD（連結套件為 MIT） | `screenshot-codec` WebP 靜態與動圖編碼 |
 | `libvpx` | BSD | `Encoder` WebM（VP9）軟體編碼 |
@@ -225,13 +226,17 @@ screenshot/
 
 本專案採 MIT 授權，上表套件皆與 MIT 相容。明確排除 `gifski`（AGPL）與 `imagequant`（GPL），避免整體專案改變授權。
 
-## 11. 待驗證
+## 11. 驗證結果
 
-| 待驗證項目（與架構相關） | 階段 | 替代方案 |
-|---|---|---|
-| `Recorder` XPC 服務擷取螢幕時，權限是否算在 `Screenshot` 主程式名下 | 階段 0 | 由 `Screenshot` 常駐程式擷取畫面，透過 `IOSurface` 零複製交給 `Recorder` 編碼與寫檔 |
-| 更新版本後，`Vision` 文字辨識是否需重新準備 26–30 秒 | 階段 0 | 不論結果如何，安裝與更新後皆在背景啟動 `Reader` 先跑一次辨識 |
-| 含螢幕錄製權限下「按下快捷鍵到可選取」的總延遲是否達標（p95 ≤ 100 ms） | 階段 0 | 實測剖析權限檢查與擷取呈現瓶頸，並最佳化常駐程式擷取流程 |
-| `Reader`、`Encoder` 在 App Sandbox 中能否正常使用辨識、翻譯與 `IOSurface` 共用 | 階段 0 | 不成立的服務改為只用強化執行環境，並以程式碼審查確保不連網 |
-| 錄影時能否自 `SCStream` 排除系統通知中心 | 階段 0 | 若系統不支援排除，改於介面說明限制，不承諾自動隱藏通知 |
-| 固定 Apple Developer ID 簽章更新後，螢幕錄製權限是否於真機保留 | 真機驗證 | 若更新後系統重問權限，由既有重授權流程於使用者確認後自動接續原動作 |
+| 項目 | 結果 |
+|---|---|
+| XPC 服務擷取螢幕時，權限是否算在 `Screenshot` 主程式名下 | **成立**（macOS 27.2.1，正式簽章）：放在 App 內的服務可直接以 `SCStream` 取得畫面與系統聲音，加上沙盒也可以 |
+| 「按下快捷鍵到可以選取」的總延遲 | **達標**：滑鼠所在的螢幕中位數 59 ms、最慢 78 ms |
+| 相同簽章更新後，螢幕錄製權限是否保留 | **保留**：以同一憑證重新建置並替換多次，系統沒有再問 |
+| `Encoder` 在沙盒中能否編碼並共用 `IOSurface` | **成立**：七種格式都已由正式簽章的 App 實測 |
+| 更新版本後，`Vision` 文字辨識是否需重新準備 | **不需要**：快取依 Bundle ID 與 macOS 組建編號保存，重新簽章的新版本直接 0.2 秒讀完；仍在安裝、更新與系統更新後於背景確認一次 |
+| 文字辨識的正確率 | 以 macOS 內建 App 的介面文字各約 2,800 行逐字比對，完全正確的行數：繁體中文由 84% 提高到 95%，簡體中文由 90% 提高到 96%；「的」由 67% 提高到 99% 有讀到。中英夾雜的句子由 43% 提高到 96%。沒有任何一行變差。`ScreenshotProbe reading` 可以重做整個螢幕的比對 |
+| `Studio` 能否直接啟動沙盒內的 `Reader` 程式 | **成立**（正式簽章）：可讀取繼承的檔案，並與 XPC 服務共用已備妥的模型 |
+| 錄影時能否自 `SCStream` 排除系統通知中心 | 待驗證；不支援時在介面說明限制，不承諾自動隱藏 |
+
+`Screenshot --diagnose` 會在使用者的 Mac 上重做其中可以自動化的部分，CI 每次提交也會執行。

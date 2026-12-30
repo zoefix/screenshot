@@ -14,6 +14,12 @@ import Testing
         #expect(inside.y > 0)
     }
 
+    @Test func toolsLeaveRoomForTheirOptions() {
+        let area = CGRect(x: 400, y: 200, width: 600, height: 600)
+        #expect(Placement.toolbar(size: bar, around: area, in: screen).y == 816)
+        #expect(Placement.toolbar(size: bar, extra: 46, around: area, in: screen).y == 148)
+    }
+
     @Test func toolsNeverLeaveTheScreen() {
         for x in stride(from: 0.0, through: 1400, by: 100) {
             for y in stride(from: 0.0, through: 880, by: 80) {
@@ -47,5 +53,22 @@ import Testing
         #expect(display.pixel(at: CGPoint(x: -1728, y: -136)) == (0, 0))
         #expect(display.pixels(of: CGRect(x: -1628, y: -36, width: 50.5, height: 20)) == CGRect(x: 200, y: 200, width: 101, height: 40))
         #expect(display.snapped(CGPoint(x: -1627.7, y: -35.9)) == CGPoint(x: -1627.5, y: -36))
+    }
+}
+
+@Suite struct SizeInputTests {
+    @Test(arguments: ["1280x720", "1280 × 720", " 1280*720 ", "1280,720", "1280X720", "1280 720"]) func readsPixels(text: String) {
+        #expect(SizeInput(text) == .pixels(width: 1280, height: 720))
+    }
+
+    @Test func readsProportions() throws {
+        let input = try #require(SizeInput("16:9"))
+        #expect(input == .ratio(width: 16, height: 9))
+        #expect(input.size(for: CGSize(width: 320, height: 50), scale: 2) == CGSize(width: 320, height: 180))
+        #expect(SizeInput.pixels(width: 100, height: 60).size(for: .zero, scale: 2) == CGSize(width: 50, height: 30))
+    }
+
+    @Test(arguments: ["", "1280", "0x10", "ax10", "1280x720x3", "999999x1"]) func refusesAnythingElse(text: String) {
+        #expect(SizeInput(text) == nil)
     }
 }

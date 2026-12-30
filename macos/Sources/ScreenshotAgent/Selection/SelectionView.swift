@@ -1,4 +1,5 @@
 import AppKit
+import Canvas
 import ScreenshotKit
 
 /// Draws the frozen picture of one display with the selection on top, and passes input on to the session.
@@ -10,6 +11,9 @@ final class SelectionView: NSView {
         var hasHandles = false
         /// A proposal that a click would select, not a selection yet.
         var isCandidate = false
+        /// Areas that were selected before this one.
+        var others: [CGRect] = []
+        var isOutlined = true
     }
 
     let display: Display
@@ -25,7 +29,7 @@ final class SelectionView: NSView {
 
     init(display: Display, picture: Bitmap?) {
         self.display = display
-        handles = SelectionModel.Handle.allCases.map { _ in CALayer() }
+        handles = AreaModel.Handle.allCases.map { _ in CALayer() }
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -77,11 +81,17 @@ final class SelectionView: NSView {
         shown = appearance
     }
 
-    /// For a picture that came later than the view.
+    /// For a picture that came later than the view: of another display, or because the user wants to draw after all.
     func show(_ picture: Bitmap) {
         layer?.contents = picture.surface
         layer?.contentsGravity = .resize
         window?.isOpaque = true
+    }
+
+    /// Marks lie above the picture but below the frame of the selection, their own handles above everything.
+    func insert(marks: CALayer, decoration: CALayer) {
+        layer?.insertSublayer(marks, below: outline)
+        layer?.insertSublayer(decoration, above: handles.last)
     }
 
     func release() {
@@ -97,23 +107,29 @@ final class SelectionView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let hole = area.map { RoundedPath.path($0, radius: appearance.cornerRadius, inside: bounds) } ?? CGPath(rect: bounds, transform: nil)
-        set(shade, hole, duration)
-        outline.isHidden = !visible
+        set(shade, adding(appearance.others, to: hole, radius: appearance.cornerRadius), duration)
+        outline.isHidden = !visible || !appearance.isOutlined
         if let area {
             let width: CGFloat = appearance.isCandidate ? 2.5 : 1.5
             outline.lineWidth = width
             outline.strokeColor = appearance.isCandidate ? NSColor.controlAccentColor.cgColor : .white
             set(outline, RoundedPath.path(area.insetBy(dx: width / 2, dy: width / 2), radius: max(0, appearance.cornerRadius - width / 2)), duration)
         }
-        for (handle, layer) in zip(SelectionModel.Handle.allCases, handles) {
+        for (handle, layer) in zip(AreaModel.Handle.allCases, handles) {
             layer.isHidden = !appearance.hasHandles || !visible
             if let area { layer.position = position(of: handle, on: area, cornerRadius: appearance.cornerRadius) }
         }
         CATransaction.commit()
     }
 
+    private func adding(_ others: [CGRect], to hole: CGPath, radius: CGFloat) -> CGPath {
+        guard !others.isEmpty, let path = hole.mutableCopy() else { return hole }
+        for other in others { RoundedPath.add(local(other), radius: radius, to: path) }
+        return path
+    }
+
     /// On the outline, also where that is round.
-    private func position(of handle: SelectionModel.Handle, on area: CGRect, cornerRadius: CGFloat) -> CGPoint {
+    private func position(of handle: AreaModel.Handle, on area: CGRect, cornerRadius: CGFloat) -> CGPoint {
         let anchor = handle.anchor, isCorner = anchor.x != 0.5 && anchor.y != 0.5
         let inset = isCorner ? RoundedPath.cornerInset(of: area, radius: cornerRadius) : 0
         return CGPoint(

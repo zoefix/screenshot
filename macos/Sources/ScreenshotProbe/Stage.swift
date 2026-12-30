@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotCore
 import ScreenshotKit
 @testable import ScreenshotAgent
@@ -28,10 +29,13 @@ final class Stage {
             })
     }
 
-    func event(_ type: NSEvent.EventType, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+    func event(
+        _ type: NSEvent.EventType, at location: CGPoint = .zero, in window: NSWindow? = nil, clicks: Int = 1,
+        flags: NSEvent.ModifierFlags = []
+    ) -> NSEvent {
         NSEvent.mouseEvent(
-            with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: clicks,
-            pressure: 1)!
+            with: type, location: location, modifierFlags: flags, timestamp: 0, windowNumber: window?.windowNumber ?? 0, context: nil,
+            eventNumber: 0, clickCount: clicks, pressure: 1)!
     }
 
     func drag(_ session: SelectionSession, from start: CGPoint, to end: CGPoint, steps: Int = 12) {
@@ -43,6 +47,13 @@ final class Stage {
             pointer = CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
             session.pointerDragged(event(.leftMouseDragged))
         }
+        session.pointerUp(event(.leftMouseUp))
+    }
+
+    func click(_ session: SelectionSession, at point: CGPoint) {
+        pointer = point
+        session.pointerMoved(event(.mouseMoved))
+        session.pointerDown(event(.leftMouseDown))
         session.pointerUp(event(.leftMouseUp))
     }
 

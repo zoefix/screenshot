@@ -13,18 +13,37 @@ Task { @MainActor in
     case "budget":
         await MemoryCheck().explain()
         exit(0)
+    case "history":
+        do {
+            exit(try await HistoryCheck().run(count: arguments.count > 2 ? Int(arguments[2]) ?? 5000 : 5000) ? 0 : 1)
+        } catch {
+            print("failed:", error)
+            exit(1)
+        }
+    case "reading" where arguments.count > 2:
+        do {
+            let files = arguments.dropFirst(2).filter { $0.contains(".") }.map { URL(filePath: $0) }
+            try await ReadingCheck(files: files, isLoud: arguments.contains("loud")).run(rounds: 4)
+            exit(0)
+        } catch {
+            print("failed:", error)
+            exit(1)
+        }
     case "pictures" where arguments.count > 2:
         do {
             let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
-            try await PictureCheck(folder: folder).run()
-            try await StudioCheck(folder: folder).run()
+            // One of them alone, for a quick look.
+            let part = arguments.dropFirst(3).first { !$0.hasPrefix("-") && !$0.hasPrefix("(") }
+            if part == nil || part == "app" { try await PictureCheck(folder: folder).run() }
+            if part == nil || part == "work" { try await WorkplaceCheck(folder: folder).run() }
+            if part == nil || part == "studio" { try await StudioCheck(folder: folder).run() }
             exit(0)
         } catch {
             print("failed:", error)
             exit(1)
         }
     default:
-        print("usage: ScreenshotProbe memory [rounds] | budget | pictures <folder>")
+        print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | reading <texts>... [loud] | pictures <folder> [app | work | studio]")
         exit(2)
     }
 }

@@ -24,6 +24,7 @@ struct SettingsView: View {
         case .shortcuts: ShortcutsPane()
         case .capture: CapturePane()
         case .style: StylePane()
+        case .history: HistoryPane()
         case .privacy: PrivacyPane()
         case .about: AboutPane()
         }

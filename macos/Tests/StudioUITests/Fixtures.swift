@@ -81,14 +81,19 @@ nonisolated enum Texts {
         return try JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: file))
     }
 
+    /// All texts of the app: Studio and the resident app share some.
     static func load() throws -> [String: [String: String]] {
-        try load("shared").merging(load("studio")) { first, _ in first }
+        let folder = repository.appending(path: "spec/strings")
+        let names = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+        return try names.map { try load($0.deletingPathExtension().lastPathComponent) }.reduce(into: [:]) { $0.merge($1) { first, _ in first } }
     }
 }
 
-/// Lets work on the main actor go on until the condition holds. False after five seconds.
+/// Lets work on the main actor go on until the condition holds. False when that takes far too long.
 func eventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<500 {
+    let start = ContinuousClock.now
+    // Long, because the system reports changes of files late while somebody else writes many thousands of them.
+    while ContinuousClock.now - start < .seconds(40) {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

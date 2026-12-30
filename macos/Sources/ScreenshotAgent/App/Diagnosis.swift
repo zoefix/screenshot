@@ -28,8 +28,9 @@ final class Diagnosis {
     }
 
     private func report() async {
-        print("Screenshot \(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
-        await checkFormats()
+        let machine = Machine.isVirtual ? ", virtual machine" : ""
+        print("Screenshot \(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)\(machine)")
+        await checkServices()
         guard ScreenPermission.isGranted else { return problem("Screen recording is not allowed.") }
         print("Screen recording is allowed.")
         for screen in NSScreen.screens {
@@ -80,39 +81,6 @@ final class Diagnosis {
         } catch {
             problem("Capturing failed: \(error)")
         }
-    }
-
-    /// Writes a picture in every format the encoder service offers and reads it again.
-    private func checkFormats() async {
-        let width = 640, height = 400
-        guard let picture = Bitmap(width: width, height: height, colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!) else {
-            return problem("There is no memory for a picture.")
-        }
-        picture.write { bytes, stride in
-            for y in 0..<height {
-                for x in 0..<width {
-                    bytes.storeBytes(of: 0xFF00_0000 | UInt32(x * 255 / width) << 16 | UInt32(y * 255 / height) << 8, toByteOffset: y * stride + x * 4, as: UInt32.self)
-                }
-            }
-        }
-        var sizes: [String] = []
-        for format in ImageFormat.allCases where format != .png {
-            let job = EncodeJob(format: format, quality: 0.8, pixelsPerPoint: 2, colorProfile: picture.colorSpace.copyICCData() as Data?)
-            do {
-                let data = try await EncoderClient().encode(picture, job: job)
-                if format != .pdf {
-                    guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                          image.width == width, image.height == height else {
-                        problem("The \(format.rawValue) file cannot be read.")
-                        continue
-                    }
-                }
-                sizes.append("\(format.rawValue) \(data.count / 1024) KB")
-            } catch {
-                problem("Writing \(format.rawValue) failed: \(error)")
-            }
-        }
-        if !sizes.isEmpty { print("Formats: \(sizes.joined(separator: ", ")).") }
     }
 
     /// Captures a window on its own, which has to come without its corners.
@@ -181,7 +149,7 @@ final class Diagnosis {
         }
     }
 
-    private func problem(_ text: String) {
+    func problem(_ text: String) {
         hasProblem = true
         print("PROBLEM: \(text)")
     }

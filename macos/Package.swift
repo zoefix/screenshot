@@ -15,6 +15,7 @@ let package = Package(
         .executable(name: "ScreenshotStudio", targets: ["ScreenshotStudio"]),
         .executable(name: "ScreenshotUpdater", targets: ["ScreenshotUpdater"]),
         .executable(name: "Encoder", targets: ["Encoder"]),
+        .executable(name: "Reader", targets: ["Reader"]),
     ],
     targets: [
         // The shared Rust core.
@@ -24,23 +25,30 @@ let package = Package(
             name: "ScreenshotCore",
             dependencies: ["CScreenshotCore", "screenshot_coreFFI"],
             path: "Sources/ScreenshotCore",
-            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib"])]
+            // `build-app.sh` replaces the path by that of the library in the app.
+            linkerSettings: [.unsafeFlags(["-L\(coreDirectory)/lib", "-Xlinker", "-rpath", "-Xlinker", "\(coreDirectory)/lib"])]
         ),
 
         // Shared by every process: preferences, texts, links between processes.
         .target(name: "ScreenshotKit", dependencies: ["ScreenshotCore"], path: "Sources/ScreenshotKit"),
 
+        // Drawing marks on an image, in the selection and in the editor. AppKit only, because the resident app uses it.
+        .target(name: "Canvas", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/Canvas", swiftSettings: interface),
+
+        // From pixels to a finished file, for the resident app and the editor.
+        .target(name: "Export", dependencies: ["Canvas", "ScreenshotKit", "ScreenshotCore"], path: "Sources/Export"),
+
         // The resident app. AppKit only: SwiftUI would stay in memory for good.
         .target(
             name: "ScreenshotAgent",
-            dependencies: ["ScreenshotKit", "ScreenshotCore"],
+            dependencies: ["Canvas", "Export", "ScreenshotKit", "ScreenshotCore"],
             path: "Sources/ScreenshotAgent",
             swiftSettings: interface
         ),
         .executableTarget(name: "Screenshot", dependencies: ["ScreenshotAgent"], path: "Sources/Screenshot", swiftSettings: interface),
 
         // Settings, onboarding and updates. Quits when its last window closes.
-        .target(name: "StudioUI", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
+        .target(name: "StudioUI", dependencies: ["Canvas", "EncoderKit", "Export", "ScreenshotKit", "ScreenshotCore"], path: "Sources/StudioUI", swiftSettings: interface),
         .executableTarget(name: "ScreenshotStudio", dependencies: ["StudioUI"], path: "Sources/ScreenshotStudio", swiftSettings: interface),
 
         // Checks for, downloads and installs updates. Runs only while it has something to do.
@@ -51,10 +59,14 @@ let package = Package(
         .target(name: "EncoderKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/EncoderKit"),
         .executableTarget(name: "Encoder", dependencies: ["EncoderKit"], path: "Sources/Encoder"),
 
+        // Reads text and codes in a process of its own, because the system's models stay in memory until it ends.
+        .target(name: "ReaderKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/ReaderKit"),
+        .executableTarget(name: "Reader", dependencies: ["ReaderKit"], path: "Sources/Reader"),
+
         // Development only: memory and interface checks that need no screen recording permission.
         .executableTarget(
             name: "ScreenshotProbe",
-            dependencies: ["ScreenshotAgent", "StudioUI", "EncoderKit"],
+            dependencies: ["Canvas", "ScreenshotAgent", "StudioUI", "EncoderKit", "ReaderKit"],
             path: "Sources/ScreenshotProbe",
             swiftSettings: interface
         ),
@@ -70,5 +82,8 @@ let package = Package(
         .testTarget(name: "StudioUITests", dependencies: ["StudioUI"], path: "Tests/StudioUITests", swiftSettings: interface),
         .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
         .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
+        .testTarget(name: "ReaderKitTests", dependencies: ["ReaderKit"], path: "Tests/ReaderKitTests"),
+        .testTarget(name: "ExportTests", dependencies: ["Export"], path: "Tests/ExportTests"),
+        .testTarget(name: "CanvasTests", dependencies: ["Canvas"], path: "Tests/CanvasTests", swiftSettings: interface),
     ]
 )

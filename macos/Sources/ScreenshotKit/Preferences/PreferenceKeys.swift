@@ -16,6 +16,7 @@ public enum Key {
     public static let windowShortcut = PreferenceKey<HotKey?>("shortcut.window", nil)
     public static let repeatShortcut = PreferenceKey<HotKey?>("shortcut.repeat", nil)
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
+    public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
     /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
 
@@ -47,6 +48,17 @@ public enum Key {
     public static let colorProfile = PreferenceKey("output.colorProfile", ColorProfile.srgb)
     public static let copyWhenSaving = PreferenceKey("output.copyWhenSaving", true)
 
+    // History
+    public static let keepsHistory = PreferenceKey("history.enabled", true)
+    /// 0 means forever.
+    public static let historyDays = PreferenceKey("history.days", 30)
+    /// 0 means no limit.
+    public static let historyGigabytes = PreferenceKey("history.gigabytes", 2)
+    /// Reads the text in every capture, to search for it later.
+    public static let historyReadsText = PreferenceKey("history.readsText", false)
+    /// Bundle identifiers of apps whose windows are never kept, one per line.
+    public static let historyExcludedApps = PreferenceKey("history.excludedApps", "")
+
     // Updates
     public static let checkForUpdates = PreferenceKey("updates.automatic", true)
     /// Seconds since 1970.
@@ -61,6 +73,8 @@ public enum Key {
     public static let onboardingDone = PreferenceKey("state.onboardingDone", false)
     /// Only the resident app can tell: the permission belongs to it, not to Studio.
     public static let screenPermission = PreferenceKey("state.screenPermission", false)
+    /// The versions of the app and of macOS for which the models that read text are ready.
+    public static let readyToRead = PreferenceKey("state.readyToRead", "")
     /// What the last capture attempt during onboarding came to.
     public static let practiceCaptures = PreferenceKey("state.practiceCaptures", 0)
 }

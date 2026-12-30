@@ -36,8 +36,10 @@ final class PreferenceModel {
     }
 
     /// The look every finished image gets.
-    var look: OutputLook {
+    var look: OutputLook { look(for: self[Key.outputStyle]) }
+
+    func look(for style: OutputStyle) -> OutputLook {
         _ = revision
-        return OutputLook(preferences: store)
+        return OutputLook(preferences: store, style: style)
     }
 }

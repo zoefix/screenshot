@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// Puts the resident app together.
@@ -8,6 +9,13 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private lazy var delivery = ImageDelivery(preferences: preferences, encoder: EncoderClient(), thumbnails: thumbnails)
     private let screens = SystemScreenSource()
     private lazy var captures = CaptureController(source: screens, preferences: preferences, delivery: delivery)
+    private lazy var scrolling = LongCapture(preferences: preferences, delivery: delivery)
+    private let store = CaptureStore()
+    private lazy var history = HistoryKeeper(preferences: preferences, store: store, reader: ReaderClient())
+    private lazy var opener = ImageOpener(preferences: preferences, history: history)
+    private lazy var reader = TextReader(preferences: preferences)
+    private lazy var pins = PinBoard(reader: ReaderClient())
+    private lazy var service = TextService(opener)
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
     private lazy var updates = UpdateWatcher(preferences: preferences)
     private var menu: StatusMenu?
@@ -16,8 +24,25 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
         thumbnails.delivery = delivery
         captures.onPermissionMissing = { [weak self] in self?.permissionMissing() }
+        captures.onOther = { [weak self] in self?.finish($0, $1) }
+        captures.onText = { [weak self] in self?.reader.warmUp() }
+        opener.onImage = { [weak self] in self?.take($1, for: $0) }
+        NSApp.servicesProvider = service
+        pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }
+        pins.style = { [preferences] in preferences[Key.outputStyle] }
         shortcuts.onPress = { [weak self] in self?.pressed($0) }
-        menu = StatusMenu(preferences: preferences, captures: captures, updates: updates)
+        delivery.onCapture = { [weak self] content, order in
+            self?.history.keep(
+                content.original, marks: content.marks, style: order.style, kind: order.kind, appName: order.appName, bundleID: order.bundleID)
+        }
+        delivery.onLongCapture = { [weak self] png, preview, scale, order in
+            self?.history.keep(
+                longCapture: png, preview: preview, scale: scale, style: order.style, appName: order.appName, bundleID: order.bundleID)
+        }
+        thumbnails.onCapture = { [weak self] in self?.perform($0, on: $1) }
+        thumbnails.onGone = { [weak self] in self?.history.forget($0) }
+        menu = StatusMenu(
+            preferences: preferences, captures: captures, pins: pins, updates: updates, history: history, opener: opener)
         observations = [
             preferences.observe { [weak self] in self?.changed($0) },
             AgentLink.observe { [weak self] in self?.perform($0) },
@@ -40,6 +65,11 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Images opened with this app in the Finder.
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        for file in urls.prefix(10) where file.isFileURL { opener.open(file) }
+    }
+
     public func applicationDidChangeScreenParameters(_ notification: Notification) { prepare() }
 
     /// Asking without the permission would make the system ask the user.
@@ -50,9 +80,21 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
 
     private func start() async {
         await Task.detached(priority: .utility) { RecentFiles().removeOld() }.value
+        history.clean()
         await ScreenPermission.refresh(preferences)
         prepare()
         if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
+        await prepareReading()
+    }
+
+    /// The first time after an installation or an update, also one of macOS, the system needs a minute or two to get its
+    /// models ready. Better now, in the background, than when somebody waits for the text.
+    private func prepareReading() async {
+        let state = "\(AppIdentity.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        guard preferences[Key.readyToRead] != state else { return }
+        try? await Task.sleep(for: .seconds(20))
+        await ReaderClient().prepare()
+        preferences[Key.readyToRead] = state
     }
 
     private func pressed(_ slot: ShortcutCenter.Slot) {
@@ -62,7 +104,71 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .screen, .systemScreen: captures.start(.screen)
         case .lastArea: captures.start(.lastArea)
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
+        case .text: captures.start(.text)
         }
+    }
+
+    /// What becomes neither a copy nor a file.
+    private func finish(_ selection: Selection, _ loader: ContentLoader) {
+        switch selection.action {
+        case .pin, .edit: Task { await keep(selection, loader) }
+        case .read: reader.read(beside: selection.rect) { try await loader.original(of: selection) }
+        case .scroll: scrolling.start(selection)
+        case .copy, .save: break
+        }
+    }
+
+    /// An image from elsewhere, in the middle of the screen that the user is looking at.
+    private func take(_ image: ImageContent, for purpose: ImageOpener.Purpose) {
+        let area = Desktop.screen(at: Desktop.pointer).map { Desktop.flipped($0.visibleFrame) } ?? .zero, size = image.size
+        let place = CGRect(
+            x: max(area.minX, area.midX - size.width / 2), y: max(area.minY, area.midY - size.height / 2),
+            width: min(size.width, area.width), height: min(size.height, area.height))
+        switch purpose {
+        case .pin: do { try pins.pin(image, at: place.origin) } catch { failed(error) }
+        case .read:
+            // The panel goes to the right of this, which is the middle.
+            let left = area.midX - TextPanel.width / 2 - TextPanel.gap
+            reader.read(beside: CGRect(x: left, y: area.minY + area.height / 4, width: 0, height: 0)) { image }
+        case .edit: break
+        }
+    }
+
+    private func keep(_ selection: Selection, _ loader: ContentLoader) async {
+        do {
+            let content = try await loader.load(selection)
+            let id = history.keep(
+                content.original, marks: content.marks, style: selection.style, kind: selection.window == nil ? .selection : .window,
+                appName: selection.appName, bundleID: selection.bundleID)
+            if selection.action == .edit { return await history.open(id) }
+            try pins.pin(content.finished())
+            history.forget(id)
+        } catch {
+            failed(error)
+        }
+    }
+
+    /// Goes on with a capture whose thumbnail was in the corner.
+    private func perform(_ action: ThumbnailView.Action, on thumbnail: Thumbnail) {
+        guard let id = thumbnail.capture else { return }
+        Task {
+            if action == .edit { return await history.open(id) }
+            defer { history.forget(id) }
+            guard let entry = await history.stored(id) else { return }
+            do {
+                let capture = try await StoredCapture.load(entry, in: store)
+                if action == .pin { try pins.pin(capture.finished(), at: thumbnail.origin.origin) }
+                if action == .read { reader.read(beside: thumbnail.origin) { capture.original } }
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    private func failed(_ error: any Error) {
+        if case CaptureError.noPermission = error { return StudioLink.show(.onboarding) }
+        Log.app.error("Capture was not finished: \(String(describing: error), privacy: .public)")
+        Toast.show(L("error.capture"), symbol: "exclamationmark.triangle", seconds: 4)
     }
 
     private func changed(_ name: String) {
@@ -86,6 +192,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .suspendShortcuts: shortcuts.suspend()
         case .resumeShortcuts: shortcuts.resume()
         case .relaunch: Relauncher.relaunch()
+        case .openImport(let id): opener.openImport(id)
         }
     }
 

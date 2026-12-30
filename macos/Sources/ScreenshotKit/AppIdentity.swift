@@ -6,6 +6,7 @@ public enum AppIdentity {
     public static let bundleID = "io.github.zoefix.screenshot"
     public static let studioBundleID = "io.github.zoefix.screenshot.studio"
     public static let encoderBundleID = "io.github.zoefix.screenshot.encoder"
+    public static let readerBundleID = "io.github.zoefix.screenshot.reader"
     public static let repository = "zoefix/screenshot"
     public static let repositoryURL = URL(string: "https://github.com/zoefix/screenshot")!
 

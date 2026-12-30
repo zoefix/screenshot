@@ -4,6 +4,12 @@ public enum AppPaths {
     /// History and other data worth keeping. Readable by the user only.
     public static var support: URL { privateFolder(.applicationSupportDirectory, AppIdentity.name) }
 
+    /// The captures of the history, a folder for each.
+    public static var captures: URL { privateFolder(.applicationSupportDirectory, AppIdentity.name + "/Captures") }
+
+    /// Images from elsewhere on their way to the encoder service, which decodes them.
+    public static var imports: URL { privateFolder(.cachesDirectory, AppIdentity.bundleID + "/Imports") }
+
     /// Full-size images behind the thumbnails that are still on screen.
     public static var recent: URL { privateFolder(.cachesDirectory, AppIdentity.bundleID + "/Recent") }
 
@@ -12,8 +18,18 @@ public enum AppPaths {
         URL.picturesDirectory.appending(path: "Screenshots", directoryHint: .isDirectory)
     }
 
+    /// The notices of the open source software in the app. Nil outside of a bundle.
+    public static var acknowledgements: URL? {
+        AppIdentity.appBundle.url(forResource: "Acknowledgements", withExtension: "txt")
+    }
+
     public static var studioApp: URL {
         AppIdentity.appBundle.bundleURL.appending(path: "Contents/Helpers/Screenshot Studio.app", directoryHint: .isDirectory)
+    }
+
+    /// The program behind the reader service, for whoever cannot reach the service.
+    public static var reader: URL {
+        AppIdentity.appBundle.bundleURL.appending(path: "Contents/XPCServices/Reader.xpc/Contents/MacOS/Reader")
     }
 
     public static var updater: URL {

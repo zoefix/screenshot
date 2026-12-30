@@ -22,6 +22,12 @@ pub(crate) fn over(above: Pixel, below: Pixel) -> Pixel {
     std::array::from_fn(|channel| above[channel].saturating_add(below[channel]))
 }
 
+/// The largest difference in any channel.
+#[inline(always)]
+pub(crate) fn difference(a: Pixel, b: Pixel) -> u8 {
+    a[0].abs_diff(b[0]).max(a[1].abs_diff(b[1])).max(a[2].abs_diff(b[2])).max(a[3].abs_diff(b[3]))
+}
+
 pub(crate) fn is_opaque(pixels: &[Pixel]) -> bool {
     let all = pixels.iter().fold(u32::MAX, |all, pixel| all & u32::from_ne_bytes(*pixel));
     all.to_ne_bytes()[3] == u8::MAX
@@ -48,6 +54,17 @@ mod tests {
         assert_eq!(over([0, 0, 0, 128], [255; 4]), [127, 127, 127, 255]);
         // Not premultiplied: wrong, but no reason to wrap around.
         assert_eq!(over([255, 255, 255, 0], [255; 4]), [255; 4]);
+    }
+
+    #[test]
+    fn the_channel_that_differs_most_counts() {
+        assert_eq!(difference([9, 9, 9, 255], [9, 9, 9, 255]), 0);
+        for channel in 0..4 {
+            let mut other = [101, 102, 103, 104];
+            other[channel] = 70;
+            assert_eq!(difference([100; 4], other), 30);
+            assert_eq!(difference(other, [100; 4]), 30);
+        }
     }
 
     #[test]

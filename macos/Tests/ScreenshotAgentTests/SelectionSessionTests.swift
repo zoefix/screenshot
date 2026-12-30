@@ -1,7 +1,15 @@
 import AppKit
+import Canvas
+import ScreenshotCore
 import ScreenshotKit
 import Testing
 @testable import ScreenshotAgent
+
+private nonisolated struct FakeReader: TextReading {
+    var secrets: [FoundSecret]
+
+    func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult { ReadResult(secrets: secrets) }
+}
 
 @MainActor @Suite(.serialized) struct SelectionSessionTests {
     private final class Hand {
@@ -13,13 +21,14 @@ import Testing
     private let store = TemporaryPreferences()
     private let hand = Hand()
 
-    private func session() async throws -> SelectionSession {
+    private func session(for purpose: SelectionSession.Purpose = .image, secrets: [FoundSecret] = []) async throws -> SelectionSession {
         let displays = [FakeSource.left, FakeSource.right], hand = hand
         let environment = CaptureEnvironment(
             screens: { displays.map { SelectionScreen(display: $0, windowFrame: $0.frame) } }, pointer: { hand.point }, present: { _, _ in })
         let session = SelectionSession(
             environment: environment, screens: environment.screens(), frames: try await FakeSource().capture(displays, options: CaptureOptions()),
-            windows: FakeSource().windows(), preferences: store.preferences) {
+            windows: FakeSource().windows(), preferences: store.preferences, purpose: purpose,
+            secrets: SecretFinder(reader: FakeReader(secrets: secrets))) {
                 hand.isFinished = true
                 hand.selection = $0
             }
@@ -43,6 +52,17 @@ import Testing
         hand.point = point
         session.pointerMoved(mouse(.mouseMoved))
         session.pointerDown(mouse(.leftMouseDown))
+        session.pointerUp(mouse(.leftMouseUp))
+    }
+
+    private func drag(_ session: SelectionSession, from start: CGPoint, to end: CGPoint) {
+        hand.point = start
+        session.pointerDown(mouse(.leftMouseDown))
+        for step in 1...6 {
+            let part = CGFloat(step) / 6
+            hand.point = CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
+            session.pointerDragged(mouse(.leftMouseDragged))
+        }
         session.pointerUp(mouse(.leftMouseUp))
     }
 
@@ -75,6 +95,34 @@ import Testing
         _ = session.keyPressed(key(8, "c", .command))
         let selection = try #require(hand.selection)
         #expect(selection.rect == CGRect(x: 300, y: 50, width: 200, height: 100) && selection.frames.count == 2)
+    }
+
+    @Test func textIsTakenAtOnce() async throws {
+        let dragged = try await session(for: .text)
+        #expect(!dragged.keyPressed(key(8, "c")) && !dragged.keyPressed(key(46, "m")) && !dragged.keyPressed(key(44, "?")))
+        drag(dragged, from: CGPoint(x: 20, y: 30), to: CGPoint(x: 220, y: 130))
+        #expect(try #require(hand.selection).action == .read)
+        #expect(hand.selection?.rect == CGRect(x: 20, y: 30, width: 200, height: 100))
+
+        let clicked = try await session(for: .text)
+        click(clicked, at: CGPoint(x: 100, y: 100))
+        #expect(clicked.isOver && hand.selection?.action == .read && hand.selection?.window == FakeSource.window)
+
+        let changed = try await session()
+        var isAnnounced = false
+        changed.onText = { isAnnounced = true }
+        #expect(changed.keyPressed(key(31, "o")) && changed.purpose == .text && isAnnounced)
+        drag(changed, from: CGPoint(x: 20, y: 30), to: CGPoint(x: 120, y: 60))
+        #expect(changed.isOver && hand.selection?.action == .read)
+
+        let undecided = try await session()
+        #expect(undecided.keyPressed(key(31, "o")) && undecided.keyPressed(key(31, "o")) && undecided.purpose == .image)
+        click(undecided, at: CGPoint(x: 100, y: 100))
+        #expect(!undecided.isOver && undecided.keyPressed(key(31, "o")) && hand.selection?.action == .read)
+
+        let whole = try await session(for: .text)
+        _ = whole.keyPressed(key(KeyCode.returnKey))
+        #expect(whole.isOver && hand.selection?.action == .read && hand.selection?.rect == FakeSource.left.frame)
     }
 
     @Test func tabReachesTheWholeDisplay() async throws {
@@ -111,6 +159,110 @@ import Testing
         _ = session.keyPressed(key(KeyCode.returnKey))
         #expect(try #require(hand.selection).style == .backdrop)
         #expect(store.preferences[Key.outputStyle] == .transparent)
+    }
+
+    @Test func marksComeWithTheSelection() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        #expect(session.keyPressed(key(18, "1")))
+        drag(session, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 180, y: 140))
+        #expect(session.marks?.isEmpty == false)
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        let selection = try #require(hand.selection)
+        #expect(selection.marks?.marks().count == 1 && selection.window == FakeSource.window)
+    }
+
+    @Test func withoutMarksThereIsNoDocument() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(18, "1"))
+        _ = session.keyPressed(key(1, "s"))
+        #expect(try #require(hand.selection).marks == nil)
+    }
+
+    @Test func escapeDoesNotLoseMarksAtOnce() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(18, "1"))
+        drag(session, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 180, y: 140))
+        // The selected mark, then the tool, then the warning, then the end.
+        for _ in 0..<3 {
+            _ = session.keyPressed(key(KeyCode.escape))
+            #expect(!hand.isFinished)
+        }
+        _ = session.keyPressed(key(KeyCode.escape))
+        #expect(hand.isFinished && hand.selection == nil)
+    }
+
+    @Test func aStrayClickKeepsMarks() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(19, "2"))
+        drag(session, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 180, y: 140))
+        click(session, at: CGPoint(x: 350, y: 280))
+        #expect(session.marks?.isEmpty == false)
+    }
+
+    @Test(arguments: [("p", Selection.Action.pin), ("o", .read), ("l", .scroll), ("e", .edit)])
+    func lettersDecide(letter: String, action: Selection.Action) async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        #expect(session.keyPressed(key(0, letter)))
+        #expect(try #require(hand.selection).action == action)
+    }
+
+    @Test func whatIsSensitiveIsCovered() async throws {
+        let found = CGRect(x: 20, y: 20, width: 100, height: 30)
+        let session = try await session(secrets: [FoundSecret(kind: .email, areas: [found, found.offsetBy(dx: 0, dy: 40)])])
+        click(session, at: CGPoint(x: 100, y: 100))
+        _ = session.keyPressed(key(28, "8"))
+        session.coverSecrets()
+        for _ in 0..<200 where session.marks?.isEmpty != false { try await Task.sleep(for: .milliseconds(10)) }
+        let document = try #require(session.marks?.controller.document), window = FakeSource.window.frame
+        #expect(document.marks().count == 2 && document.selection() == nil)
+        // Pixels of the region that was read, at two for each point.
+        #expect(document.hit(at: MarkPoint(CGPoint(x: window.minX + 35, y: window.minY + 17)), reach: 1) != nil)
+        #expect(document.hit(at: MarkPoint(CGPoint(x: window.minX + 35, y: window.minY + 60)), reach: 1) == nil)
+    }
+
+    @Test func shiftAddsAnotherArea() async throws {
+        let session = try await session()
+        drag(session, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 60, y: 60))
+        hand.point = CGPoint(x: 200, y: 200)
+        let shifted = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: .shift, timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+            clickCount: 1, pressure: 1)!
+        session.pointerDown(shifted)
+        hand.point = CGPoint(x: 260, y: 240)
+        session.pointerDragged(mouse(.leftMouseDragged))
+        session.pointerUp(mouse(.leftMouseUp))
+        _ = session.keyPressed(key(KeyCode.returnKey))
+        let selection = try #require(hand.selection)
+        #expect(selection.others == [CGRect(x: 10, y: 10, width: 50, height: 50)])
+        #expect(selection.rect == CGRect(x: 200, y: 200, width: 60, height: 40))
+    }
+
+    @Test func theKeysAreShownWhileTheQuestionMarkIsHeld() async throws {
+        let session = try await session()
+        let isShown = { session.views.contains { $0.subviews.contains { $0 is KeySheet } } }
+        _ = session.keyPressed(key(44, "?", .shift))
+        #expect(isShown())
+        // Shift may be released first.
+        session.keyReleased(NSEvent.keyEvent(
+            with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "/",
+            charactersIgnoringModifiers: "/", isARepeat: false, keyCode: 44)!)
+        #expect(!isShown() && !hand.isFinished)
+    }
+
+    @Test func theRulerMeasures() async throws {
+        let session = try await session()
+        hand.point = CGPoint(x: 100, y: 100)
+        session.pointerMoved(mouse(.mouseMoved))
+        #expect(session.keyPressed(key(46, "m")) && session.isMeasuring)
+        // The whole display has one color.
+        #expect(session.readout == "800 × 600")
+        _ = session.keyPressed(key(KeyCode.escape))
+        #expect(!session.isMeasuring && !hand.isFinished)
     }
 
     @Test func otherDisplaysJoinOnceTheirPicturesAreThere() async throws {

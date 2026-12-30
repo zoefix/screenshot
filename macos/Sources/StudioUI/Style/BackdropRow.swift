@@ -4,27 +4,41 @@ import SwiftUI
 /// The backdrops as small swatches, and a color well for the one that is a single color.
 struct BackdropRow: View {
     @Environment(Studio.self) private var studio
+    @Environment(\.isNarrow) private var isNarrow
 
     var body: some View {
-        let chosen = studio.preferences[Key.backdrop], solid = studio.preferences[Key.backdropColor]
-        LabeledContent {
-            HStack(spacing: 4) {
-                ForEach(BackdropChoice.allCases, id: \.self) { choice in
-                    BackdropSwatch(
-                        backdrop: Backdrop(choice, solid: solid), name: name(of: choice), isChosen: choice == chosen
-                    ) { studio.preferences[Key.backdrop] = choice }
-                }
-                if chosen == .solid {
-                    ColorPicker(L("studio.backdrop.solid"), selection: color, supportsOpacity: false)
-                        .labelsHidden()
-                        .padding(.leading, 4)
+        let chosen = studio.preferences[Key.backdrop]
+        if isNarrow {
+            VStack(alignment: .leading, spacing: 8) {
+                LabeledContent(L("studio.style.background"), value: name(of: chosen))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+                    swatches(chosen)
                 }
             }
-        } label: {
-            Text(L("studio.style.background"))
-            Text(name(of: chosen))
+            .glides(with: chosen)
+        } else {
+            LabeledContent {
+                HStack(spacing: 4) { swatches(chosen) }
+            } label: {
+                Text(L("studio.style.background"))
+                Text(name(of: chosen))
+            }
+            .glides(with: chosen)
         }
-        .glides(with: chosen)
+    }
+
+    @ViewBuilder private func swatches(_ chosen: BackdropChoice) -> some View {
+        let solid = studio.preferences[Key.backdropColor]
+        ForEach(BackdropChoice.allCases, id: \.self) { choice in
+            BackdropSwatch(
+                backdrop: Backdrop(choice, solid: solid), name: name(of: choice), isChosen: choice == chosen
+            ) { studio.preferences[Key.backdrop] = choice }
+        }
+        if chosen == .solid {
+            ColorPicker(L("studio.backdrop.solid"), selection: color, supportsOpacity: false)
+                .labelsHidden()
+                .padding(.leading, 4)
+        }
     }
 
     private func name(of choice: BackdropChoice) -> String { L("studio.backdrop.\(choice.rawValue)") }

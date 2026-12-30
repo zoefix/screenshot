@@ -12,8 +12,8 @@ public final class StudioDelegate: NSObject, NSApplicationDelegate {
     public override init() { super.init() }
 
     public func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.mainMenu = StudioMenu.make()
+        NSApp.setActivationPolicy(StudioWindows.isWorkplace(StudioLink.launchWindow) ? .regular : .accessory)
+        NSApp.mainMenu = StudioMenu.make(for: windows)
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -22,9 +22,20 @@ public final class StudioDelegate: NSObject, NSApplicationDelegate {
         windows.show(StudioLink.launchWindow)
     }
 
+    /// A click on the icon in the Dock. AppKit brings back a window that was put there.
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { windows.show(.settings(.general)) }
+        guard windows.isEmpty else { return true }
+        windows.show(.settings(.general))
         return false
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard windows.hasChanges else { return .terminateNow }
+        Task {
+            await windows.saveChanges()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     public func applicationWillTerminate(_ notification: Notification) { windows.endEverything() }

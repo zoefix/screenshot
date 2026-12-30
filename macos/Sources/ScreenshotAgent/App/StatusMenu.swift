@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// The icon in the menu bar and its menu, built each time it opens.
@@ -6,12 +7,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let preferences: Preferences
     private let captures: CaptureController
+    private let pins: PinBoard
     private let updates: UpdateWatcher
+    private let history: HistoryKeeper
+    private let opener: ImageOpener
 
-    init(preferences: Preferences, captures: CaptureController, updates: UpdateWatcher) {
+    init(
+        preferences: Preferences, captures: CaptureController, pins: PinBoard, updates: UpdateWatcher, history: HistoryKeeper,
+        opener: ImageOpener
+    ) {
         self.preferences = preferences
         self.captures = captures
+        self.pins = pins
         self.updates = updates
+        self.history = history
+        self.opener = opener
         super.init()
         let menu = NSMenu()
         menu.delegate = self
@@ -44,6 +54,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         delayed.submenu = delayMenu()
         menu.addItem(delayed)
         menu.addItem(.separator())
+        add(L("menu.text"), "text.viewfinder", to: menu, #selector(captureText), preferences[Key.textShortcut])
+        if pins.count > 0 {
+            menu.addItem(.separator())
+            add(L(pins.hasHidden ? "menu.pins.show" : "menu.pins.hide"), pins.hasHidden ? "eye" : "eye.slash", to: menu, #selector(togglePins))
+            add(L("pin.closeAll"), "xmark.square", to: menu, #selector(closePins))
+        }
+        menu.addItem(.separator())
+        let clipboard = NSMenuItem(title: L("menu.clipboard"), action: nil, keyEquivalent: "")
+        clipboard.image = symbol("clipboard")
+        clipboard.submenu = clipboardMenu()
+        clipboard.isEnabled = opener.hasClipboardImage
+        menu.addItem(clipboard)
+        let recent = NSMenuItem(title: L("menu.recent"), action: nil, keyEquivalent: "")
+        recent.image = symbol("clock.arrow.trianglehead.counterclockwise.rotate.90")
+        recent.submenu = recentMenu()
+        recent.isEnabled = recent.submenu?.items.isEmpty == false
+        menu.addItem(recent)
+        add(L("menu.history"), "photo.stack", to: menu, #selector(showHistory))
         add(L("menu.folder"), "folder", to: menu, #selector(openFolder))
         menu.addItem(.separator())
         add(L("menu.settings"), "gearshape", to: menu, #selector(showSettings), HotKey(keyCode: 43, modifiers: .command))
@@ -59,6 +87,30 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             entry.tag = seconds
             if seconds == chosen, let key = preferences[Key.delayedShortcut] { show(key, on: entry) }
             menu.addItem(entry)
+        }
+        return menu
+    }
+
+    private func clipboardMenu() -> NSMenu {
+        let menu = NSMenu()
+        for (title, symbol, purpose) in [
+            ("selection.edit", "slider.horizontal.below.rectangle", ImageOpener.Purpose.edit), ("menu.text", "text.viewfinder", .read),
+            ("selection.pin", "pin", .pin),
+        ] {
+            menu.addItem(NSMenuItem(L(title), symbol: symbol) { [opener] in opener.openClipboard(for: purpose) })
+        }
+        return menu
+    }
+
+    private func recentMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in history.recent(8) {
+            let time = entry.date.formatted(date: Calendar.current.isDateInToday(entry.date) ? .omitted : .abbreviated, time: .shortened)
+            let item = NSMenuItem(title: [entry.appName, time].compactMap { $0 }.joined(separator: " · "), action: #selector(openRecent), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry.id
+            menu.addItem(item)
         }
         return menu
     }
@@ -89,7 +141,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func captureWindow() { captures.start(.window) }
     @objc private func captureScreen() { captures.start(.screen) }
     @objc private func captureLastArea() { captures.start(.lastArea) }
+    @objc private func captureText() { captures.start(.text) }
     @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
+    @objc private func togglePins() { pins.setHidden(!pins.hasHidden) }
+    @objc private func closePins() { pins.closeAll() }
+    @objc private func openRecent(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { StudioLink.show(.editor(id)) } }
+    @objc private func showHistory() { StudioLink.show(.history) }
     @objc private func showSettings() { StudioLink.show(.settings(.general)) }
     @objc private func showUpdate() { StudioLink.show(.update) }
     @objc private func quit() { NSApp.terminate(nil) }

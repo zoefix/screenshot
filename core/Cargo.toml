@@ -1,8 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "screenshot-model",
     "screenshot-image",
     "screenshot-codec",
+    "screenshot-text",
     "screenshot-store",
     "screenshot-update",
     "screenshot-ffi",
@@ -18,12 +20,17 @@ repository = "https://github.com/zoefix/screenshot"
 publish = false
 
 [workspace.dependencies]
+screenshot-model = { path = "screenshot-model" }
 screenshot-image = { path = "screenshot-image" }
 screenshot-codec = { path = "screenshot-codec" }
+screenshot-text = { path = "screenshot-text" }
 screenshot-store = { path = "screenshot-store" }
 screenshot-update = { path = "screenshot-update" }
 uniffi = "0.33"
 libc = "0.2"
+kurbo = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
