@@ -28,6 +28,7 @@ enum StudioMenu {
             entry(L("action.save"), #selector(EditorWindow.saveImage(_:)), "s"),
             entry(L("studio.menu.copyImage"), #selector(EditorWindow.copyImage(_:)), "c", [.command, .shift]),
             entry(L("history.read"), #selector(EditorWindow.copyText(_:)), "c", [.command, .option]),
+            entry(L("selection.translate"), #selector(EditorWindow.translateImage(_:)), "t", [.command, .shift]),
         ])
         add(L("studio.menu.edit"), to: bar, [
             entry(L("studio.menu.undo"), Selector(("undo:")), "z"),

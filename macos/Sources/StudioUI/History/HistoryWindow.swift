@@ -71,6 +71,7 @@ final class HistoryWindow: NSWindow {
     @objc func saveImage(_ sender: Any?) { model.perform(.save) }
     @objc func copyImage(_ sender: Any?) { model.perform(.copy) }
     @objc func copyText(_ sender: Any?) { model.perform(.read) }
+    @objc func translateImage(_ sender: Any?) { model.perform(.translate) }
     @objc func find(_ sender: Any?) { bar.beginSearching() }
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -78,6 +79,7 @@ final class HistoryWindow: NSWindow {
         case #selector(saveImage(_:)): return model.canPerform(.save)
         case #selector(copyImage(_:)): return model.canPerform(.copy)
         case #selector(copyText(_:)): return model.canPerform(.read)
+        case #selector(translateImage(_:)): return model.canPerform(.translate)
         case #selector(find(_:)):
             item.title = L("history.find")
             return true
