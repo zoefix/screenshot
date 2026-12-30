@@ -123,6 +123,7 @@ nonisolated final class ServiceConnection<Service> {
             guard let ping else { return }
             nonisolated(unsafe) let (peer, connection) = (service, connection)
             pulse = ServicePulse(every: self.pulse) { ping(peer, $0) } onSilence: {
+                Log.output.error("A service hangs, and is ended: \(connection.serviceName ?? "?", privacy: .public) \(connection.processIdentifier)")
                 // It would not even notice that nobody is connected any more.
                 if connection.processIdentifier > 0, connection.processIdentifier != getpid() { kill(connection.processIdentifier, SIGKILL) }
                 answer.fail(.serviceHangs)
