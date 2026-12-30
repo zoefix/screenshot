@@ -1,5 +1,6 @@
 import CoreGraphics
 import ScreenshotCore
+import ScreenshotKit
 
 nonisolated extension MarkPoint {
     public init(_ point: CGPoint) { self.init(x: point.x, y: point.y) }

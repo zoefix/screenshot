@@ -9,19 +9,22 @@ struct EditorToolbar: ToolbarContent {
     var body: some ToolbarContent {
         let isIdle = model.phase == .ready && model.crop == nil
         ToolbarItemGroup {
-            button("editor.crop", "crop") { model.beginCropping() }.keyboardShortcut("k")
-            button("editor.rotate", "rotate.right") { model.rotate() }.keyboardShortcut("r")
-            button("editor.flip", "arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right") { model.flip() }
+            button("editor.crop", "crop") { model.beginCropping() }.keyboardShortcut("k").disabled(!isIdle)
+            button("editor.rotate", "rotate.right") { model.rotate() }.keyboardShortcut("r").disabled(!isIdle)
+            button("editor.flip", "arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right") { model.flip() }.disabled(!isIdle)
         }
-        .disabled(!isIdle)
         ToolbarSpacer(.fixed)
         ToolbarItem { ZoomMenu(model: model) }
         ToolbarSpacer(.fixed)
         ToolbarItemGroup {
-            button("editor.share", "square.and.arrow.up", action: actions.share)
-            button("action.save", "square.and.arrow.down", action: actions.save).keyboardShortcut("s")
+            Toggle(isOn: Binding { model.text.isReading || model.text.content != nil } set: { _ in model.toggleText() }) {
+                Label(L("history.read"), systemImage: "text.viewfinder")
+            }
+            .help(L("history.read") + " (O)")
+            .disabled(!isIdle)
+            button("editor.share", "square.and.arrow.up", action: actions.share).disabled(!isIdle)
+            button("action.save", "square.and.arrow.down", action: actions.save).keyboardShortcut("s").disabled(!isIdle)
         }
-        .disabled(!isIdle)
         ToolbarSpacer(.fixed)
         ToolbarItem {
             Button(action: actions.copy) { Label(L("action.copy"), systemImage: "doc.on.doc").labelStyle(.titleAndIcon) }

@@ -56,6 +56,9 @@ public enum MovieExporter {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: movie))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = size
+        // Otherwise it may be one from seconds before.
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
         return try await generator.image(at: CMTime(seconds: second, preferredTimescale: 600)).image
     }
 }

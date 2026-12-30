@@ -28,6 +28,12 @@ final class EditorModel {
     /// The captured picture, turned the way the document wants it.
     @ObservationIgnored private(set) var picture: Bitmap?
 
+    /// What is written in the finished image, while the user is about to take some of it.
+    let text: PictureReader
+    /// Called when text is on the clipboard, or with the reason why there is none.
+    @ObservationIgnored var onText: ((String) -> Void)?
+
+    @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored let controller: MarkController
     @ObservationIgnored private let store: CaptureStore
     @ObservationIgnored private let preferences: Preferences
@@ -36,11 +42,16 @@ final class EditorModel {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var hasChanges = false
 
-    init?(_ id: String, store: CaptureStore, preferences: Preferences) {
+    init?(
+        _ id: String, store: CaptureStore, preferences: Preferences, reader: any TextReading = ReaderProcess(),
+        pasteboard: NSPasteboard = .general
+    ) {
         guard let entry = store.entry(id) else { return nil }
         self.entry = entry
         self.store = store
         self.preferences = preferences
+        self.pasteboard = pasteboard
+        text = PictureReader(reader)
         controller = MarkController(document: StoredCapture.marks(of: entry, in: store), styles: MarkStyles(preferences))
         controller.onChange = { [weak self] in self?.changed() }
         controller.textLine = { [weak self] in self?.textLine(at: $0) }
@@ -102,7 +113,7 @@ final class EditorModel {
 
     private func textLine(at point: CGPoint) -> CGRect? {
         let scale = scale
-        guard let line = picture?.read({ PixelProbe.textLine(in: $0, scale: scale, x: Int(point.x * scale), y: Int(point.y * scale)) })
+        guard let line = picture?.read(nil, { PixelProbe.textLine(in: $0, scale: scale, x: Int(point.x * scale), y: Int(point.y * scale)) })
         else { return nil }
         return CGRect(
             x: CGFloat(line.x) / scale, y: CGFloat(line.y) / scale, width: CGFloat(line.width) / scale, height: CGFloat(line.height) / scale)
@@ -117,6 +128,7 @@ final class EditorModel {
             Log.studio.error("Picture was not turned: \(String(describing: error), privacy: .public)")
         }
         revision += 1
+        text.reset()
         if !controller.isPressed { scheduleSaving() }
     }
 
@@ -132,6 +144,7 @@ final class EditorModel {
 
     func beginCropping() {
         guard phase == .ready, crop == nil else { return }
+        text.reset()
         controller.choose(nil)
         crop = CropModel(area: area, bounds: fullArea, scale: scale)
     }
@@ -142,6 +155,35 @@ final class EditorModel {
         guard applying, crop.area != area else { return }
         document.crop(area: MarkArea(crop.area))
         changed()
+    }
+
+    // MARK: Text
+
+    /// All text is on the clipboard at once, and lights up, so that a part of it can be selected. The second time this
+    /// ends it.
+    func toggleText() {
+        guard phase == .ready, crop == nil else { return }
+        guard !text.isReading, text.content == nil else { return text.reset() }
+        Task { [self] in
+            let outcome = await lightText()
+            guard text.isLit else { return }
+            if outcome == .found, let all = text.everything { return copyText(all) }
+            text.reset()
+            onText?(L(outcome == .failed ? "read.failed" : "read.nothing"))
+        }
+    }
+
+    func lightText() async -> PictureReader.Outcome {
+        controller.choose(nil)
+        text.reset()
+        text.isLit = true
+        return await text.read { [self] in try await finished() }
+    }
+
+    func copyText(_ text: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        onText?(L("read.copied"))
     }
 
     // MARK: Keeping
@@ -162,7 +204,7 @@ final class EditorModel {
         hasChanges = false
         let marks: String? = document.isEmpty() && isUntouched ? nil : document.toJson()
         entry.hasMarks = marks != nil
-        let preview = try? await exporter.preview(of: finished())
+        let preview = try? await self.preview()
         do {
             try store.update(entry, marks: marks, preview: preview)
         } catch {
@@ -189,6 +231,11 @@ final class EditorModel {
     @concurrent
     private nonisolated static func finish(_ original: ImageContent, _ document: MarkDocument) async throws -> ImageContent {
         try original.edited(with: document)
+    }
+
+    private func preview() async throws -> Data {
+        let content = try await finished()
+        return try await exporter.preview(of: entry.kind == .long ? content.beginning : content)
     }
 
     func png() async throws -> Data {

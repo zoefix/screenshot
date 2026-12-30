@@ -1,16 +1,17 @@
 import AVFoundation
 import ScreenshotKit
 
-/// A movie together with everything that was decided about it, ready to be read.
-struct MovieSource {
+/// A movie together with everything that was decided about it, ready to be read. Nothing changes it afterwards, so its
+/// pictures and its sound may be read at the same time.
+struct MovieSource: @unchecked Sendable {
     let asset: AVURLAsset
     /// The part of the original that is left.
     let range: CMTimeRange
     /// The same part as a movie of its own, at the new speed.
-    let composition: AVMutableComposition
-    let video: AVMutableCompositionTrack
-    let sounds: [AVMutableCompositionTrack]
-    let volumes: AVMutableAudioMix?
+    let composition: AVComposition
+    let video: AVCompositionTrack
+    let sounds: [AVCompositionTrack]
+    let volumes: AVAudioMix?
     let duration: CMTime
     /// Of the pictures in the file.
     let width: Int
@@ -32,8 +33,9 @@ struct MovieSource {
         let length = try await asset.load(.duration), loaded = try await original.load(.naturalSize, .nominalFrameRate, .estimatedDataRate)
         let start = min(max(job.start ?? 0, 0), length.seconds), end = min(max(job.end ?? .infinity, start), length.seconds)
         guard end - start >= 0.05 else { throw MovieError.badInput }
-        range = CMTimeRange(
+        let range = CMTimeRange(
             start: CMTime(seconds: start, preferredTimescale: 90_000), end: job.end == nil ? length : CMTime(seconds: end, preferredTimescale: 90_000))
+        self.range = range
         isFromBeginning = start == 0
         speed = job.speed
         (width, height) = (Int(loaded.0.width), Int(loaded.0.height))
@@ -42,8 +44,8 @@ struct MovieSource {
         videoFormat = format
         crop = try Self.crop(job.crop, width: Int(loaded.0.width), height: Int(loaded.0.height))
 
-        let composition = AVMutableComposition()
-        duration = CMTimeMultiplyByFloat64(range.duration, multiplier: 1 / job.speed)
+        let composition = AVMutableComposition(), duration = CMTimeMultiplyByFloat64(range.duration, multiplier: 1 / job.speed)
+        self.duration = duration
         func add(_ track: AVAssetTrack) throws -> AVMutableCompositionTrack {
             guard let copy = composition.addMutableTrack(withMediaType: track.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                 throw MovieError.failed

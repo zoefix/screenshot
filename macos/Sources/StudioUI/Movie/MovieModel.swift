@@ -198,7 +198,7 @@ final class MovieModel {
         progress = 0
         defer { progress = nil }
         let work = Task { [file, finalJob] in
-            try await MovieExporter.export(file, finalJob, to: result) { part in Task { @MainActor [weak self] in if self?.progress != nil { self?.progress = part } } }
+            try await MovieExporter.export(file, finalJob, to: result) { part in Task { @MainActor in self.report(part) } }
             return result
         }
         working = work
@@ -209,6 +209,9 @@ final class MovieModel {
             throw error
         }
     }
+
+    /// What comes after the end is about something that is over.
+    private func report(_ part: Double) { if progress != nil { progress = part } }
 
     func cancel() { working?.cancel() }
 

@@ -2,11 +2,22 @@ import AppKit
 
 /// The system's glass around some content.
 final class GlassView: NSGlassEffectView {
+    /// For white text on glass that may lie above anything, even a white page.
+    private static let shade = NSColor.black.withAlphaComponent(0.3)
+
     private let holder = FlippedView()
 
-    init(_ content: NSView, insets: NSEdgeInsets, cornerRadius: CGFloat) {
+    init(_ content: NSView, insets: NSEdgeInsets, cornerRadius: CGFloat, isDark: Bool = false) {
         super.init(frame: .zero)
         self.cornerRadius = cornerRadius
+        if isDark {
+            appearance = NSAppearance(named: .darkAqua)
+            // The glass takes on the brightness of a white page whatever its own tint is.
+            holder.wantsLayer = true
+            holder.layer?.backgroundColor = Self.shade.cgColor
+            holder.layer?.cornerRadius = cornerRadius
+            holder.layer?.cornerCurve = .continuous
+        }
         content.translatesAutoresizingMaskIntoConstraints = false
         holder.addSubview(content)
         NSLayoutConstraint.activate([

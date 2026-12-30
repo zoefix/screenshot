@@ -59,8 +59,9 @@ struct PictureThinner {
 
     mutating func keeps(_ time: Double) -> Bool {
         // A little early is in time: pictures never come at exactly even distances.
-        guard time >= due - interval * 0.3 else { return false }
-        due = max(due + interval, time + interval * 0.5)
+        guard time >= due - interval * 0.2 else { return false }
+        // The beat goes on, unless there was nothing for a while.
+        due = (time - due > interval * 0.5 ? time : due) + interval
         return true
     }
 }

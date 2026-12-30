@@ -19,7 +19,7 @@ final class MarkOptionsBar: NSView {
     init() {
         super.init(frame: .zero)
         row.spacing = 2
-        let glass = GlassView(row, insets: NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 5), cornerRadius: Self.height / 2)
+        let glass = GlassView(row, insets: NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 5), cornerRadius: Self.height / 2, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([

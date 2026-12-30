@@ -1,3 +1,4 @@
+import ScreenshotKit
 import SwiftUI
 
 /// The whole movie at a glance, with two handles for the part to keep and the playhead in between.

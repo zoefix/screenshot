@@ -81,8 +81,11 @@ nonisolated enum Texts {
         return try JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: file))
     }
 
+    /// All texts of the app: Studio and the resident app share some.
     static func load() throws -> [String: [String: String]] {
-        try load("shared").merging(load("studio")) { first, _ in first }
+        let folder = repository.appending(path: "spec/strings")
+        let names = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+        return try names.map { try load($0.deletingPathExtension().lastPathComponent) }.reduce(into: [:]) { $0.merge($1) { first, _ in first } }
     }
 }
 

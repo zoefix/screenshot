@@ -4,9 +4,15 @@ import ScreenshotCore
 import ScreenshotKit
 import UniformTypeIdentifiers
 
-/// Opens images from elsewhere in the editor. Only the encoder service, which can do nothing else, ever decodes them.
+/// Takes images from elsewhere: files, the clipboard and what other apps send. Only the encoder service, which can do
+/// nothing else, ever decodes them.
 final class ImageOpener {
-    private static let largestFile = 300_000_000
+    enum Purpose { case edit, read, pin }
+
+    /// Takes over what does not go into the editor.
+    var onImage: ((Purpose, ImageContent) -> Void)?
+
+    private nonisolated static let largestFile = 300_000_000
     private static let kinds = [UTType.png, .tiff, .heic, .jpeg].map { NSPasteboard.PasteboardType($0.identifier) }
     private static let files: [NSPasteboard.ReadingOptionKey: Any] = [
         .urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier],
@@ -26,35 +32,41 @@ final class ImageOpener {
         return board.availableType(from: Self.kinds + [.fileURL]) != nil
     }
 
-    func openClipboard() {
-        let board = NSPasteboard.general
-        // Finder also puts the icon of a file on the clipboard, so files come first.
-        if let file = (board.readObjects(forClasses: [NSURL.self], options: Self.files) as? [URL])?.first {
-            open { try await Self.read(file) }
-        } else if let kind = board.availableType(from: Self.kinds), let data = board.data(forType: kind) {
-            open { data }
-        } else {
-            Toast.show(L("open.nothing"), symbol: "photo")
-        }
+    func openClipboard(for purpose: Purpose = .edit) {
+        if !open(.general, for: purpose) { Toast.show(L("open.nothing"), symbol: "photo") }
     }
 
-    func open(_ file: URL) { open { try await Self.read(file) } }
+    /// False when there is no image.
+    func open(_ board: NSPasteboard, for purpose: Purpose) -> Bool {
+        // Finder also puts the icon of a file on the clipboard, so files come first.
+        if let file = (board.readObjects(forClasses: [NSURL.self], options: Self.files) as? [URL])?.first {
+            open(for: purpose) { try await Self.read(file) }
+        } else if let kind = board.availableType(from: Self.kinds), let data = board.data(forType: kind) {
+            open(for: purpose) { data }
+        } else {
+            return false
+        }
+        return true
+    }
+
+    func open(_ file: URL) { open(for: .edit) { try await Self.read(file) } }
 
     /// Something Studio got by drag and drop.
     func openImport(_ id: String) {
         let file = AppPaths.imports.appending(path: id)
-        open {
+        open(for: .edit) {
             defer { try? FileManager.default.removeItem(at: file) }
             return try await Self.read(file)
         }
     }
 
-    private func open(_ load: @escaping @Sendable () async throws -> Data) {
+    private func open(for purpose: Purpose, _ load: @escaping @Sendable () async throws -> Data) {
         Task {
             do {
                 let (bitmap, scale) = try await ImageDecoder.decode(load())
                 let region = PixelRect(x: 0, y: 0, width: bitmap.width, height: bitmap.height)
                 let content = ImageContent(picture: bitmap, region: region, scale: scale, origin: .zero, display: CGMainDisplayID())
+                guard purpose == .edit else { return onImage?(purpose, content) ?? () }
                 await history.open(history.keep(
                     content, marks: nil, style: preferences[Key.outputStyle], kind: .imported, appName: nil, bundleID: nil))
             } catch {

@@ -14,7 +14,7 @@ final class Countdown {
         label.alignment = .center
         label.setAccessibilityLabel(L("capture.countdown"))
         label.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        let glass = GlassView(label, insets: NSEdgeInsets(top: 20, left: 12, bottom: 20, right: 12), cornerRadius: 34)
+        let glass = GlassView(label, insets: NSEdgeInsets(top: 20, left: 12, bottom: 20, right: 12), cornerRadius: 34, isDark: true)
         glass.appearance = NSAppearance(named: .darkAqua)
         let size = CGSize(width: 120, height: 120)
         let area = (Desktop.screen(at: Desktop.pointer) ?? NSScreen.screens[0]).frame

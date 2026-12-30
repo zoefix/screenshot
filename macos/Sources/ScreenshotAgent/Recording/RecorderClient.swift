@@ -1,3 +1,4 @@
+import CoreGraphics
 import Export
 import Foundation
 import IOSurface

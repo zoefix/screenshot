@@ -17,6 +17,7 @@ public enum Key {
     public static let repeatShortcut = PreferenceKey<HotKey?>("shortcut.repeat", nil)
     public static let recordShortcut = PreferenceKey<HotKey?>("shortcut.record", HotKey(keyCode: 19, modifiers: [.command, .shift]))
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
+    public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
     /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
 
@@ -91,7 +92,7 @@ public enum Key {
     public static let microphonePermission = PreferenceKey("state.microphonePermission", MicrophonePermission.unknown)
     /// The folder of a recording that is not finished, empty when there is none.
     public static let unfinishedRecording = PreferenceKey("state.unfinishedRecording", "")
-    /// The version for which the system has its models for reading text ready.
+    /// The versions of the app and of macOS for which the models that read text are ready.
     public static let readyToRead = PreferenceKey("state.readyToRead", "")
     /// What the last capture attempt during onboarding came to.
     public static let practiceCaptures = PreferenceKey("state.practiceCaptures", 0)

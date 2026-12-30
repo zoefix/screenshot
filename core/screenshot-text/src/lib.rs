@@ -5,5 +5,5 @@ mod arrange;
 mod letters;
 mod secrets;
 
-pub use arrange::{ArrangedBlock, BlockKind, PlacedLine, arrange};
+pub use arrange::{ArrangedBlock, BlockKind, CellPlace, PlacedLine, arrange, layout, transcript};
 pub use secrets::{SecretKind, SecretSpan, find_secrets};

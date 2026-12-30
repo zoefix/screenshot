@@ -100,10 +100,12 @@ final class RecordBar: NSPanel {
     private func formatMenu() -> NSMenu {
         let menu = NSMenu()
         for format in RecordFormat.allCases {
-            menu.addItem(BarMenuItem(format.name, isOn: preferences[Key.recordFormat] == format, detail: L("record.format.\(format.rawValue)")) { [weak self] in
+            let item = NSMenuItem(format.name, isOn: preferences[Key.recordFormat] == format) { [weak self] in
                 self?.preferences[Key.recordFormat] = format
                 self?.refresh()
-            })
+            }
+            item.subtitle = L("record.format.\(format.rawValue)")
+            menu.addItem(item)
         }
         menu.addItem(.separator())
         menu.addItem(submenu(L("record.rate"), [30, 60], Key.recordRate) { L("record.rate.value", $0) })
@@ -114,7 +116,7 @@ final class RecordBar: NSPanel {
     private func submenu(_ title: String, _ values: [Int], _ key: PreferenceKey<Int>, _ name: (Int) -> String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: ""), menu = NSMenu()
         for value in values {
-            menu.addItem(BarMenuItem(name(value), isOn: preferences[key] == value) { [weak self] in self?.preferences[key] = value })
+            menu.addItem(NSMenuItem(name(value), isOn: preferences[key] == value) { [weak self] in self?.preferences[key] = value })
         }
         item.submenu = menu
         return item
@@ -272,20 +274,4 @@ final class BarMenuButton: BarButton {
         menuToShow().popUp(positioning: nil, at: .zero, in: self)
         return true
     }
-}
-
-final class BarMenuItem: NSMenuItem {
-    private let choose: () -> Void
-
-    init(_ title: String, isOn: Bool, detail: String? = nil, choose: @escaping () -> Void) {
-        self.choose = choose
-        super.init(title: title, action: #selector(perform), keyEquivalent: "")
-        target = self
-        state = isOn ? .on : .off
-        if let detail { subtitle = detail }
-    }
-
-    @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
-
-    @objc private func perform() { choose() }
 }

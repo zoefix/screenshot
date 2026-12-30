@@ -73,7 +73,7 @@ import Testing
         try await recording.start()
         try await Task.sleep(for: .seconds(0.4))
         await recording.discard()
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path) == [])
     }
 
     @Test func refusesNonsense() throws {

@@ -1,12 +1,15 @@
 import AppKit
+import Canvas
 import Export
 import ScreenshotKit
 
 /// One pinned image. Drag to move it, scroll to resize it, double-click to close it.
 final class PinPanel: NSPanel {
-    enum Action { case copy, save, clickThrough, close, closeAll }
+    enum Action { case copy, save, read, clickThrough, close, closeAll }
 
     var onAction: ((Action) -> Void)?
+    /// Gets the text that was copied out of the picture.
+    var onText: ((String) -> Void)?
     let content: ImageContent
     private let picture: PinView
     private let original: CGSize
@@ -39,6 +42,34 @@ final class PinPanel: NSPanel {
             ignoresMouseEvents = isClickThrough
             picture.isOutlined = isClickThrough
         }
+    }
+
+    // MARK: Text
+
+    private var text: PictureTextView?
+    var isReading: Bool { text != nil }
+
+    func beginReading() {
+        let text = PictureTextView(pixels: CGSize(width: content.region.width, height: content.region.height))
+        text.frame = picture.bounds
+        text.autoresizingMask = [.width, .height]
+        text.onCopy = { [weak self] in self?.onText?($0) }
+        text.isLit = true
+        text.isWaiting = true
+        picture.addSubview(text)
+        self.text = text
+        // The window server would move the window even where there is text.
+        isMovableByWindowBackground = false
+        picture.movesWindow = true
+    }
+
+    func show(_ found: PictureText) { text?.show(found) }
+
+    func endReading() {
+        text?.removeFromSuperview()
+        text = nil
+        isMovableByWindowBackground = true
+        picture.movesWindow = false
     }
 
     private var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -90,19 +121,21 @@ final class PinPanel: NSPanel {
     override func keyDown(with event: NSEvent) {
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         switch Int(event.keyCode) {
-        case KeyCode.escape: onAction?(.close)
+        case KeyCode.escape where text?.selectedText != nil: text?.clearSelection()
+        case KeyCode.escape: if isReading { endReading() } else { onAction?(.close) }
         case KeyCode.left: setFrameOrigin(CGPoint(x: frame.minX - step, y: frame.minY))
         case KeyCode.right: setFrameOrigin(CGPoint(x: frame.minX + step, y: frame.minY))
         case KeyCode.up: setFrameOrigin(CGPoint(x: frame.minX, y: frame.minY + step))
         case KeyCode.down: setFrameOrigin(CGPoint(x: frame.minX, y: frame.minY - step))
-        default: super.keyDown(with: event)
+        default: if event.charactersIgnoringModifiers?.lowercased() == "o" { onAction?(.read) } else { super.keyDown(with: event) }
         }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command) else { return false }
         switch event.charactersIgnoringModifiers {
-        case "c": onAction?(.copy)
+        case "c": if text?.selectedText != nil { text?.copy(nil) } else { onAction?(.copy) }
+        case "a" where isReading: text?.selectAll(nil)
         case "s": onAction?(.save)
         case "w": onAction?(.close)
         case "0": reset()
@@ -134,6 +167,10 @@ final class PinPanel: NSPanel {
         add(L("action.copy"), "doc.on.doc", "c", #selector(copyImage), to: menu)
         add(L("action.save"), "square.and.arrow.down", "s", #selector(saveImage), to: menu)
         menu.addItem(.separator())
+        let reading = add(L("menu.text"), "text.viewfinder", "o", #selector(readImage), to: menu)
+        reading.keyEquivalentModifierMask = []
+        reading.state = isReading ? .on : .off
+        menu.addItem(.separator())
         add(L("pin.reset"), "1.magnifyingglass", "0", #selector(reset), to: menu)
         add(L("pin.clickThrough"), "cursorarrow.rays", "", #selector(letClicksThrough), to: menu)
         menu.addItem(.separator())
@@ -142,13 +179,16 @@ final class PinPanel: NSPanel {
         return menu
     }
 
-    private func add(_ title: String, _ symbol: String, _ key: String, _ action: Selector, to menu: NSMenu) {
+    @discardableResult
+    private func add(_ title: String, _ symbol: String, _ key: String, _ action: Selector, to menu: NSMenu) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         menu.addItem(item)
+        return item
     }
 
+    @objc private func readImage() { onAction?(.read) }
     @objc private func copyImage() { onAction?(.copy) }
     @objc private func saveImage() { onAction?(.save) }
     @objc private func letClicksThrough() { onAction?(.clickThrough) }
@@ -190,6 +230,22 @@ private final class PinView: NSView {
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Whether this view has to move the window, because the window server does not.
+    var movesWindow = false
+    private var press: NSEvent?
+
+    override func mouseDown(with event: NSEvent) {
+        subviews.lazy.compactMap { $0 as? PictureTextView }.first?.clearSelection()
+        press = event
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard movesWindow, let press else { return super.mouseDragged(with: event) }
+        self.press = nil
+        window?.performDrag(with: press)
+    }
 
     var zoom: CGFloat = 1 { didSet { needsLayout = true } }
     var isOutlined = false { didSet { dashes.isHidden = !isOutlined } }

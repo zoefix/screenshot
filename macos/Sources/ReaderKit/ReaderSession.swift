@@ -27,11 +27,9 @@ final class ReaderSession: NSObject, ReaderProtocol, Sendable {
         }
     }
 
-    func prepare(reply: @escaping @Sendable () -> Void) {
-        add(priority: .background) {
-            await ImageReader.prepare()
-            reply()
-        }
+    func prepare(step: Int, reply: @escaping @Sendable (Bool) -> Void) {
+        // The first one is for somebody who is about to read something.
+        add(priority: step == 0 ? .userInitiated : .background) { reply(await ImageReader.prepare(step: step)) }
     }
 
     func end() {

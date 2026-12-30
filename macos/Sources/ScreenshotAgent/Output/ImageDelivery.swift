@@ -47,17 +47,22 @@ final class ImageDelivery {
             kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName,
             bundleID: selection.bundleID, place: selection.rect)
         // Several areas are several images, in the order they were drawn, but one copy.
-        deliver(order, isNew: true, (selection.others.map(selection.alone) + [selection]).map { part in
-            (part.rect, { try await loader.load(part) })
-        })
+        let areas = selection.others.map(selection.alone) + [selection]
+        deliver(order, isNew: true, areas.map { area in Part(place: area.rect) { try await loader.load(area) } })
     }
 
     /// An image that is on screen or in the history already.
     func deliver(_ order: Order, _ load: @escaping @Sendable () async throws -> ImageContent) {
-        deliver(order, isNew: false, [(order.place, { CapturedContent(original: try await load()) })])
+        deliver(order, isNew: false, [Part(place: order.place) { CapturedContent(original: try await load()) }])
     }
 
-    private func deliver(_ order: Order, isNew: Bool, _ parts: [(place: CGRect, load: @Sendable () async throws -> CapturedContent)]) {
+    /// One image of an order.
+    private struct Part: Sendable {
+        let place: CGRect
+        let load: @Sendable () async throws -> CapturedContent
+    }
+
+    private func deliver(_ order: Order, isNew: Bool, _ parts: [Part]) {
         let settings = ExportSettings(preferences, style: order.style), saver = FileSaver(preferences)
         let previews = preferences[Key.showThumbnail] ? recent : nil
         let exporter = ImageExporter(settings: settings, encoder: encoder)

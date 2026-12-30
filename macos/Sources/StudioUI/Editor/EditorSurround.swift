@@ -80,7 +80,7 @@ final class EditorSurround {
 }
 
 /// Darkens what is about to be cut off.
-final class CropOverlay: CALayer {
+nonisolated final class CropOverlay: CALayer {
     private let shade = CAShapeLayer()
     private let grid = CAShapeLayer()
     private let outline = CAShapeLayer()

@@ -1,4 +1,5 @@
 import AppKit
+import Export
 import ScreenshotKit
 
 /// Records an area or a display: from the choice of what is to be in it to the finished movie. One at a time.

@@ -128,7 +128,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         let side: CGFloat = 26, margin: CGFloat = 8
         let button = BarButton(.symbol(corner.symbol), label: corner.name, side: side) { [weak self] in self?.onAction?(corner.action) }
         button.toolTip = corner.name
-        let glass = GlassView(button, insets: NSEdgeInsets(), cornerRadius: side / 2)
+        let glass = GlassView(button, insets: NSEdgeInsets(), cornerRadius: side / 2, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         controls.addSubview(glass)
         NSLayoutConstraint.activate([
@@ -196,7 +196,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
                 if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
                 continue
             }
-            menu.addItem(ThumbnailMenuItem(name, symbol) { [weak self] in self?.onAction?(action) })
+            menu.addItem(NSMenuItem(name, symbol: symbol) { [weak self] in self?.onAction?(action) })
         }
         return menu
     }
@@ -284,21 +284,6 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
 extension ThumbnailView: NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) { startTimer() }
-}
-
-private final class ThumbnailMenuItem: NSMenuItem {
-    private let perform: () -> Void
-
-    init(_ title: String, _ symbol: String, perform: @escaping () -> Void) {
-        self.perform = perform
-        super.init(title: title, action: #selector(choose), keyEquivalent: "")
-        target = self
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-    }
-
-    @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
-
-    @objc private func choose() { perform() }
 }
 
 /// A capsule with a word in it.

@@ -19,7 +19,17 @@ import Testing
         crop.pointerDown(at: CGPoint(x: crop.area.maxX, y: crop.area.maxY), reach: 10)
         crop.pointerDragged(to: CGPoint(x: 220, y: 260), proportional: false, fromCenter: false)
         crop.pointerUp()
-        #expect(crop.area.width < 260 && abs(crop.area.width - crop.area.height) <= 0.5)
+        #expect(crop.area == CGRect(x: 50, y: 0, width: 260, height: 260))
+    }
+
+    @Test func aRatioStaysAtTheEdge() {
+        let crop = crop()
+        crop.choose(.square)
+        crop.pointerDown(at: CGPoint(x: crop.area.maxX, y: crop.area.maxY), reach: 10)
+        // There is more room to the right than below.
+        crop.pointerDragged(to: CGPoint(x: 400, y: 200), proportional: false, fromCenter: false)
+        crop.pointerUp()
+        #expect(crop.area == CGRect(x: 50, y: 0, width: 300, height: 300))
     }
 
     @Test func endsOnWholePixels() {

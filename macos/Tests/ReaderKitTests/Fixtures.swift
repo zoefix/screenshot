@@ -108,11 +108,18 @@ extension CGContext {
 extension ReadJob {
     /// All of a picture.
     init(
-        _ picture: Bitmap, scale: Double = 2, findsText: Bool = false, findsCodes: Bool = false,
+        _ picture: Bitmap, scale: Double = 2, findsText: Bool = false, findsCodes: Bool = false, findsWords: Bool = false,
         findsSecrets: Bool = false
     ) {
         self.init(
             region: CGRect(origin: .zero, size: picture.size), scale: scale, findsText: findsText,
-            findsCodes: findsCodes, findsSecrets: findsSecrets, languages: ["zh-Hant", "en"])
+            findsCodes: findsCodes, findsWords: findsWords, findsSecrets: findsSecrets, languages: ["zh-Hant", "en"])
+    }
+}
+
+extension String {
+    /// Empty when it is nowhere.
+    func utf16Range(of part: String) -> Range<Int> {
+        range(of: part).map { $0.lowerBound.utf16Offset(in: self)..<$0.upperBound.utf16Offset(in: self) } ?? 0..<0
     }
 }

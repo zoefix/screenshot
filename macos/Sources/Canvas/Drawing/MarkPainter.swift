@@ -18,22 +18,34 @@ public nonisolated enum MarkPainter {
                 try redact(background, area.rect, Redaction(mode, strength: strength, scale: scale, seed: seed, color: color))
             }
         }
-        try result.write { bytes, stride in
-            guard let context = CGContext(
-                data: bytes, width: result.width, height: result.height, bitsPerComponent: 8, bytesPerRow: stride,
-                space: result.colorSpace, bitmapInfo: Bitmap.info.rawValue) else { throw Failure.memory }
-            context.translateBy(x: 0, y: CGFloat(result.height))
-            context.scaleBy(x: scale, y: -scale)
-            context.translateBy(x: -origin.x, y: -origin.y)
-            context.setLineJoin(.round)
-            context.interpolationQuality = .high
-            let brush = Brush(context: context, scale: scale, background: background)
+        let lenses = marks.flatMap(\.commands).compactMap { Lens($0, of: background) }
+        try paint(on: background, lenses: lenses) { brush in
             marks.filter { $0.level == .highlight }.forEach { brush.paint($0.commands) }
             if let veil { brush.darken(background.frame, veil) }
             marks.filter { $0.level == .normal }.forEach { brush.paint($0.commands) }
-            context.flush()
         }
         return result
+    }
+
+    /// Paints highlights into an image, or any other marks that need nothing but what is there already.
+    static func paint(_ marks: [MarkPicture], on background: MarkBackground) throws {
+        try paint(on: background, lenses: []) { brush in marks.forEach { brush.paint($0.commands) } }
+    }
+
+    private static func paint(on background: MarkBackground, lenses: [Lens], _ body: (Brush) -> Void) throws {
+        let image = background.bitmap, scale = background.scale
+        try image.write { bytes, stride in
+            guard let context = CGContext(
+                data: bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: stride,
+                space: image.colorSpace, bitmapInfo: Bitmap.info.rawValue) else { throw Failure.memory }
+            context.translateBy(x: 0, y: CGFloat(image.height))
+            context.scaleBy(x: scale, y: -scale)
+            context.translateBy(x: -background.origin.x, y: -background.origin.y)
+            context.setLineJoin(.round)
+            context.interpolationQuality = .high
+            body(Brush(context: context, scale: scale, lenses: lenses))
+            context.flush()
+        }
     }
 
     static func redact(_ background: MarkBackground, _ area: CGRect, _ redaction: Redaction) throws {
@@ -61,11 +73,27 @@ nonisolated extension MarkVeil {
     func path(in area: CGRect) -> CGPath { CGPath(rect: area, transform: nil).subtracting(holes.cgPath, using: .winding) }
 }
 
+/// What a lens shows: the image with everything covered that is to be covered, but without anything else drawn on it.
+private nonisolated struct Lens {
+    let from: MarkArea
+    /// Where the picture is in the document.
+    let area: CGRect
+    let picture: CGImage
+
+    init?(_ command: MarkCommand, of background: MarkBackground) {
+        guard case .magnify(let from, _) = command, let pixels = background.pixels(of: from.rect),
+              let picture = background.bitmap.copy(pixels)?.image() else { return nil }
+        self.from = from
+        self.picture = picture
+        area = background.area(of: pixels)
+    }
+}
+
 /// Turns commands into calls of Core Graphics. The context is in the coordinates of the document, y growing down.
 private nonisolated struct Brush {
     let context: CGContext
     let scale: CGFloat
-    let background: MarkBackground
+    let lenses: [Lens]
 
     func paint(_ commands: [MarkCommand]) { commands.forEach(paint) }
 
@@ -97,7 +125,7 @@ private nonisolated struct Brush {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
             TextDrawing.draw(text, in: area.rect, size: size, color: color, alignment: alignment)
             NSGraphicsContext.restoreGraphicsState()
-        case .magnify(let from, let to): magnify(from.rect, to.rect)
+        case .magnify(let from, let to): magnify(from, to.rect)
         case .redact: break
         }
     }
@@ -112,18 +140,16 @@ private nonisolated struct Brush {
         }
     }
 
-    /// Enlarges what has been painted so far, so a lens above a redaction shows the redaction.
-    private func magnify(_ from: CGRect, _ to: CGRect) {
-        context.flush()
-        guard let pixels = background.pixels(of: from), let image = background.bitmap.copy(pixels)?.image() else { return }
-        let seen = background.area(of: pixels), zoom = to.width / max(from.width, 0.001)
+    private func magnify(_ from: MarkArea, _ to: CGRect) {
+        guard let lens = lenses.first(where: { $0.from == from }) else { return }
+        let seen = lens.area, zoom = to.width / max(from.width, 0.001)
         let target = CGRect(
-            x: to.minX + (seen.minX - from.minX) * zoom, y: to.minY + (seen.minY - from.minY) * zoom, width: seen.width * zoom,
+            x: to.minX + (seen.minX - from.x) * zoom, y: to.minY + (seen.minY - from.y) * zoom, width: seen.width * zoom,
             height: seen.height * zoom)
         context.addEllipse(in: to)
         context.clip()
         context.translateBy(x: target.minX, y: target.maxY)
         context.scaleBy(x: 1, y: -1)
-        context.draw(image, in: CGRect(origin: .zero, size: target.size))
+        context.draw(lens.picture, in: CGRect(origin: .zero, size: target.size))
     }
 }

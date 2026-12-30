@@ -107,17 +107,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         delayed.image = symbol("timer")
         delayed.submenu = delayMenu()
         menu.addItem(delayed)
-        if !recorder.isRunning {
-            menu.addItem(.separator())
-            addRecording(to: menu)
-        }
+        menu.addItem(.separator())
+        add(L("menu.text"), "text.viewfinder", to: menu, #selector(captureText), preferences[Key.textShortcut])
+        if !recorder.isRunning { addRecording(to: menu) }
         if pins.count > 0 {
             menu.addItem(.separator())
             add(L(pins.hasHidden ? "menu.pins.show" : "menu.pins.hide"), pins.hasHidden ? "eye" : "eye.slash", to: menu, #selector(togglePins))
             add(L("pin.closeAll"), "xmark.square", to: menu, #selector(closePins))
         }
         menu.addItem(.separator())
-        add(L("menu.clipboard"), "clipboard", to: menu, #selector(openClipboard), isEnabled: opener.hasClipboardImage)
+        let clipboard = NSMenuItem(title: L("menu.clipboard"), action: nil, keyEquivalent: "")
+        clipboard.image = symbol("clipboard")
+        clipboard.submenu = clipboardMenu()
+        clipboard.isEnabled = opener.hasClipboardImage
+        menu.addItem(clipboard)
         let recent = NSMenuItem(title: L("menu.recent"), action: nil, keyEquivalent: "")
         recent.image = symbol("clock.arrow.trianglehead.counterclockwise.rotate.90")
         recent.submenu = recentMenu()
@@ -139,6 +142,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             entry.tag = seconds
             if seconds == chosen, let key = preferences[Key.delayedShortcut] { show(key, on: entry) }
             menu.addItem(entry)
+        }
+        return menu
+    }
+
+    private func clipboardMenu() -> NSMenu {
+        let menu = NSMenu()
+        for (title, symbol, purpose) in [
+            ("selection.edit", "slider.horizontal.below.rectangle", ImageOpener.Purpose.edit), ("menu.text", "text.viewfinder", .read),
+            ("selection.pin", "pin", .pin),
+        ] {
+            menu.addItem(NSMenuItem(L(title), symbol: symbol) { [opener] in opener.openClipboard(for: purpose) })
         }
         return menu
     }
@@ -182,10 +196,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func captureWindow() { captures.start(.window) }
     @objc private func captureScreen() { captures.start(.screen) }
     @objc private func captureLastArea() { captures.start(.lastArea) }
+    @objc private func captureText() { captures.start(.text) }
     @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
     @objc private func togglePins() { pins.setHidden(!pins.hasHidden) }
     @objc private func closePins() { pins.closeAll() }
-    @objc private func openClipboard() { opener.openClipboard() }
     @objc private func openRecent(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { StudioLink.show(.editor(id)) } }
     @objc private func showHistory() { StudioLink.show(.history) }
     @objc private func showSettings() { StudioLink.show(.settings(.general)) }

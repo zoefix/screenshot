@@ -27,10 +27,10 @@ final class MicrophoneListener: NSObject, AVCaptureAudioDataOutputSampleBufferDe
         guard session.canAddOutput(output) else { return nil }
         session.addInput(input)
         session.addOutput(output)
-        queue.async { [session] in session.startRunning() }
+        queue.async { [self] in session.startRunning() }
     }
 
-    func stop() { queue.async { [session] in session.stopRunning() } }
+    func stop() { queue.async { [self] in session.stopRunning() } }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         meter.listen(to: sample)

@@ -13,7 +13,7 @@ import Testing
         _ lines: MadeLine..., bounds: CGRect = CGRect(x: 0, y: 0, width: 2000, height: 1200)
     ) -> [FoundSecret] {
         let seen = lines.compactMap { $0.seen(in: bounds) }
-        let blocks = arrangeLines(lines: seen.map { PlacedLine($0) })
+        let blocks = arrangeLines(lines: seen.map { PlacedLine($0) }).blocks
         return SecretFinder.secrets(in: seen, blocks: blocks, scale: 2, bounds: bounds)
     }
 

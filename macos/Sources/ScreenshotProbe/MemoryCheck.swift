@@ -86,7 +86,51 @@ final class MemoryCheck {
             await capture()
             if round == 1 || round.isMultiple(of: 10) { await report("\(round) thumbnails shown") }
         }
+        for round in 1...20 {
+            await showText()
+            if round == 1 || round.isMultiple(of: 10) { await report("\(round) texts shown") }
+        }
+        for round in 1...20 {
+            await pinText()
+            if round == 1 || round.isMultiple(of: 10) { await report("\(round) texts selected in pinned images") }
+        }
         await hold()
+    }
+
+    /// A page of text, as the reader service would find it.
+    private static let page: ReadResult = {
+        let lines = (0..<40).map { row in
+            let words = (0..<8).map { TextWord(range: $0 * 6..<$0 * 6 + 5, area: CGRect(x: $0 * 120, y: row * 34, width: 100, height: 24)) }
+            return TextLine(
+                text: Array(repeating: "words", count: 8).joined(separator: " "), area: CGRect(x: 0, y: row * 34, width: 940, height: 24),
+                confidence: 1, words: words)
+        }
+        let text = lines.map(\.text).joined(separator: "\n")
+        return ReadResult(blocks: [TextBlock(lines: lines, text: text, area: CGRect(x: 0, y: 0, width: 940, height: 1360))], text: text, layout: text + " ")
+    }()
+
+    private func showText() async {
+        let panel = TextPanel(beside: CGRect(x: 200, y: 200, width: 400, height: 300), seconds: 60)
+        panel.level = Stage.level
+        panel.show(.found(Self.page))
+        panel.orderBack(nil)
+        try? await Task.sleep(for: .seconds(0.2))
+        panel.dismiss()
+        try? await Task.sleep(for: .seconds(0.2))
+    }
+
+    private func pinText() async {
+        let frames = try! await stage.source.capture([stage.display], options: CaptureOptions())
+        let content = try! ContentLoader(source: stage.source, options: CaptureOptions()).content(of: CGRect(x: 250, y: 110, width: 900, height: 600), in: frames).cut()
+        let panel = PinPanel(content)
+        panel.level = Stage.level
+        panel.beginReading()
+        panel.orderBack(nil)
+        try? await Task.sleep(for: .seconds(0.2))
+        panel.show(PictureText(Self.page))
+        try? await Task.sleep(for: .seconds(0.2))
+        panel.disappear()
+        try? await Task.sleep(for: .seconds(0.3))
     }
 
     /// Time to look at the process with `heap`, `vmmap` or `footprint`.

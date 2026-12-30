@@ -2,15 +2,9 @@ import Foundation
 import ScreenshotKit
 import Synchronization
 
-/// Why there is no result. Says nothing about what was in the image.
-nonisolated enum ReadingError: Error, Equatable {
-    /// The service is gone, or it has refused.
-    case service(String)
-}
-
 /// Finds text and codes in the reader service. Every request has a connection of its own, and the service stops its
 /// work as soon as that ends.
-nonisolated struct ReaderClient: Sendable {
+nonisolated struct ReaderClient: TextReading {
     func read(_ bitmap: Bitmap, job: ReadJob) async throws -> ReadResult {
         let description = try JSONEncoder().encode(job)
         let data = try await ask { (service: any ReaderProtocol, answer: FirstAnswer<Data>) in
@@ -25,11 +19,20 @@ nonisolated struct ReaderClient: Sendable {
         return result
     }
 
-    /// Returns when the system has its models ready, which takes up to a minute after an installation, or when there is
-    /// nothing more to wait for.
+    /// Returns when the system has all of its models ready, which takes a minute or two after an installation, or when
+    /// there is nothing more to wait for.
     func prepare() async {
-        try? await ask { (service: any ReaderProtocol, answer: FirstAnswer<Void>) in
-            service.prepare { answer.succeed(()) }
+        var step = 0
+        while await prepare(step: step) == false { step += 1 }
+    }
+
+    /// Starts the service, for somebody who is about to need it.
+    func warmUp() async { _ = await prepare(step: 0) }
+
+    /// Whether that was the last step, or nil when the service did not answer.
+    private func prepare(step: Int) async -> Bool? {
+        try? await ask { (service: any ReaderProtocol, answer: FirstAnswer<Bool>) in
+            service.prepare(step: step) { answer.succeed($0) }
         }
     }
 

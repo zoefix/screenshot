@@ -70,7 +70,8 @@ mod tests {
 
     #[test]
     fn a_sentence_is_no_item() {
-        for text in ["", "•", "1.", "-5", "1.5 GB", "2026. The end", "First. Second", "e.g. this", "一般、常用"] {
+        for text in ["", "•", "1.", "-5", "1.5 GB", "2026. The end", "First. Second", "e.g. this", "一般、常用"]
+        {
             assert_eq!(length(text), None, "{text}");
         }
     }

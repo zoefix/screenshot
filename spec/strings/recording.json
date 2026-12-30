@@ -20,6 +20,7 @@
   "record.format.hevc": { "zh-Hant": "同樣畫質，檔案約一半，適合較新的裝置", "zh-Hans": "同样画质，文件约一半，适合较新设备", "en": "Same quality at half the size, for newer devices", "ja": "同画質でサイズ約半分、新しいデバイス向け" },
   "record.format.mp4": { "zh-Hant": "到處都能播放", "zh-Hans": "随处都能播放", "en": "Plays everywhere", "ja": "どこでも再生可能" },
   "record.format.webp": { "zh-Hant": "動圖，比 GIF 清楚又小，沒有聲音", "zh-Hans": "动图，比 GIF 更清晰且更小，没有声音", "en": "Animation, sharper and smaller than GIF, without sound", "ja": "GIFより鮮明で小さいアニメーション、音声なし" },
+  "record.hint": { "zh-Hant": "框出要錄的範圍", "zh-Hans": "框选要录制的区域", "en": "Drag over what to record", "ja": "収録する範囲を囲んでください" },
   "record.microphone": { "zh-Hant": "麥克風", "zh-Hans": "麦克风", "en": "Microphone", "ja": "マイク" },
   "record.microphone.denied": { "zh-Hant": "沒有麥克風的權限，這次先不錄你的聲音。可以在「系統設定」的「隱私權與安全性」開啟。", "zh-Hans": "没有麦克风权限，本次不录制你的声音。可在“系统设置”的“隐私与安全”中开启。", "en": "There is no permission for the microphone, so your voice is not recorded. You can allow it in System Settings under Privacy & Security.", "ja": "マイクの権限がないため、音声は収録されません。「システム設定」の「プライバシーとセキュリティ」で許可できます。" },
   "record.pause": { "zh-Hant": "暫停", "zh-Hans": "暂停", "en": "Pause", "ja": "一時停止" },

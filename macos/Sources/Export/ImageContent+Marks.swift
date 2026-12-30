@@ -6,8 +6,11 @@ extension ImageContent {
     /// What the editor makes of a stored picture: turned, flipped, cropped and with all marks painted into it.
     public func edited(with document: MarkDocument) throws -> ImageContent {
         guard let frame = document.frame() else { return try flattened(document) }
+        // The marks are in points of the picture, wherever that was on the desktop.
+        var own = self
+        own.origin = .zero
         let isWhole = frame.turns == 0 && !frame.flipped && frame.crop == MarkArea(x: 0, y: 0, width: frame.width, height: frame.height)
-        guard !isWhole else { return document.isEmpty() ? self : try flattened(document) }
+        guard !isWhole else { return document.isEmpty() ? self : try own.flattened(document) }
         guard let turned = picture.turned(quarters: Int(frame.turns), flipped: frame.flipped) else { throw ExportError.memory }
         let left = Int((frame.crop.x * scale).rounded()).clamped(to: 0...(turned.width - 1))
         let top = Int((frame.crop.y * scale).rounded()).clamped(to: 0...(turned.height - 1))

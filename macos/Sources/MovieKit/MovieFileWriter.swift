@@ -88,7 +88,11 @@ struct MovieFileWriter {
             guard thinner.keeps(time.seconds), let picture = CMReadySampleBuffer<CVReadOnlyPixelBuffer>(sample)?.content else { continue }
             report(time)
             let resized = try scaler.map { scaler in
-                try picture.withUnsafeBuffer { CVReadOnlyPixelBuffer(unsafeBuffer: try scaler.scaled($0)) }
+                try picture.withUnsafeBuffer { buffer in
+                    // A new one every time, which the scaler does not touch any more.
+                    nonisolated(unsafe) let scaled = try scaler.scaled(buffer)
+                    return CVReadOnlyPixelBuffer(unsafeBuffer: scaled)
+                }
             }
             try await receiver.append(resized ?? picture, with: time)
         }

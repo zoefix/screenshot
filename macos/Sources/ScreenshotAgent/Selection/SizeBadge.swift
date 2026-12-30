@@ -16,7 +16,7 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
         row = NSStackView(views: [size, style])
         row.spacing = 8
         super.init(frame: .zero)
-        let glass = GlassView(row, insets: NSEdgeInsets(top: 5, left: 11, bottom: 5, right: 11), cornerRadius: 13)
+        let glass = GlassView(row, insets: NSEdgeInsets(top: 5, left: 11, bottom: 5, right: 11), cornerRadius: 13, isDark: true)
         glass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glass)
         NSLayoutConstraint.activate([

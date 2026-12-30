@@ -27,11 +27,19 @@ fn covering_several_places_is_one_step() {
     let mut document = MarkDocument::new();
     let arrow = draw(&mut document, MarkTool::Arrow, point(0.0, 0.0), point(80.0, 40.0));
     let style = MarkStyle { strength: 0.9, ..mark_style(MarkTool::Redaction) };
-    let places = [area(10.0, 10.0, 60.0, 20.0), area(f64::NAN, 0.0, 5.0, 5.0), area(10.0, 50.0, 40.0, 20.0), area(9.0, 9.0, 0.0, 4.0)];
+    let places = [
+        area(10.0, 10.0, 60.0, 20.0),
+        area(f64::NAN, 0.0, 5.0, 5.0),
+        area(10.0, 50.0, 40.0, 20.0),
+        area(9.0, 9.0, 0.0, 4.0),
+    ];
     document.cover(&places, &style);
     let covered: Vec<MarkCommand> = document.marks().into_iter().take(2).flat_map(|mark| mark.commands).collect();
     for (command, place) in covered.iter().zip([places[0], places[2]]) {
-        assert!(matches!(command, MarkCommand::Redact { area, strength, .. } if *area == place && *strength == 0.9), "{command:?}");
+        assert!(
+            matches!(command, MarkCommand::Redact { area, strength, .. } if *area == place && *strength == 0.9),
+            "{command:?}"
+        );
     }
     assert_eq!((document.marks().len(), document.selection()), (3, None));
     assert!(document.undo());

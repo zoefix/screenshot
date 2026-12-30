@@ -72,6 +72,13 @@ import Testing
         #expect(model.rect == CGRect(x: 40, y: 100, width: 60, height: 100))
     }
 
+    @Test func aSquareStaysOneAtTheEdge() {
+        // The desktop is 800 points high.
+        #expect(drawn(CGPoint(x: 100, y: 700), CGPoint(x: 400, y: 750), .proportional).rect == CGRect(x: 100, y: 700, width: 100, height: 100))
+        #expect(drawn(CGPoint(x: 50, y: 400), CGPoint(x: 0, y: 100), .proportional).rect == CGRect(x: 0, y: 350, width: 50, height: 50))
+        #expect(drawn(CGPoint(x: 60, y: 400), CGPoint(x: 160, y: 420), [.proportional, .fromCenter]).rect == CGRect(x: 0, y: 340, width: 120, height: 120))
+    }
+
     @Test func proportionalResizeKeepsTheRatioAndTheAnchor() {
         var model = drawn(CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 200))
         let isInside = model.beginAdjusting(at: CGPoint(x: 300, y: 200), reach: 12)

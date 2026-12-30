@@ -23,8 +23,9 @@ final class MovieWriter {
         self.sounds = sounds
         writer = try AVAssetWriter(outputURL: file, fileType: file.pathExtension == "mov" ? .mov : .mp4)
         writer.movieFragmentInterval = CMTime(value: 1, timescale: 1)
-        // Puts the description first in the finished file, so that it plays before all of it has been loaded.
-        writer.shouldOptimizeForNetworkUse = true
+        // To put its description first, the writer would keep everything in a file of its own until the end, and nothing
+        // would be left if there is none. What comes after the recording does that.
+        writer.shouldOptimizeForNetworkUse = false
         video = AVAssetWriterInput(mediaType: .video, outputSettings: format.settings)
         video.expectsMediaDataInRealTime = true
         pictures = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
@@ -61,7 +62,7 @@ final class MovieWriter {
     }
 
     /// Completes the file. The last picture stays until `end`.
-    func finish(at end: CMTime) async throws {
+    nonisolated(nonsending) func finish(at end: CMTime) async throws {
         guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         video.markAsFinished()
         tracks.values.forEach { $0.markAsFinished() }

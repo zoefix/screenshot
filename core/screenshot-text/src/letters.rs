@@ -117,7 +117,8 @@ mod tests {
         for text in ["let a = b[0];", "}", "$ ls /usr/local | wc -l", "https://example.com/a/b?c=d&e=f"] {
             assert!(is_code(text), "{text}");
         }
-        for text in ["The image (a screenshot) was saved.", "圖片已經儲存（在桌面）。", "Well-known names"] {
+        for text in ["The image (a screenshot) was saved.", "圖片已經儲存（在桌面）。", "Well-known names"]
+        {
             assert!(!is_code(text), "{text}");
         }
     }

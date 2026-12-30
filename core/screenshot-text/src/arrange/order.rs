@@ -1,6 +1,7 @@
 //! The order in which people read: from top to bottom, columns of text one after the other, and tables row by row.
 
 use super::group::Group;
+use super::table;
 use crate::letters;
 
 /// The narrowest space between two columns, in font sizes.
@@ -14,13 +15,15 @@ type Gap = (f64, f64);
 
 /// Brings groups into the order in which they are read. `body` is the font size of most of the text.
 pub(super) fn ordered(groups: Vec<Group>, body: f64) -> Vec<Group> {
-    let mut page = Page { gutter: GUTTER * body, read: Vec::with_capacity(groups.len()) };
+    let mut page = Page { gutter: GUTTER * body, tables: 0, read: Vec::with_capacity(groups.len()) };
     page.read(groups, 0);
     page.read
 }
 
 struct Page {
     gutter: f64,
+    /// How many tables were found so far.
+    tables: u32,
     /// What has been read so far.
     read: Vec<Group>,
 }
@@ -73,7 +76,20 @@ impl Page {
         if let (Some(first), Some(last)) = (first, last)
             && first < last
         {
-            rows[first..=last].iter_mut().flatten().for_each(|cell| cell.is_cell = true);
+            let table = &mut rows[first..=last];
+            let parts = table.iter_mut().map(|row| {
+                let gaps = self.gaps(row);
+                split(std::mem::take(row), &gaps)
+            });
+            let mut parts: Vec<Vec<Vec<Group>>> = parts.collect();
+            // A table inside of a cell is a part of that cell.
+            if parts.iter().flatten().flatten().all(|group| group.cell.is_none()) {
+                table::place(&mut parts, self.tables);
+                self.tables += 1;
+            }
+            for (row, parts) in table.iter_mut().zip(parts) {
+                row.extend(parts.into_iter().flatten());
+            }
         }
         rows.into_iter().for_each(|row| self.read_across(row, depth));
     }

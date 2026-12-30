@@ -100,7 +100,7 @@ struct MovieView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         let isIdle = model.phase == .ready && model.progress == nil
         ToolbarItemGroup {
-            Button(action: share) { Label(L("editor.share"), systemImage: "square.and.arrow.up") }.help(L("editor.share"))
+            Button(action: share) { Label(L("editor.share"), systemImage: "square.and.arrow.up") }.help(L("editor.share")).disabled(!isIdle)
             Menu {
                 Button(L("movie.save.new")) { save(replacing: false) }.keyboardShortcut("s")
                 Button(L("movie.save.replace")) { save(replacing: true) }.disabled(model.isUnchanged)
@@ -108,8 +108,8 @@ struct MovieView: View {
                 Label(L("action.save"), systemImage: "square.and.arrow.down")
             }
             .help(L("action.save"))
+            .disabled(!isIdle)
         }
-        .disabled(!isIdle)
         ToolbarSpacer(.fixed)
         ToolbarItem {
             Button(action: copy) { Label(L("action.copy"), systemImage: "doc.on.doc").labelStyle(.titleAndIcon) }

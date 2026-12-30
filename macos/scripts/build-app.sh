@@ -11,7 +11,7 @@ TEMPLATES="$MACOS_DIR/Resources"
 ICONS=("$REPO_ROOT/assets/icon/Assets.car" "$REPO_ROOT/assets/icon/Screenshot.icns")
 SCRATCH_PATH="$MACOS_DIR/.build/app"
 STAGE_DIR="$MACOS_DIR/.build/app-stage"
-PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader)
+PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader Recorder)
 SIZE_LIMIT=30000000
 
 usage() {
@@ -99,6 +99,7 @@ STUDIO="$CONTENTS/Helpers/Screenshot Studio.app"
 UPDATER="$CONTENTS/Helpers/screenshot-updater"
 ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
 READER="$CONTENTS/XPCServices/Reader.xpc"
+RECORDER="$CONTENTS/XPCServices/Recorder.xpc"
 ZIP="$OUTPUT_DIR/$ZIP_NAME"
 
 step "Screenshot $VERSION (build $BUILD_NUMBER) for ${ARCHS[*]}"
@@ -160,11 +161,12 @@ write_plist() {
 step "Assembling Screenshot.app"
 rm -rf "$APP" "$ZIP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$STUDIO/Contents/MacOS" "$STUDIO/Contents/Resources" \
-    "$ENCODER/Contents/MacOS" "$READER/Contents/MacOS"
+    "$ENCODER/Contents/MacOS" "$READER/Contents/MacOS" "$RECORDER/Contents/MacOS"
 write_plist "$TEMPLATES/App/Info.plist" "$CONTENTS/Info.plist"
 write_plist "$TEMPLATES/Studio/Info.plist" "$STUDIO/Contents/Info.plist"
 write_plist "$TEMPLATES/Encoder/Info.plist" "$ENCODER/Contents/Info.plist"
 write_plist "$TEMPLATES/Reader/Info.plist" "$READER/Contents/Info.plist"
+write_plist "$TEMPLATES/Recorder/Info.plist" "$RECORDER/Contents/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 printf 'APPL????' > "$STUDIO/Contents/PkgInfo"
 install -m 644 "${ICONS[@]}" "$CONTENTS/Resources/"
@@ -174,6 +176,7 @@ cp "$STAGE_DIR/ScreenshotStudio" "$STUDIO/Contents/MacOS/ScreenshotStudio"
 cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
 cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
+cp "$STAGE_DIR/Recorder" "$RECORDER/Contents/MacOS/Recorder"
 python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --allow-missing
 rm -rf "$STAGE_DIR"
 
@@ -208,8 +211,10 @@ xattr -cr "$APP"
 sign "$UPDATER" --identifier io.github.zoefix.screenshot.updater
 sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
 sign "$READER" --entitlements "$TEMPLATES/Reader/Reader.entitlements"
+sign "$RECORDER" --entitlements "$TEMPLATES/Recorder/Recorder.entitlements"
 sign "$STUDIO"
-sign "$APP"
+# The permission for the microphone belongs to the app, although the service is what listens.
+sign "$APP" --entitlements "$TEMPLATES/App/App.entitlements"
 codesign --verify --deep --strict "$APP" || die "The signature is not valid."
 
 SIZE="$(find "$APP" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total + 0 }')"

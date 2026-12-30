@@ -73,7 +73,7 @@ let package = Package(
         // Development only: memory and interface checks that need no screen recording permission.
         .executableTarget(
             name: "ScreenshotProbe",
-            dependencies: ["Canvas", "ScreenshotAgent", "StudioUI", "EncoderKit"],
+            dependencies: ["Canvas", "ScreenshotAgent", "StudioUI", "EncoderKit", "ReaderKit"],
             path: "Sources/ScreenshotProbe",
             swiftSettings: interface
         ),
