@@ -1,5 +1,6 @@
 import AppKit
 import Export
+import ScreenshotCore
 import ScreenshotKit
 import Synchronization
 
@@ -10,6 +11,7 @@ extension Diagnosis {
         await checkLongCapture()
         await checkReading()
         await checkTranslation()
+        checkKeys()
         checkAssistantsProgram()
     }
 
@@ -24,27 +26,51 @@ extension Diagnosis {
         }
     }
 
-    /// Through everything: the reader finds the text, an assistant translates it, and the translation takes its place.
+    /// Keeps something made up for a computer that does not exist.
+    private func checkKeys() {
+        let keys = ModelKeys(), access = ModelAccess(.custom, .chat, endpoint: "https://diagnosis.invalid/v1"), word = UUID().uuidString
+        let isKept = keys.keep(word, for: access) && keys.hasKey(for: access) && keys.key(for: access) == word
+        let isGone = keys.forget(access) && !keys.hasKey(for: access)
+        if isKept, isGone { print("Keys: the keychain keeps them and forgets them.") } else { problem("The keychain does not \(isKept ? "forget" : "keep") a key.") }
+    }
+
+    /// The one in the preferences, with its key.
+    func checkModel() async {
+        guard let picture = page("Open the settings") else { return }
+        let region = PixelRect(x: 0, y: 0, width: picture.width, height: picture.height)
+        var plan = TranslationPlanner(preferences: .shared).plan(
+            for: ImageContent(picture: picture, region: region, scale: 2, origin: .zero, display: CGMainDisplayID()), app: nil)
+        guard case .used = plan.model else { return problem("No model takes part: \(plan.model)") }
+        plan.job.onlyModel = true
+        let source = plan.job.model.map { "\($0.host ?? "?"), \($0.model.id), \($0.protocol.rawValue)" } ?? plan.job.assistant?.assistant.name ?? "?"
+        await translate(picture, plan.job, with: source)
+    }
+
     func checkAssistants() async {
         guard let picture = page("Open the settings") else { return }
         for assistant in Assistant.allCases {
-            let texts = Mutex<[String]>([]), start = ContinuousClock.now
             let job = TranslateJob(
                 region: CGRect(origin: .zero, size: picture.size), scale: 2, target: "zh-Hant", second: "en", assistant: AssistantChoice(assistant),
                 onlyModel: true)
-            do {
-                let outcome = try await TranslatorClient().translate(picture, job: job) { event in
-                    if case .lettered(_, let blocks) = event { texts.withLock { $0 += blocks.map(\.text) } }
-                }
-                let seconds = (ContinuousClock.now - start) / .milliseconds(1000), text = texts.withLock { $0.last }
-                if let text, outcome.isRefined {
-                    print(String(format: "%@: “%@”, after %.1f seconds.", assistant.name, text, seconds))
-                } else {
-                    print("\(assistant.name): \(outcome.modelProblem.map { "\($0)" } ?? "nothing")")
-                }
-            } catch {
-                problem("\(assistant.name) failed: \(error)")
+            await translate(picture, job, with: assistant.name)
+        }
+    }
+
+    /// Through everything: the reader finds the text, somebody translates it, and the translation takes its place.
+    private func translate(_ picture: Bitmap, _ job: TranslateJob, with source: String) async {
+        let texts = Mutex<[String]>([]), start = ContinuousClock.now
+        do {
+            let outcome = try await TranslatorClient().translate(picture, job: job) { event in
+                if case .lettered(_, let blocks) = event { texts.withLock { $0 += blocks.map(\.text) } }
             }
+            let seconds = (ContinuousClock.now - start) / .milliseconds(1000)
+            if let text = texts.withLock({ $0.last }), outcome.isRefined {
+                print(String(format: "%@: “%@”, after %.1f seconds.", source, text, seconds))
+            } else {
+                print("\(source): \(outcome.modelProblem.map { "\($0)" } ?? "nothing")")
+            }
+        } catch {
+            problem("\(source) failed: \(error)")
         }
     }
 
