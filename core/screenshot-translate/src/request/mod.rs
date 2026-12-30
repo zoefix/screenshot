@@ -162,11 +162,12 @@ impl Place<'_> {
     /// How long to think. Nothing if nobody has asked for anything, and nobody knows what the model can do.
     fn effort(&self, wishes: &Wishes) -> Option<Effort> {
         let known = wishes.efforts.clone().or_else(|| known::efforts(self.model));
+        // Whoever cannot do both had better keep to the form.
+        let is_better_off = !self.thinks_in_form() || known::needs_no_thought(self.model);
         match (wishes.effort, known.map(|known| usable(self.house, self.protocol, &known))) {
             (Some(effort), None) => Some(effort),
             (Some(effort), Some(known)) => effort.nearest(&known),
-            // Whoever cannot do both had better keep to the form.
-            (None, Some(known)) if !self.thinks_in_form() && known.contains(&Effort::Off) => Some(Effort::Off),
+            (None, Some(known)) if is_better_off && known.contains(&Effort::Off) => Some(Effort::Off),
             (None, Some(known)) => Effort::quick(&known),
             (None, None) => None,
         }

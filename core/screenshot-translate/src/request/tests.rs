@@ -289,6 +289,8 @@ fn everybody_is_told_in_their_own_words_how_long_to_think() {
 fn nobody_waits_who_has_not_asked_for_it() {
     assert_eq!(usual("kimi", Chat, "kimi-k2.6")["thinking"], json!({ "type": "disabled" }));
     assert_eq!(usual("glm", Chat, "glm-5.4")["reasoning_effort"], "low");
+    assert_eq!(usual("deepseek", Chat, "deepseek-flash")["thinking"], json!({ "type": "disabled" }));
+    assert_eq!(usual("openrouter", Chat, "deepseek/deepseek-v4.1")["reasoning"], json!({ "enabled": false }));
     // Here it cannot think only a little.
     assert_eq!(usual("glm", Responses, "glm-5.4")["reasoning"], json!({ "effort": "none" }));
     // Nobody knows what this one can do.

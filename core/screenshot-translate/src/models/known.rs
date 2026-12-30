@@ -182,6 +182,12 @@ pub(crate) fn thinks_in_form(model: &str) -> bool {
     !name.starts_with("qwen") || can.iter().any(|start| name.starts_with(start))
 }
 
+/// Whether a model translates as well without thinking, which has been measured with thirty screens. With a little thought
+/// it takes half as long again, now and then ten times as long, and shortens what need not be short.
+pub(crate) fn needs_no_thought(model: &str) -> bool {
+    plain(model).starts_with("deepseek")
+}
+
 /// Whether a model is known to be younger than those that can only write a few pages.
 pub(crate) fn is_young(model: &str) -> bool {
     find(&plain(model)).is_some_and(|family| family.efforts.is_some_and(|efforts| !efforts.is_empty()))
