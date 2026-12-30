@@ -1,6 +1,7 @@
 import CoreMedia
 import Foundation
 import ScreenshotKit
+import Synchronization
 import Testing
 @testable import MovieKit
 
@@ -70,10 +71,18 @@ import Testing
         await #expect(throws: MovieError.badInput) { try await export(silent, MovieJob(format: .m4a)) }
     }
 
-    @Test func leavesNothingBehindWhenItIsCanceled() async throws {
-        let movie = try await folder.movie(seconds: 4), file = folder.url.appending(path: "canceled.mp4")
-        let task = Task { try await MovieExporter.export(movie, MovieJob(speed: 1.5), to: file) }
-        task.cancel()
+    /// Whenever the user changes their mind: at once, or while the pictures or the sound wait for each other.
+    @Test(arguments: [0, 0.05, 0.3, 0.6]) func leavesNothingBehindWhenItIsCanceled(after part: Double) async throws {
+        // Long enough for the sound to be so far ahead that the writer lets it wait for the pictures.
+        let movie = try await folder.movie(seconds: 40, rate: 10), file = folder.url.appending(path: "canceled.mp4")
+        let running = Mutex<Task<Void, any Error>?>(nil)
+        let task = Task {
+            try await MovieExporter.export(movie, MovieJob(speed: 1.5), to: file) { done in
+                if done > part { running.withLock { $0?.cancel() } }
+            }
+        }
+        running.withLock { $0 = task }
+        if part == 0 { task.cancel() }
         await #expect(throws: (any Error).self) { try await task.value }
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }

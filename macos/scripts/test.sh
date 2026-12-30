@@ -25,6 +25,27 @@ descendants() {
     done
 }
 
+# Prints the tests that have begun and not ended.
+unfinished() {
+    python3 - "$1" <<'PYTHON'
+import json, sys
+
+open_tests = {}
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        event = json.loads(line)
+        payload = event["payload"]
+        if event["kind"] == "event" and payload["kind"] in ("testStarted", "testEnded", "testSkipped"):
+            if payload["kind"] == "testStarted":
+                open_tests[payload["testID"]] = None
+            else:
+                open_tests.pop(payload["testID"], None)
+    except (KeyError, TypeError, ValueError):
+        continue
+print("\n".join(open_tests) or "No test has begun, or all have ended.")
+PYTHON
+}
+
 # Prints what every thread of every process below the given one is waiting for, then ends all of them.
 expose() {
     local process
@@ -41,7 +62,9 @@ expose() {
 swift build --package-path "$MACOS_DIR" --build-tests "$@"
 # Many of them wait for services of the system, and block a thread meanwhile. Side by side they would take all threads that
 # there are, and then none is left for the answers.
-swift test --package-path "$MACOS_DIR" --skip-build --no-parallel "$@" &
+EVENTS="$(mktemp)"
+trap 'rm -f "$EVENTS"' EXIT
+swift test --package-path "$MACOS_DIR" --skip-build --no-parallel --event-stream-output-path "$EVENTS" --event-stream-version 0 "$@" &
 tests=$!
 
 for ((waited = 0; waited < LIMIT; waited += 1)); do
@@ -50,6 +73,7 @@ for ((waited = 0; waited < LIMIT; waited += 1)); do
 done
 if kill -0 "$tests" 2>/dev/null; then
     echo "::error::The tests did not finish within $LIMIT seconds. This is where they are:"
+    unfinished "$EVENTS"
     expose "$tests"
     exit 1
 fi

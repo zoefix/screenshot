@@ -59,7 +59,14 @@ struct MovieFileWriter {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask(executorPreference: Self.queue("pictures"), operation: pictures)
                 if let sound { group.addTask(executorPreference: Self.queue("sound"), operation: sound) }
-                try await group.waitForAll()
+                do {
+                    while try await group.next() != nil {}
+                } catch {
+                    // The writer lets one of them wait until the other has come as far. That one would wait forever now, because
+                    // nothing else wakes it up, not even that it is canceled.
+                    writer.cancelWriting()
+                    throw error
+                }
             }
             writer.endSession(atSourceTime: source.duration)
             await writer.finishWriting()

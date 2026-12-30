@@ -43,7 +43,12 @@ final class TemporaryFolder: Sendable {
                     track.finish()
                 }
             }
-            try await group.waitForAll()
+            do {
+                while try await group.next() != nil {}
+            } catch {
+                writer.cancelWriting()
+                throw error
+            }
         }
         writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600))
         await writer.finishWriting()
@@ -51,7 +56,7 @@ final class TemporaryFolder: Sendable {
         return file
     }
 
-    static func brightness(at time: Double) -> UInt8 { UInt8(40 + 40 * Int(time)) }
+    static func brightness(at time: Double) -> UInt8 { UInt8(min(40 + 40 * Int(time), 240)) }
 }
 
 private func picture(width: Int, height: Int, brightness: UInt8) throws -> sending CVPixelBuffer {
