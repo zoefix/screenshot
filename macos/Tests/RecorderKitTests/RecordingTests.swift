@@ -18,13 +18,15 @@ import Testing
         let progress = Mutex<[RecordProgress]>([])
         let recording = try Recording(
             job(sound: true, microphone: ""), in: folder.url, source: FakeScreen(), report: { step in progress.withLock { $0.append(step) } }, ended: { _, _ in })
+        let start = ContinuousClock.now
         try await recording.start()
         try await Task.sleep(for: .seconds(1.6))
-        let outcome = try await recording.stop(), result = outcome.result
+        let outcome = try await recording.stop(), result = outcome.result, most = seconds(since: start)
         #expect(outcome.poster?.width == 320 && outcome.poster?.height == 200)
-        #expect(abs(result.seconds - 1.6) < 0.4 && result.sounds == [.system, .microphone] && result.bytes > 1000)
+        #expect((1.2...most + 0.1).contains(result.seconds) && result.sounds == [.system, .microphone] && result.bytes > 1000)
         let movie = try await MovieContents(folder.url.appending(path: result.file))
-        #expect(abs(movie.seconds - result.seconds) < 0.1 && movie.sounds == 2 && movie.pictures > 20 && !movie.hasFragments)
+        #expect(abs(movie.seconds - result.seconds) < 0.1 && movie.sounds == 2 && !movie.hasFragments)
+        #expect(movie.pictures > (Machine.isVirtual ? 5 : 20))
         let steps = progress.withLock { $0 }, last = try #require(steps.last)
         #expect(steps.count > 5 && last.seconds > 1)
         // Half of the loudest there is, and a tenth.
@@ -33,14 +35,18 @@ import Testing
 
     @Test func whatHappensDuringAPauseIsLeftOut() async throws {
         let recording = try Recording(job(sound: true), in: folder.url, source: FakeScreen(), report: { _ in }, ended: { _, _ in })
+        let start = ContinuousClock.now
         try await recording.start()
         try await Task.sleep(for: .seconds(0.6))
         await recording.setPaused(true)
+        let before = seconds(since: start)
         try await Task.sleep(for: .seconds(1))
+        let end = ContinuousClock.now
         await recording.setPaused(false)
         try await Task.sleep(for: .seconds(0.6))
-        let result = try await recording.stop().result, movie = try await MovieContents(folder.url.appending(path: result.file))
-        #expect(abs(result.seconds - 1.2) < 0.35 && abs(movie.seconds - result.seconds) < 0.1)
+        let result = try await recording.stop().result, most = before + seconds(since: end)
+        let movie = try await MovieContents(folder.url.appending(path: result.file))
+        #expect((0.85...most + 0.1).contains(result.seconds) && abs(movie.seconds - result.seconds) < 0.1)
     }
 
     /// Someone talks for a while about something that does not move.

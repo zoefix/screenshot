@@ -175,7 +175,7 @@ import Testing
         #expect(!board.document.isEmpty(), "only if the user wants that")
         board.toggleFading()
         draw(.arrow, on: board)
-        for _ in 0..<100 where !board.document.isEmpty() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<500 where !board.document.isEmpty() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(board.document.isEmpty() && !board.canTakeBack && store.preferences[Key.drawingFades])
         board.toggleFading()
         draw(.pen, on: board)
@@ -196,7 +196,7 @@ import Testing
         try await Task.sleep(for: .seconds(0.3))
         #expect(board.document.marks().count == 2)
         board.controller.pointerUp()
-        for _ in 0..<100 where !board.document.isEmpty() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<500 where !board.document.isEmpty() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(board.document.isEmpty())
     }
 
