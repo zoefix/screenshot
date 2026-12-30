@@ -70,6 +70,17 @@ def parts(targets: dict[str, dict], program: str) -> list[str]:
     return found
 
 
+def shares(targets: dict[str, dict], program: str) -> bool:
+    """Whether a program needs anything of what the others have in common."""
+    return any(part.get("byName", [None])[0] in SHARED for name in parts(targets, program) for part in targets[name]["dependencies"])
+
+
+def own_flags(target: dict) -> list[str]:
+    """What the package wants the linker to do for a program."""
+    settings = [setting["kind"] for setting in target.get("settings", []) if setting["tool"] == "linker"]
+    return [word for kind in settings for word in kind.get("unsafeFlags", {}).get("_0", [])]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--package", type=Path, required=True)
@@ -99,10 +110,11 @@ def main() -> None:
         wanted = build.symbols(sorted({file for files in programs.values() for file in files}), "-u")
         exports = folder / "exports"
         exports.write_text("".join(f"{name}\n" for name in sorted(wanted & build.symbols(shared, "-gU"))))
-        common = [
-            "xcrun", "swiftc", "-target", f"{arch}-apple-macos{options.minimum}", "-L", options.core, f"-l{CORE}",
+        plain = [
+            "xcrun", "swiftc", "-target", f"{arch}-apple-macos{options.minimum}",
             *(word for flag in ("-dead_strip", "-no_warn_duplicate_libraries") for word in ("-Xlinker", flag)),
         ]
+        common = [*plain, "-L", options.core, f"-l{CORE}"]
         library = folder / LIBRARY
         run(
             *common, "-emit-library", *shared, "-Xlinker", "-exported_symbols_list", "-Xlinker", exports, "-Xlinker", "-install_name",
@@ -111,10 +123,13 @@ def main() -> None:
         for name, files in programs.items():
             # Some generations of SwiftPM give the beginning of a program a name of its own, so that tests can call it.
             begins = f"_{name}_main" in build.symbols(files, "-gU")
-            entry = ["-alias", f"_{name}_main", "_main"] if begins else []
-            # Nobody looks for symbols in a program.
-            words = [word for flag in (*entry, "-exported_symbols_list", "/dev/null") for word in ("-Xlinker", flag)]
-            run(*common, *files, "-L", folder, "-lScreenshotKit", *words, "-o", folder / name)
+            entry = [word for flag in (("-alias", f"_{name}_main", "_main") if begins else ()) for word in ("-Xlinker", flag)]
+            if shares(targets, name):
+                # Nobody looks for symbols in a program.
+                hidden = ("-Xlinker", "-exported_symbols_list", "-Xlinker", "/dev/null")
+                run(*common, *files, "-L", folder, "-lScreenshotKit", *entry, *hidden, "-o", folder / name)
+            else:
+                run(*plain, *files, *entry, *own_flags(targets[name]), "-o", folder / name)
             slices[name].append(folder / name)
     for name, files in slices.items():
         run("xcrun", "lipo", "-create", *files, "-output", options.output / name)

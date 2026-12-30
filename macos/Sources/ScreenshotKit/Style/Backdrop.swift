@@ -5,6 +5,11 @@ public enum Backdrop: Codable, Sendable, Equatable {
     case gradient([Stop], angle: Double)
     /// The desktop picture of the screen the image was taken on.
     case wallpaper
+    /// The one with this identifier in `BackdropPictures`.
+    case picture(String)
+
+    /// Takes the place of a picture that cannot be read.
+    public static let missing = RGB(hex: 0x3A3D46)
 
     public struct Stop: Codable, Sendable, Equatable {
         public var position: Double
@@ -16,7 +21,7 @@ public enum Backdrop: Codable, Sendable, Equatable {
         }
     }
 
-    public init(_ choice: BackdropChoice, solid: String) {
+    public init(_ choice: BackdropChoice, solid: String, picture: String = "") {
         self = switch choice {
         case .dawn: Self.blend(0x8CA8FA, 0xC7A8F5, 0xFFC2B3)
         case .dusk: Self.blend(0x2B2B5F, 0x6C468E, 0xE37A6C)
@@ -24,7 +29,16 @@ public enum Backdrop: Codable, Sendable, Equatable {
         case .graphite: Self.blend(0x2B2D34, 0x3A3D46, 0x4B4F5A)
         case .paper: Self.blend(0xFAF8F4, 0xF4F1EB, 0xECE8E0)
         case .wallpaper: .wallpaper
+        case .picture: .picture(picture)
         case .solid: .gradient([Stop(0, RGB(hex: solid) ?? RGB(hex: 0xE8ECF4))], angle: 0)
+        }
+    }
+
+    /// It comes from a file, which may be gone.
+    public var isPicture: Bool {
+        switch self {
+        case .wallpaper, .picture: true
+        case .gradient: false
         }
     }
 

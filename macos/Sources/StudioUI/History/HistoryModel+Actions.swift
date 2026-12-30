@@ -208,6 +208,7 @@ extension HistoryModel {
             let areGone = await Self.remove(ids, from: store)
             await model.forget(Set(ids))
             if !areGone { throw HistoryFailure.deleting }
+            Announcement.say(L("access.history.deleted", ids.count))
         }
     }
 

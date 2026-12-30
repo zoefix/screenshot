@@ -31,6 +31,8 @@ final class DrawingBoard {
     private var farewells: [UInt64: Task<Void, Never>] = [:]
     /// Something has gone by itself. Taking back means the last thing that is still there from then on.
     private var hasFaded = false
+    /// The keyboard has put a mark down or gone to one, and is not done with it.
+    private var isArranging = false
 
     /// `area` is in desktop points. Checks have less patience.
     init(in area: CGRect, preferences: Preferences, patience: Double = DrawingBoard.patience) {
@@ -71,11 +73,13 @@ final class DrawingBoard {
         guard isDrawing else { return }
         isDrawing = false
         controller.cancelPress()
+        finished()
         strip?.disappear()
         strip = nil
         panel?.isDrawing = false
         closeIfEmpty()
         onChange?()
+        Announcement.say(L("record.draw.end"))
     }
 
     func close() {
@@ -118,19 +122,27 @@ final class DrawingBoard {
     /// Everything but the marker has the same color: during a recording nobody has the time to look after each tool.
     func choose(color: UInt32) {
         for other in Self.tools where (other == .highlighter) == (tool == .highlighter) { styles[other].color = color }
+        if held != nil { controller.apply(color: color) }
         changed()
+        if let key = Self.colors.first(where: { $0.value == color })?.key { Announcement.say(L("marks.color.\(key)")) }
     }
 
     func toggleFading() {
         preferences[Key.drawingFades] = !fades
         changed()
+        Announcement.say(L(fades ? "access.on" : "access.off", L("record.draw.fades")))
     }
 
     // Any change would end a stroke that is still being drawn.
 
     func takeBack() {
         guard canTakeBack, !controller.isPressed else { return }
-        if hasFaded, let last = document.marks().map(\.id).max() { document.delete(id: last) } else { _ = controller.perform(.undo) }
+        if hasFaded, let last = document.marks().map(\.id).max() {
+            document.delete(id: last)
+            Announcement.say(L("action.undo"))
+        } else {
+            _ = controller.perform(.undo)
+        }
         changed()
     }
 
@@ -138,10 +150,12 @@ final class DrawingBoard {
         guard !controller.isPressed else { return }
         document.clear()
         changed()
+        Announcement.say(L("record.draw.clear"))
     }
 
     /// Returns false when the key means nothing here.
     func keyPressed(_ event: NSEvent) -> Bool {
+        if let command = MarkController.Command(event, step: 1), arrange(command) { return true }
         let letter = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if event.modifierFlags.contains(.command) {
             guard letter == "z" else { return false }
@@ -149,6 +163,7 @@ final class DrawingBoard {
             return true
         }
         switch (Int(event.keyCode), letter) {
+        case (KeyCode.escape, _) where held != nil: finished()
         case (KeyCode.escape, _), (_, "d"): stop()
         case (51, _), (117, _): clear()
         case (_, "f"): toggleFading()
@@ -163,10 +178,28 @@ final class DrawingBoard {
         return true
     }
 
+    /// What the keyboard does with a mark instead of the mouse: putting one down, going from one to the next, moving it and making it larger.
+    /// Taking back is another matter here.
+    private func arrange(_ command: MarkController.Command) -> Bool {
+        switch command {
+        case .undo, .redo, .deselect: return false
+        case .walk:
+            guard !document.isEmpty() else { return false }
+            // Behind the last one it begins again.
+            if controller.perform(command) { isArranging = true } else { finished() }
+        default:
+            guard controller.perform(command) else { return false }
+            isArranging = document.selection() != nil
+        }
+        return true
+    }
+
     // MARK: Marks
 
+    private var held: UInt64? { isArranging ? document.selection()?.id : nil }
+
     private func finished() {
-        // Handles would be in the movie.
+        isArranging = false
         document.select(id: nil)
         changed()
     }
@@ -188,7 +221,7 @@ final class DrawingBoard {
         for id in marks where farewells[id] == nil {
             farewells[id] = Task {
                 try? await Task.sleep(for: .seconds(patience))
-                while !Task.isCancelled, controller.isPressed { try? await Task.sleep(for: .milliseconds(40)) }
+                while !Task.isCancelled, controller.isPressed || held == id { try? await Task.sleep(for: .milliseconds(40)) }
                 guard !Task.isCancelled else { return }
                 hasFaded = true
                 document.delete(id: id)

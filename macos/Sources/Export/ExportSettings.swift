@@ -1,4 +1,5 @@
 import CoreGraphics
+import ScreenshotCore
 import ScreenshotKit
 
 /// The preferences an export depends on, read once so a change halfway through cannot mix two of them.
@@ -27,14 +28,14 @@ public struct ExportSettings: Sendable {
 
 extension ExportLook {
     public init(_ look: OutputLook, contentSize: CGSize) {
-        var stops: [Stop] = [], angle = 0.0
-        if case .gradient(let colors, let direction) = look.backdrop {
-            stops = colors.map { Stop(position: $0.position, color: $0.color) }
-            angle = direction
+        // A picture behind the image takes the place of these, if there is one.
+        let stops = (look.backdrop?.stops ?? []).map { stop in
+            Stop(position: stop.position, color: RGB(red: stop.red, green: stop.green, blue: stop.blue))
         }
         self.init(
             cornerRadius: look.cornerRadius(forContent: contentSize), shadowSigma: look.shadow?.sigma ?? 0, shadowOffsetY: look.shadow?.offsetY ?? 0,
             shadowOpacity: look.shadow?.opacity ?? 0, paddingTop: look.padding.top, paddingLeft: look.padding.left,
-            paddingBottom: look.padding.bottom, paddingRight: look.padding.right, stops: stops, gradientAngle: angle)
+            paddingBottom: look.padding.bottom, paddingRight: look.padding.right, stops: stops, gradientAngle: look.backdrop?.angle ?? 0,
+            ratio: look.ratio, watermark: look.watermark)
     }
 }

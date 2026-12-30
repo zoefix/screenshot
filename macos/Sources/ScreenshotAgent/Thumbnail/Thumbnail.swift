@@ -9,6 +9,8 @@ struct Thumbnail: Identifiable {
     var size: CGSize
     /// The full image, ready to be dragged or copied.
     var file: URL
+    /// The same as the user would save it, if it has something that the other one cannot hold: what is brighter than white.
+    var brightFile: URL?
     var savedFile: URL?
     var context: FileSaver.Context
     var settings: ExportSettings
@@ -18,6 +20,9 @@ struct Thumbnail: Identifiable {
     var capture: String?
     /// How long it is, if it is a movie.
     var movieSeconds: Double?
+
+    /// What has happened, for those who do not see it arrive. What is not in the user's folder is on the clipboard.
+    var words: String { L(movieSeconds != nil ? "record.saved" : savedFile != nil ? "thumbnail.saved" : "thumbnail.copied") }
 }
 
 nonisolated enum ThumbnailLayout {

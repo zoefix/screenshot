@@ -1,13 +1,16 @@
 import Foundation
 import ScreenshotKit
 
-/// Lends this app the system's ⇧⌘3 and ⇧⌘4. They go back as soon as the app quits or the user changes their mind.
+/// Lends this app the system's ⇧⌘3, ⇧⌘4 and ⇧⌘5. They go back as soon as the app quits or the user changes their mind.
 enum SystemShortcuts {
     static let screen = HotKey(keyCode: 20, modifiers: [.command, .shift])
     static let area = HotKey(keyCode: 21, modifiers: [.command, .shift])
+    static let panel = HotKey(keyCode: 23, modifiers: [.command, .shift])
 
-    /// Numbers of "save picture of screen as a file" and "save picture of selected area as a file".
-    private static let identifiers = ["28", "30"]
+    /// By the numbers that the system has for "save picture of screen as a file", "save picture of selected area as a file" and "screenshot and
+    /// recording options": the character, the key and the modifiers of each.
+    private static let usual = ["28": [51, 20, 1_179_648], "30": [52, 21, 1_179_648], "184": [53, 23, 1_179_648]]
+    private static var identifiers: [String] { usual.keys.sorted() }
     private static let domain = "com.apple.symbolichotkeys" as CFString
     private static let key = "AppleSymbolicHotKeys" as CFString
     /// Which of them were on before, so nothing the user had switched off comes back on.
@@ -44,7 +47,7 @@ enum SystemShortcuts {
 
     private static func entry(_ existing: Any?, identifier: String, enabled: Bool) -> [String: Any] {
         var entry = existing as? [String: Any] ?? [
-            "value": ["parameters": identifier == "28" ? [51, 20, 1_179_648] : [52, 21, 1_179_648], "type": "standard"] as [String: Any],
+            "value": ["parameters": usual[identifier] ?? [], "type": "standard"] as [String: Any],
         ]
         entry["enabled"] = enabled
         return entry

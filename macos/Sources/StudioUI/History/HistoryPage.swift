@@ -32,7 +32,7 @@ final class HistoryPage: NSView {
         picture.minificationFilter = .trilinear
         layer?.addSublayer(picture)
         setAccessibilityElement(true)
-        setAccessibilityRole(.image)
+        setAccessibilityHelp(L("access.preview.help"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -44,9 +44,12 @@ final class HistoryPage: NSView {
     func describe(_ entry: CaptureEntry) {
         let text = "\(entry.name), \(HistoryDates().moment(of: entry.date))"
         setAccessibilityLabel(text)
-        NSAccessibility.post(
-            element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text])
+        Announcement.say(text)
     }
+
+    /// With its text there is something in the picture to be found.
+    override func accessibilityRole() -> NSAccessibility.Role? { text?.hasContent == true ? .group : .image }
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { HistoryMenu.make(for: model).spokenActions }
 
     func show(_ new: HistoryPicture?, of entry: CaptureEntry) {
         // Without an outline, a white picture would have no visible end.
@@ -105,7 +108,7 @@ final class HistoryPage: NSView {
     }
 
     private func paint() {
-        let isContrasting = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let isContrasting = AccessOptions.current.isContrasting
         effectiveAppearance.performAsCurrentDrawingAppearance {
             picture.borderColor = (isContrasting ? NSColor.labelColor : NSColor.separatorColor).cgColor
         }

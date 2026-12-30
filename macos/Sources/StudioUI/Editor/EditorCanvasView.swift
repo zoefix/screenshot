@@ -41,8 +41,9 @@ final class EditorCanvasView: NSView {
         model.controller.onInterrupt = { [weak self] in self?.host.endTyping() }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
         setAccessibilityElement(true)
-        setAccessibilityRole(.image)
+        setAccessibilityRole(.layoutArea)
         setAccessibilityLabel(L("editor.canvas"))
+        setAccessibilityHelp(L("access.draw.help"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -75,7 +76,7 @@ final class EditorCanvasView: NSView {
     func arrange(isSettled: Bool = true) {
         guard let picture = model.picture, let room = enclosingScrollView?.contentSize, room.width > 0 else { return }
         let isCropping = model.crop != nil, area = isCropping ? model.fullArea : model.area
-        let padding = isCropping ? OutputLook.Padding() : look.padding, margins = Self.margins
+        let look = isCropping ? OutputLook() : look, padding = look.padding(around: area.size, scale: model.scale), margins = Self.margins
         let total = CGSize(width: area.width + padding.left + padding.right, height: area.height + padding.top + padding.bottom)
         let fitting = min(
             (room.width - margins.left - margins.right) / total.width, (room.height - margins.top - margins.bottom) / total.height, 1)
@@ -91,15 +92,14 @@ final class EditorCanvasView: NSView {
             x: origin.x + padding.left * zoom, y: origin.y + padding.top * zoom, width: area.width * zoom, height: area.height * zoom)
         shown = area
 
-        let radius = isCropping || model.isShaped ? 0 : look.cornerRadius(forContent: area.size) * zoom
+        let radius = model.isShaped ? 0 : look.cornerRadius(forContent: area.size) * zoom
+        self.radius = model.isShaped ? OutputLook.systemCornerRadius * zoom : radius
         let canvas = CGRect(origin: origin, size: CGSize(width: total.width * zoom, height: total.height * zoom))
-        surround.show(
-            isCropping ? OutputLook() : look, canvas: canvas, content: place,
-            cornerRadius: model.isShaped ? OutputLook.systemCornerRadius * zoom : radius, zoom: zoom)
+        surround.show(look, at: EditorSurround.Place(
+            canvas: canvas, content: place, cornerRadius: self.radius, zoom: zoom, density: zoom * (window?.backingScaleFactor ?? 2)))
         host.show(
             MarkBackground(bitmap: picture, origin: .zero, scale: model.scale), area: area, in: place, cornerRadius: radius, isSettled: isSettled)
         cropping.show(model.crop.map { host.rect(inView: $0.area) }, in: place)
-        self.radius = model.isShaped ? OutputLook.systemCornerRadius * zoom : radius
         placeText()
         model.controller.reach = 9 / zoom
         if model.shownZoom != zoom { DispatchQueue.main.async { [model] in model.shownZoom = zoom } }
@@ -209,6 +209,10 @@ final class EditorCanvasView: NSView {
         if model.crop != nil { return cropKey(event) }
         if let text, event.keyCode == 53 { return text.selectedText != nil ? text.clearSelection() : model.text.reset() }
         let isPlain = event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+        if event.keyCode == 48, isPlain, let text, text.hasContent, window?.firstResponder !== text {
+            window?.makeFirstResponder(text)
+            return text.keyDown(with: event)
+        }
         if let command = MarkController.Command(event, step: 1 / model.scale), model.controller.perform(command) { return }
         if event.keyCode == 53, model.controller.perform(.deselect) { return }
         if isPlain, event.keyCode == 31 { return model.toggleText() }
@@ -219,13 +223,14 @@ final class EditorCanvasView: NSView {
 
     private func cropKey(_ event: NSEvent) {
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        let change = event.modifierFlags.contains(.command) ? model.crop?.grow : model.crop?.nudge
         switch event.keyCode {
         case 36, 76: model.endCropping(applying: true)
         case 53: model.endCropping(applying: false)
-        case 123: model.crop?.nudge(dx: -step, dy: 0)
-        case 124: model.crop?.nudge(dx: step, dy: 0)
-        case 125: model.crop?.nudge(dx: 0, dy: step)
-        case 126: model.crop?.nudge(dx: 0, dy: -step)
+        case 123: change?(-step, 0)
+        case 124: change?(step, 0)
+        case 125: change?(0, step)
+        case 126: change?(0, -step)
         default: super.keyDown(with: event)
         }
     }

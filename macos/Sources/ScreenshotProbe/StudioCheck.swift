@@ -48,7 +48,32 @@ final class StudioCheck {
         preferences[Key.outputStyle] = .backdrop
         studio.navigation.show(.style)
         try await save(NSWindow.settings(equip(SettingsView(), studio)), "s7-style-backdrop\(suffix)")
+        try await everyRow(studio, suffix)
         preferences.reset(Key.outputStyle)
+    }
+
+    /// The longest panes with everything switched on, in windows that show all of it.
+    private func everyRow(_ studio: Studio, _ suffix: String) async throws {
+        func picture(_ pane: SettingsPane, _ height: CGFloat, _ name: String) async throws {
+            studio.navigation.show(pane)
+            let window = NSWindow.settings(equip(SettingsView(), studio))
+            window.contentMinSize = .zero
+            window.setContentSize(CGSize(width: SettingsView.size.width, height: height))
+            try await save(window, name + suffix)
+        }
+        preferences[Key.watermark] = "aurora.example"
+        preferences[Key.outputRatio] = .wide
+        try await picture(.style, 1240, "s7-style-all")
+        preferences[Key.brightCaptures] = true
+        preferences[Key.scrollsItself] = true
+        preferences[Key.scrollPermission] = .denied
+        try await picture(.capture, 1100, "s3-capture-all")
+        try await picture(.shortcuts, 1240, "s2-shortcuts-all")
+        preferences.reset(Key.watermark)
+        preferences.reset(Key.outputRatio)
+        preferences.reset(Key.brightCaptures)
+        preferences.reset(Key.scrollsItself)
+        preferences.reset(Key.scrollPermission)
     }
 
     private func onboarding(_ suffix: String) async throws {

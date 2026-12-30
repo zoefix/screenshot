@@ -15,21 +15,28 @@ final class SelectionBar: NSView {
     private var tools: [(tool: MarkTool, button: BarButton)] = []
     private lazy var colorButton = button(.color, .pickColor)
     private lazy var undoButton = button(.symbol("arrow.uturn.backward"), .undo)
+    /// All of them, from left to right.
+    private(set) var buttons: [GlassButton] = []
     private let container = NSGlassEffectContainerView()
 
     /// `actions` are those on offer besides copying.
     init(actions: [Action]) {
         super.init(frame: .zero)
         tools = (MarkTool.toolbar + MarkTool.extra).map { tool in
-            let button = BarButton(.symbol(tool.symbol), label: tool.name) { [weak self] in self?.onTool?(tool) }
-            describe(button, key: tool.digit ?? "", tool.name)
+            let key = tool.digit ?? ""
+            let button = BarButton(.symbol(tool.symbol), label: tool.name, key: key, kind: .choice) { [weak self] in self?.onTool?(tool) }
+            describe(button, key: key, tool.name)
             return (tool, button)
         }
-        let copy = ProminentButton(symbol: "checkmark", title: L("action.copy"), target: self, action: #selector(copySelection))
+        let copy = ProminentButton(
+            symbol: "checkmark", title: L("action.copy"), key: Action.copy.key, target: self, action: #selector(copySelection))
         copy.onFocusChange = { [weak self] in self?.onDescribe?($0 ? (Action.copy.key, Action.copy.name) : nil) }
 
-        let marks = group(tools.map(\.button) + [Hairline(), colorButton, undoButton])
-        let others = group(actions.map { button(.symbol($0.symbol), $0) })
+        let ways = actions.map { button(.symbol($0.symbol), $0) }
+        let round = tools.map(\.button) + [colorButton, undoButton] + ways
+        buttons = round
+        buttons.append(copy)
+        let marks = group(tools.map(\.button) + [Hairline(), colorButton, undoButton]), others = group(ways)
         let row = NSStackView(views: [marks, others, copy])
         row.spacing = 8
         container.spacing = 8
@@ -63,7 +70,8 @@ final class SelectionBar: NSView {
         case .color: .color(.white)
         case .symbol(let name): .symbol(name)
         }
-        let button = BarButton(picture, label: action.name) { [weak self] in self?.onAction?(action) }
+        let kind: GlassButton.Kind = action == .pickColor ? .toggle : .action
+        let button = BarButton(picture, label: action.name, key: action.key, kind: kind) { [weak self] in self?.onAction?(action) }
         describe(button, key: action.key, action.name)
         return button
     }
@@ -74,7 +82,7 @@ final class SelectionBar: NSView {
         return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2, isDark: true)
     }
 
-    private func describe(_ button: BarButton, key: String, _ label: String) {
+    private func describe(_ button: GlassButton, key: String, _ label: String) {
         button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? (key, label) : nil) }
     }
 

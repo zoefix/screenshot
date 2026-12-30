@@ -46,6 +46,7 @@ final class HistoryCell: NSView {
         buildCaption()
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
+        setAccessibilityHelp(L("access.history.help"))
         paint()
     }
 
@@ -82,7 +83,7 @@ final class HistoryCell: NSView {
         picture.contents = new
         arrange()
         CATransaction.commit()
-        guard appears, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard appears, !AccessOptions.current.isCalm else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.duration = 0.14
@@ -174,7 +175,7 @@ final class HistoryCell: NSView {
     }
 
     private func paint() {
-        let isContrasting = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let isContrasting = AccessOptions.current.isContrasting
         effectiveAppearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -206,7 +207,7 @@ final class HistoryCell: NSView {
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        let actions: [HistoryAction] = [.edit, .copy, .save, .delete]
+        let actions: [HistoryAction] = [.edit, .copy, .read, .translate, .save, .reveal, .delete]
         return actions.map { action in
             NSAccessibilityCustomAction(name: action.title) { [weak self] in
                 self?.onAction?(action)

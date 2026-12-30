@@ -13,16 +13,20 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
     private let store = CaptureStore()
     private lazy var history = HistoryKeeper(preferences: preferences, store: store, reader: ReaderClient())
     private lazy var opener = ImageOpener(preferences: preferences, history: history)
+    /// For the image on the clipboard when another program has asked for it.
+    private lazy var guestOpener = ImageOpener(preferences: preferences, history: history)
     private lazy var reader = TextReader(preferences: preferences)
     private lazy var pins = PinBoard(reader: ReaderClient())
+    private lazy var planner = HomePlanner(TranslationPlanner(preferences: preferences))
     private lazy var translations = TranslationRoutes(
-        TranslationDesk(preferences: preferences, planner: TranslationPlanner(preferences: preferences), client: TranslatorClient()),
-        delivery: delivery, history: history, store: store, pins: pins
+        TranslationDesk(preferences: preferences, planner: planner, client: TranslatorClient()), delivery: delivery, history: history,
+        store: store, pins: pins
     ) { [weak self] in self?.failed($0) }
     private lazy var service = TextService(opener)
     private lazy var movies = MovieDelivery(preferences: preferences, thumbnails: thumbnails)
     private lazy var recorder = RecordController(preferences: preferences, delivery: movies)
     private lazy var replay = ReplayController(preferences: preferences, delivery: movies)
+    private lazy var guests = GuestDesk(preferences: preferences, captures: captures, recorder: recorder, replay: replay, opener: guestOpener)
     private lazy var shortcuts = ShortcutCenter(preferences: preferences)
     private lazy var updates = UpdateWatcher(preferences: preferences)
     private var menu: StatusMenu?
@@ -38,6 +42,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
             if let choice = TranslationPlanner(preferences: preferences).assistant { AssistantRoom.shared.prepare(choice) }
         }
         opener.onImage = { [weak self] in self?.take($1, for: $0) }
+        guestOpener.onImage = { [weak self] purpose, image in self?.planner.atHome { self?.take(image, for: purpose) } }
         NSApp.servicesProvider = service
         pins.onDeliver = { [weak self] in self?.delivery.deliver($0, $1) }
         pins.onTranslate = { [weak self] in self?.translations.open($0) }
@@ -85,9 +90,11 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Images opened with this app in the Finder.
+    /// Images opened with this app in the Finder, and addresses opened by any other program.
     public func application(_ application: NSApplication, open urls: [URL]) {
-        for file in urls.prefix(10) where file.isFileURL { opener.open(file) }
+        let urls = urls.prefix(10)
+        for file in urls where file.isFileURL { opener.open(file) }
+        if let command = urls.lazy.compactMap({ OutsideCommand($0) }).first { guests.receive(command) }
     }
 
     public func applicationDidChangeScreenParameters(_ notification: Notification) { prepare() }
@@ -108,7 +115,9 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         await ScreenPermission.refresh(preferences)
         prepare()
         replay.begin()
-        if !preferences[Key.onboardingDone] || !preferences[Key.screenPermission] { StudioLink.show(.onboarding) }
+        let isReady = preferences[Key.onboardingDone] && preferences[Key.screenPermission]
+        if !isReady { StudioLink.show(.onboarding) }
+        guests.open(turningAway: !isReady)
         await prepareReading()
     }
 
@@ -131,7 +140,7 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .delayed: captures.start(.area, after: preferences[Key.captureDelay])
         case .text: captures.start(.text)
         case .translate: captures.start(.translation)
-        case .record: if !recorder.toggle() { captures.start(.recording) }
+        case .record, .systemPanel: if !recorder.toggle() { captures.start(.recording) }
         case .replay: replay.save()
         }
     }
@@ -235,10 +244,13 @@ public final class AgentDelegate: NSObject, NSApplicationDelegate {
         case .requestCamera: Task { await recorder.requestCamera() }
         case .requestKeys: Task { await recorder.requestKeys() }
         case .refreshRecorderPermissions: Task { await RecorderAccess.refresh(preferences) }
+        case .requestScrolling: Task { await ScrollPermission.request(preferences) }
+        case .refreshScrolling: Task { await ScrollPermission.refresh(preferences) }
         case .suspendShortcuts: shortcuts.suspend()
         case .resumeShortcuts: shortcuts.resume()
         case .relaunch: Relauncher.relaunch()
         case .openImport(let id): opener.openImport(id)
+        case .importBackdrop(let id): opener.importBackdrop(id)
         case .translateCapture(let id): translations.open(id)
         }
     }

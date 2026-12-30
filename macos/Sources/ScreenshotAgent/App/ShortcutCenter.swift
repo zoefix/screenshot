@@ -4,7 +4,7 @@ import ScreenshotKit
 /// Global shortcuts through Carbon's hot keys, the only way that needs no permission.
 final class ShortcutCenter {
     enum Slot: UInt32, CaseIterable {
-        case capture = 1, screen, window, lastArea, delayed, systemScreen, systemArea, text, record, translate, replay
+        case capture = 1, screen, window, lastArea, delayed, systemScreen, systemArea, text, record, translate, replay, systemPanel
     }
 
     var onPress: ((Slot) -> Void)?
@@ -61,6 +61,7 @@ final class ShortcutCenter {
         if preferences[Key.replaceSystemShortcuts] {
             keys.append((.systemScreen, SystemShortcuts.screen))
             keys.append((.systemArea, SystemShortcuts.area))
+            keys.append((.systemPanel, SystemShortcuts.panel))
         }
         return keys.compactMap { slot, key in key.flatMap { $0.isUsable ? (slot, $0) : nil } }
     }

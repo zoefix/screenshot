@@ -106,6 +106,22 @@ import Testing
         #expect(await HistoryPicture.preview(of: long, in: history.store, settings()) == nil)
     }
 
+    /// The window lays the text of an image over it, so it has to know where that is.
+    @Test func knowsWhereTheImageIsInAnyShape() async throws {
+        history.preferences.store[Key.outputRatio] = .square
+        history.preferences.store[Key.backdropPadding] = 40
+        history.preferences.store[Key.backdrop] = .graphite
+        let entry = try history.add(color: 0xFFFF_0000, style: .backdrop), settings = settings(.backdrop)
+        // 60 by 40 points, and as much below and above as it takes.
+        let plan = HistoryPicture.Plan(entry, in: history.store, settings.look)
+        #expect(plan.size == CGSize(width: 140, height: 140) && plan.place == CGRect(x: 40, y: 50, width: 60, height: 40))
+        let shown = try await HistoryPicture.load(entry, in: history.store, settings, room: CGSize(width: 2000, height: 2000))
+        #expect(shown.image.width == 280 && shown.image.height == 280 && shown.place == plan.place)
+        let result = try picture(await exporter.png(entry, settings))
+        #expect(result.color(x: 140, y: 101)! == (255, 0, 0) && result.color(x: 140, y: 178)! == (255, 0, 0))
+        #expect(result.color(x: 140, y: 97)!.red < 100 && result.color(x: 140, y: 182)!.red < 100)
+    }
+
     @Test func draggedFilesAreReadyInTime() async throws {
         let entries = try (0..<4).map { try history.add("App \($0)", daysAgo: Double($0), marks: croppedAndCovered()) }
         let drag = HistoryDrag(store: history.store, preferences: history.preferences.store)

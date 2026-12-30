@@ -48,7 +48,9 @@ struct LanguagePackSection: View {
     private func row(_ pack: LanguagePack, _ target: String) -> some View {
         LabeledContent(TranslationLanguages.name(of: pack.id)) {
             if pack.state == .installed {
-                Label { Text(L("translation.packs.installed")) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                Label { Text(L("translation.packs.installed")) } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                }
             } else if packs.ordered.contains(pack.id) {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
@@ -56,6 +58,7 @@ struct LanguagePackSection: View {
                 }
             } else {
                 Button(L("translation.packs.download")) { download(pack, target) }
+                    .accessibilityLabel(L("translation.packs.download") + " " + TranslationLanguages.name(of: pack.id))
             }
         }
     }

@@ -123,7 +123,9 @@ private struct StopRow: View {
         } label: {
             Text(L("translation.connection"))
             if setup.hasModel {
-                Label { Text(L("translation.state.ready")) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                Label { Text(L("translation.state.ready")) } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                }
             } else {
                 Text(L("translation.assistant.unused"))
             }

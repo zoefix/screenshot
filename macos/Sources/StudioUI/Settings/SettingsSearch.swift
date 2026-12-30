@@ -69,12 +69,13 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.capture.excludeOwn", texts: ["studio.capture.excludeOwn.note"]),
         Entry(name: "studio.capture.icons"),
         Entry(name: "studio.capture.pointer"),
+        Entry(name: "studio.capture.scrolls", texts: ["studio.capture.scrolls.note"]),
         Entry(name: "studio.capture.delay"),
         Entry(name: "studio.capture.color", texts: ["studio.capture.color.note"], words: ["HEX", "RGB", "OKLCH"]),
         Entry(name: "studio.capture.folder"),
         Entry(name: "studio.capture.name"),
         Entry(name: "studio.capture.perApp", texts: ["studio.capture.perApp.note"]),
-    ]
+    ] + (Machine.capturesLight ? [Entry(name: "studio.capture.hdr", texts: ["studio.capture.hdr.note"], words: ["HDR"])] : [])
 
     private static let recording = [
         Entry(
@@ -95,15 +96,19 @@ nonisolated enum SettingsSearch {
         Entry(name: "replay", texts: ["studio.recording.replay.note", "studio.recording.replay.seconds"]),
     ]
 
+    private static let ratios: [String] = OutputRatio.allCases.filter { $0 != .free }.map(\.rawValue)
     private static let style = [
         Entry(name: "studio.style.style", texts: OutputStyle.allCases.flatMap {
             ["studio.style.\($0.rawValue)", "studio.style.\($0.rawValue).note"]
         }),
+        Entry(name: "studio.presets", texts: ["studio.presets.save"]),
         Entry(name: "studio.style.follow", texts: ["studio.style.follow.note"]),
         Entry(name: "studio.style.radius"),
         Entry(name: "studio.style.shadow", texts: ShadowChoice.allCases.map { "studio.shadow.\($0.rawValue)" }),
         Entry(name: "studio.style.background", texts: BackdropChoice.allCases.map { "studio.backdrop.\($0.rawValue)" }),
         Entry(name: "studio.style.padding"),
+        Entry(name: "studio.style.ratio", texts: ["studio.style.ratio.note"], words: ratios),
+        Entry(name: "studio.style.watermark", texts: ["studio.style.watermark.note"]),
         Entry(name: "studio.style.format", words: ImageFormat.allCases.map(\.displayName)),
         Entry(name: "studio.style.quality"),
         Entry(name: "studio.style.scale", texts: ImageScale.allCases.map { "studio.scale.\($0.rawValue)" }),

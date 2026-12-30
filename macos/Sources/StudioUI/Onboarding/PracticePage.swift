@@ -1,4 +1,3 @@
-import Accessibility
 import ScreenshotKit
 import SwiftUI
 
@@ -21,10 +20,11 @@ struct PracticePage: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.practiceShortcut?.spokenText ?? "")
+            .accessibilityHidden(model.practiceShortcut == nil)
         } content: {
             VStack(spacing: 12) {
                 PracticeScene()
-                Button(L("studio.practice.start")) { model.capture() }.buttonStyle(.link)
+                Button(L("studio.practice.start")) { model.capture() }.buttonStyle(.link).keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -73,7 +73,7 @@ struct DonePage: View {
                 .padding(8)
             }
         }
-        .onAppear { AccessibilityNotification.Announcement(L("studio.done.title")).post() }
+        .onAppear { Announcement.say(L("studio.done.title")) }
     }
 
     private var text: String {

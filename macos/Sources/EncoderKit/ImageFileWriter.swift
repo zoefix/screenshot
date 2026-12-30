@@ -21,8 +21,10 @@ public enum ImageFileWriter {
         format == .webp ? 16_383 : PixelLimits.longestSide
     }
 
-    public static func write(_ surface: IOSurface, job: EncodeJob) throws -> Data {
-        try surface.read { try write($0, job: job) }
+    public static func write(_ surface: IOSurface, light: IOSurface? = nil, job: EncodeJob) throws -> Data {
+        // Without the light it is still the image that most screens show anyway.
+        if let light, job.format.holdsLight, let file = try? BrightFileWriter.write(surface, light: light, job: job) { return file }
+        return try surface.read { try write($0, job: job) }
     }
 
     /// The same for pixels that are anywhere else, as long as they stay there meanwhile.

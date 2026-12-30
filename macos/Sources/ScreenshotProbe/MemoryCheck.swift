@@ -175,7 +175,9 @@ final class MemoryCheck {
 
 /// Stands in for the encoder service, which only exists inside the app bundle.
 nonisolated struct InProcessEncoder: ImageEncoding {
-    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data { try ImageFileWriter.write(picture.surface, job: job) }
+    func encode(_ picture: Bitmap, light: BrightPicture?, job: EncodeJob) async throws -> Data {
+        try ImageFileWriter.write(picture.surface, light: light?.surface, job: job)
+    }
     func convert(_ image: Data, job: EncodeJob) async throws -> Data { try ImageFileWriter.convert(image, job: job) }
 }
 

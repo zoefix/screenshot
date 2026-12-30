@@ -3,8 +3,8 @@ import CoreVideo
 import ScreenshotCore
 import ScreenshotKit
 
-/// Puts round corners, a shadow and a backdrop around every picture of a movie. All of that stays the same from picture to
-/// picture, so it is drawn only once.
+/// Puts round corners, a shadow, a backdrop and a line of text around every picture of a movie. All of that stays the same from
+/// picture to picture, so it is drawn only once.
 final class PictureStage {
     /// Where the four corners of the picture are cut off, as the opacity of each pixel.
     private struct Corner {
@@ -24,21 +24,27 @@ final class PictureStage {
 
     /// The size of a picture with everything around it.
     static func size(of picture: (width: Int, height: Int), _ look: OutputLook, scale: Double) -> (width: Int, height: Int) {
-        let padding = look.padding
+        let padding = padding(around: picture, look, scale: scale)
         return (
             picture.width + pixels(padding.left, scale) + pixels(padding.right, scale),
             picture.height + pixels(padding.top, scale) + pixels(padding.bottom, scale))
     }
 
-    /// `picture` is the size of what is left of the source, and `size` that of the result with everything around it. Without a
-    /// backdrop everything around the picture stays transparent, or gets white.
+    private static func padding(around picture: (width: Int, height: Int), _ look: OutputLook, scale: Double) -> OutputLook.Padding {
+        look.padding(around: CGSize(width: Double(picture.width) / scale, height: Double(picture.height) / scale), scale: scale)
+    }
+
+    /// `picture` is the size of what is left of the source, and `size` that of the result with everything around it. `wallpaper` is the
+    /// picture behind it, if the look has one. Without a backdrop everything around the picture stays transparent, or gets white.
     init(
         picture: (width: Int, height: Int), crop: CGRect?, look: OutputLook, scale: Double, wallpaper: Bitmap?, size: (width: Int, height: Int),
         isOpaque: Bool
     ) throws {
         guard (0.1...10).contains(scale), size.width >= 2, size.height >= 2 else { throw MovieError.badInput }
+        // Found out at full size, because the ratio depends on it.
+        let padding = Self.padding(around: picture, look, scale: scale)
         let factor = Double(size.width) / Double(Self.size(of: picture, look, scale: scale).width), scale = scale * factor
-        let left = Self.pixels(look.padding.left, scale), top = Self.pixels(look.padding.top, scale)
+        let left = Self.pixels(padding.left, scale), top = Self.pixels(padding.top, scale)
         let width = min(max(Int((Double(picture.width) * factor).rounded()), 2), size.width - left)
         let height = min(max(Int((Double(picture.height) * factor).rounded()), 2), size.height - top)
         guard width >= 2, height >= 2, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { throw MovieError.badInput }
@@ -55,28 +61,25 @@ final class PictureStage {
         else { throw MovieError.failed }
         _ = empty.write { bytes, stride in memset(bytes, 0, stride * height) }
         func draw() throws {
-            try empty.read { image in
-                try canvas.write { try PixelCore.render(image, look: drawn, into: $0, width: size.width, height: size.height, stride: $1) }
+            try drawn.withWatermark(look.watermark, around: (width, height)) { drawn in
+                try empty.read { image in
+                    try canvas.write { try PixelCore.render(image, look: drawn, into: $0, width: size.width, height: size.height, stride: $1) }
+                }
             }
         }
-        switch look.backdrop {
-        case .gradient(let stops, let angle):
-            drawn.stops = stops.map { ColorStop(position: $0.position, red: $0.color.red, green: $0.color.green, blue: $0.color.blue) }
-            drawn.gradientAngle = angle
-            try draw()
-        case .wallpaper:
-            if let wallpaper {
-                try wallpaper.read { image in
-                    drawn.backdrop = image
-                    try draw()
-                    drawn.backdrop = nil
-                }
-            } else {
-                drawn.stops = [ColorStop(position: 0, red: 0x3A, green: 0x3D, blue: 0x46)]
+        if let backdrop = look.backdrop {
+            drawn.stops = backdrop.stops
+            drawn.gradientAngle = backdrop.angle
+        } else if isOpaque {
+            drawn.stops = [ColorStop(position: 0, red: 255, green: 255, blue: 255)]
+        }
+        if let wallpaper, look.backdrop?.isPicture == true {
+            try wallpaper.read { image in
+                drawn.backdrop = image
                 try draw()
+                drawn.backdrop = nil
             }
-        case nil:
-            if isOpaque { drawn.stops = [ColorStop(position: 0, red: 255, green: 255, blue: 255)] }
+        } else {
             try draw()
         }
         self.canvas = canvas

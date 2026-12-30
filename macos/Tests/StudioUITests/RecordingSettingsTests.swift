@@ -13,7 +13,7 @@ import Testing
 
     @Test func whatIsNewCanBeFound() {
         #expect(panes(for: "相機") == [.recording, .privacy] && panes(for: "回溯") == [.recording])
-        #expect(panes(for: "輸入監控") == [.privacy] && panes(for: "按鍵 快捷鍵").contains(.recording))
+        #expect(panes(for: "輸入監控") == [.privacy] && panes(for: "按鍵 快速鍵").contains(.recording))
         #expect(panes(for: "replay", in: "en").contains(.recording) && panes(for: "camera", in: "en") == [.recording, .privacy])
     }
 

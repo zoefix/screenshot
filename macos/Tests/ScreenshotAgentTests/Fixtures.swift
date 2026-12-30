@@ -39,7 +39,7 @@ nonisolated struct FakeSource: ScreenSource {
 }
 
 nonisolated struct FailingEncoder: ImageEncoding {
-    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
+    func encode(_ picture: Bitmap, light: BrightPicture?, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
     func convert(_ image: Data, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
 }
 

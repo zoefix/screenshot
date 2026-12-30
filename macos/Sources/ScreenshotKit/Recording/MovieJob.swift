@@ -46,7 +46,7 @@ public struct MovieJob: Codable, Sendable, Equatable {
     public var quality: Double
     /// The movie must not get larger than this. Its bit rate, and if need be its size, follow from it.
     public var largestSize: Int64?
-    /// Round corners, a shadow and a backdrop around the picture. Nil leaves it as it is.
+    /// Round corners, a shadow, a backdrop and a line of text around the picture. Nil leaves it as it is.
     public var look: OutputLook?
     /// Pixels per point of the source, for the lengths of the look.
     public var scale: Double

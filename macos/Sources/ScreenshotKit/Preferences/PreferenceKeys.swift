@@ -21,7 +21,7 @@ public enum Key {
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
     public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
     public static let translateShortcut = PreferenceKey<HotKey?>("shortcut.translate", nil)
-    /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
+    /// ⇧⌘3, ⇧⌘4 and ⇧⌘5 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
 
     // Capture
@@ -37,6 +37,10 @@ public enum Key {
     /// Empty means the localized default, `file.defaultTemplate`.
     public static let fileNameTemplate = PreferenceKey("capture.fileName", "")
     public static let folderPerApp = PreferenceKey("capture.folderPerApp", false)
+    /// Files keep what is brighter than white, on displays that can show it.
+    public static let brightCaptures = PreferenceKey("capture.hdr", false)
+    /// A long capture may turn the page by itself. For that the app needs a permission that it has no other use for.
+    public static let scrollsItself = PreferenceKey("capture.autoScroll", false)
 
     // Output style
     public static let outputStyle = PreferenceKey("style", OutputStyle.transparent)
@@ -45,7 +49,13 @@ public enum Key {
     public static let shadow = PreferenceKey("style.shadow", ShadowChoice.system)
     public static let backdrop = PreferenceKey("style.backdrop", BackdropChoice.dawn)
     public static let backdropColor = PreferenceKey("style.backdropColor", "#E8ECF4")
+    /// The identifier of a picture in `BackdropPictures`, empty as long as there is none. Only the resident app adds one.
+    public static let backdropPicture = PreferenceKey("style.backdropPicture", "")
     public static let backdropPadding = PreferenceKey("style.backdropPadding", 56.0)
+    public static let outputRatio = PreferenceKey("style.ratio", OutputRatio.free)
+    /// A line of text on the backdrop, as the user has typed it. `Watermark.cleaned` tells what is left of it.
+    public static let watermark = PreferenceKey("style.watermark", "")
+    public static let stylePresets = PreferenceKey("style.presets", StylePresets())
     public static let imageFormat = PreferenceKey("output.format", ImageFormat.png)
     public static let imageQuality = PreferenceKey("output.quality", 0.9)
     public static let imageScale = PreferenceKey("output.scale", ImageScale.native)

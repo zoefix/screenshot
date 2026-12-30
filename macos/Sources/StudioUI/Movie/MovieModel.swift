@@ -191,9 +191,11 @@ final class MovieModel {
     /// Keeps the share when the size of the whole has changed.
     private func fit() { job.width = share == 1 ? nil : Int((Double(fullSize.width) * share).rounded()) }
 
+    /// What lies behind the movie, if that is a picture.
     private func wallpaper() async -> Bitmap? {
-        guard job.look?.backdrop == .wallpaper, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        return await Wallpaper.picture(for: NSScreen.main?.displayID ?? CGMainDisplayID(), covering: fullSize, colorSpace: sRGB)
+        guard let backdrop = job.look?.backdrop, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let display = NSScreen.main?.displayID ?? CGMainDisplayID()
+        return await Wallpaper.picture(for: backdrop, on: display, covering: fullSize, colorSpace: sRGB)
     }
 
     // MARK: The result

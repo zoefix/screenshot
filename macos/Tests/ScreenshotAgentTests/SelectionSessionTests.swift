@@ -329,4 +329,151 @@ private nonisolated struct FakeReader: TextReading {
         session.pointerDown(mouse(.leftMouseDown, clicks: 2))
         #expect(try #require(hand.selection).action == .copy)
     }
+
+    // MARK: Without a mouse
+
+    private func press(_ session: SelectionSession, _ code: Int, _ characters: String = "", _ flags: NSEvent.ModifierFlags = []) {
+        #expect(session.keyPressed(key(code, characters, flags)), "\(code) \(characters)")
+    }
+
+    @Test func spacePressedTwiceTakesWhatIsFramed() async throws {
+        let session = try await session()
+        hand.point = CGPoint(x: 100, y: 100)
+        session.pointerMoved(mouse(.mouseMoved))
+        press(session, KeyCode.space, " ")
+        #expect(session.stage == .drawing)
+        press(session, KeyCode.space, " ")
+        #expect(session.stage == .selected && session.model.rect == FakeSource.window.frame)
+        press(session, KeyCode.returnKey)
+        #expect(hand.selection?.window == FakeSource.window)
+    }
+
+    /// The mouse button is still down, and nothing may be taken behind its back.
+    @Test func spaceMovesWhatTheMouseDraws() async throws {
+        let session = try await session()
+        hand.point = CGPoint(x: 100, y: 100)
+        session.pointerDown(mouse(.leftMouseDown))
+        hand.point = CGPoint(x: 160, y: 100)
+        session.pointerDragged(mouse(.leftMouseDragged))
+        press(session, KeyCode.space, " ")
+        #expect(session.stage == .drawing && session.isRelocating)
+        session.cancel()
+    }
+
+    @Test func tabGoesToTheToolsAndBack() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        press(session, KeyCode.tab, "\t")
+        let first = try #require(session.chrome.bar.buttons.first), second = session.chrome.bar.buttons[1]
+        #expect(first.hasKeyboard)
+        press(session, KeyCode.right)
+        #expect(second.hasKeyboard && session.model.rect == FakeSource.window.frame, "the area stays where it is")
+        press(session, KeyCode.escape)
+        #expect(!session.chrome.hasKeyboard && !hand.isFinished)
+        press(session, KeyCode.tab, "\t", .shift)
+        #expect(session.chrome.hasKeyboard)
+        press(session, KeyCode.tab, "\t")
+        #expect(!session.chrome.hasKeyboard)
+        // Letters mean the same wherever the keyboard is.
+        press(session, KeyCode.tab, "\t")
+        press(session, 1, "s")
+        #expect(hand.selection?.action == .save)
+    }
+
+    @Test func somethingIsDrawnAndChangedWithTheKeyboardAlone() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        press(session, 19, "2")
+        for _ in 0..<2 { press(session, KeyCode.space, " ") }
+        let controller = try #require(session.marks?.controller), window = FakeSource.window.frame
+        #expect(controller.marks.count == 2 && controller.marks.allSatisfy { window.contains($0.area) })
+        let before = try #require(controller.marks.last).area
+        press(session, KeyCode.right, "", .command)
+        #expect(controller.marks.last?.area.width == before.width + 0.5 && session.model.rect == window, "a pixel, and only of the mark")
+        // From the last mark to its options, to the tools, and to the area. Then to the first mark.
+        press(session, KeyCode.tab, "\t")
+        #expect(session.chrome.options.buttons.contains { $0.hasKeyboard } && controller.document.selection() != nil)
+        press(session, KeyCode.tab, "\t")
+        #expect(session.chrome.bar.buttons.contains { $0.hasKeyboard })
+        press(session, KeyCode.tab, "\t")
+        #expect(!session.chrome.hasKeyboard && controller.document.selection() == nil)
+        press(session, KeyCode.tab, "\t")
+        #expect(controller.document.selection()?.id == controller.marks.first?.id)
+        // And one step back is the area again.
+        press(session, KeyCode.tab, "\t", .shift)
+        #expect(controller.document.selection() == nil && !session.chrome.hasKeyboard)
+        press(session, KeyCode.returnKey)
+        #expect(hand.selection?.marks?.marks().count == 2)
+    }
+
+    @Test func aColorIsPickedWithTheKeyboard() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        press(session, 18, "1")
+        press(session, 34, "i")
+        #expect(session.isPickingColor)
+        press(session, KeyCode.returnKey)
+        // The whole display is red.
+        #expect(!session.isPickingColor && !hand.isFinished && session.marks?.controller.style?.color == 0xFF0000)
+    }
+
+    @Test func voiceOverFindsWhatCanBeTaken() async throws {
+        let session = try await session()
+        func elements(_ index: Int) -> [DrawnElement] {
+            (session.views[index].accessibilityChildren() ?? []).compactMap { $0 as? DrawnElement }
+        }
+        let found = elements(0)
+        #expect(found.map { $0.accessibilityLabel() } == ["Notes", "history.kind.display"])
+        #expect(elements(1).count == 1, "no window is over there")
+        #expect(found[0].accessibilityPerformPress() && session.model.rect == FakeSource.window.frame)
+        let area = elements(0)
+        #expect(area.map { $0.accessibilityLabel() } == ["history.kind.selection"] && area[0].accessibilityRole() == .layoutItem)
+        #expect(elements(1).isEmpty)
+        session.cancel()
+    }
+
+    @Test func theSizeAndTheStyleCanBePressed() async throws {
+        let session = try await session()
+        click(session, at: CGPoint(x: 100, y: 100))
+        let words = try #require(session.chrome.badge.accessibilityChildren()).compactMap { $0 as? DrawnElement }
+        #expect(words.map { $0.accessibilityValue() as? String } == ["400 × 300", "style.transparent"])
+        #expect(words[1].accessibilityPerformPress() && session.style == .backdrop)
+        press(session, 2, "d")
+        #expect(session.chrome.badge.isTyping)
+        session.cancel()
+    }
+
+    @Test func whatOthersSeeIsSaid() async throws {
+        let ear = Ear()
+        try await ear.listen {
+            let session = try await session()
+            #expect(ear.empty().isEmpty)
+            press(session, 17, "t")
+            press(session, 17, "t")
+            #expect(ear.empty() == ["translate.hint", "selection.window"])
+            hand.point = CGPoint(x: 100, y: 100)
+            session.pointerMoved(mouse(.mouseMoved))
+            #expect(ear.empty().isEmpty, "not for every pixel")
+            press(session, KeyCode.tab, "\t")
+            #expect(ear.empty() == ["history.kind.display, access.size"])
+            press(session, KeyCode.tab, "\t", .shift)
+            click(session, at: CGPoint(x: 100, y: 100))
+            #expect(ear.empty() == ["Notes, access.size", "selection.announce"])
+            press(session, 3, "f")
+            #expect(ear.empty() == ["style.backdrop"])
+            // While a key is held down nothing is said, and afterwards only what has come of it.
+            for _ in 0..<5 { press(session, KeyCode.right, "", .command) }
+            #expect(ear.empty().isEmpty)
+            #expect(await eventually { !ear.words.isEmpty })
+            #expect(ear.empty() == ["selection.announce"])
+            session.cancel()
+        }
+    }
+
+    @Test func allKeysAreReadOut() async throws {
+        let session = try await session(), ear = Ear()
+        ear.listen { _ = session.keyPressed(key(44, "?", .shift)) }
+        #expect(ear.words.count == 1 && ear.words[0].contains("Return: action.copy") && ear.words[0].contains("Tab: keys.level"))
+        session.cancel()
+    }
 }

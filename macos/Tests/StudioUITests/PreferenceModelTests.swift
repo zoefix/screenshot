@@ -54,6 +54,32 @@ import Testing
         #expect(temporary.model.look == OutputLook())
     }
 
+    /// One of many that a preset sets. Views must not see the others later.
+    @Test func aWholeLookChangesAtOnce() async {
+        let other = TemporaryPreferences()
+        other.store[Key.shadow] = .soft
+        other.store[Key.backdrop] = .graphite
+        other.store[Key.outputRatio] = .wide
+        other.store[Key.watermark] = "Aurora"
+        await confirmation { changed in
+            withObservationTracking { _ = temporary.model.styleSettings } onChange: { changed() }
+            temporary.model.styleSettings = other.model.styleSettings
+        }
+        #expect(temporary.model.styleSettings == other.model.styleSettings)
+        #expect(temporary.model.look(for: .backdrop) == other.model.look(for: .backdrop) && temporary.store[Key.outputRatio] == .wide)
+    }
+
+    @Test func newPresetsHaveANameToBeginWith() {
+        let settings = temporary.model.styleSettings
+        var presets = StylePresets()
+        for number in 1...StylePresets.limit {
+            #expect(presets.freeName { "Style \($0)" } == "Style \(number)")
+            presets.keep(StylePreset(name: "style \(number)", style: .plain, settings: settings))
+        }
+        presets.remove("style 7")
+        #expect(presets.freeName { "Style \($0)" } == "Style 7")
+    }
+
     @Test func followsAnotherProcess() async {
         let (changes, notice) = AsyncStream.makeStream(of: Void.self)
         withObservationTracking { _ = temporary.model[Key.screenPermission] } onChange: { notice.finish() }

@@ -5,12 +5,16 @@ nonisolated struct CaptureOptions: Sendable {
     var includesPointer = false
     var includesOwnWindows = false
     var includesDesktopIcons = true
+    /// Also keeps what is brighter than white, on displays that can show it.
+    var keepsLight = false
 }
 
 /// One display as it looked when the shortcut was pressed.
 nonisolated struct Frame: Sendable {
     var display: Display
     var picture: Bitmap
+    /// The same picture with everything that is brighter than white, if somebody wants that and the display can show it.
+    var light: CGImage?
 }
 
 nonisolated struct WindowInfo: Sendable, Equatable {
@@ -27,6 +31,7 @@ nonisolated struct WindowInfo: Sendable, Equatable {
 nonisolated struct WindowShot: Sendable {
     var picture: Bitmap
     var scale: CGFloat
+    var light: CGImage?
 }
 
 nonisolated enum CaptureError: Error, Equatable {

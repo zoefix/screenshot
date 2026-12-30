@@ -70,7 +70,7 @@ private struct OptionsBar: View {
                 if index > 0 { Divider().frame(height: 16).padding(.horizontal, 4) }
                 ForEach(option.choices) { choice in
                     let isChosen = controller.style.flatMap(option.chosen) == choice.id
-                    PaletteButton(name: choice.name, help: choice.name, isChosen: isChosen, side: 24) {
+                    PaletteButton(name: choice.name, help: choice.name, isChosen: isChosen, isSwatch: option.id == "color", side: 24) {
                         controller.apply(option, choice.id)
                     } label: { OptionPicture(picture: choice.picture) }
                 }
@@ -125,11 +125,15 @@ private struct PaletteButton<Picture: View>: View {
     let name: String
     let help: String
     var isChosen = false
+    /// The color itself would hide that it is chosen.
+    var isSwatch = false
     var side: CGFloat = 28
     let action: () -> Void
     @ViewBuilder var label: Picture
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var isColorless
 
     var body: some View {
         Button(action: action) {
@@ -139,6 +143,9 @@ private struct PaletteButton<Picture: View>: View {
                 .opacity(isEnabled ? 1 : 0.35)
                 .frame(width: side, height: side)
                 .background { Circle().fill(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(isHovered && isEnabled ? 0.1 : 0))) }
+                .overlay {
+                    if isChosen, isSwatch || isColorless || contrast == .increased { Circle().strokeBorder(.white, lineWidth: 1.5) }
+                }
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)

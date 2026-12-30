@@ -16,7 +16,7 @@ struct ModelPicker: View {
             }
             .frame(maxWidth: 300, alignment: .trailing)
             .accessibilityLabel(L("translation.model"))
-            .accessibilityValue(setup.choice.name)
+            .accessibilityValue(setup.choice.isNone ? L("translation.model.none") : setup.choice.name)
             .popover(isPresented: $isOpen, arrowEdge: .bottom) { ModelBrowser(setup: setup) { isOpen = false } }
         }
     }
@@ -74,7 +74,7 @@ struct ModelBrowser: View {
                     guard let marked else { return }
                     scroller.scrollTo(marked)
                     // The field keeps the focus, so nobody would say which one it is.
-                    AccessibilityNotification.Announcement(found.first { $0.id == marked }?.name ?? L("translation.model.use", marked)).post()
+                    Announcement.say(found.first { $0.id == marked }?.name ?? L("translation.model.use", marked))
                 }
                 // Before it has a size, it would not know where its middle is.
                 .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { isLaidOut in
@@ -148,12 +148,13 @@ private struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField(prompt, text: $text, prompt: Text(prompt)).textFieldStyle(.plain).labelsHidden().autocorrectionDisabled()
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                    .help(L("translation.model.clear"))
                     .accessibilityLabel(L("translation.model.clear"))
             }
         }
@@ -172,7 +173,7 @@ private struct ModelRow: View {
 
     var body: some View {
         BrowserRow(isMarked: isMarked, choose: choose) {
-            Image(systemName: "checkmark").font(.caption.weight(.bold)).opacity(isChosen ? 1 : 0).frame(width: 12)
+            Image(systemName: "checkmark").font(.caption.weight(.bold)).opacity(isChosen ? 1 : 0).frame(width: 12).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: model.name).lineLimit(1).truncationMode(.middle)
                 if model.name != model.id { Text(verbatim: model.id).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
@@ -202,7 +203,7 @@ private struct OtherRow: View {
 
     var body: some View {
         BrowserRow(isMarked: isMarked, choose: choose) {
-            Image(systemName: "arrow.turn.down.right").font(.caption).foregroundStyle(.secondary).frame(width: 12)
+            Image(systemName: "arrow.turn.down.right").font(.caption).foregroundStyle(.secondary).frame(width: 12).accessibilityHidden(true)
             Text(L("translation.model.use", name)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
         }
@@ -214,8 +215,10 @@ private struct BrowserRow<Content: View>: View {
     let choose: () -> Void
     @ViewBuilder let content: Content
     @State private var isUnderPointer = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
         Button(action: choose) {
             HStack(spacing: 7) { content }
                 .padding(.horizontal, 7)
@@ -223,7 +226,8 @@ private struct BrowserRow<Content: View>: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .background(.quaternary.opacity(isMarked ? 1 : isUnderPointer ? 0.5 : 0), in: .rect(cornerRadius: 6))
+        .background(.quaternary.opacity(isMarked ? 1 : isUnderPointer ? 0.5 : 0), in: shape)
+        .overlay { if isMarked, contrast == .increased { shape.strokeBorder(.tint, lineWidth: 2) } }
         .onHover { isUnderPointer = $0 }
     }
 }

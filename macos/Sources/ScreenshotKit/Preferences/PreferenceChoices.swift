@@ -17,12 +17,40 @@ public enum OutputStyle: String, CaseIterable, PreferenceValue {
     case plain
 }
 
-public enum ShadowChoice: String, CaseIterable, PreferenceValue {
+public enum ShadowChoice: String, CaseIterable, PreferenceValue, Codable {
     case system, soft, none
 }
 
-public enum BackdropChoice: String, CaseIterable, PreferenceValue {
-    case dawn, dusk, mist, graphite, paper, wallpaper, solid
+public enum BackdropChoice: String, CaseIterable, PreferenceValue, Codable {
+    case dawn, dusk, mist, graphite, paper, wallpaper
+    /// One of the user's own, `Key.backdropPicture`.
+    case picture
+    case solid
+}
+
+/// The shape of a finished image on a backdrop, width to height.
+public enum OutputRatio: String, CaseIterable, PreferenceValue, Codable {
+    /// Whatever the image and the room around it come to.
+    case free
+    case square = "1:1"
+    case fourThree = "4:3"
+    case threeTwo = "3:2"
+    case wide = "16:9"
+    case portrait = "4:5"
+    case tall = "9:16"
+
+    /// Width divided by height.
+    public var value: Double? {
+        switch self {
+        case .free: nil
+        case .square: 1
+        case .fourThree: 4.0 / 3
+        case .threeTwo: 3.0 / 2
+        case .wide: 16.0 / 9
+        case .portrait: 4.0 / 5
+        case .tall: 9.0 / 16
+        }
+    }
 }
 
 public enum ImageFormat: String, CaseIterable, PreferenceValue {
@@ -31,6 +59,8 @@ public enum ImageFormat: String, CaseIterable, PreferenceValue {
     public var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
     public var hasQuality: Bool { [.jpeg, .heic, .avif, .webp].contains(self) }
     public var hasTransparency: Bool { self != .jpeg }
+    /// Whether a file can say which places are brighter than white.
+    public var holdsLight: Bool { [.heic, .jpeg].contains(self) }
 }
 
 /// What the user has said about something the app asks for only when it is needed.

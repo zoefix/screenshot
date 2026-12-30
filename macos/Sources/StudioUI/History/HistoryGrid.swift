@@ -111,7 +111,7 @@ final class HistoryGridController: NSObject {
         }
         // A single capture that comes or goes may be seen doing so. The results of a search just change.
         let isGentle = isSameSearch && !wasEmpty && abs(entries.count - before) <= Self.mostAnimated
-        let isCalm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let isCalm = AccessOptions.current.isCalm
         source?.apply(snapshot, animatingDifferences: isGentle && !isCalm && grid.window != nil)
         if wasEmpty || !isSameSearch { scrollView.scrollToTop() }
     }

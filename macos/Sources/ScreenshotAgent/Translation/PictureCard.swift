@@ -234,7 +234,7 @@ final class PictureCard {
     }
 
     private func showMarkers() {
-        let isContrasting = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let isContrasting = AccessOptions.current.isContrasting
         for (index, marker) in markers.enumerated() {
             marker.isHidden = marked[index] == nil
             guard let area = marked[index] else { continue }

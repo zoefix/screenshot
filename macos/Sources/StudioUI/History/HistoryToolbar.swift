@@ -15,11 +15,11 @@ final class HistoryToolbar: NSObject {
     init(_ model: HistoryModel) {
         self.model = model
         super.init()
-        equip(back, L("history.back"), "chevron.backward", #selector(goBack))
+        equip(back, L("history.back"), "chevron.backward", key: "esc", #selector(goBack))
         back.isNavigational = true
         actions = [HistoryAction.delete, .edit, .save, .read, .translate, .copy].map { action in
             let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(action.rawValue))
-            equip(item, action.title, action.symbol, #selector(press))
+            equip(item, action.title, action.symbol, key: action.key, #selector(press))
             if action == .copy { item.style = .prominent }
             return item
         }
@@ -27,6 +27,7 @@ final class HistoryToolbar: NSObject {
         filter.showsIndicator = false
         filter.menu = NSMenu()
         filter.menu.delegate = self
+        search.toolTip = hint(L("history.find"), "⌘F")
         search.preferredWidthForSearchField = 230
         search.searchField.placeholderString = L("studio.search.prompt")
         search.searchField.delegate = self
@@ -37,9 +38,12 @@ final class HistoryToolbar: NSObject {
         update()
     }
 
-    private func equip(_ item: NSToolbarItem, _ name: String, _ symbol: String, _ action: Selector?) {
+    /// A name, and the key that does the same.
+    private func hint(_ name: String, _ key: String?) -> String { key.map { "\(name) (\($0))" } ?? name }
+
+    private func equip(_ item: NSToolbarItem, _ name: String, _ symbol: String, key: String? = nil, _ action: Selector?) {
         item.label = name
-        item.toolTip = name
+        item.toolTip = hint(name, key)
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
         item.isBordered = true
         item.autovalidates = false
@@ -52,12 +56,15 @@ final class HistoryToolbar: NSObject {
     func update() {
         let isViewing = model.viewer.entry != nil, wanted = model.filter
         for item in [back] + actions { item.isHidden = !isViewing }
-        let isLit = model.viewer.text.isLit
-        actions.first { $0.itemIdentifier.rawValue == HistoryAction.read.rawValue }?.backgroundTintColor = isLit ? .controlAccentColor : nil
+        let isLit = model.viewer.text.isLit, read = actions.first { $0.itemIdentifier.rawValue == HistoryAction.read.rawValue }
+        read?.backgroundTintColor = isLit ? .controlAccentColor : nil
+        read?.label = isLit ? L("access.on", HistoryAction.read.title) : HistoryAction.read.title
         search.isHidden = isViewing
         filter.isHidden = isViewing
         filter.style = wanted.app == nil ? .plain : .prominent
-        filter.toolTip = wanted.app ?? L("history.filter")
+        // Nothing but its color would say that it is in use.
+        filter.label = wanted.app.map { L("history.filter") + ": " + $0 } ?? L("history.filter")
+        filter.toolTip = filter.label
         // Not while somebody is typing: what is in the field is newer then.
         let field = search.searchField
         if field.currentEditor() == nil, field.stringValue != wanted.query { field.stringValue = wanted.query }

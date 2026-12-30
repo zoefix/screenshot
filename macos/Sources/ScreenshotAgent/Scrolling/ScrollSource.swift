@@ -11,10 +11,13 @@ nonisolated protocol ScrollSource: Sendable {
 
 /// The real screen, without anything that belongs to this app.
 nonisolated struct SystemScrollSource: ScrollSource {
+    /// Only for a page that is one of them.
+    var showsOwnWindows = false
+
     func pictures(of area: CGRect, on display: Display, colorSpace: CGColorSpace) -> AsyncThrowingStream<Bitmap, any Error> {
         // Only the latest picture counts: an older one that was not needed in time would only hold up the next.
         AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-            let receiver = Receiver(continuation, colorSpace: colorSpace)
+            let receiver = Receiver(continuation, colorSpace: colorSpace, showsOwnWindows: showsOwnWindows)
             let work = Task {
                 do {
                     let stream = try await receiver.stream(area, display)
@@ -41,19 +44,21 @@ private nonisolated final class Receiver: NSObject, SCStreamOutput, SCStreamDele
 
     private let continuation: AsyncThrowingStream<Bitmap, any Error>.Continuation
     private let colorSpace: CGColorSpace
+    private let showsOwnWindows: Bool
     private let queue = DispatchQueue(label: "io.github.zoefix.screenshot.scrolling", qos: .userInteractive)
     /// The stream is only ever started and stopped, both of which any thread may do.
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
-    init(_ continuation: AsyncThrowingStream<Bitmap, any Error>.Continuation, colorSpace: CGColorSpace) {
+    init(_ continuation: AsyncThrowingStream<Bitmap, any Error>.Continuation, colorSpace: CGColorSpace, showsOwnWindows: Bool) {
         self.continuation = continuation
         self.colorSpace = colorSpace
+        self.showsOwnWindows = showsOwnWindows
     }
 
     func stream(_ area: CGRect, _ display: Display) async throws -> SCStream {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let source = content.displays.first(where: { $0.displayID == display.id }) else { throw CaptureError.failed("no display") }
-        let own = content.applications.filter { $0.processID == getpid() }
+        let own = showsOwnWindows ? [] : content.applications.filter { $0.processID == getpid() }
         let configuration = SCStreamConfiguration()
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)

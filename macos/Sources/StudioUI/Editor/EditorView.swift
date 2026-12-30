@@ -143,6 +143,6 @@ struct EditorNoticeView: View {
         .glassEffect(.regular, in: .capsule)
         .padding(.top, 14)
         .transition(.move(edge: .top).combined(with: .opacity))
-        .onAppear { AccessibilityNotification.Announcement(notice.text).post() }
+        .onAppear { Announcement.say(notice.text) }
     }
 }

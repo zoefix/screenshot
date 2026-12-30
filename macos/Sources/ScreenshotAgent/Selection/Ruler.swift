@@ -24,13 +24,17 @@ final class Ruler: NSView {
             self.layer?.addSublayer(layer)
         }
         halo.opacity = 0.75
-        badge.appearance = NSAppearance(named: .darkAqua)
         addSubview(badge)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(L("keys.ruler"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func accessibilityValue() -> Any? { label.stringValue }
+    override func accessibilityChildren() -> [Any]? { [] }
 
     /// Returns what was measured, or nil outside of the picture. `point` is in desktop points.
     func measure(_ frame: Frame, at point: CGPoint) -> CGSize? {

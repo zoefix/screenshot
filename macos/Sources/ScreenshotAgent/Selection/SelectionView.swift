@@ -23,6 +23,7 @@ final class SelectionView: NSView {
     private let outline = CAShapeLayer()
     private let handles: [CALayer]
     private var shown = Appearance()
+    private lazy var elements = SelectionElements(self)
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -58,14 +59,24 @@ final class SelectionView: NSView {
         }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.layoutArea)
+        setAccessibilityLabel(L("selection.window"))
+        setAccessibilityHelp(L("access.selection.help"))
         apply(shown, duration: 0)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    /// The windows or the area, and then everything around it.
+    override func accessibilityChildren() -> [Any]? {
+        guard let session else { return nil }
+        return (elements.all(in: session) as [Any]) + (super.accessibilityChildren() ?? [])
+    }
+
     /// Darkens the display; everything else appears at once.
     func fadeIn() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard !AccessOptions.current.isCalm else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.duration = 0.12
@@ -76,7 +87,7 @@ final class SelectionView: NSView {
         guard appearance != shown else { return }
         // Only the jump from one proposal to the next glides; anything following the pointer must stick to it.
         let glides = appearance.isCandidate && shown.isCandidate && shown.rect != nil && appearance.rect != nil
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !AccessOptions.current.isCalm
         apply(appearance, duration: glides ? 0.12 : 0)
         shown = appearance
     }
@@ -110,7 +121,7 @@ final class SelectionView: NSView {
         set(shade, adding(appearance.others, to: hole, radius: appearance.cornerRadius), duration)
         outline.isHidden = !visible || !appearance.isOutlined
         if let area {
-            let width: CGFloat = appearance.isCandidate ? 2.5 : 1.5
+            let width: CGFloat = (appearance.isCandidate ? 2.5 : 1.5) + (AccessOptions.current.isContrasting ? 1.5 : 0)
             outline.lineWidth = width
             outline.strokeColor = appearance.isCandidate ? NSColor.controlAccentColor.cgColor : .white
             set(outline, RoundedPath.path(area.insetBy(dx: width / 2, dy: width / 2), radius: max(0, appearance.cornerRadius - width / 2)), duration)

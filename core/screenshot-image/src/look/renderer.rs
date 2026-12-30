@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use super::backdrop::BackdropPainter;
 use super::shadow::{ShadowPainter, Shape};
-use super::{Canvas, Look, MAX_RADIUS, corner};
+use super::{Canvas, Look, MAX_RADIUS, Stamp, corner};
 use crate::image::{Image, InvalidArgument};
 use crate::parallel;
 use crate::pixel::{self, Pixel};
@@ -21,6 +21,7 @@ pub struct Renderer<'a> {
     corner: usize,
     shadow: Option<ShadowPainter>,
     backdrop: BackdropPainter<'a>,
+    stamp: Option<Stamp<'a>>,
 }
 
 impl<'a> Renderer<'a> {
@@ -50,6 +51,7 @@ impl<'a> Renderer<'a> {
             corner,
             shadow,
             backdrop: BackdropPainter::new(look.backdrop, canvas.width, canvas.height),
+            stamp: look.stamp,
         })
     }
 
@@ -65,8 +67,17 @@ impl<'a> Renderer<'a> {
 
     /// Draws row `y` into `out`, which is as wide as the canvas.
     pub fn render_row(&self, y: usize, out: &mut [Pixel]) {
-        let line = y.checked_sub(self.canvas.top).filter(|&line| line < self.content.height());
-        let Some(line) = line else { return self.paint_background(y, 0..out.len(), out) };
+        match y.checked_sub(self.canvas.top).filter(|&line| line < self.content.height()) {
+            Some(line) => self.paint_content(y, line, out),
+            None => self.paint_background(y, 0..out.len(), out),
+        }
+        if let Some(stamp) = &self.stamp {
+            stamp.paint(y, out);
+        }
+    }
+
+    /// Draws row `y` with this line of the content in it.
+    fn paint_content(&self, y: usize, line: usize, out: &mut [Pixel]) {
         let (left, content) = (self.canvas.left, self.content.row(line));
         let mask = self.mask_row(line);
         let middle = mask.len()..content.len() - mask.len();
@@ -250,8 +261,32 @@ mod tests {
     }
 
     #[test]
+    fn a_stamp_lies_over_everything_else() {
+        let paper = [ColorStop { position: 0.0, red: 250, green: 240, blue: 230, alpha: 255 }];
+        let look = Look {
+            corner_radius: 3.0,
+            shadow: Shadow { sigma: 1.0, offset_y: 1.0, opacity: 0.5 },
+            padding: Padding { top: 4.0, left: 4.0, bottom: 4.0, right: 4.0 },
+            backdrop: Backdrop::Colors { stops: &paper, angle: 0.0 },
+            ..Look::default()
+        };
+        let content = GREY.repeat(12 * 12);
+        let (canvas, before) = rendered(&content, 12, 12, &look);
+        // Half black, from the last two rows of the content into the padding below it.
+        let data = [0, 0, 0, 128].repeat(5 * 4);
+        let stamp = Image::new(&data, 5, 4, 20).unwrap();
+        let (_, after) = rendered(&content, 12, 12, &look.stamped(stamp, 7, 14));
+        for (index, (before, after)) in before.into_iter().zip(after).enumerate() {
+            let (x, y) = (index % canvas.width, index / canvas.width);
+            let is_covered = (7..12).contains(&x) && (14..18).contains(&y);
+            assert_eq!(after, if is_covered { pixel::over([0, 0, 0, 128], before) } else { before }, "{x}, {y}");
+        }
+    }
+
+    #[test]
     fn rows_can_be_drawn_in_pieces() {
         let content = pattern(300, 200, 255);
+        let text = pattern(90, 12, 90);
         let stops = [
             ColorStop { position: 0.0, red: 20, green: 40, blue: 200, alpha: 255 },
             ColorStop { position: 1.0, red: 250, green: 140, blue: 100, alpha: 180 },
@@ -264,6 +299,7 @@ mod tests {
             backdrop: Backdrop::Colors { stops: &stops, angle: 40.0 },
             ..Look::default()
         };
+        let look = look.stamped(Image::new(&text, 90, 12, 360).unwrap(), 200, 290);
         let (canvas, whole) = rendered(&content, 300, 200, &look);
         let renderer = Renderer::new(Image::new(&content, 300, 200, 1200).unwrap(), &look).unwrap();
         let stride = canvas.width * 4 + 24;
@@ -290,6 +326,9 @@ mod tests {
         assert!(!opaque(&solid, &Look { corner_radius: 4.0, ..Look::default() }));
         assert!(!opaque(&solid, &Look { padding: Padding { top: 1.0, ..Padding::default() }, ..Look::default() }));
         assert!(opaque(&faint, &Look { corner_radius: 4.0, ..backdrop }));
+        let stamp = Image::new(&faint, 20, 20, 80).unwrap();
+        assert!(opaque(&solid, &backdrop.stamped(stamp, 0, 0)));
+        assert!(!opaque(&faint, &Look::default().stamped(stamp, 0, 0)));
     }
 
     #[test]

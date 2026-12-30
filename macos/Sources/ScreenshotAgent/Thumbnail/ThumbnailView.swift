@@ -6,8 +6,18 @@ final class ThumbnailView: NSView, NSDraggingSource {
     enum Action { case copy, save, open, edit, pin, read, translate, share, reveal, close, dragged }
 
     var onAction: ((Action) -> Void)?
+    /// The thumbnail has the keyboard, so it shows what can be done with it and does not go away.
+    var isAttended = false {
+        didSet {
+            guard isAttended != oldValue else { return }
+            setControls(visible: isAttended)
+            noteFocusRingMaskChanged()
+            if isAttended { stopTimer() } else { startTimer() }
+        }
+    }
 
     private let thumbnail: Thumbnail
+    private let actions: ThumbnailActions
     private let seconds: Int
     private let shadowLayer = CALayer()
     private let picture = CALayer()
@@ -27,6 +37,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
     init(_ thumbnail: Thumbnail, seconds: Int) {
         self.thumbnail = thumbnail
         self.seconds = seconds
+        actions = ThumbnailActions(thumbnail)
         super.init(frame: .zero)
         wantsLayer = true
         buildPicture()
@@ -35,15 +46,10 @@ final class ThumbnailView: NSView, NSDraggingSource {
         addSubview(message)
         if let seconds = thumbnail.movieSeconds { showLength(seconds) }
         setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel(L("thumbnail.name"))
-        let actions: [(String, Action)] = [(L("action.copy"), .copy), (L("action.save"), .save), (L("action.close"), .close)]
-        setAccessibilityCustomActions(actions.map { name, action in
-            NSAccessibilityCustomAction(name: name) { [weak self] in
-                self?.onAction?(action)
-                return true
-            }
-        })
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(L(isMovie ? "access.thumbnail.movie" : "thumbnail.name"))
+        setAccessibilityValue(thumbnail.movieSeconds.map(RecordBar.text))
+        setAccessibilityHelp(L("access.thumbnail.help"))
         startTimer()
     }
 
@@ -69,7 +75,8 @@ final class ThumbnailView: NSView, NSDraggingSource {
         haze.contentsGravity = .resizeAspectFill
         haze.masksToBounds = true
         haze.opacity = 0
-        veil.colors = [CGColor(red: 0.16, green: 0.2, blue: 0.42, alpha: 0.66), CGColor(red: 0.3, green: 0.26, blue: 0.48, alpha: 0.56)]
+        // Dark enough for white words above a white page.
+        veil.colors = [CGColor(red: 0.16, green: 0.2, blue: 0.42, alpha: 0.84), CGColor(red: 0.3, green: 0.26, blue: 0.48, alpha: 0.8)]
         veil.opacity = 0
         for layer in [picture, haze, veil] {
             layer.cornerRadius = 16
@@ -116,8 +123,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         play.contentTintColor = .white
         let row = NSStackView(views: [play, label])
         row.spacing = 4
-        let badge = GlassView(row, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 9), cornerRadius: 11)
-        badge.appearance = NSAppearance(named: .darkAqua)
+        let badge = GlassView(row, insets: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 9), cornerRadius: 11, isDark: true)
         let size = badge.fittingSize
         badge.frame = CGRect(origin: CGPoint(x: ThumbnailLayout.shadow + 8, y: 0), size: size)
         addSubview(badge)
@@ -173,7 +179,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
     }
 
     override func mouseExited(with event: NSEvent) {
-        setControls(visible: false)
+        setControls(visible: isAttended)
         if !isDragging { startTimer() }
     }
 
@@ -181,26 +187,12 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         stopTimer()
-        let menu = NSMenu()
+        let menu = makeMenu()
         menu.delegate = self
-        let actions: [(Action, String, String)?] = [
-            (.copy, L("action.copy"), "doc.on.doc"), isMovie ? (.edit, L("thumbnail.trim"), "scissors") : (.save, L("action.save"), "square.and.arrow.down"),
-            (.share, L("thumbnail.share"), "square.and.arrow.up"), nil,
-            thumbnail.capture == nil ? nil : (.edit, L("thumbnail.edit"), "pencil.tip"),
-            thumbnail.capture == nil ? nil : (.pin, L("selection.pin"), "pin"),
-            thumbnail.capture == nil ? nil : (.read, L("selection.read"), "text.viewfinder"),
-            thumbnail.capture == nil ? nil : (.translate, L("selection.translate"), "translate"), nil,
-            (.open, L("thumbnail.open"), "eye"), (.reveal, L("thumbnail.reveal"), "folder"), nil, (.close, L("action.close"), "xmark"),
-        ]
-        for action in actions {
-            guard let (action, name, symbol) = action else {
-                if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
-                continue
-            }
-            menu.addItem(NSMenuItem(name, symbol: symbol) { [weak self] in self?.onAction?(action) })
-        }
         return menu
     }
+
+    private func makeMenu() -> NSMenu { actions.menu { [weak self] in self?.onAction?($0) } }
 
     override func scrollWheel(with event: NSEvent) {
         guard event.phase != [] || event.momentumPhase == [] else { return }
@@ -227,6 +219,30 @@ final class ThumbnailView: NSView, NSDraggingSource {
         if operation.isEmpty { startTimer() } else { onAction?(.dragged) }
     }
 
+    // MARK: Keyboard and VoiceOver
+
+    override var acceptsFirstResponder: Bool { true }
+    override var focusRingMaskBounds: NSRect { card }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: card, xRadius: 16, yRadius: 16).fill() }
+
+    override func keyDown(with event: NSEvent) { if !handleKey(event) { super.keyDown(with: event) } }
+
+    /// Returns false when the key means nothing here.
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard let action = actions.action(for: event) else { return false }
+        onAction?(action)
+        return true
+    }
+
+    // Its buttons are only there for the pointer, and everything they do is an action of the picture.
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { makeMenu().spokenActions }
+
+    override func accessibilityPerformPress() -> Bool {
+        onAction?(actions.main)
+        return true
+    }
+
     // MARK: Actions
 
     @objc private func copyImage() { onAction?(.copy) }
@@ -239,12 +255,14 @@ final class ThumbnailView: NSView, NSDraggingSource {
         showHaze(true)
         message.stringValue = text
         message.isHidden = false
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text])
+        Announcement.say(text)
     }
 
     func startTimer() {
         timer?.cancel()
-        timer = Task { [weak self, seconds] in
+        guard !isAttended else { return }
+        let seconds = AccessOptions.current.patience(Double(seconds))
+        timer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { self?.onAction?(.close) }
         }
@@ -299,8 +317,8 @@ private final class PillButton: NSButton {
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = 16
-        layer?.borderWidth = 0.75
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.3).cgColor
+        layer?.borderWidth = AccessOptions.current.isContrasting ? 1.5 : 0.75
+        layer?.borderColor = NSColor.white.withAlphaComponent(AccessOptions.current.isContrasting ? 1 : 0.3).cgColor
         attributedTitle = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: 13.5, weight: .semibold), .foregroundColor: NSColor.white,
         ])
@@ -315,7 +333,7 @@ private final class PillButton: NSButton {
 
     private func refresh() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let base = isProminent ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.2)
+            let base = isProminent ? NSColor.controlAccentColor.underWhite : NSColor.white.withAlphaComponent(0.12)
             layer?.backgroundColor = (isHighlighted ? base.blended(withFraction: 0.2, of: .black) ?? base : base).cgColor
         }
     }

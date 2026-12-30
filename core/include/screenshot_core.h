@@ -11,7 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SC_ABI_VERSION 1
+#define SC_ABI_VERSION 2
 
 typedef struct {
     const uint8_t *data;
@@ -75,6 +75,9 @@ typedef struct {
     size_t stop_count;
     double gradient_angle;    // degrees clockwise; 0 runs left to right, 90 top to bottom
     ScImage backdrop;         // used instead of the stops when data is not NULL; scaled to cover the canvas
+    ScImage stamp;            // drawn over everything else when data is not NULL, such as a line of text
+    size_t stamp_left;        // where the stamp begins on the canvas, in pixels; all of it has to lie there
+    size_t stamp_top;
 } ScLook;
 
 // Size of the finished image, in pixels.

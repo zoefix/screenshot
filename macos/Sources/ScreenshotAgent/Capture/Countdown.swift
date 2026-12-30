@@ -1,7 +1,7 @@
 import AppKit
 import ScreenshotKit
 
-/// Counts down before something happens. Escape stops it; a click stops it, too, or skips the rest.
+/// Counts down before something happens. Escape stops it; a click, Space and Return may skip the rest.
 final class Countdown {
     private let label = NSTextField.plain(size: 64, weight: .semibold, digits: true, color: .white)
     private let panel: CountdownPanel
@@ -31,8 +31,10 @@ final class Countdown {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.onCancel = { [weak self] in self?.cancel() }
         panel.onClick = { [weak self] in self?.end(clickSkips) }
+        panel.onSkip = { [weak self] in if clickSkips { self?.end(true) } }
         panel.orderFrontRegardless()
         panel.makeKey()
+        Announcement.say(L("capture.countdown") + ": " + String(seconds))
         ticking = Task { [weak self] in
             for remaining in stride(from: seconds, to: 0, by: -1) {
                 self?.label.stringValue = String(remaining)
@@ -57,8 +59,15 @@ final class Countdown {
 private final class CountdownPanel: NSPanel {
     var onCancel: (() -> Void)?
     var onClick: (() -> Void)?
+    var onSkip: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
     override func mouseDown(with event: NSEvent) { onClick?() }
-    override func keyDown(with event: NSEvent) { if Int(event.keyCode) == KeyCode.escape { onCancel?() } }
+    override func keyDown(with event: NSEvent) {
+        switch Int(event.keyCode) {
+        case KeyCode.escape: onCancel?()
+        case KeyCode.space, KeyCode.returnKey, KeyCode.enter: onSkip?()
+        default: break
+        }
+    }
 }

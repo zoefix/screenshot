@@ -8,7 +8,10 @@ final class HistoryHeader: NSView, NSCollectionViewElement {
 
     var title: String {
         get { label.stringValue }
-        set { label.stringValue = newValue }
+        set {
+            label.stringValue = newValue
+            setAccessibilityLabel(newValue)
+        }
     }
 
     override init(frame: NSRect) {
@@ -16,8 +19,10 @@ final class HistoryHeader: NSView, NSCollectionViewElement {
         label.font = .systemFont(ofSize: 15, weight: .semibold)
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.setAccessibilityRole(.staticText)
         addSubview(label)
+        setAccessibilityElement(true)
+        // The system has had a name for it only since macOS 26, but VoiceOver has always known it.
+        setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
@@ -26,4 +31,6 @@ final class HistoryHeader: NSView, NSCollectionViewElement {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func accessibilityChildren() -> [Any]? { [] }
 }

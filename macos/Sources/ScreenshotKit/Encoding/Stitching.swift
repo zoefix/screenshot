@@ -53,7 +53,8 @@ public struct StitchExport: Codable, Sendable, Equatable {
     }
 }
 
-/// `ScreenshotCore.Look` as another process receives it, without the picture behind the image.
+/// `ScreenshotCore.Look` as another process receives it, without the picture behind the image. Only that process knows how long the image
+/// has become, so it finds out itself what comes of the ratio and where the line of text goes.
 public struct ExportLook: Codable, Sendable, Equatable {
     public struct Stop: Codable, Sendable, Equatable {
         public var position: Double
@@ -75,10 +76,15 @@ public struct ExportLook: Codable, Sendable, Equatable {
     public var paddingRight: Double
     public var stops: [Stop]
     public var gradientAngle: Double
+    /// Width divided by height of the finished image, nil for whatever comes of it.
+    public var ratio: Double?
+    /// A line of text below the image, nil for none.
+    public var watermark: String?
 
     public init(
         cornerRadius: Double, shadowSigma: Double, shadowOffsetY: Double, shadowOpacity: Double, paddingTop: Double,
-        paddingLeft: Double, paddingBottom: Double, paddingRight: Double, stops: [Stop], gradientAngle: Double
+        paddingLeft: Double, paddingBottom: Double, paddingRight: Double, stops: [Stop], gradientAngle: Double, ratio: Double? = nil,
+        watermark: String? = nil
     ) {
         self.cornerRadius = cornerRadius
         self.shadowSigma = shadowSigma
@@ -90,5 +96,14 @@ public struct ExportLook: Codable, Sendable, Equatable {
         self.paddingRight = paddingRight
         self.stops = stops
         self.gradientAngle = gradientAngle
+        self.ratio = ratio
+        self.watermark = watermark
+    }
+
+    /// The room around an image of this size in points, which has so many pixels in each of them.
+    public func padding(around content: CGSize, scale: Double) -> OutputLook.Padding {
+        var padding = OutputLook.Padding()
+        (padding.top, padding.left, padding.bottom, padding.right) = (paddingTop, paddingLeft, paddingBottom, paddingRight)
+        return padding.grown(to: ratio, around: content, scale: scale)
     }
 }

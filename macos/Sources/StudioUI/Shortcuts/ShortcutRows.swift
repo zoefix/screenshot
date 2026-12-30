@@ -36,7 +36,8 @@ struct SystemShortcutsRows: View {
     }
 }
 
-private extension ShortcutConflicts {
+extension ShortcutConflicts {
+    /// What is wrong with it, if anything is.
     func text(for owner: Owner) -> String? {
         others(than: owner).first.map { L("studio.shortcuts.duplicate", $0.title) }
     }
@@ -56,7 +57,8 @@ struct SelectionKeyList: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(key.spokenText)
             }
         }
         .padding(.vertical, 4)

@@ -17,6 +17,7 @@ final class ScrollFrame {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
+        panel.setAccessibilityElement(false)
         panel.contentView = ScrollFrameView(area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY))
     }
 

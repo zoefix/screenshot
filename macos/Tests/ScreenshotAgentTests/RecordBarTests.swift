@@ -84,4 +84,54 @@ import Testing
         bar.offerControls(sounds: [])
         #expect(buttons(RecordToggle.self, in: bar).count == 3)
     }
+
+    // MARK: Without a mouse
+
+    @Test func theKeyboardGoesThroughAllOfIt() throws {
+        let bar = bar()
+        var actions: [RecordBar.Action] = []
+        bar.onAction = { actions.append($0) }
+        bar.offerOptions()
+        let all = buttons(GlassButton.self, in: bar), tab = try keyPress(KeyCode.tab, "\t")
+        var reached: Set<String> = []
+        for _ in all {
+            bar.keyDown(with: tab)
+            reached.formUnion(all.filter { $0.hasKeyboard }.compactMap { $0.accessibilityLabel() })
+        }
+        #expect(reached.count == all.filter { $0.isEnabled }.count && reached.contains("record.format") && reached.contains("record.start"))
+        bar.keyDown(with: try keyPress(KeyCode.returnKey, "\r"))
+        bar.keyDown(with: try keyPress(KeyCode.escape))
+        #expect(actions == [.start, .cancel])
+    }
+
+    @Test func whileItRunsReturnEndsIt() throws {
+        let bar = bar()
+        var actions: [RecordBar.Action] = []
+        bar.onAction = { actions.append($0) }
+        bar.offerControls(sounds: [])
+        #expect(!bar.canBecomeKey, "the keyboard belongs to whatever is recorded")
+        bar.keyDown(with: try keyPress(KeyCode.returnKey, "\r"))
+        bar.keyDown(with: try keyPress(KeyCode.escape))
+        #expect(actions == [.stop], "Escape only gives the keyboard back")
+    }
+
+    @Test func whatIsSwitchedOnIsAValue() throws {
+        preferences[Key.recordCamera] = true
+        let bar = bar()
+        bar.offerOptions()
+        let camera = try toggle("record.camera", in: bar)
+        #expect(camera.accessibilityRole() == .checkBox && camera.accessibilityValue() as? Int == 1)
+        camera.performClick(nil)
+        #expect(camera.accessibilityValue() as? Int == 0)
+        #expect(camera.accessibilityCustomActions()?.map(\.name) == ["record.options"])
+        let format = try #require(buttons(BarMenuButton.self, in: bar).first)
+        #expect(format.accessibilityLabel() == "record.format" && format.accessibilityValue() as? String == preferences[Key.recordFormat].name)
+    }
+
+    @Test func theMicrophoneSaysHowLoudItIs() {
+        let wave = LevelWave()
+        wave.level = 0.55
+        #expect(wave.accessibilityRole() == .levelIndicator && wave.accessibilityValue() as? Double == 0.55)
+        #expect(wave.accessibilityValueDescription()?.contains("55") == true)
+    }
 }

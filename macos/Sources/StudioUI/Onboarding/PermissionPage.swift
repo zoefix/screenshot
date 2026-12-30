@@ -1,4 +1,3 @@
-import Accessibility
 import ScreenshotKit
 import SwiftUI
 
@@ -45,7 +44,7 @@ struct PermissionPage: View {
         .onChange(of: model.isAllowed) { _, isAllowed in
             guard isAllowed else { return }
             model.permissionArrived()
-            AccessibilityNotification.Announcement(L("studio.permission.granted")).post()
+            Announcement.say(L("studio.permission.granted"))
         }
         .task(id: model.isAllowed) {
             // Long enough to see that it worked.
@@ -89,6 +88,10 @@ private struct ManualAddCard: View {
                 AppFileIcon()
                     .frame(width: 56, height: 56)
                     .accessibilityLabel(L("studio.permission.drag.icon"))
+                    // From there it can be copied and pasted, for whoever cannot drag it.
+                    .accessibilityAction(named: L("thumbnail.reveal")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([AppIdentity.appBundle.bundleURL])
+                    }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("studio.permission.drag.title")).fontWeight(.semibold)
                     Text(L("studio.permission.drag.text"))

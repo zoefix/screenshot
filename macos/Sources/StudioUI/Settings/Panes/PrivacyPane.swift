@@ -36,6 +36,9 @@ struct PrivacyPane: View {
                 OccasionalPermission(L("studio.privacy.keys"), L("studio.privacy.keys.purpose"), preferences[Key.keysPermission]) {
                     SystemSettings.openInputMonitoring()
                 }
+                OccasionalPermission(SystemSettings.controlName, L("studio.capture.scrolls"), preferences[Key.scrollPermission]) {
+                    SystemSettings.openControl()
+                }
             } header: {
                 Text(L("studio.privacy.onDemand"))
             } footer: {
@@ -72,6 +75,7 @@ struct PrivacyPane: View {
     private func refresh() {
         studio.send(.refreshPermission)
         studio.send(.refreshRecorderPermissions)
+        studio.send(.refreshScrolling)
     }
 }
 
@@ -117,6 +121,7 @@ private struct PermissionState: View {
             Image(systemName: isAllowed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(isAllowed ? Color.green : Color.orange)
                 .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
         }
     }
 }

@@ -49,8 +49,8 @@ final class ImageDelivery {
             kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName,
             bundleID: selection.bundleID, apps: selection.apps, place: selection.rect)
         // Several areas are several images, in the order they were drawn, but one copy.
-        let areas = selection.others.map(selection.alone) + [selection]
-        deliver(order, isNew: true, areas.map { area in Part(place: area.rect) { try await loader.load(area) } })
+        let areas = selection.others.map(selection.alone) + [selection], withLight = preferences[Key.imageFormat].holdsLight
+        deliver(order, isNew: true, areas.map { area in Part(place: area.rect) { try await loader.load(area, withLight: withLight) } })
     }
 
     /// An image that is on screen or in the history already.
@@ -83,6 +83,8 @@ final class ImageDelivery {
                     show(result, size: size, context, settings, from: part.place, capture: capture)
                 }
                 if !copied.isEmpty { copy(copied) }
+                // Without a thumbnail nothing else tells that it is done.
+                if previews == nil { Announcement.say(L(saved != nil ? "thumbnail.saved" : "thumbnail.copied")) }
                 if !preferences[Key.onboardingDone] { preferences[Key.practiceCaptures] += 1 }
                 onDelivered?(.success(saved))
             } catch {
@@ -101,9 +103,9 @@ final class ImageDelivery {
                 colorProfile: settings.colorSpace(of: display.id).copyICCData() as Data?),
             isReduced: settings.scale == .single)
         var backdrop: Bitmap?
-        if settings.look.backdrop == .wallpaper {
+        if let own = settings.look.backdrop, own.isPicture {
             let size = (width: Int(display.frame.width * display.scale), height: Int(display.frame.height * display.scale))
-            backdrop = await Wallpaper.picture(for: display.id, covering: size, colorSpace: settings.colorSpace(of: display.id))
+            backdrop = await Wallpaper.picture(for: own, on: display.id, covering: size, colorSpace: settings.colorSpace(of: display.id))
         }
         let limit = ThumbnailLayout.pixelLimit
         let preview = await client.preview(size: CGSize(width: limit.width, height: limit.width * 8))
@@ -117,7 +119,7 @@ final class ImageDelivery {
         let order = Order(
             style: selection.style, kind: .long, appName: selection.appName, bundleID: selection.bundleID, apps: selection.apps, place: area)
         let capture = onLongCapture?(original, preview, display.scale, order)
-        guard preferences[Key.showThumbnail], let preview else { return }
+        guard preferences[Key.showThumbnail], let preview else { return Announcement.say(L("thumbnail.copied")) }
         let factor = area.width / max(preview.size.width, 1)
         let size = CGSize(width: preview.size.width * factor, height: preview.size.height * factor)
         let context = FileSaver.Context(
@@ -133,8 +135,8 @@ final class ImageDelivery {
     ) {
         guard let preview = work.preview, let file = work.recent else { return }
         thumbnails.add(Thumbnail(
-            image: preview, size: size, file: file, savedFile: work.saved, context: context, settings: settings, origin: place,
-            capture: capture))
+            image: preview, size: size, file: file, brightFile: work.bright, savedFile: work.saved, context: context, settings: settings,
+            origin: place, capture: capture))
     }
 
     private func report(_ error: any Error, folder: URL) {
@@ -182,6 +184,7 @@ final class ImageDelivery {
         var png: Data?
         var saved: URL?
         var recent: URL?
+        var bright: URL?
         var preview: Bitmap?
     }
 
@@ -190,16 +193,17 @@ final class ImageDelivery {
         _ content: CapturedContent, _ exporter: ImageExporter, _ saver: FileSaver, _ context: FileSaver.Context, saves: Bool, copies: Bool,
         previews: RecentFiles?
     ) async throws -> Work {
-        let prepared = try exporter.prepare(content.finished())
-        let isPNG = exporter.settings.format == .png
+        let prepared = try exporter.prepare(content.finished()), format = exporter.settings.format
+        // What is brighter than white is not in the PNG, so the file for whoever saves it later has to be made now.
+        let isBright = previews != nil && prepared.light != nil && format.holdsLight
         var work = Work()
-        if copies || previews != nil || (saves && isPNG) { work.png = try await exporter.png(prepared) }
-        if saves {
-            let data = isPNG ? work.png! : try await exporter.file(prepared)
-            work.saved = try saver.save(data, format: exporter.settings.format, context: context)
-        }
+        if copies || previews != nil || (saves && format == .png) { work.png = try await exporter.png(prepared) }
+        let file = format == .png ? work.png : saves || isBright ? try await exporter.file(prepared) : nil
+        if saves, let file { work.saved = try saver.save(file, format: format, context: context) }
         if let previews, let png = work.png {
-            work.recent = try previews.store(png, name: saver.name(for: context))
+            let recent = try previews.store(png, name: saver.name(for: context))
+            work.recent = recent
+            if isBright, let file { work.bright = try previews.store(file, format, beside: recent) }
             work.preview = prepared.preview(fitting: ThumbnailLayout.pixelLimit)
         }
         return work
@@ -207,7 +211,12 @@ final class ImageDelivery {
 
     @concurrent
     private nonisolated static func save(_ thumbnail: Thumbnail, _ saver: FileSaver, _ encoder: any ImageEncoding) async throws -> URL {
-        let png = try Data(contentsOf: thumbnail.file, options: .mappedIfSafe), settings = thumbnail.settings
+        let settings = thumbnail.settings
+        // The system may have removed it in the meantime, and then the image without it is better than nothing.
+        if let file = thumbnail.brightFile, let bright = try? Data(contentsOf: file, options: .mappedIfSafe) {
+            return try saver.save(bright, format: settings.format, context: thumbnail.context)
+        }
+        let png = try Data(contentsOf: thumbnail.file, options: .mappedIfSafe)
         let data = settings.format == .png ? png : try await encoder.convert(
             png, job: EncodeJob(format: settings.format, quality: settings.quality, pixelsPerPoint: 0, colorProfile: nil))
         return try saver.save(data, format: settings.format, context: thumbnail.context)
@@ -225,6 +234,13 @@ nonisolated struct RecentFiles: Sendable {
         let file = folder.appending(path: name).appendingPathExtension(ImageFormat.png.fileExtension)
         try png.write(to: file)
         return file
+    }
+
+    /// The same image as another file.
+    func store(_ data: Data, _ format: ImageFormat, beside file: URL) throws -> URL {
+        let place = file.deletingPathExtension().appendingPathExtension(format.fileExtension)
+        try data.write(to: place)
+        return place
     }
 
     func removeOld(than age: TimeInterval = 86_400) {

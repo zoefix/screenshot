@@ -7,6 +7,9 @@ public enum AppPaths {
     /// The captures of the history, a folder for each.
     public static var captures: URL { privateFolder(.applicationSupportDirectory, AppIdentity.name + "/Captures") }
 
+    /// The user's own pictures behind images. `BackdropPictures` knows its way around in there.
+    public static var backdrops: URL { privateFolder(.applicationSupportDirectory, AppIdentity.name + "/Backdrops") }
+
     /// Images from elsewhere on their way to the encoder service, which decodes them.
     public static var imports: URL { privateFolder(.cachesDirectory, AppIdentity.bundleID + "/Imports") }
 

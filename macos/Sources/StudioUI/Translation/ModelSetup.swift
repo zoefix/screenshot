@@ -39,6 +39,8 @@ final class ModelSetup {
     @ObservationIgnored private let preferences: PreferenceModel
     @ObservationIgnored private let desk: any KeyDesk
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// The user waits for what comes of it, unlike when the settings have only been opened.
+    @ObservationIgnored private var isAwaited = false
     /// The address that everything here is about.
     @ObservationIgnored private var place: Place?
 
@@ -105,6 +107,7 @@ final class ModelSetup {
         if now != place { (key, asksAboutHost) = ("", nil) }
         if now?.service != place?.service { draft = nil }
         move(to: now)
+        isAwaited = false
         guard let access else { return }
         run { [self] in
             let isKept = (try? await desk.ask(KeyOrder(.look, access)))?.isKept ?? false
@@ -120,10 +123,11 @@ final class ModelSetup {
         guard var access else { return }
         let now = Place(access)
         if now != place { move(to: now) }
+        isAwaited = true
         access.key = Self.clean(key)
-        guard let host = access.host else { return state = .failed(.badAddress) }
-        guard access.key.utf8.count <= Self.longestKey else { return state = .failed(.badKey) }
-        guard !access.key.isEmpty || hasKey != false || !access.service.needsKey else { return state = .failed(.noKey) }
+        guard let host = access.host else { return fail(.badAddress) }
+        guard access.key.utf8.count <= Self.longestKey else { return fail(.badKey) }
+        guard !access.key.isEmpty || hasKey != false || !access.service.needsKey else { return fail(.noKey) }
         guard hasConsent(host, access) else { return asksAboutHost = host }
         // From this moment on, or the view would begin all over when it notices the address.
         state = .busy
@@ -141,6 +145,7 @@ final class ModelSetup {
     func refresh() {
         keepDraft()
         guard let access, isConnected else { return }
+        isAwaited = true
         run { [self] in await getModels(access) }
     }
 
@@ -148,6 +153,7 @@ final class ModelSetup {
     func test() {
         keepDraft()
         guard let access, let service else { return }
+        isAwaited = true
         run { [self] in
             state = .busy
             let answer = try? await desk.ask(KeyOrder(.check, access))
@@ -157,6 +163,7 @@ final class ModelSetup {
             state = Self.state(after: answer?.check)
             seconds = answer?.check?.seconds
             if let traits = answer?.check?.traits { preferences[Key.model(of: service)].traits = traits }
+            tell()
         }
     }
 
@@ -166,12 +173,14 @@ final class ModelSetup {
         ModelConsent(preferences.store).remove(host)
         // Without a key, it is the model that makes a connection.
         if !access.service.needsKey { preferences[Key.model(of: access.service)] = .none }
+        isAwaited = true
         run { [self] in
             let isKept = (try? await desk.ask(KeyOrder(.forget, access)))?.isKept
             guard !Task.isCancelled else { return }
             hasKey = isKept ?? hasKey
             state = hasKey == true ? .undeleted : .idle
             (models, hasAnswered, seconds) = ([], false, nil)
+            tell()
         }
     }
 
@@ -227,6 +236,24 @@ final class ModelSetup {
         if case .failed = state { state = .idle }
     }
 
+    private func fail(_ problem: ModelProblem) {
+        state = .failed(problem)
+        tell()
+    }
+
+    /// What has come of it, for those who do not see it.
+    private func tell() {
+        guard isAwaited, let service else { return }
+        switch state {
+        case .ready:
+            let time = seconds.map { $0.formatted(.number.precision(.fractionLength(1))) }
+            Announcement.say(time.map { L("translation.state.tested", $0) } ?? L("translation.state.ready"))
+        case .failed(let problem): Announcement.say(problem.text(service))
+        case .undeleted: Announcement.say(L("translation.problem.undeleted"))
+        case .idle, .busy: break
+        }
+    }
+
     private func run(_ steps: @escaping () async -> Void) {
         work?.cancel()
         work = Task { await steps() }
@@ -241,6 +268,7 @@ final class ModelSetup {
         guard !Task.isCancelled else { return }
         state = Self.state(after: answer?.check)
         hasKey = answer?.isKept ?? hasKey
+        defer { tell() }
         guard state == .ready else { return }
         (models, hasAnswered) = (answer?.check?.models ?? [], true)
         if !access.key.isEmpty {

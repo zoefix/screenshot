@@ -1,0 +1,6 @@
+{
+  "studio.capture.hdr": { "zh-Hant": "保留 HDR 亮度", "zh-Hans": "保留 HDR 亮度", "en": "Keep HDR brightness", "ja": "HDRの明るさを保持" },
+  "studio.capture.hdr.format": { "zh-Hant": "目前的圖片格式是 %@，存不下 HDR。", "zh-Hans": "当前的图片格式为 %@，无法保存 HDR。", "en": "Images are saved as %@ now, which has no room for HDR.", "ja": "現在の画像形式は%@で、HDRを保存できません。" },
+  "studio.capture.hdr.note": { "zh-Hant": "在能顯示 HDR 的螢幕上，存成 HEIC 或 JPEG 的截圖會留下影片和照片裡比白色更亮的部分。其他螢幕看到的和平常一樣，複製的圖片也是。", "zh-Hans": "在能显示 HDR 的屏幕上，存为 HEIC 或 JPEG 的截屏会保留视频和照片中比白色更亮的部分。在其他屏幕上看起来与平常一样，复制的图片也是。", "en": "On displays with HDR, captures saved as HEIC or JPEG keep what is brighter than white in videos and photos. Everywhere else they look as usual, and so do copied images.", "ja": "HDR対応ディスプレイでは、HEICまたはJPEGで保存したスクリーンショットに、ビデオや写真の白より明るい部分が残ります。ほかのディスプレイやコピーした画像では、見た目は変わりません。" },
+  "studio.capture.hdr.use": { "zh-Hant": "改用 %@", "zh-Hans": "改用 %@", "en": "Use %@", "ja": "%@を使用" }
+}

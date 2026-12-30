@@ -59,8 +59,7 @@ extension TranslationController {
         hideNote()
         if hiddenWords(of: id) != nil { showNote(of: id) }
         guard let block = translation.block(id) else { return }
-        NSAccessibility.post(
-            element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: translation.words(for: block)])
+        Announcement.say(translation.words(for: block))
     }
 
     /// The next Tab goes on from where the last one was.
@@ -103,7 +102,10 @@ extension TranslationController {
         let card = BlockCard(id, content, level: panel.level), place = onDesktop(area)
         card.onWrite = { [weak self] in self?.translation.write($0, into: id) }
         card.onLeave = { [weak self] in self?.closeCard(keepsText: false) }
-        card.onCopy = { [weak self] in self?.copy($0) }
+        card.onCopy = { [weak self] in
+            self?.copy($0)
+            Announcement.say(L("read.copied"))
+        }
         card.onRestore = { [weak self] in self?.translation.restore(id, $0) }
         card.onLearn = { [weak self] in self?.translation.learn($0) ?? false }
         card.onCommand = { [weak self] in self?.perform($0) }
@@ -111,7 +113,7 @@ extension TranslationController {
         card.place(beside: place, in: limits(at: place.center))
         environment.present(card, panel)
         environment.focus(card)
-        card.appear(isCalm: isCalm)
+        card.appear()
     }
 
     /// What was typed gets into the picture unless the user wants to leave it.
@@ -121,7 +123,7 @@ extension TranslationController {
         if keepsText, let text = card.changedText { translation.write(text, into: card.id) }
         // The words may come when the user is typing somewhere else already.
         if environment.hasKeyboard(card) { environment.focus(panel) }
-        card.disappear(seconds: isCalm ? 0 : 0.12)
+        card.disappear(seconds: 0.12)
     }
 
     func cardContent(of id: Int) -> BlockCard.Content? {

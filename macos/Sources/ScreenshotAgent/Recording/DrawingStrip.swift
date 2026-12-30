@@ -35,16 +35,17 @@ final class DrawingStrip: NSPanel {
 
     private func build() {
         tools = DrawingBoard.tools.enumerated().map { index, tool in
-            (tool, button(.symbol(tool.symbol), tool.name, key: String(index + 1)) { $0.choose(tool) })
+            (tool, button(.symbol(tool.symbol), tool.name, key: String(index + 1), .choice) { $0.choose(tool) })
         }
         colors = DrawingBoard.colors.enumerated().map { index, color in
-            (color.value, button(.color(NSColor(mark: color.value)), L("marks.color.\(color.key)"), key: String(tools.count + index + 1)) {
+            let key = String(tools.count + index + 1)
+            return (color.value, button(.color(NSColor(mark: color.value)), L("marks.color.\(color.key)"), key: key, .choice) {
                 $0.choose(color: color.value)
             })
         }
         let takeBack = button(.symbol("arrow.uturn.backward"), L("action.undo"), key: "⌘Z") { $0.takeBack() }
         let clear = button(.symbol("eraser"), L("record.draw.clear"), key: "⌫") { $0.clear() }
-        let fading = button(.symbol("timer"), L("record.draw.fades"), key: "F") { $0.toggleFading() }
+        let fading = button(.symbol("timer"), L("record.draw.fades"), key: "F", .toggle) { $0.toggleFading() }
         let end = button(.symbol("xmark"), L("record.draw.end"), key: "esc") { $0.stop() }
         (self.takeBack, self.clear, self.fading) = (takeBack, clear, fading)
         let groups: [[NSView]] = [tools.map { $0.button }, colors.map { $0.button }, [takeBack, clear, fading], [end]]
@@ -65,8 +66,10 @@ final class DrawingStrip: NSPanel {
         contentView = column
     }
 
-    private func button(_ face: BarButton.Face, _ name: String, key: String, _ perform: @escaping (DrawingBoard) -> Void) -> BarButton {
-        let button = BarButton(face, label: name) { [weak self] in if let board = self?.board { perform(board) } }
+    private func button(
+        _ face: BarButton.Face, _ name: String, key: String, _ kind: GlassButton.Kind = .action, _ perform: @escaping (DrawingBoard) -> Void
+    ) -> BarButton {
+        let button = BarButton(face, label: name, key: key, kind: kind) { [weak self] in if let board = self?.board { perform(board) } }
         button.onFocusChange = { [weak self] in self?.caption.show($0 ? name : nil, key: key) }
         return button
     }
@@ -86,8 +89,9 @@ final class DrawingStrip: NSPanel {
         let size = contentView.fittingSize, visible = screen.visibleFrame
         var origin = CGPoint(x: visible.midX - size.width / 2, y: visible.minY + 32)
         if let controls {
-            let below = controls.frame.minY - size.height + 4
-            origin = CGPoint(x: controls.frame.midX - size.width / 2, y: below >= visible.minY ? below : controls.frame.maxY - 4)
+            // Both windows have room for a line below their buttons, and most of it is empty.
+            let overlap = RecordCaption.insets.bottom, below = controls.frame.minY - size.height + overlap
+            origin = CGPoint(x: controls.frame.midX - size.width / 2, y: below >= visible.minY ? below : controls.frame.maxY - overlap)
         }
         origin.x = origin.x.clamped(visible.minX, visible.maxX - size.width).rounded()
         setFrame(CGRect(origin: origin, size: size), display: true)

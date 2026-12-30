@@ -34,9 +34,11 @@ import Testing
     }
 
     @Test func ignoresCaseAndKnowsNames() {
-        #expect(panes(for: "jpeg") == [.style])
+        #expect(panes(for: "avif") == [.style])
+        #expect(panes(for: "hdr").contains(.capture) == Machine.capturesLight, "nobody finds what this Mac does not have")
         #expect(panes(for: "OKlch") == [.capture])
         #expect(panes(for: "github").contains(.about))
+        #expect(panes(for: "16:9") == [.style] && panes(for: "浮水印") == [.style] && panes(for: "presets", in: "en") == [.style])
     }
 
     @Test func allWordsHaveToMatch() {

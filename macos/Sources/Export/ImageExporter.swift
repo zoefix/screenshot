@@ -5,18 +5,25 @@ import ScreenshotKit
 
 /// Writes formats other than PNG. The app uses the encoder service, checks an encoder in their own process.
 public protocol ImageEncoding: Sendable {
-    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data
+    /// `light` is for formats that can hold it, and `EncodeJob.lightPlace` says where it belongs.
+    func encode(_ picture: Bitmap, light: BrightPicture?, job: EncodeJob) async throws -> Data
     func convert(_ image: Data, job: EncodeJob) async throws -> Data
+}
+
+extension ImageEncoding {
+    public func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data { try await encode(picture, light: nil, job: job) }
 }
 
 /// Turns content into a finished file. Large buffers live only as long as the calls.
 public struct ImageExporter: Sendable {
     public let settings: ExportSettings
     public let encoder: any ImageEncoding
+    private let backdrops: BackdropPictures
 
-    public init(settings: ExportSettings, encoder: any ImageEncoding) {
+    public init(settings: ExportSettings, encoder: any ImageEncoding, backdrops: BackdropPictures = BackdropPictures()) {
         self.settings = settings
         self.encoder = encoder
+        self.backdrops = backdrops
     }
 
     /// Conversions every format needs.
@@ -46,12 +53,17 @@ public struct ImageExporter: Sendable {
             }
             return result
         }
-        return try await encoder.encode(picture, job: job(pixelsPerPoint: content.scale, profile: profile(of: content)))
+        var job = job(pixelsPerPoint: content.scale, profile: profile(of: content))
+        if let light = content.light, job.format.holdsLight {
+            job.lightPlace = place(of: content)
+            return try await encoder.encode(picture, light: light, job: job)
+        }
+        return try await encoder.encode(picture, job: job)
     }
 
     /// A small version of the finished image with its look, at most `side` pixels wide and high. Always a PNG.
     public func preview(of content: ImageContent, side: CGFloat = 640) async throws -> Data {
-        let padding = settings.look.padding, size = content.size
+        let size = content.size, padding = settings.look.padding(around: size, scale: content.scale)
         let width = size.width + padding.left + padding.right, height = size.height + padding.top + padding.bottom
         return try await png(prepare(content.shrunk(by: side / (max(width, height, 1) * content.scale))))
     }
@@ -60,30 +72,30 @@ public struct ImageExporter: Sendable {
         EncodeJob(format: settings.format, quality: settings.quality, pixelsPerPoint: pixelsPerPoint, colorProfile: profile)
     }
 
+    /// Where the content is in the finished image, in pixels.
+    private func place(of content: ImageContent) -> CGRect {
+        let padding = settings.look.padding(around: content.size, scale: content.scale)
+        return CGRect(
+            x: (padding.left * content.scale).rounded(), y: (padding.top * content.scale).rounded(), width: CGFloat(content.region.width),
+            height: CGFloat(content.region.height))
+    }
+
     private func profile(of content: ImageContent) -> Data? { content.picture.colorSpace.copyICCData() as Data? }
 
     private func withLook<Result>(for content: ImageContent, opaque: Bool, _ body: (Look) throws -> Result) async throws -> Result {
-        let style = settings.look
-        var look = Look(
-            scale: content.scale, cornerRadius: content.isShaped ? OutputLook.systemCornerRadius : style.cornerRadius(forContent: content.size),
-            contentIsShaped: content.isShaped, shadowSigma: style.shadow?.sigma ?? 0, shadowOffsetY: style.shadow?.offsetY ?? 0,
-            shadowOpacity: style.shadow?.opacity ?? 0, paddingTop: style.padding.top, paddingLeft: style.padding.left,
-            paddingBottom: style.padding.bottom, paddingRight: style.padding.right)
-        if case .gradient(let stops, let angle) = style.backdrop {
-            look.stops = stops.map { ColorStop(position: $0.position, red: $0.color.red, green: $0.color.green, blue: $0.color.blue) }
-            look.gradientAngle = angle
-        } else if style.backdrop == .wallpaper {
-            let size = try PixelCore.size(contentWidth: content.region.width, contentHeight: content.region.height, look: look)
-            if let wallpaper = await Wallpaper.picture(for: content.display, covering: size, colorSpace: content.picture.colorSpace) {
-                return try wallpaper.read { image in
-                    look.backdrop = image
-                    return try body(look)
-                }
-            }
-            look.stops = [ColorStop(position: 0, red: 0x3A, green: 0x3D, blue: 0x46)]
-        } else if opaque {
-            look.stops = [ColorStop(position: 0, red: 255, green: 255, blue: 255)]
+        let style = settings.look, size = (width: content.region.width, height: content.region.height)
+        var look = Look(style, around: size, scale: content.scale, isShaped: content.isShaped)
+        if opaque, style.backdrop == nil { look.stops = [ColorStop(position: 0, red: 255, green: 255, blue: 255)] }
+        var picture: Bitmap?
+        if let backdrop = style.backdrop, backdrop.isPicture {
+            let canvas = try PixelCore.size(contentWidth: size.width, contentHeight: size.height, look: look)
+            picture = await Wallpaper.picture(
+                for: backdrop, on: content.display, covering: canvas, colorSpace: content.picture.colorSpace, from: backdrops)
         }
-        return try body(look)
+        guard let picture else { return try look.withWatermark(style.watermark, around: size, body) }
+        return try picture.read { image in
+            look.backdrop = image
+            return try look.withWatermark(style.watermark, around: size, body)
+        }
     }
 }

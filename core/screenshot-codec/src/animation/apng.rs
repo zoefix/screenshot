@@ -31,6 +31,7 @@ const WITH_ALPHA: Look<'static> = Look {
     shadow: Shadow { sigma: 0.0, offset_y: 0.0, opacity: 0.0 },
     padding: Padding { top: 0.0, left: 0.0, bottom: 0.0, right: 0.0 },
     backdrop: Backdrop::None,
+    stamp: None,
 };
 
 /// A picture that is only one pixel wide or high has no corners. It is laid on white, so that it never has alpha.

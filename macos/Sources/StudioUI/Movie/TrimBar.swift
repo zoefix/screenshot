@@ -72,6 +72,13 @@ struct TrimBar: View {
             .shadow(color: .black.opacity(0.45), radius: 1.5)
             .offset(x: Self.handle + x(model.time, width) - 1.5)
             .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityLabel(L("access.movie.position"))
+            .accessibilityValue(MovieTime.text(model.time))
+            .accessibilityAdjustableAction { direction in
+                model.pause()
+                model.seek(to: (model.time + (direction == .increment ? 1 : -1)).clamped(to: model.start...model.end))
+            }
     }
 
     private func edge(_ second: Double, _ width: CGFloat, isStart: Bool) -> some View {
@@ -89,6 +96,7 @@ struct TrimBar: View {
                 let target = self.second(at: value.location.x + (isStart ? Self.handle / 2 : -Self.handle / 2), width)
                 if isStart { model.setStart(target) } else { model.setEnd(target) }
             })
+            .help(L(isStart ? "movie.start" : "movie.end") + (isStart ? " (I)" : " (O)"))
             .accessibilityElement()
             .accessibilityLabel(L(isStart ? "movie.start" : "movie.end"))
             .accessibilityValue(MovieTime.text(second))

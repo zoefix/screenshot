@@ -3,16 +3,21 @@ import Darwin
 import ScreenshotKit
 
 /// Records a window as large as the largest display, in which everything moves, and tells how much of the Mac that takes. The
-/// window lies behind the desktop picture, so nobody sees it.
+/// window lies behind the desktop picture, so nobody sees it. For `minutes` it is a small one, and what counts is whether the
+/// recorder grows: whatever is left behind of a picture is left behind of every picture.
 extension Diagnosis {
     private static let seconds = 40, pulse = 5
+    private static let small = CGSize(width: 480, height: 270), longPulse = 300
+    /// In megabytes for every hour.
+    private static let mostGrowth = 1.0
 
-    func checkLoad() async {
+    func checkLoad(minutes: Int?) async {
         guard let screen = NSScreen.screens.max(by: { Self.pixels(of: $0) < Self.pixels(of: $1) }) else { return }
-        let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let size = minutes == nil ? screen.frame.size : Self.small
+        let window = NSWindow(contentRect: CGRect(origin: screen.frame.origin, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
         window.isReleasedWhenClosed = false
-        window.contentView = MovingView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        window.contentView = MovingView(frame: CGRect(origin: .zero, size: size))
         window.orderFrontRegardless()
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer {
@@ -23,26 +28,34 @@ extension Diagnosis {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let scale = screen.backingScaleFactor
             let job = RecordJob(
-                source: .window(CGWindowID(window.windowNumber)), width: Int(screen.frame.width * scale), height: Int(screen.frame.height * scale),
+                source: .window(CGWindowID(window.windowNumber)), width: Int(size.width * scale), height: Int(size.height * scale),
                 framesPerSecond: 60, codec: .hevc, capturesSystemSound: true, folder: try folder.bookmarkData())
             try await Task.sleep(for: .milliseconds(500))
-            try await record(job)
+            try await record(job, seconds: minutes.map { $0 * 60 } ?? Self.seconds, pulse: minutes == nil ? Self.pulse : Self.longPulse)
         } catch {
             problem("Recording failed: \(error)")
         }
     }
 
-    private func record(_ job: RecordJob) async throws {
+    private func record(_ job: RecordJob, seconds: Int, pulse: Int) async throws {
         let client = RecorderClient()
         try await client.start(job)
         guard let process = client.process, var last = Load(of: process) else { return problem("Nobody knows which process records.") }
-        print("Recording \(job.width) × \(job.height) pixels, 60 pictures per second, for \(Self.seconds) seconds.")
-        for second in stride(from: Self.pulse, through: Self.seconds, by: Self.pulse) {
-            try await Task.sleep(for: .seconds(Self.pulse))
+        print("Recording \(job.width) × \(job.height) pixels, 60 pictures per second, for \(seconds) seconds.")
+        var first: Load?
+        for second in stride(from: pulse, through: seconds, by: pulse) {
+            try await Task.sleep(for: .seconds(pulse))
             guard let now = Load(of: process) else { return problem("The recorder is gone.") }
+            // By then everything that it needs once is there.
+            if first == nil { first = now }
             print(String(
-                format: "  After %2d s: %.0f MB, %.0f %% of a core.", second, now.megabytes, (now.busy - last.busy) / (now.time - last.time) * 100))
+                format: "  After %2d s: %.1f MB, %.0f %% of a core.", second, now.megabytes, (now.busy - last.busy) / (now.time - last.time) * 100))
             last = now
+        }
+        if pulse == Self.longPulse, let first, last.time > first.time {
+            let growth = (last.megabytes - first.megabytes) / (last.time - first.time) * 3600
+            print(String(format: "The recorder has grown by %.2f MB per hour.", growth))
+            if growth > Self.mostGrowth { problem("That is more than \(Self.mostGrowth) MB.") }
         }
         let result = try await client.stop().result
         print(String(format: "The movie has %.1f seconds and %lld MB. The recorder needed %.0f MB at most.", result.seconds, result.bytes >> 20, last.most))

@@ -286,6 +286,8 @@ final class EditorModel {
 /// Writes files with the system's encoders right here: this process ends with its last window and takes their memory
 /// with it.
 nonisolated struct LocalEncoder: ImageEncoding {
-    func encode(_ picture: Bitmap, job: EncodeJob) async throws -> Data { try ImageFileWriter.write(picture.surface, job: job) }
+    func encode(_ picture: Bitmap, light: BrightPicture?, job: EncodeJob) async throws -> Data {
+        try ImageFileWriter.write(picture.surface, light: light?.surface, job: job)
+    }
     func convert(_ image: Data, job: EncodeJob) async throws -> Data { try ImageFileWriter.convert(image, job: job) }
 }

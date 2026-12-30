@@ -17,6 +17,7 @@ let package = Package(
         .executable(name: "Encoder", targets: ["Encoder"]),
         .executable(name: "Reader", targets: ["Reader"]),
         .executable(name: "Recorder", targets: ["Recorder"]),
+        .executable(name: "Controls", targets: ["Controls"]),
     ],
     targets: [
         // The shared Rust core.
@@ -74,6 +75,10 @@ let package = Package(
         // Records the screen in a process of its own, whose buffers are gone with the recording.
         .target(name: "RecorderKit", dependencies: ["MovieKit", "ScreenshotKit"], path: "Sources/RecorderKit"),
         .executableTarget(name: "Recorder", dependencies: ["RecorderKit"], path: "Sources/Recorder"),
+
+        // What Shortcuts, Spotlight and Control Center offer. It has nothing of the app in it and only opens its addresses. The system
+        // starts it as an extension, and that begins elsewhere than a program.
+        .executableTarget(name: "Controls", path: "Sources/Controls", linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
 
         // Development only: memory and interface checks that need no screen recording permission.
         .executableTarget(

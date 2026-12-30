@@ -275,6 +275,46 @@ import Testing
         #expect(menu.items.count > controller.menu(for: nil).items.count)
         controller.close(isAnimated: false)
     }
+
+    // MARK: VoiceOver
+
+    @Test func whatIsThereIsSaidOnce() async throws {
+        let ear = Ear()
+        try await ear.listen {
+            let controller = try await opened(desk())
+            #expect(ear.empty() == ["translate.here"], "not every step on the way")
+            controller.perform(.walk(1))
+            #expect(ear.empty() == ["你好"])
+            controller.perform(.show(.both))
+            #expect(ear.empty() == ["translate.both"])
+            controller.perform(.copyText)
+            #expect(ear.empty() == ["read.copied"])
+            controller.close(isAnimated: false)
+        }
+    }
+
+    @Test func theMenuIsThereWithoutOpeningIt() async throws {
+        let controller = try await opened(desk())
+        let names = try #require(controller.surface.accessibilityCustomActions()).map(\.name)
+        for name in ["translate.copyPicture", "translate.copyText", "selection.pin", "action.close"] { #expect(names.contains(name), "\(name)") }
+        #expect(!names.contains { $0.hasPrefix("translation.target") }, "that is a long list, and it has a button of its own")
+        controller.close(isAnimated: false)
+    }
+
+    @Test func theBarSaysWhatItsPartsDo() async throws {
+        let controller = try await opened(desk()), bar = try #require(controller.bar?.content)
+        func all(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + all($0) } }
+        let buttons = all(bar).compactMap { $0 as? GlassButton }
+        #expect(buttons.count == 8 && buttons.allSatisfy { $0.accessibilityLabel()?.isEmpty == false && $0.accessibilityHelp() == "access.key" })
+        #expect(buttons.filter { $0.accessibilityRole() == .radioButton }.map { $0.accessibilityValue() as? Int } == [0, 1, 0])
+        // The symbol and the words say the same.
+        let status = try #require(all(bar).first { $0 is StatusWords } as? StatusWords)
+        let symbol = try #require(status.arrangedSubviews.first { $0 is NSImageView })
+        #expect(!symbol.isHidden && !symbol.isAccessibilityElement())
+        status.isShort = true
+        #expect(symbol.isAccessibilityElement() && symbol.accessibilityLabel() == "translate.here")
+        controller.close(isAnimated: false)
+    }
 }
 
 @Suite struct TranslationCommandTests {

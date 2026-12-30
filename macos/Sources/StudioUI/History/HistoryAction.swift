@@ -38,6 +38,20 @@ nonisolated enum HistoryAction: String, CaseIterable, Sendable {
         }
     }
 
+    /// The one that does the same, if there is one.
+    var key: String? {
+        switch self {
+        case .preview: "␣"
+        case .edit: "↩"
+        case .copy: "⌘C"
+        case .read: "O"
+        case .translate: "T"
+        case .save: "⌘S"
+        case .delete: "⌫"
+        case .reveal, .stack, .line: nil
+        }
+    }
+
     /// How many captures it takes.
     var amounts: ClosedRange<Int> {
         switch self {

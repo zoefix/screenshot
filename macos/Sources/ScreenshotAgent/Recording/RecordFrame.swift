@@ -1,4 +1,5 @@
 import AppKit
+import ScreenshotKit
 
 /// Shows what is recorded: everything else gets a little darker, and red corners mark the area. Lets every click through
 /// and is never part of the movie.
@@ -21,6 +22,8 @@ final class RecordFrame {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.contentView = content
+        // Only a frame. The controls say everything about the recording.
+        panel.setAccessibilityElement(false)
     }
 
     func appear() {
@@ -46,6 +49,8 @@ final class RecordFrameView: NSView {
 
     private let area: CGRect
     private let shade = CAShapeLayer()
+    /// Below the corners, for those who can hardly see red on what is around them.
+    private let casing = CAShapeLayer()
     private let corners = CAShapeLayer()
 
     override var isFlipped: Bool { true }
@@ -57,12 +62,17 @@ final class RecordFrameView: NSView {
         shade.fillRule = .evenOdd
         shade.fillColor = .black
         shade.opacity = 0.3
-        corners.fillColor = nil
+        casing.strokeColor = .white
+        casing.lineWidth = Self.thickness + 3
+        casing.isHidden = !AccessOptions.current.isContrasting
         corners.strokeColor = NSColor.systemRed.cgColor
         corners.lineWidth = Self.thickness
-        corners.lineCap = .round
-        corners.lineJoin = .round
-        for sublayer in [shade, corners] { layer?.addSublayer(sublayer) }
+        for line in [casing, corners] {
+            line.fillColor = nil
+            line.lineCap = .round
+            line.lineJoin = .round
+        }
+        for sublayer in [shade, casing, corners] { layer?.addSublayer(sublayer) }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -76,6 +86,7 @@ final class RecordFrameView: NSView {
         path.addRect(area)
         shade.path = path
         corners.path = cornerPath()
+        casing.path = corners.path
     }
 
     /// Outside of the area.

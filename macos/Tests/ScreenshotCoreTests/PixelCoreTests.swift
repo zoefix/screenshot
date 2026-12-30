@@ -67,6 +67,30 @@ import Testing
         #expect(covered[50, 40] == blue)
     }
 
+    @Test func laysAStampOverEverythingElse() throws {
+        let line = Bitmap(width: 5, height: 3, color: [0, 0, 0, 255])
+        var expected = try content.rendered(look)
+        // From the last row of the image down into the shadow.
+        expected.fill(PixelRect(x: 70, y: 91, width: 5, height: 3), [0, 0, 0, 255])
+        let (image, file) = try line.read { stamp in
+            var look = look
+            look.stamp = Look.Stamp(image: stamp, left: 70, top: 91)
+            return (try content.rendered(look), try content.read { try PixelCore.png($0, look: look) })
+        }
+        #expect(image == expected)
+        #expect(try DecodedImage(file).bitmap.difference(to: expected) <= 1)
+    }
+
+    @Test(arguments: [(160, 0), (0, 138), (-1, 0), (0, -1)]) func refusesAStampBeyondTheCanvas(left: Int, top: Int) throws {
+        // The canvas is 164 pixels wide and 140 high.
+        let line = Bitmap(width: 5, height: 3, color: [0, 0, 0, 255])
+        line.read { stamp in
+            var look = look
+            look.stamp = Look.Stamp(image: stamp, left: left, top: top)
+            #expect(throws: CoreError.invalidArgument) { try content.rendered(look) }
+        }
+    }
+
     @Test func theSystemReadsThePNGOfALook() throws {
         let profile = try #require(CGColorSpace(name: CGColorSpace.displayP3)?.copyICCData() as Data?)
         let file = try content.read {

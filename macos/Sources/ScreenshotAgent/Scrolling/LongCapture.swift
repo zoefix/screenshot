@@ -2,7 +2,7 @@ import AppKit
 import Export
 import ScreenshotKit
 
-/// Puts everything the user scrolls through an area together to one long image.
+/// Puts everything that scrolls through an area together to one long image. The user scrolls, or the page turns by itself.
 final class LongCapture {
     private let source: any ScrollSource
     private let preferences: Preferences
@@ -32,12 +32,14 @@ final class LongCapture {
             switch action {
             case .finish: self?.finish()
             case .cancel: self?.cancel()
-            case .turn: self?.turn()
+            case .turn: self?.changeDirection()
+            case .play: self?.play()
             }
         }
+        offerPlaying()
+        listen(isHorizontal: false)
         frame.appear()
         panel.appear()
-        listen(isHorizontal: false)
     }
 
     func cancel() {
@@ -47,11 +49,13 @@ final class LongCapture {
     }
 
     /// Down or sideways. Begins anew, because pictures so far were put together the other way.
-    private func turn() {
+    private func changeDirection() {
         guard let run else { return }
+        run.forgetTurner()
         run.work?.cancel()
         run.client?.cancel()
         run.client = nil
+        run.progress = nil
         listen(isHorizontal: !run.isHorizontal)
     }
 
@@ -70,8 +74,11 @@ final class LongCapture {
                 guard !Task.isCancelled, let run else { return client.cancel() }
                 run.client = client
                 for try await picture in source.pictures(of: area, on: display, colorSpace: colors) {
+                    run.turner?.look()
                     let progress = try await client.add(picture)
                     guard !Task.isCancelled else { return }
+                    run.progress = progress
+                    run.turner?.saw(progress)
                     run.panel.show(.scrolling(progress), isHorizontal: isHorizontal)
                     guard progress.result == .appended else { continue }
                     if let preview = await client.preview(size: ScrollPanel.previewPixels) { run.panel.show(preview) }
@@ -84,8 +91,43 @@ final class LongCapture {
         }
     }
 
+    // MARK: Turning by itself
+
+    /// Offers it if the user wants it and macOS seems to allow it, and looks again whether that is still so.
+    private func offerPlaying() {
+        guard preferences[Key.scrollsItself], let run else { return }
+        run.panel.canPlay = ScrollPermission.isUsable(preferences)
+        Task { [weak run, preferences] in
+            await ScrollPermission.refresh(preferences)
+            run?.panel.canPlay = ScrollPermission.isUsable(preferences)
+        }
+    }
+
+    /// What the button does, and the space bar.
+    private func play() {
+        guard let run else { return }
+        guard run.turner == nil else { return pause(.paused) }
+        let turner = PageTurner(
+            in: run.area, isHorizontal: run.isHorizontal, scale: run.display.scale, last: run.progress, controls: run.panel)
+        turner.onEnd = { [weak self] in self?.pause($0) }
+        run.turner = turner
+        run.panel.show(isPlaying: true)
+        turner.start()
+    }
+
+    /// The user decides how it goes on.
+    private func pause(_ ending: ScrollEnding) {
+        guard let run else { return }
+        run.forgetTurner()
+        let isRefused = ending == .stuck && !ScrollPermission.isAllowed(preferences)
+        run.panel.show(isPlaying: false, because: isRefused ? .denied : ending)
+    }
+
+    // MARK: Ending
+
     private func finish() {
         guard let run, let client = run.client else { return cancel() }
+        run.forgetTurner()
         run.work?.cancel()
         run.panel.show(.finishing, isHorizontal: run.isHorizontal)
         run.frame.disappear()
@@ -108,6 +150,7 @@ final class LongCapture {
     }
 
     private func end() {
+        run?.forgetTurner()
         run?.frame.disappear()
         run?.panel.disappear()
         run = nil
@@ -127,6 +170,10 @@ final class LongCapture {
         var client: StitchClient?
         var work: Task<Void, Never>?
         var isHorizontal = false
+        /// Of the last picture.
+        var progress: StitchProgress?
+        /// Only while the page turns by itself.
+        var turner: PageTurner?
 
         init(selection: Selection, area: CGRect, display: Display, panel: ScrollPanel, frame: ScrollFrame) {
             self.selection = selection
@@ -134,6 +181,11 @@ final class LongCapture {
             self.display = display
             self.panel = panel
             self.frame = frame
+        }
+
+        func forgetTurner() {
+            turner?.stop()
+            turner = nil
         }
     }
 }

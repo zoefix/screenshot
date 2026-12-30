@@ -70,6 +70,7 @@ extension TranslationController {
         guard !text.isEmpty else { return NSSound.beep() }
         copy(text)
         bar?.content.confirm(.copyText)
+        Announcement.say(L("read.copied"))
     }
 
     func copy(_ text: String) {

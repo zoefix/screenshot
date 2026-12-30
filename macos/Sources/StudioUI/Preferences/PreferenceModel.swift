@@ -35,6 +35,18 @@ final class PreferenceModel {
         revision += 1
     }
 
+    /// Everything about looks but the style, all at once.
+    var styleSettings: StyleSettings {
+        get {
+            _ = revision
+            return StyleSettings(store)
+        }
+        set {
+            newValue.store(in: store)
+            revision += 1
+        }
+    }
+
     /// The look every finished image gets.
     var look: OutputLook { look(for: self[Key.outputStyle]) }
 

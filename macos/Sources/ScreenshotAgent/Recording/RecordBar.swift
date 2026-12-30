@@ -23,8 +23,12 @@ final class RecordBar: NSPanel {
     private var drawButton: BarButton?
     private var formatButton: BarMenuButton?
     private var toggles: [(button: RecordToggle, isOn: () -> Bool, isEnabled: () -> Bool)] = []
+    /// All of them, in the order in which the keyboard goes through them.
+    private var buttons: [GlassButton] = []
     private var muted: Set<RecordResult.Sound> = []
     private var isRunning = false
+    /// Somebody wants to use the controls without a mouse.
+    private var isInvited = false
 
     init(preferences: Preferences, menus: RecordMenus) {
         self.preferences = preferences
@@ -42,15 +46,40 @@ final class RecordBar: NSPanel {
         setAccessibilityLabel(L("record.controls"))
     }
 
-    /// Only before the recording: afterwards the keyboard belongs to whatever is recorded.
-    override var canBecomeKey: Bool { !isRunning }
+    /// Before the recording. Afterwards the keyboard belongs to whatever is recorded, unless somebody asks for it.
+    override var canBecomeKey: Bool { !isRunning || isInvited }
 
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
-        case KeyCode.returnKey, KeyCode.enter: onAction?(.start)
-        case KeyCode.escape: onAction?(.cancel)
+        case KeyCode.returnKey, KeyCode.enter: onAction?(isRunning ? .stop : .start)
+        case KeyCode.escape: if isRunning { returnKeyboard() } else { onAction?(.cancel) }
+        case KeyCode.tab: buttons.moveKeyboard(event.modifierFlags.contains(.shift) ? -1 : 1)
+        case KeyCode.left: buttons.moveKeyboard(-1)
+        case KeyCode.right: buttons.moveKeyboard(1)
         default: if event.charactersIgnoringModifiers?.lowercased() == "d" { onAction?(.draw) } else { super.keyDown(with: event) }
         }
+    }
+
+    func takeKeyboard() {
+        isInvited = true
+        makeKeyAndOrderFront(nil)
+        // The way to the end first: that is what most people come for.
+        buttons.last?.takeKeyboard()
+    }
+
+    /// To where it was. The controls stay where they are.
+    private func returnKeyboard() {
+        isInvited = false
+        guard isKeyWindow else { return }
+        orderFrontRegardless()
+        resignKey()
+    }
+
+    /// The next click on a button leaves the keyboard alone again.
+    override func resignKey() {
+        super.resignKey()
+        isInvited = false
+        if isRunning { makeFirstResponder(nil) }
     }
 
     // MARK: Before
@@ -68,17 +97,19 @@ final class RecordBar: NSPanel {
     func offerOptions() {
         isRunning = false
         toggles = []
-        let format = BarMenuButton { [weak self] in self?.menus.format() ?? NSMenu() }
-        describe(format, L("record.format"))
-        formatButton = format
-        let start = ProminentButton(symbol: "record.circle", title: L("record.start"), color: .systemRed, target: self, action: #selector(begin))
-        start.onFocusChange = { [weak self] in self?.caption.show($0 ? L("record.start") : nil, key: "↩") }
+        buttons = []
         let contents: [NSView] = [
             toggle(Key.recordSystemSound, .sound, L("record.systemSound")), microphone(), wave, camera(showsArrow: true),
             toggle(Key.recordPointer, .pointer, L("record.pointer")), toggle(Key.recordClicks, .clicks, L("record.clicks")), keys(showsArrow: true),
             Hairline(), draw(),
         ]
-        show([group(contents), group([format, Hairline(), button("xmark", L("action.cancel"), .cancel, key: "esc")]), start])
+        let format = BarMenuButton { [weak self] in self?.menus.format() ?? NSMenu() }
+        describe(format, L("record.format"))
+        formatButton = format
+        let others = group([format, Hairline(), button("xmark", L("action.cancel"), .cancel, key: "esc")])
+        let start = ProminentButton(symbol: "record.circle", title: L("record.start"), color: .systemRed, target: self, action: #selector(begin))
+        describe(start, L("record.start"), key: "↩")
+        show([group(contents), others, start])
         refresh()
     }
 
@@ -93,7 +124,7 @@ final class RecordBar: NSPanel {
             button.isOn = isOn()
             button.isEnabled = isEnabled()
         }
-        formatButton?.title = preferences[Key.recordFormat].name
+        formatButton?.show(preferences[Key.recordFormat].name, as: L("record.format"))
         wave.isHidden = isRunning ? muted.contains(.microphone) : !(preferences[Key.recordMicrophone] && hasSound)
         resize()
     }
@@ -130,7 +161,7 @@ final class RecordBar: NSPanel {
     }
 
     private func draw() -> NSView {
-        let button = button("pencil.tip", L("record.draw"), .draw, key: isRunning ? "" : "D")
+        let button = button("pencil.tip", L("record.draw"), .draw, key: "D", kind: .toggle)
         drawButton = button
         return button
     }
@@ -176,7 +207,9 @@ final class RecordBar: NSPanel {
 
     func offerControls(sounds: [RecordResult.Sound]) {
         isRunning = true
+        isInvited = false
         toggles = []
+        buttons = []
         muted = []
         formatButton = nil
         let dot = NSView()
@@ -188,6 +221,7 @@ final class RecordBar: NSPanel {
         dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
         time.setAccessibilityLabel(L("record.time"))
+        bytes.setAccessibilityLabel(L("access.record.bytes"))
         let numbers = NSStackView(views: [dot, time, bytes])
         numbers.spacing = 7
         numbers.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
@@ -200,9 +234,7 @@ final class RecordBar: NSPanel {
         pauseButton = pause
         let others = [pause, button("arrow.counterclockwise", L("record.restart"), .restart), button("trash", L("record.discard"), .discard)]
         let stop = ProminentButton(symbol: "stop.fill", title: L("action.done"), color: .systemRed, target: self, action: #selector(end))
-        stop.setAccessibilityLabel(L("record.stop"))
-        let shortcut = preferences[Key.recordShortcut]?.displayText ?? ""
-        stop.onFocusChange = { [weak self] in self?.caption.show($0 ? L("record.stop") : nil, key: shortcut) }
+        describe(stop, L("record.stop"), key: preferences[Key.recordShortcut]?.displayText ?? "")
         show([group([numbers]), group(contents), group(others), stop])
         show(RecordProgress(seconds: 0, bytes: 0), isPaused: false)
         refresh()
@@ -212,7 +244,8 @@ final class RecordBar: NSPanel {
         time.stringValue = Self.text(progress.seconds)
         bytes.stringValue = ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file)
         wave.level = progress.microphoneLevel ?? 0
-        light.opacity = isPaused ? 0.35 : Int(progress.seconds * 2).isMultiple(of: 2) ? 1 : 0.55
+        // Once a second, and not at all for those who do not want anything to move.
+        light.opacity = isPaused ? 0.35 : AccessOptions.current.isCalm || Int(progress.seconds * 2).isMultiple(of: 2) ? 1 : 0.55
         pauseButton?.show(.symbol(isPaused ? "play.fill" : "pause.fill"))
         pauseButton?.setAccessibilityLabel(isPaused ? L("record.resume") : L("record.pause"))
         resize()
@@ -226,6 +259,7 @@ final class RecordBar: NSPanel {
 
     func showFinishing() {
         toggles = []
+        buttons = []
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -244,6 +278,7 @@ final class RecordBar: NSPanel {
         guard contentView != nil else { return }
         onAction = nil
         toggles = []
+        buttons = []
         orderOut(nil)
         contentView = nil
         close()
@@ -271,14 +306,18 @@ final class RecordBar: NSPanel {
         return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2, isDark: true)
     }
 
-    private func button(_ symbol: String, _ name: String, _ action: Action, key: String = "") -> BarButton {
-        let button = BarButton(.symbol(symbol), label: name) { [weak self] in self?.onAction?(action) }
+    private func button(
+        _ symbol: String, _ name: String, _ action: Action, key: String = "", kind: GlassButton.Kind = .action
+    ) -> BarButton {
+        let button = BarButton(.symbol(symbol), label: name, kind: kind) { [weak self] in self?.onAction?(action) }
         describe(button, name, key: key)
         return button
     }
 
-    private func describe(_ button: BarButton, _ name: String, key: String = "") {
-        button.onFocusChange = { [weak self] in self?.caption.show($0 ? name : nil, key: key) }
+    private func describe(_ button: GlassButton, _ name: String, key: String = "") {
+        button.name(name, key: key)
+        button.onFocusChange = { [weak self, weak button] in self?.caption.show($0 ? button?.accessibilityLabel() ?? name : nil, key: key) }
+        buttons.append(button)
     }
 
     /// Keeps the middle where it is, and that of the tools next to it.
@@ -295,7 +334,7 @@ final class RecordBar: NSPanel {
         guard let contentView, let screen = Desktop.screen(at: CGPoint(x: target.area.midX, y: target.area.midY)) else { return }
         let size = contentView.fittingSize, visible = Desktop.flipped(screen.visibleFrame)
         var origin = Placement.toolbar(size: size, around: target.area, in: visible, gap: 10)
-        if target.isWholeDisplay { origin = CGPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 48) }
+        if target.isWholeDisplay { origin = CGPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 40) }
         setFrame(Desktop.flipped(CGRect(origin: origin, size: size)), display: true)
     }
 
@@ -310,33 +349,4 @@ extension RecordToggle.Symbol {
     static let pointer = Self(on: "cursorarrow", off: "cursorarrow.slash")
     static let clicks = Self(on: "cursorarrow.rays")
     static let keys = Self(on: "keyboard")
-}
-
-/// A word in a bar that opens a menu.
-final class BarMenuButton: BarButton {
-    private let menuToShow: () -> NSMenu
-
-    init(_ menu: @escaping () -> NSMenu) {
-        menuToShow = menu
-        super.init(.text(""), label: "", isWide: true) {}
-    }
-
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-    override var title: String {
-        didSet {
-            attributedTitle = NSAttributedString(string: title + " ", attributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), .foregroundColor: NSColor.white])
-            image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 8.5, weight: .bold))
-            imagePosition = .imageTrailing
-            setAccessibilityLabel(title)
-        }
-    }
-
-    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 28, height: BarButton.side) }
-
-    override func mouseDown(with event: NSEvent) { menuToShow().popUp(positioning: nil, at: CGPoint(x: 0, y: isFlipped ? bounds.maxY + 6 : -6), in: self) }
-    override func accessibilityPerformPress() -> Bool {
-        menuToShow().popUp(positioning: nil, at: .zero, in: self)
-        return true
-    }
 }

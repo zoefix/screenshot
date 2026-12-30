@@ -1,7 +1,8 @@
 import AppKit
+import ScreenshotKit
 
 /// A round button for glass toolbars. Highlights itself: the glass effect's own reaction is newer than macOS 26.
-class BarButton: NSButton {
+class BarButton: GlassButton {
     static let side: CGFloat = 28
     /// Of a piece of glass with buttons in it.
     static let barHeight: CGFloat = 36
@@ -17,45 +18,42 @@ class BarButton: NSButton {
     var isChosen = false { didSet { refresh() } }
     /// From 0 to 1, as a ring around the button. Nil shows none.
     var level: Double? { didSet { showLevel() } }
-    /// Called with true when the pointer enters or the button gets the keyboard focus.
-    var onFocusChange: ((Bool) -> Void)?
 
     private let side: CGFloat
     private let confirms: Bool
     private let onPress: () -> Void
     private let backdrop = CALayer()
-    private var isHovered = false { didSet { refresh() } }
     private var ring: CAShapeLayer?
     private var face = Face.text("")
     private var confirming: Task<Void, Never>?
 
-    /// `isWide` leaves the width to the title. One that `confirms` shows a check mark for a moment after it was pressed.
+    /// `key` is the one that does the same. `isWide` leaves the width to the title. One that `confirms` shows a check mark for a moment
+    /// after it was pressed.
     init(
-        _ face: Face, label: String, side: CGFloat = BarButton.side, isWide: Bool = false, confirms: Bool = false,
-        onPress: @escaping () -> Void
+        _ face: Face, label: String, key: String = "", kind: Kind = .action, side: CGFloat = BarButton.side, isWide: Bool = false,
+        confirms: Bool = false, onPress: @escaping () -> Void
     ) {
         self.side = side
         self.confirms = confirms
         self.onPress = onPress
-        super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
-        target = self
-        action = #selector(press)
-        isBordered = false
-        setAccessibilityLabel(label)
-        wantsLayer = true
+        super.init(kind, frame: CGRect(x: 0, y: 0, width: side, height: side))
+        name(label, key: key)
         backdrop.cornerRadius = side / 2
         backdrop.cornerCurve = .circular
+        backdrop.borderColor = .white
         layer?.addSublayer(backdrop)
         if !isWide { widthAnchor.constraint(equalToConstant: side).isActive = true }
         heightAnchor.constraint(equalToConstant: side).isActive = true
         show(face)
-        refresh()
     }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     func show(_ face: Face) {
         self.face = face
         confirming?.cancel()
         apply(face)
+        refresh()
     }
 
     /// Says for a moment that something has worked.
@@ -107,42 +105,16 @@ class BarButton: NSButton {
         return image
     }
 
-    @objc private func press() {
+    override func press() {
         onPress()
         if confirms { confirm() }
     }
-
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-    override var isHighlighted: Bool { didSet { refresh() } }
-    override var isEnabled: Bool { didSet { refresh() } }
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-    override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill() }
-    /// Some bars never take the keyboard, and their buttons have to work at the first click.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func layout() {
         super.layout()
         backdrop.frame = bounds
         // The image is drawn by the cell, above any sublayer only when that one is at the very back.
         backdrop.zPosition = -1
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        onFocusChange?(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        onFocusChange?(false)
     }
 
     private func showLevel() {
@@ -171,102 +143,25 @@ class BarButton: NSButton {
         CATransaction.commit()
     }
 
-    private func refresh() {
+    override func refresh() {
+        let options = AccessOptions.current
         alphaValue = isEnabled ? 1 : 0.4
-        let color: NSColor = isChosen ? .controlAccentColor : isHighlighted ? .white.withAlphaComponent(0.26)
-            : isHovered && isEnabled ? .white.withAlphaComponent(0.14) : .clear
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color: NSColor = isChosen ? .controlAccentColor.underWhite : isHighlighted ? .white.withAlphaComponent(0.26)
+                : isHovered && isEnabled || isFocused ? .white.withAlphaComponent(0.14) : .clear
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.12)
             backdrop.backgroundColor = color.cgColor
+            backdrop.borderWidth = isChosen && needsRing(options) ? 1.5 : 0
             CATransaction.commit()
         }
-        contentTintColor = .white.withAlphaComponent(isChosen || isHovered ? 1 : 0.92)
-        setAccessibilityValue(isChosen ? 1 : 0)
-    }
-}
-
-/// The one button that stands out: what Return does.
-final class ProminentButton: NSButton {
-    var onFocusChange: ((Bool) -> Void)?
-    private let fill = CAGradientLayer()
-    private let color: NSColor
-    private let face: (symbol: String, title: String)
-    private var confirming: Task<Void, Never>?
-
-    init(symbol: String, title: String, color: NSColor = .controlAccentColor, target: AnyObject?, action: Selector) {
-        self.color = color
-        face = (symbol, title)
-        super.init(frame: .zero)
-        self.target = target
-        self.action = action
-        isBordered = false
-        wantsLayer = true
-        layer?.insertSublayer(fill, at: 0)
-        fill.zPosition = -1
-        fill.borderWidth = 0.75
-        fill.shadowOffset = CGSize(width: 0, height: 2)
-        fill.shadowRadius = 6
-        fill.shadowOpacity = 0.35
-        contentTintColor = .white
-        imagePosition = .imageLeading
-        imageHugsTitle = true
-        apply(symbol, title)
-        heightAnchor.constraint(equalToConstant: BarButton.barHeight).isActive = true
-        widthAnchor.constraint(equalToConstant: ceil(attributedTitle.size().width) + 48).isActive = true
+        contentTintColor = .white.withAlphaComponent(isChosen || isHovered || isFocused || options.isContrasting ? 1 : 0.92)
+        tell(isOn: isChosen)
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-    /// Says for a moment that it has worked. The width stays as it is.
-    func confirm(_ title: String) {
-        confirming?.cancel()
-        apply("checkmark", title)
-        confirming = Task { [weak self] in
-            guard (try? await Task.sleep(for: .seconds(1.4))) != nil, let self else { return }
-            self.apply(self.face.symbol, self.face.title)
-        }
-    }
-
-    private func apply(_ symbol: String, _ title: String) {
-        attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
-        ])
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11.5, weight: .bold))
-        setAccessibilityLabel(title)
-    }
-
-    override var isEnabled: Bool { didSet { alphaValue = isEnabled ? 1 : 0.5 } }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var isHighlighted: Bool { didSet { updateFill() } }
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-    override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill() }
-
-    override func layout() {
-        super.layout()
-        fill.frame = bounds
-        fill.cornerRadius = bounds.height / 2
-        updateFill()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { onFocusChange?(true) }
-    override func mouseExited(with event: NSEvent) { onFocusChange?(false) }
-
-    private func updateFill() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let accent = color
-            let light = accent.blended(withFraction: isHighlighted ? 0 : 0.18, of: .white) ?? accent
-            let deep = isHighlighted ? accent.blended(withFraction: 0.18, of: .black) ?? accent : accent
-            fill.colors = isFlipped ? [light.cgColor, deep.cgColor] : [deep.cgColor, light.cgColor]
-            fill.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
-            fill.shadowColor = accent.cgColor
-        }
+    /// The color behind it says that it is chosen. A swatch can have the same one, and not everybody sees the difference.
+    private func needsRing(_ options: AccessOptions) -> Bool {
+        if case .color = face { return true }
+        return options.isContrasting || options.isColorless
     }
 }

@@ -2,7 +2,8 @@ import AppKit
 
 public enum AgentApp {
     public static func run() -> Never {
-        ScreenPermission.answerIfAsked()
+        FreshLook.answerIfAsked(ScreenPermission.statusArgument) { ScreenPermission.isGranted }
+        FreshLook.answerIfAsked(ScrollPermission.statusArgument) { ScrollPermission.isGranted }
         KeyMode.answerIfAsked()
         Diagnosis.runIfAsked()
         leaveIfRunning()

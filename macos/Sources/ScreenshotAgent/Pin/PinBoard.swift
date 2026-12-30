@@ -29,6 +29,7 @@ final class PinBoard {
         panel.onText = { [weak self] in self?.copy($0) }
         panels.append(panel)
         panel.appear()
+        Announcement.say(L("pin.name"))
     }
 
     /// Only the pixels that are shown, not the whole display they came from, and nothing larger than the screen.

@@ -19,38 +19,42 @@ nonisolated struct ContentLoader: Sendable {
     let source: any ScreenSource
     let options: CaptureOptions
 
-    func load(_ selection: Selection) async throws -> CapturedContent {
-        if let window = selection.window, let content = try await load(window, in: selection) {
+    /// `withLight` is for those who write files that can hold it. It takes twice the memory of the picture.
+    func load(_ selection: Selection, withLight: Bool = false) async throws -> CapturedContent {
+        if let window = selection.window, let content = try await load(window, in: selection, withLight: withLight) {
             return CapturedContent(original: content, marks: selection.marks, apps: [selection.bundleID].compactMap(\.self))
         }
-        return CapturedContent(original: try await area(of: selection), marks: selection.marks, apps: selection.apps)
+        return CapturedContent(original: try await area(of: selection, withLight: withLight), marks: selection.marks, apps: selection.apps)
     }
 
     /// Without the marks.
     func original(of selection: Selection) async throws -> ImageContent { try await load(selection).original }
 
     /// Everything in the area, also what is in front of a chosen window that has closed since.
-    private func area(of selection: Selection) async throws -> ImageContent {
+    private func area(of selection: Selection, withLight: Bool) async throws -> ImageContent {
         // Displays that were not frozen are captured as they are now.
         let missing = selection.displays.filter { display in !selection.frames.contains { $0.display.id == display.id } }
         let frames = missing.isEmpty ? selection.frames : selection.frames + (try await source.capture(missing, options: options))
-        return try content(of: selection.rect, in: frames)
+        return try content(of: selection.rect, in: frames, withLight: withLight)
     }
 
-    private func load(_ window: WindowInfo, in selection: Selection) async throws -> ImageContent? {
+    private func load(_ window: WindowInfo, in selection: Selection, withLight: Bool) async throws -> ImageContent? {
+        var options = options
+        options.keepsLight = options.keepsLight && withLight
         do {
             let shot = try await source.capture(window: window.id, options: options)
             let region = PixelRect(x: 0, y: 0, width: shot.picture.width, height: shot.picture.height)
             let display = selection.displays.first?.id ?? CGMainDisplayID()
             return ImageContent(
-                picture: shot.picture, region: region, scale: shot.scale, origin: window.frame.origin, isShaped: true, display: display)
+                picture: shot.picture, light: shot.light.flatMap { BrightPicture($0, region: region) }, region: region, scale: shot.scale,
+                origin: window.frame.origin, isShaped: true, display: display)
         } catch CaptureError.windowGone where !selection.frames.isEmpty {
             // Closed in the meantime, but the frozen picture still has it.
             return nil
         }
     }
 
-    func content(of rect: CGRect, in frames: [Frame]) throws -> ImageContent {
+    func content(of rect: CGRect, in frames: [Frame], withLight: Bool = false) throws -> ImageContent {
         let touched = frames.filter { !$0.display.frame.intersection(rect).isEmpty }
         guard let first = touched.first else { throw ExportError.nothingSelected }
         guard touched.count > 1 else {
@@ -59,7 +63,9 @@ nonisolated struct ContentLoader: Sendable {
             let region = PixelRect(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height))
             let origin = CGPoint(
                 x: first.display.frame.minX + area.minX / first.display.scale, y: first.display.frame.minY + area.minY / first.display.scale)
-            return ImageContent(picture: first.picture, region: region, scale: first.display.scale, origin: origin, display: first.display.id)
+            let light = withLight ? first.light.flatMap { BrightPicture($0, region: region) } : nil
+            return ImageContent(
+                picture: first.picture, light: light, region: region, scale: first.display.scale, origin: origin, display: first.display.id)
         }
         return try joined(rect, touched)
     }

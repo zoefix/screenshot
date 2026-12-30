@@ -62,6 +62,7 @@ final class SelectionChrome {
         let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
         icon.symbolConfiguration = .init(pointSize: 12.5, weight: .semibold)
         icon.contentTintColor = .white
+        icon.setAccessibilityElement(false)
         let label = NSTextField.plain(size: 12, weight: .medium, color: .white)
         label.stringValue = text
         let row = NSStackView(views: [icon, label])
@@ -93,9 +94,9 @@ final class SelectionChrome {
         let sheet = KeySheet()
         self.sheet = sheet
         view.addSubview(sheet)
+        Announcement.say(sheet.spokenText)
         let size = sheet.fittingSize, area = view.usableBounds
         sheet.frame = CGRect(origin: CGPoint(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded()), size: size)
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         sheet.alphaValue = 0
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
@@ -129,9 +130,9 @@ final class SelectionChrome {
         bar.frame = CGRect(origin: origin, size: size)
         showOptions(marks, isBelow: origin.y >= area.maxY, in: view)
         placeCaption(in: view)
-        guard isNew, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard isNew else { return }
         bar.alphaValue = 0
-        bar.frame.origin.y = origin.y + 6
+        if !AccessOptions.current.isCalm { bar.frame.origin.y = origin.y + 6 }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.22
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -147,11 +148,45 @@ final class SelectionChrome {
         self.message?.removeFromSuperview()
         self.message = KeyHints([(key, message)])
         if let view = bar.superview as? SelectionView { placeCaption(in: view) }
+        Announcement.say(message)
     }
 
     func dropMessage() {
         message?.removeFromSuperview()
         message = nil
+    }
+
+    // MARK: Keyboard
+
+    /// What the keyboard can go to besides the area, one bar after the other.
+    private var bars: [[GlassButton]] {
+        [options.superview == nil ? [] : options.buttons, bar.superview == nil ? [] : bar.buttons].filter { !$0.isEmpty }
+    }
+
+    private var place: (bar: Int, button: Int)? {
+        for (index, buttons) in bars.enumerated() {
+            if let button = buttons.firstIndex(where: { $0.hasKeyboard }) { return (index, button) }
+        }
+        return nil
+    }
+
+    /// The keyboard is with one of the buttons.
+    var hasKeyboard: Bool { place != nil }
+
+    /// Goes on to the next bar or back to the one before. Returns false behind the last one.
+    func walk(_ step: Int) -> Bool {
+        let bars = bars, next = place.map { $0.bar + step } ?? (step > 0 ? 0 : bars.count - 1)
+        guard bars.indices.contains(next) else { return false }
+        let buttons = bars[next].filter(\.isEnabled)
+        return (buttons.first { ($0 as? BarButton)?.isChosen == true } ?? buttons.first)?.takeKeyboard() ?? false
+    }
+
+    /// From one button to the next.
+    func move(_ step: Int) { if let place { bars[place.bar].moveKeyboard(step) } }
+
+    func press() {
+        guard let place else { return }
+        bars[place.bar][place.button].performClick(nil)
     }
 
     func contains(_ point: CGPoint, in view: SelectionView) -> Bool {

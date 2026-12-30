@@ -8,7 +8,8 @@ import ScreenshotKit
 ///     open -n -W --stdout report.txt /Applications/Screenshot.app --args --diagnose
 ///
 /// Started from Terminal directly, the program would use Terminal's permission instead of its own. With `recording` behind
-/// it, this only measures how much of the Mac a long recording takes. With `model` the model that is set up translates a few
+/// it, this only measures how much of the Mac a long recording takes, and with `recording 120` whether the recorder grows
+/// within two hours. With `model` the model that is set up translates a few
 /// words, and with `assistants` each of those on this Mac does, which counts towards the plans of the user.
 final class Diagnosis {
     private static let argument = "--diagnose"
@@ -26,7 +27,7 @@ final class Diagnosis {
         Task {
             let diagnosis = Diagnosis()
             switch part {
-            case "recording": await diagnosis.checkLoad()
+            case "recording": await diagnosis.checkLoad(minutes: CommandLine.arguments.dropFirst(place + 2).first.flatMap { Int($0) }?.clamped(to: 10...720))
             case "model": await diagnosis.checkModel()
             case "assistants": await diagnosis.checkAssistants()
             default: await diagnosis.report()
@@ -48,6 +49,8 @@ final class Diagnosis {
             await check(screen)
         }
         await checkWindow()
+        await checkScrolling()
+        await checkLight()
         await checkRecording()
         await measure()
     }

@@ -26,5 +26,5 @@ pub fn core_version() -> String {
 /// Version of the C ABI. Bumped whenever `screenshot_core.h` changes incompatibly.
 #[unsafe(no_mangle)]
 pub extern "C" fn sc_abi_version() -> u32 {
-    1
+    2
 }

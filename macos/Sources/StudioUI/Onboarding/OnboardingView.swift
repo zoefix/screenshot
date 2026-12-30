@@ -62,7 +62,7 @@ private struct OnboardingButtons: View {
             }
         case .practice:
             Button(L("studio.onboarding.back")) { model.goBack() }
-            Button(L("studio.onboarding.skip")) { model.advance() }
+            Button(L("studio.onboarding.skip")) { model.advance() }.keyboardShortcut(.cancelAction)
         }
     }
 
