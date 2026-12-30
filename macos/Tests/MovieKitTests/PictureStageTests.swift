@@ -100,6 +100,22 @@ struct PictureStageTests {
         }
     }
 
+    @Test(arguments: [MovieJob.Format.h264, .hevc, .mov, .proRes]) func theColorsStay(format: MovieJob.Format) async throws {
+        let folder = try TemporaryFolder(), movie = try await folder.movie(seconds: 1, width: 320, height: 200)
+        let file = folder.url.appending(path: "colors.\(format.fileExtension)"), look = OutputLook(backdrop: .gradient([.init(0, RGB(hex: 0xE08030))], angle: 0), padding: .init(all: 40))
+        try await MovieExporter.export(movie, MovieJob(format: format, look: look, scale: 1), to: file)
+        let image = try await MovieExporter.picture(of: file, at: 0.5, fitting: CGSize(width: 400, height: 280)), sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let result = try #require(Bitmap(width: image.width, height: image.height, colorSpace: sRGB))
+        result.write { bytes, stride in
+            CGContext(
+                data: bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: stride, space: sRGB, bitmapInfo: Bitmap.info.rawValue
+            )?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        let backdrop = try #require(result.color(x: 10, y: 10)), black = try #require(result.color(x: 300, y: 140))
+        #expect(abs(Int(backdrop.red) - 0xE0) < 8 && abs(Int(backdrop.green) - 0x80) < 8 && abs(Int(backdrop.blue) - 0x30) < 8, "\(backdrop)")
+        #expect(black.red < 8 && black.green < 8 && black.blue < 8, "\(black)")
+    }
+
     @Test func writesTheSoundAsItIs() async throws {
         let folder = try TemporaryFolder(), movie = try await folder.movie(seconds: 1), file = folder.url.appending(path: "sound.wav")
         try await MovieExporter.export(movie, MovieJob(format: .wav), to: file)

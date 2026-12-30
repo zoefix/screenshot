@@ -106,7 +106,9 @@ struct MovieFileWriter {
             let stage = try PictureStage(
                 picture: source.pictureSize, crop: source.crop, look: look, scale: job.scale, wallpaper: wallpaper, size: (format.width, format.height),
                 isOpaque: !format.hasAlpha)
-            return { try stage.staged($0) }
+            guard !format.hasAlpha else { return { try stage.staged($0) } }
+            let packer = try PicturePacker(width: format.width, height: format.height)
+            return { try packer.packed(try stage.staged($0)) }
         }
         guard source.crop != nil || format.width != source.width || format.height != source.height else { return nil }
         let scaler = try PictureScaler(
