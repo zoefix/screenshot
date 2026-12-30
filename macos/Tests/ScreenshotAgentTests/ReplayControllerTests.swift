@@ -72,7 +72,7 @@ private final class FakeSurroundings: ReplaySurroundings {
 
         /// Changes of preferences are announced by the system, which takes a moment.
         func wait(_ what: Comment, until isTrue: () -> Bool) async {
-            for _ in 0..<200 where !isTrue() { try? await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<1_000 where !isTrue() { try? await Task.sleep(for: .milliseconds(10)) }
             #expect(isTrue(), what)
         }
 

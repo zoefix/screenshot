@@ -235,7 +235,7 @@ private nonisolated struct FakeReader: TextReading {
         click(session, at: CGPoint(x: 100, y: 100))
         _ = session.keyPressed(key(28, "8"))
         session.coverSecrets()
-        for _ in 0..<200 where session.marks?.isEmpty != false { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<1_000 where session.marks?.isEmpty != false { try await Task.sleep(for: .milliseconds(10)) }
         let document = try #require(session.marks?.controller.document), window = FakeSource.window.frame
         #expect(document.marks().count == 2 && document.selection() == nil)
         // Pixels of the region that was read, at two for each point.

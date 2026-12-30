@@ -170,3 +170,6 @@ func loudness(of file: URL) async throws -> [Float] {
     }
     return peaks
 }
+
+/// A virtual machine that has much to do sleeps longer than it is told to, so tests look at the clock instead.
+func seconds(since start: ContinuousClock.Instant) -> Double { (ContinuousClock.now - start) / .seconds(1) }

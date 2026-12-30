@@ -33,7 +33,7 @@ import Testing
         // A few milliseconds, but a virtual machine takes as long as it takes.
         #expect(ContinuousClock.now - start < .milliseconds(400) || Machine.isVirtual)
         try await Task.sleep(for: .seconds(1))
-        let result = try await recording.stop().result, most = (ContinuousClock.now - start) / .seconds(1)
+        let result = try await recording.stop().result, most = seconds(since: start)
         let movie = try await MovieContents(folder.url.appending(path: result.file))
         #expect((0.9...most + 0.1).contains(result.seconds), "there were \(most) seconds")
         #expect(movie.firstPicture == 0)
@@ -47,10 +47,13 @@ import Testing
         let recording = try make(FakeScreen(moves: 0...0))
         try await recording.prepare()
         try await Task.sleep(for: .seconds(0.5))
+        let start = ContinuousClock.now
         try await recording.begin()
         try await Task.sleep(for: .seconds(0.4))
-        let result = try await recording.stop().result, movie = try await MovieContents(folder.url.appending(path: result.file))
-        #expect(movie.firstPicture == 0 && (1...3).contains(movie.pictures) && abs(result.seconds - 0.4) < 0.2)
+        let result = try await recording.stop().result, most = seconds(since: start)
+        let movie = try await MovieContents(folder.url.appending(path: result.file))
+        #expect(movie.firstPicture == 0 && movie.pictures > 0 && Double(movie.pictures) < 2 + 3 * most)
+        #expect((0.2...most + 0.1).contains(result.seconds))
     }
 
     @Test func whoeverChangesTheirMindLeavesNothing() async throws {
@@ -76,7 +79,7 @@ import Testing
         recording.show(windows: [3])
         recording.show(windows: [3, 4])
         recording.show(windows: [5])
-        for _ in 0..<100 where screen.shownWindows.withLock({ $0.last }) != [5] { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<1_000 where screen.shownWindows.withLock({ $0.last }) != [5] { try await Task.sleep(for: .milliseconds(10)) }
         let shown = screen.shownWindows.withLock { $0 }
         #expect(shown.last == [5] && !shown.contains([3]), "they were there from the beginning")
         await recording.discard()
