@@ -13,7 +13,9 @@ public final class ReaderService: NSObject, NSXPCListenerDelegate, Sendable {
     }
 
     public func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        let session = ReaderSession(queue: queue), lifetime = queue.lifetime
+        connection.remoteObjectInterface = NSXPCInterface(with: (any TranslateObserver).self)
+        let session = ReaderSession(queue: queue, observer: connection.remoteObjectProxy as? any TranslateObserver)
+        let lifetime = queue.lifetime
         // Every connection for itself: the listener of a service cannot do it for all, asking it to ends the process.
         connection.setCodeSigningRequirement(PeerRequirement.text(for: AppIdentity.bundleID))
         connection.exportedInterface = NSXPCInterface(with: (any ReaderProtocol).self)

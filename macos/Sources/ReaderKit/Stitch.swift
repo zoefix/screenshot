@@ -71,7 +71,8 @@ struct Stitch: Sendable {
         }
         text += second.text.part(rest..<second.text.utf16.count)
         let confidence = min(first.confidence, second.confidence)
-        return SeenLine(text: text, area: first.area.union(second.area), confidence: confidence) { [words] in words }
+        let slant = max(first.slant, second.slant)
+        return SeenLine(text: text, area: first.area.union(second.area), confidence: confidence, slant: slant) { [words] in words }
     }
 
     /// How many letters of a word reach into the next one.

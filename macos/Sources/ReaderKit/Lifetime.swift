@@ -17,7 +17,7 @@ final class Lifetime: Sendable {
     }
 
     private struct State: Sendable {
-        /// Those that wait, and the one at work.
+        /// Those that wait for their turn, the one that has it, and those that only wait for somebody else, such as a model.
         var requests = 0
         /// The number of the appointment to end the process. All before it are off.
         var appointment = 0
@@ -55,10 +55,10 @@ final class Lifetime: Sendable {
         }
     }
 
-    /// The request at work is getting on.
+    /// One of the requests is getting on.
     func progress() { appoint { [limits] _ in limits.work } }
 
-    /// Nobody waits for the request at work anymore. It is about to notice.
+    /// Nobody needs one of the requests anymore. It is about to notice.
     func abandon() { appoint { [limits] _ in limits.farewell } }
 
     func finish() {

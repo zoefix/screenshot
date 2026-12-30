@@ -69,7 +69,7 @@ struct Page: Sendable {
 
 extension String {
     /// Whether most of it is written from right to left.
-    fileprivate var isLeftward: Bool {
+    var isLeftward: Bool {
         let letters = unicodeScalars.filter(\.properties.isAlphabetic)
         let leftward = letters.filter { letter in
             switch letter.value {

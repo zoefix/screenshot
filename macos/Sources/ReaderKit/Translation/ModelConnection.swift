@@ -10,6 +10,8 @@ struct ModelConnection: Sendable {
         /// Of HTTP. 0 when there was no answer at all.
         var status = 0
         var problem: ModelProblem
+        /// Somebody was there, but the connection broke. That happens when one was kept open for too long, and hardly ever twice.
+        var isBroken = false
     }
 
     private static let longestAnswer = 4 << 20, longestRefusal = 1 << 16
@@ -58,7 +60,7 @@ struct ModelConnection: Sendable {
         } catch let refusal as Refusal {
             throw refusal
         } catch {
-            throw Refusal(problem: .unreachable)
+            throw Refusal(problem: .unreachable, isBroken: (error as? URLError)?.code == .networkConnectionLost)
         }
     }
 

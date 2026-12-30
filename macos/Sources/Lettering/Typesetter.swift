@@ -1,122 +1,169 @@
 import CoreGraphics
 import CoreText
-import Foundation
 
-/// The lines of a translation, ready to be drawn where the original was.
-public nonisolated struct Typeset: @unchecked Sendable {
-    /// Core Text's lines never change.
-    fileprivate let lines: [(line: CTLine, origin: CGPoint)]
-    /// Around all lines, in points, y growing down.
-    public let frame: CGRect
-    /// The font size in the end.
-    public let size: CGFloat
-    /// Not everything found room.
-    public let isTruncated: Bool
-
-    /// The context is in the same coordinates as the frame, y growing down.
-    public func draw(in context: CGContext) {
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        for (line, origin) in lines {
-            context.textPosition = origin
-            CTLineDraw(line, context)
-        }
+/// Finds the best way to write a translation into the place of the original: as large as that was, and only if there is no other
+/// way with less air between the lines, smaller, narrower or cut off.
+public enum Typesetter {
+    /// `largest` keeps the members of a family at the same size. `scale` is the number of pixels per point.
+    public static func set(
+        _ text: String, language: String, style: BlockStyle, place: BlockPlace, scale: CGFloat, largest: CGFloat = .infinity
+    ) -> Typeset {
+        // What cannot fit anyway only takes time.
+        let most = 6 * capacity(of: place, language: language, style: style) + 200
+        let shown = text.count > most ? String(text.prefix(most)) + "…" : text
+        let setting = Setting(text: shown, language: language, style: style, place: place, scale: scale)
+        guard place.isVertical else { return setting.typeset(largest: largest) }
+        return ColumnSetter(setting: setting).typeset(largest: largest)
     }
+
+    /// About how many characters fit at full size, so that a model can keep to it.
+    public static func capacity(of place: BlockPlace, language: String, style: BlockStyle) -> Int {
+        let isDense = LetteredText.isDense(language), letter = style.size * (isDense ? 1.02 : style.isMonospaced ? 0.61 : 0.51)
+        guard !place.isVertical else { return max(1, Int(place.area.width * place.area.height / (letter * style.size * 1.4))) }
+        let setting = Setting(text: "", language: language, style: style, place: place, scale: 2)
+        let characters = setting.widths.map { width in
+            let lines = setting.lineCount(size: style.size, distance: style.size * setting.spacings[0], bottom: width.bottom)
+            // Lines hardly ever end where the room does.
+            return width.value * CGFloat(lines) / letter * (lines > 1 ? 0.92 : 1)
+        }
+        return max(1, Int(characters.max() ?? 1))
+    }
+
+    /// The font may become smaller by this much, but no smaller than so many points.
+    static func leastSize(for size: CGFloat) -> CGFloat { min(size, max(size * 0.8, 10)) }
 }
 
-/// Finds the best way to write a translation into the place of the original: as large as that was, and only if there is no
-/// other way with less air between the lines, smaller, or cut off.
-public nonisolated enum Typesetter {
-    private static let smallestShare: CGFloat = 0.8
-    private static let smallestSize: CGFloat = 10
-    /// Lines are this far apart, compared with the size of the font, when the original had only one of them. Dense scripts
-    /// need more air.
-    private static let usual: (latin: CGFloat, dense: CGFloat) = (1.28, 1.42)
-    private static let tightest: (latin: CGFloat, dense: CGFloat) = (1.12, 1.2)
+/// A text, and everything that decides what it looks like.
+struct Setting {
+    /// Lines may be this wide, as long as they do not go further down.
+    struct Width {
+        let value: CGFloat
+        let bottom: CGFloat
+    }
 
-    /// `area` is the box of the original, `room` how far the translation may reach.
-    public static func set(_ text: String, language: String, style: BlockStyle, area: CGRect, room: CGRect) -> Typeset {
-        let isDense = LetteredText.isDense(language), least = min(style.size, max(style.size * smallestShare, smallestSize))
-        let normal = isDense ? usual.dense : usual.latin, tight = isDense ? tightest.dense : tightest.latin
-        // The lines of the original show how much air there is, as long as it is enough for the new script.
-        let air = max(style.lineHeight.map { $0 / style.size } ?? normal, tight)
-        var size = style.size
+    let text: String
+    let language: String
+    let style: BlockStyle
+    let place: BlockPlace
+    let scale: CGFloat
+    let isDense: Bool
+    private let rise: CGFloat
+
+    init(text: String, language: String, style: BlockStyle, place: BlockPlace, scale: CGFloat) {
+        self.text = text
+        self.language = language
+        self.style = style
+        self.place = place
+        self.scale = scale
+        isDense = LetteredText.isDense(language)
+        rise = Outline.rise(of: language)
+    }
+
+    func typeset(largest: CGFloat) -> Typeset {
+        let least = Typesetter.leastSize(for: style.size), first = max(min(style.size, largest), least)
+        if let typeset = fitting(from: first, to: least, isCondensed: false) { return typeset }
+        // Narrow letters are still better than words that end in the middle.
+        let canBeNarrow = !isDense && !style.isMonospaced
+        if canBeNarrow, let typeset = fitting(from: max(min(first, 0.92 * style.size), least), to: least, isCondensed: true) { return typeset }
+        return cut(size: least, isCondensed: canBeNarrow)
+    }
+
+    /// The largest one that fits. The size goes down in steps of half a point.
+    private func fitting(from first: CGFloat, to least: CGFloat, isCondensed: Bool) -> Typeset? {
+        var size = first
         while true {
-            for spacing in [air, min(air, normal), tight] {
-                if let typeset = fit(text, language, style, size, spacing, area, room, isLast: false) { return typeset }
-            }
-            guard size > least else { break }
+            if let typeset = fit(size, isCondensed: isCondensed) { return typeset }
+            guard size > least else { return nil }
             size = max(size - 0.5, least)
         }
-        return fit(text, language, style, least, tight, area, room, isLast: true)!
     }
 
-    /// About how many characters fit into the room at full size, so that a model can keep to it.
-    public static func capacity(of room: CGRect, language: String, style: BlockStyle) -> Int {
-        let isDense = LetteredText.isDense(language), width = style.size * (isDense ? 1 : style.isMonospaced ? 0.61 : 0.52)
-        let height = style.lineHeight ?? style.size * (isDense ? usual.dense : usual.latin)
-        let lines = max(1, Int((room.height + height - style.size) / height))
-        return max(1, lines * Int(room.width / width))
-    }
-
-    /// Nil when it does not fit. The last attempt always does, because it leaves out what is too much.
-    private static func fit(
-        _ text: String, _ language: String, _ style: BlockStyle, _ size: CGFloat, _ spacing: CGFloat, _ area: CGRect, _ room: CGRect, isLast: Bool
-    ) -> Typeset? {
-        let lettered = LetteredText.make(text, language: language, style: style, size: size), distance = size * spacing
-        let font = LetteredText.font(size: size, weight: style.weight, isMonospaced: style.isMonospaced)
-        // The first line keeps the height of the original, so that the baselines agree.
-        let most = max(1, Int(((room.height - size * 1.1) / distance).rounded(.down)) + 1)
-        let typesetter = CTTypesetterCreateWithAttributedString(lettered), length = lettered.length
-        // A paragraph keeps the width it had. It gets wider only when there are too many lines otherwise.
-        let widths = area.width < room.width && style.lineHeight != nil ? [area.width + 1, room.width] : [room.width]
-        for width in widths {
-            var lines: [CTLine] = [], start = 0, isTruncated = false
-            while start < length, lines.count < most {
-                let count = max(CTTypesetterSuggestLineBreak(typesetter, start, Double(width)), 1), isEnd = start + count >= length
-                if lines.count == most - 1, !isEnd {
-                    guard isLast else { break }
-                    let rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
-                    let dots = CTLineCreateWithAttributedString(LetteredText.make("…", language: language, style: style, size: size))
-                    lines.append(CTLineCreateTruncatedLine(rest, Double(width), .end, dots) ?? rest)
-                    (start, isTruncated) = (length, true)
-                } else {
-                    lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
-                    start += count
-                }
+    private func fit(_ size: CGFloat, isCondensed: Bool) -> Typeset? {
+        guard let breaker = breaker(size, isCondensed: isCondensed) else { return nil }
+        // Titles and what stands in the middle look best when their lines are about as long as each other.
+        let isEven = style.alignment == .center || (style.weight >= 550 && text.count <= 80)
+        for spacing in spacings {
+            let distance = snapped(size * spacing)
+            for width in widths {
+                let most = lineCount(size: size, distance: distance, bottom: width.bottom)
+                guard let lines = breaker.pleasantLines(in: width.value, indent: style.indent, most: most, isEven: isEven) else { continue }
+                return placed(lines, size: size, distance: distance, isTruncated: false)
             }
-            // A single word may be wider than everything.
-            let isWide = lines.contains { CTLineGetTypographicBounds($0, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth($0) > Double(width) + 0.5 }
-            guard start >= length, !isWide || isLast else { continue }
-            return place(lines, font.capHeight, size, distance, style.alignment, area, room, isTruncated)
         }
         return nil
     }
 
-    private static func place(
-        _ lines: [CTLine], _ capHeight: CGFloat, _ size: CGFloat, _ distance: CGFloat, _ alignment: BlockAlignment, _ area: CGRect, _ room: CGRect,
-        _ isTruncated: Bool
-    ) -> Typeset {
-        // One line stays in the middle of the line it replaces. Several begin where the original did.
-        let total = CGFloat(lines.count - 1) * distance
-        let top = lines.count == 1 || total + size * 1.2 <= area.height ? area.midY - total / 2 : area.minY + size * 0.6
-        let limit = max(room.maxY - total - size * 0.5, area.minY + size * 0.4)
-        var baseline = min(top, limit) + capHeight / 2
-        var placed: [(line: CTLine, origin: CGPoint)] = [], frame = CGRect.null
-        for line in lines {
-            var ascent: CGFloat = 0, descent: CGFloat = 0
-            let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil) - CTLineGetTrailingWhitespaceWidth(line))
-            let x = switch alignment {
-            case .leading: area.minX
-            case .center: area.midX - width / 2
-            case .trailing: area.maxX - width
-            }
-            let left = min(max(x, room.minX), max(room.maxX - width, room.minX))
-            placed.append((line, CGPoint(x: left, y: baseline)))
-            frame = frame.union(CGRect(x: left, y: baseline - ascent, width: width, height: ascent + descent))
-            baseline += distance
+    /// Leaves out what is too much, wherever there is the most room.
+    private func cut(size: CGFloat, isCondensed: Bool) -> Typeset {
+        let distance = snapped(size * spacings[spacings.count - 1])
+        func room(_ width: Width) -> CGFloat { width.value * CGFloat(lineCount(size: size, distance: distance, bottom: width.bottom)) }
+        guard let breaker = breaker(size, isCondensed: isCondensed), let width = widths.max(by: { room($0) < room($1) }) else {
+            return placed([], size: size, distance: distance, isTruncated: true)
         }
-        return Typeset(lines: placed, frame: frame, size: size, isTruncated: isTruncated)
+        let dots = CTLineCreateWithAttributedString(
+            LetteredText.make("…", language: language, style: style, size: size, isCondensed: isCondensed))
+        let most = lineCount(size: size, distance: distance, bottom: width.bottom)
+        let (lines, isTruncated) = breaker.cutLines(in: width.value, indent: style.indent, most: most, dots: dots)
+        return placed(lines, size: size, distance: distance, isTruncated: isTruncated)
+    }
+
+    private func breaker(_ size: CGFloat, isCondensed: Bool) -> LineBreaker? {
+        LineBreaker(LetteredText.make(text, language: language, style: style, size: size, isCondensed: isCondensed), size: size)
+    }
+
+    // MARK: Room
+
+    /// A paragraph keeps the width it had and gets wider only when there are too many lines otherwise. A single line goes as far as
+    /// it can before there is a second one.
+    var widths: [Width] {
+        let own = Width(value: min(place.area.width + 0.25 * style.size, place.room.width), bottom: place.depth)
+        let all = Width(value: place.room.width, bottom: place.room.maxY)
+        return style.lineHeight == nil ? [all, own] : [own, all]
+    }
+
+    /// How far the lines are from each other compared with the size of the font, the best distance first.
+    var spacings: [CGFloat] {
+        let usual: CGFloat = isDense ? 1.42 : 1.28, tightest: CGFloat = isDense ? 1.2 : 1.12
+        guard let lineHeight = style.lineHeight else { return [usual, tightest] }
+        // The original shows how much air the page has. Dense writing needs more of it than Latin letters.
+        let own = max(lineHeight / style.size, tightest), airy = isDense && !style.isDense ? max(own, min(1.1 * own, 1.6)) : own
+        return [airy, own, min(own, usual), tightest].reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    /// At least one, even if there is not enough room for it.
+    func lineCount(size: CGFloat, distance: CGFloat, bottom: CGFloat) -> Int {
+        let height = place.isCentered
+            ? 2 * min(place.middle - place.room.minY, place.room.maxY - place.middle) - 1.05 * size
+            : bottom - place.middle - 0.55 * size
+        return max(1, Int((height / distance).rounded(.down)) + 1)
+    }
+
+    /// Lines stand on whole pixels, as everywhere on the screen.
+    func snapped(_ length: CGFloat) -> CGFloat { max((length * scale).rounded(), 1) / scale }
+
+    // MARK: Place
+
+    private func placed(_ lines: [CTLine], size: CGFloat, distance: CGFloat, isTruncated: Bool) -> Typeset {
+        let height = CGFloat(max(lines.count - 1, 0)) * distance
+        let first = snapped((place.isCentered ? place.middle - height / 2 : place.middle) + rise * size)
+        var placed: [(line: CTLine, origin: CGPoint)] = [], frame = CGRect.null, ink = CGRect.null
+        for (index, line) in lines.enumerated() {
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let width = LineBreaker.width(of: line), base = first + CGFloat(index) * distance
+            var letters = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            if letters.isNull || letters.isInfinite { letters = CGRect(x: 0, y: 0, width: width, height: 0) }
+            // What begins at an edge begins where all texts begin there. Everywhere else it is the letters that people see.
+            let x = switch style.alignment {
+            case .leading: place.area.minX + (index == 0 ? style.indent : 0)
+            case .center: place.area.midX - letters.midX
+            case .trailing: place.area.maxX - letters.maxX
+            }
+            let left = min(max(x, place.room.minX), max(place.room.maxX - width, place.room.minX))
+            placed.append((line, CGPoint(x: left, y: base)))
+            frame = frame.union(CGRect(x: left, y: base - ascent, width: width, height: ascent + descent))
+            ink = ink.union(CGRect(x: left + letters.minX, y: base - letters.maxY, width: letters.width, height: letters.height))
+        }
+        return Typeset(lines: placed, isVertical: false, frame: frame, ink: ink, size: size, isTruncated: isTruncated)
     }
 }

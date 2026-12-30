@@ -55,7 +55,7 @@ struct SecondLook {
             text += source.text.part(range)
         }
         let confidence = min(latin.confidence, dense.confidence)
-        return SeenLine(text: text, area: latin.area.union(dense.area), confidence: confidence) { [words] in words }
+        return SeenLine(text: text, area: latin.area.union(dense.area), confidence: confidence, slant: latin.slant) { [words] in words }
     }
 
     /// From the beginning of the line to its end, each with whether there is a space in front of it.

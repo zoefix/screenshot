@@ -29,6 +29,14 @@ Task { @MainActor in
             print("failed:", error)
             exit(1)
         }
+    case "translation" where arguments.count > 2:
+        do {
+            let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
+            exit(try await TranslationCheck(folder: folder, isLoud: arguments.contains("loud")).run() ? 0 : 1)
+        } catch {
+            print("failed:", error)
+            exit(1)
+        }
     case "pictures" where arguments.count > 2:
         do {
             let folder = URL(filePath: arguments[2], directoryHint: .isDirectory)
@@ -43,7 +51,8 @@ Task { @MainActor in
             exit(1)
         }
     default:
-        print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | reading <texts>... [loud] | pictures <folder> [app | work | studio]")
+        print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | reading <texts>... [loud] | translation <folder> [loud]")
+        print("       | pictures <folder> [app | work | studio]")
         exit(2)
     }
 }

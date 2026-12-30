@@ -94,7 +94,7 @@ struct ModelTranslator: Sendable {
         while !Task.isCancelled {
             let job = TranslationJob(target: target, blocks: open, glossary: glossary, image: isPlain ? nil : image)
             let answer = TranslationAnswer(provider: access.service.provider, blocks: open)
-            var problem: ModelProblem?
+            var problem: ModelProblem?, isBroken = false
             do {
                 try await send(job, isPlain: isPlain, over: connection) { bytes in
                     let items = answer.push(bytes: bytes)
@@ -112,15 +112,15 @@ struct ModelTranslator: Sendable {
                     continue
                 }
                 if error.status != 0 { return error.problem }
-                problem = error.problem
+                (problem, isBroken) = (error.problem, error.isBroken)
             }
             let last = answer.finish()
             if !last.isEmpty { await onItems(last) }
             let missing = Set(answer.missing())
             guard !missing.isEmpty else { return nil }
             problem = problem ?? answer.failure().map(ModelProblem.init) ?? .noAnswer
-            // It makes no sense to ask again when nothing has come, unless there was simply no translation in it.
-            guard !hasRepeated, missing.count < open.count || problem == .noAnswer else { return problem }
+            // It makes no sense to ask again when nothing has come, unless there was simply no translation in it, or no end.
+            guard !hasRepeated, missing.count < open.count || problem == .noAnswer || isBroken else { return problem }
             hasRepeated = true
             open.removeAll { !missing.contains($0.id) }
         }

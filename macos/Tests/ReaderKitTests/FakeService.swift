@@ -20,8 +20,8 @@ final class FakeService: Sendable {
         let headers: [String: String]
         let body: String
 
-        /// The identifiers of the texts that somebody wants to have translated.
-        var ids: [Int] { body.matches(of: /\\"id\\":\s*(\d+)/).compactMap { Int($0.1) } }
+        /// The identifiers of the texts that somebody wants to have translated. The instructions have an example with one, too.
+        var ids: [Int] { body.matches(of: /\\"id\\":(\d+),\\"role\\"/).compactMap { Int($0.1) } }
     }
 
     let host = "\(UUID().uuidString.lowercased()).example"
@@ -92,12 +92,19 @@ final class FakeService: Sendable {
             if let redirect = answer.redirect.flatMap(URL.init(string:)) {
                 let response = HTTPURLResponse(url: url, statusCode: 307, httpVersion: "HTTP/1.1", headerFields: ["Location": redirect.absoluteString])!
                 client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: redirect), redirectResponse: response)
+                // For those who do not follow.
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
                 return
             }
-            let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
+            // Without a type the system holds back the beginning, to find out what it is.
+            let headers = answer.headers.merging(["Content-Type": "text/event-stream"]) { own, _ in own }
+            let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             if !answer.body.isEmpty { client?.urlProtocol(self, didLoad: Data(answer.body.utf8)) }
             if let error = answer.error {
+                // As in a real network, what came before has arrived by then.
+                if !answer.body.isEmpty { Thread.sleep(forTimeInterval: 0.05) }
                 client?.urlProtocol(self, didFailWithError: URLError(error))
             } else if !answer.neverEnds {
                 client?.urlProtocolDidFinishLoading(self)
