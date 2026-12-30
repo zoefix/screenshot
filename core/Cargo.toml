@@ -6,6 +6,7 @@ members = [
     "screenshot-codec",
     "screenshot-text",
     "screenshot-store",
+    "screenshot-translate",
     "screenshot-update",
     "screenshot-ffi",
     "bindgen",
@@ -25,6 +26,7 @@ screenshot-image = { path = "screenshot-image" }
 screenshot-codec = { path = "screenshot-codec" }
 screenshot-text = { path = "screenshot-text" }
 screenshot-store = { path = "screenshot-store" }
+screenshot-translate = { path = "screenshot-translate" }
 screenshot-update = { path = "screenshot-update" }
 uniffi = "0.33"
 libc = "0.2"

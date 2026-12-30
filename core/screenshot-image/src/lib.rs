@@ -3,6 +3,7 @@
 
 mod color;
 mod elements;
+mod erase;
 mod image;
 mod look;
 pub mod parallel;
@@ -14,6 +15,7 @@ mod text_line;
 
 pub use color::ColorNotation;
 pub use elements::{ElementMap, Rect};
+pub use erase::{Erased, TextLook, erase_text, text_look};
 pub use image::{Image, ImageMut, InvalidArgument};
 pub use look::{Backdrop, Canvas, ColorStop, Look, Padding, Renderer, Shadow};
 pub use pixel::Pixel;
