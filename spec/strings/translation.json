@@ -1,262 +1,67 @@
 {
-  "studio.pane.translation": {
-    "zh-Hant": "翻譯",
-    "en": "Translation"
-  },
-  "translation.languages": {
-    "zh-Hant": "語言",
-    "en": "Languages"
-  },
-  "translation.target": {
-    "zh-Hant": "翻譯成",
-    "en": "Translate into"
-  },
-  "translation.second": {
-    "zh-Hant": "第二語言",
-    "en": "Second language"
-  },
-  "translation.second.note": {
-    "zh-Hant": "畫面上的文字已經是%@時，改譯成這個語言。",
-    "en": "For text that is in %@ already."
-  },
-  "translation.engine": {
-    "zh-Hant": "由誰翻譯",
-    "en": "Translated by"
-  },
-  "translation.engine.system": {
-    "zh-Hant": "這台 Mac",
-    "en": "This Mac"
-  },
-  "translation.engine.system.note": {
-    "zh-Hant": "免費、不用網路，內容不會離開這台 Mac。",
-    "en": "Free and offline. Nothing leaves this Mac."
-  },
-  "translation.engine.cloud": {
-    "zh-Hant": "雲端模型",
-    "en": "A model in the cloud"
-  },
-  "translation.engine.cloud.note": {
-    "zh-Hant": "先顯示這台 Mac 的譯文，再由看得懂畫面的模型改得更準。需要你自己的金鑰。",
-    "en": "Shows what this Mac translates at once, then a model that sees the picture improves it. Needs a key of your own."
-  },
-  "translation.engine.local": {
-    "zh-Hant": "這台 Mac 上的模型",
-    "en": "A model on this Mac"
-  },
-  "translation.engine.local.note": {
-    "zh-Hant": "使用你在 Ollama 或 LM Studio 裡的模型，內容不會離開這台 Mac。",
-    "en": "Uses your models in Ollama or LM Studio. Nothing leaves this Mac."
-  },
-  "translation.service": {
-    "zh-Hant": "服務",
-    "en": "Service"
-  },
-  "translation.service.custom": {
-    "zh-Hant": "其他相容服務",
-    "en": "Another compatible one"
-  },
-  "translation.address": {
-    "zh-Hant": "網址",
-    "en": "Address"
-  },
-  "translation.key": {
-    "zh-Hant": "金鑰",
-    "en": "Key"
-  },
-  "translation.key.prompt": {
-    "zh-Hant": "貼上 API 金鑰",
-    "en": "Paste your API key"
-  },
-  "translation.key.get": {
-    "zh-Hant": "取得金鑰",
-    "en": "Get a key"
-  },
-  "translation.connection": {
-    "zh-Hant": "連線",
-    "en": "Connection"
-  },
-  "translation.connect": {
-    "zh-Hant": "連線",
-    "en": "Connect"
-  },
-  "translation.disconnect": {
-    "zh-Hant": "中斷連線",
-    "en": "Disconnect"
-  },
-  "translation.test": {
-    "zh-Hant": "測試",
-    "en": "Test"
-  },
-  "translation.model": {
-    "zh-Hant": "模型",
-    "en": "Model"
-  },
-  "translation.model.none": {
-    "zh-Hant": "尚未選擇",
-    "en": "None chosen"
-  },
-  "translation.model.type": {
-    "zh-Hant": "輸入其他名稱…",
-    "en": "Enter Another Name…"
-  },
-  "translation.model.prompt": {
-    "zh-Hant": "模型名稱",
-    "en": "Name of the model"
-  },
-  "translation.state.busy": {
-    "zh-Hant": "正在連線…",
-    "en": "Connecting…"
-  },
-  "translation.state.ready": {
-    "zh-Hant": "可以使用",
-    "en": "Ready"
-  },
-  "translation.state.kept": {
-    "zh-Hant": "金鑰存在這台 Mac 的鑰匙圈",
-    "en": "The key is in the keychain of this Mac"
-  },
-  "translation.state.idle": {
-    "zh-Hant": "尚未測試",
-    "en": "Not tested yet"
-  },
-  "translation.cloud.note": {
-    "zh-Hant": "翻譯時，選取範圍的圖片和文字會送到 %@，費用由你的帳戶支付。電子郵件、電話、卡號與金鑰會先在這台 Mac 遮住，但可能漏掉。",
-    "en": "When you translate, the image and the text of your selection go to %@, and your account pays for it. E-mail addresses, phone numbers, card numbers and keys are covered on this Mac first, though some may be missed."
-  },
-  "translation.local.note": {
-    "zh-Hant": "使用前請先安裝並打開 %@。",
-    "en": "Install and open %@ first."
-  },
-  "translation.consent.title": {
-    "zh-Hant": "要讓 %@ 翻譯你的截圖嗎？",
-    "en": "Let %@ translate your screenshots?"
-  },
-  "translation.consent.note": {
-    "zh-Hant": "翻譯時，選取範圍的圖片和文字會送到 %@，由該服務依照它的條款處理。你隨時可以在這裡中斷連線。",
-    "en": "When you translate, the image and the text of your selection go to %@, which handles them under its own terms. You can disconnect here at any time."
-  },
-  "translation.consent.agree": {
-    "zh-Hant": "同意並連線",
-    "en": "Agree and Connect"
-  },
-  "translation.problem.address": {
-    "zh-Hant": "這個網址不能用。請輸入以 https:// 開頭的完整網址。",
-    "en": "This address does not work. Enter a complete one that begins with https://."
-  },
-  "translation.problem.noKey": {
-    "zh-Hant": "還沒有這個服務的金鑰。",
-    "en": "There is no key for this service yet."
-  },
-  "translation.problem.badKey": {
-    "zh-Hant": "服務不接受這把金鑰。請確認貼得完整，或重新產生一把。",
-    "en": "The service does not accept this key. Check that all of it was pasted, or make a new one."
-  },
-  "translation.problem.noCredit": {
-    "zh-Hant": "帳戶餘額不足，或已達到你設定的上限。",
-    "en": "Your account is out of credit, or has reached the limit you have set."
-  },
-  "translation.problem.tooMany": {
-    "zh-Hant": "短時間內請求太多次，請稍後再試。",
-    "en": "Too many requests in a short time. Try again in a moment."
-  },
-  "translation.problem.unknownModel": {
-    "zh-Hant": "找不到這個模型，請換一個。",
-    "en": "There is no such model. Choose another one."
-  },
-  "translation.problem.overloaded": {
-    "zh-Hant": "服務正在忙，請稍後再試。",
-    "en": "The service is busy. Try again in a moment."
-  },
-  "translation.problem.tooLarge": {
-    "zh-Hant": "這個模型一次處理不了這麼多內容。",
-    "en": "This is more than the model takes at once."
-  },
-  "translation.problem.refused": {
-    "zh-Hant": "服務拒絕翻譯這段內容。",
-    "en": "The service refuses to translate this."
-  },
-  "translation.problem.noAnswer": {
-    "zh-Hant": "連得上，但沒有收到譯文。請換一個模型試試。",
-    "en": "There was an answer, but no translation in it. Try another model."
-  },
-  "translation.problem.notRunning": {
-    "zh-Hant": "找不到 %@。請先打開它，再連線一次。",
-    "en": "%@ is not running. Open it, then connect again."
-  },
-  "translation.problem.unreachable": {
-    "zh-Hant": "連不上這個服務。請檢查網路或網址。",
-    "en": "The service cannot be reached. Check your network or the address."
-  },
-  "translation.problem.other": {
-    "zh-Hant": "服務回報錯誤（%d）。",
-    "en": "The service has reported an error (%d)."
-  },
-  "translation.packs": {
-    "zh-Hant": "這台 Mac 能翻成%@的語言",
-    "en": "Languages This Mac Translates into %@"
-  },
-  "translation.packs.note": {
-    "zh-Hant": "語言由 macOS 下載和管理，所有 App 共用。簡體與繁體中文之間的轉換已經內建。",
-    "en": "macOS downloads and manages the languages, and all apps share them. Turning simplified into traditional Chinese and back is built in."
-  },
-  "translation.packs.others": {
-    "zh-Hant": "其他語言（%d）",
-    "en": "Other languages (%d)"
-  },
-  "translation.packs.installed": {
-    "zh-Hant": "已下載",
-    "en": "Downloaded"
-  },
-  "translation.packs.download": {
-    "zh-Hant": "下載…",
-    "en": "Download…"
-  },
-  "translation.packs.loading": {
-    "zh-Hant": "下載中",
-    "en": "Downloading"
-  },
-  "translation.packs.manage": {
-    "zh-Hant": "在系統設定中管理…",
-    "en": "Manage in System Settings…"
-  },
-  "translation.glossary": {
-    "zh-Hant": "詞彙表",
-    "en": "Glossary"
-  },
-  "translation.glossary.note": {
-    "zh-Hant": "產品名、人名或專有名詞可以固定譯法。右邊留空，就保留原文。",
-    "en": "Fix how names and technical terms are translated. Leave the right side empty to keep the original."
-  },
-  "translation.glossary.word": {
-    "zh-Hant": "原文",
-    "en": "Original"
-  },
-  "translation.glossary.translation": {
-    "zh-Hant": "譯法",
-    "en": "Translation"
-  },
-  "translation.glossary.kept": {
-    "zh-Hant": "保留原文",
-    "en": "Keep the original"
-  },
-  "translation.glossary.add": {
-    "zh-Hant": "加入",
-    "en": "Add"
-  },
-  "translation.glossary.remove": {
-    "zh-Hant": "移除「%@」",
-    "en": "Remove %@"
-  },
-  "translation.excluded": {
-    "zh-Hant": "不使用雲端模型的 App",
-    "en": "Apps That Never Use the Cloud"
-  },
-  "translation.excluded.note": {
-    "zh-Hant": "這些 App 的截圖只在這台 Mac 翻譯。密碼管理程式一律如此，不必加入。",
-    "en": "Captures of these apps are only translated on this Mac. This always applies to password managers, which need not be added."
-  },
-  "translation.excluded.message": {
-    "zh-Hant": "選擇不使用雲端模型的 App",
-    "en": "Choose the apps that never use the cloud"
-  }
+  "studio.pane.translation": { "zh-Hant": "翻譯", "zh-Hans": "翻译", "en": "Translation", "ja": "翻訳" },
+  "translation.languages": { "zh-Hant": "語言", "zh-Hans": "语言", "en": "Languages", "ja": "言語" },
+  "translation.target": { "zh-Hant": "翻譯成", "zh-Hans": "翻译为", "en": "Translate into", "ja": "翻訳先" },
+  "translation.second": { "zh-Hant": "第二語言", "zh-Hans": "第二语言", "en": "Second language", "ja": "第2言語" },
+  "translation.second.note": { "zh-Hant": "畫面上的文字已經是%@時，改譯成這個語言。", "zh-Hans": "画面上的文字已经是%@时，改为翻译为此语言。", "en": "For text that is in %@ already.", "ja": "画面のテキストがすでに%@の場合は、この言語に翻訳します。" },
+  "translation.engine": { "zh-Hant": "由誰翻譯", "zh-Hans": "翻译方式", "en": "Translated by", "ja": "翻訳方法" },
+  "translation.engine.system": { "zh-Hant": "這台 Mac", "zh-Hans": "这台 Mac", "en": "This Mac", "ja": "このMac" },
+  "translation.engine.system.note": { "zh-Hant": "免費、不用網路，內容不會離開這台 Mac。", "zh-Hans": "免费、无需联网，内容不会离开这台 Mac。", "en": "Free and offline. Nothing leaves this Mac.", "ja": "無料で、インターネット接続は不要です。内容はこのMacの外に出ません。" },
+  "translation.engine.cloud": { "zh-Hant": "雲端模型", "zh-Hans": "云端模型", "en": "A model in the cloud", "ja": "クラウドのモデル" },
+  "translation.engine.cloud.note": { "zh-Hant": "先顯示這台 Mac 的譯文，再由看得懂畫面的模型改得更準。需要你自己的金鑰。", "zh-Hans": "先显示这台 Mac 的译文，再由能看懂画面的模型改得更准确。需要你自己的密钥。", "en": "Shows what this Mac translates at once, then a model that sees the picture improves it. Needs a key of your own.", "ja": "まずこのMacの訳文を表示し、そのあと画像を理解できるモデルがより正確に仕上げます。ご自身のキーが必要です。" },
+  "translation.engine.local": { "zh-Hant": "這台 Mac 上的模型", "zh-Hans": "这台 Mac 上的模型", "en": "A model on this Mac", "ja": "このMac上のモデル" },
+  "translation.engine.local.note": { "zh-Hant": "使用你在 Ollama 或 LM Studio 裡的模型，內容不會離開這台 Mac。", "zh-Hans": "使用你在 Ollama 或 LM Studio 中的模型，内容不会离开这台 Mac。", "en": "Uses your models in Ollama or LM Studio. Nothing leaves this Mac.", "ja": "OllamaやLM Studioのモデルを使います。内容はこのMacの外に出ません。" },
+  "translation.service": { "zh-Hant": "服務", "zh-Hans": "服务", "en": "Service", "ja": "サービス" },
+  "translation.service.custom": { "zh-Hant": "其他相容服務", "zh-Hans": "其他兼容服务", "en": "Another compatible one", "ja": "そのほかの互換サービス" },
+  "translation.address": { "zh-Hant": "網址", "zh-Hans": "地址", "en": "Address", "ja": "アドレス" },
+  "translation.key": { "zh-Hant": "金鑰", "zh-Hans": "密钥", "en": "Key", "ja": "キー" },
+  "translation.key.prompt": { "zh-Hant": "貼上 API 金鑰", "zh-Hans": "粘贴 API 密钥", "en": "Paste your API key", "ja": "APIキーをペースト" },
+  "translation.key.get": { "zh-Hant": "取得金鑰", "zh-Hans": "获取密钥", "en": "Get a key", "ja": "キーを取得" },
+  "translation.connection": { "zh-Hant": "連線", "zh-Hans": "连接", "en": "Connection", "ja": "接続" },
+  "translation.connect": { "zh-Hant": "連線", "zh-Hans": "连接", "en": "Connect", "ja": "接続" },
+  "translation.disconnect": { "zh-Hant": "中斷連線", "zh-Hans": "断开连接", "en": "Disconnect", "ja": "接続解除" },
+  "translation.test": { "zh-Hant": "測試", "zh-Hans": "测试", "en": "Test", "ja": "テスト" },
+  "translation.model": { "zh-Hant": "模型", "zh-Hans": "模型", "en": "Model", "ja": "モデル" },
+  "translation.model.none": { "zh-Hant": "尚未選擇", "zh-Hans": "尚未选择", "en": "None chosen", "ja": "未選択" },
+  "translation.model.type": { "zh-Hant": "輸入其他名稱…", "zh-Hans": "输入其他名称…", "en": "Enter Another Name…", "ja": "別の名前を入力…" },
+  "translation.model.prompt": { "zh-Hant": "模型名稱", "zh-Hans": "模型名称", "en": "Name of the model", "ja": "モデル名" },
+  "translation.state.busy": { "zh-Hant": "正在連線…", "zh-Hans": "正在连接…", "en": "Connecting…", "ja": "接続中…" },
+  "translation.state.ready": { "zh-Hant": "可以使用", "zh-Hans": "可以使用", "en": "Ready", "ja": "利用可能" },
+  "translation.state.kept": { "zh-Hant": "金鑰存在這台 Mac 的鑰匙圈", "zh-Hans": "密钥保存在这台 Mac 的钥匙串中", "en": "The key is in the keychain of this Mac", "ja": "キーはこのMacのキーチェーンに保存されています" },
+  "translation.state.idle": { "zh-Hant": "尚未測試", "zh-Hans": "尚未测试", "en": "Not tested yet", "ja": "まだテストしていません" },
+  "translation.cloud.note": { "zh-Hant": "翻譯時，選取範圍的圖片和文字會送到 %@，費用由你的帳戶支付。電子郵件、電話、卡號與金鑰會先在這台 Mac 遮住，但可能漏掉。", "zh-Hans": "翻译时，选区的图片和文字会发送到 %@，费用由你的账户支付。电子邮件、电话、卡号和密钥会先在这台 Mac 上遮盖，但可能会有遗漏。", "en": "When you translate, the image and the text of your selection go to %@, and your account pays for it. E-mail addresses, phone numbers, card numbers and keys are covered on this Mac first, though some may be missed.", "ja": "翻訳すると、選択範囲の画像とテキストが%@に送信され、料金はご自身のアカウントから支払われます。メールアドレス、電話番号、カード番号、キーはこのMac上で先に隠されますが、見落とされることがあります。" },
+  "translation.local.note": { "zh-Hant": "使用前請先安裝並打開 %@。", "zh-Hans": "使用前请先安装并打开 %@。", "en": "Install and open %@ first.", "ja": "使用する前に%@をインストールして開いてください。" },
+  "translation.consent.title": { "zh-Hant": "要讓 %@ 翻譯你的截圖嗎？", "zh-Hans": "要让 %@ 翻译你的截屏吗？", "en": "Let %@ translate your screenshots?", "ja": "%@にスクリーンショットの翻訳を許可しますか？" },
+  "translation.consent.note": { "zh-Hant": "翻譯時，選取範圍的圖片和文字會送到 %@，由該服務依照它的條款處理。你隨時可以在這裡中斷連線。", "zh-Hans": "翻译时，选区的图片和文字会发送到 %@，由该服务按其条款处理。你随时可以在这里断开连接。", "en": "When you translate, the image and the text of your selection go to %@, which handles them under its own terms. You can disconnect here at any time.", "ja": "翻訳すると、選択範囲の画像とテキストが%@に送信され、そのサービスの規約に従って処理されます。いつでもここから接続を解除できます。" },
+  "translation.consent.agree": { "zh-Hant": "同意並連線", "zh-Hans": "同意并连接", "en": "Agree and Connect", "ja": "同意して接続" },
+  "translation.problem.address": { "zh-Hant": "這個網址不能用。請輸入以 https:// 開頭的完整網址。", "zh-Hans": "此地址无效。请输入以 https:// 开头的完整地址。", "en": "This address does not work. Enter a complete one that begins with https://.", "ja": "このアドレスは使用できません。https://で始まる完全なアドレスを入力してください。" },
+  "translation.problem.noKey": { "zh-Hant": "還沒有這個服務的金鑰。", "zh-Hans": "还没有此服务的密钥。", "en": "There is no key for this service yet.", "ja": "このサービスのキーがまだ設定されていません。" },
+  "translation.problem.badKey": { "zh-Hant": "服務不接受這把金鑰。請確認貼得完整，或重新產生一把。", "zh-Hans": "服务不接受此密钥。请确认已完整粘贴，或重新生成一个。", "en": "The service does not accept this key. Check that all of it was pasted, or make a new one.", "ja": "このキーはサービスに受け入れられませんでした。すべてペーストされているか確認するか、新しく作成してください。" },
+  "translation.problem.noCredit": { "zh-Hant": "帳戶餘額不足，或已達到你設定的上限。", "zh-Hans": "账户余额不足，或已达到你设置的上限。", "en": "Your account is out of credit, or has reached the limit you have set.", "ja": "アカウントの残高が不足しているか、設定した上限に達しています。" },
+  "translation.problem.tooMany": { "zh-Hant": "短時間內請求太多次，請稍後再試。", "zh-Hans": "短时间内请求过于频繁，请稍后重试。", "en": "Too many requests in a short time. Try again in a moment.", "ja": "短時間にリクエストが多すぎます。しばらくしてからもう一度お試しください。" },
+  "translation.problem.unknownModel": { "zh-Hant": "找不到這個模型，請換一個。", "zh-Hans": "找不到此模型，请换一个。", "en": "There is no such model. Choose another one.", "ja": "このモデルが見つかりません。別のモデルを選択してください。" },
+  "translation.problem.overloaded": { "zh-Hant": "服務正在忙，請稍後再試。", "zh-Hans": "服务正忙，请稍后重试。", "en": "The service is busy. Try again in a moment.", "ja": "サービスが混み合っています。しばらくしてからもう一度お試しください。" },
+  "translation.problem.tooLarge": { "zh-Hant": "這個模型一次處理不了這麼多內容。", "zh-Hans": "此模型一次无法处理这么多内容。", "en": "This is more than the model takes at once.", "ja": "このモデルが一度に処理できる量を超えています。" },
+  "translation.problem.refused": { "zh-Hant": "服務拒絕翻譯這段內容。", "zh-Hans": "服务拒绝翻译此内容。", "en": "The service refuses to translate this.", "ja": "サービスがこの内容の翻訳を拒否しました。" },
+  "translation.problem.noAnswer": { "zh-Hant": "連得上，但沒有收到譯文。請換一個模型試試。", "zh-Hans": "可以连接，但未收到译文。请换一个模型试试。", "en": "There was an answer, but no translation in it. Try another model.", "ja": "応答はありましたが、訳文が含まれていませんでした。別のモデルでお試しください。" },
+  "translation.problem.notRunning": { "zh-Hant": "找不到 %@。請先打開它，再連線一次。", "zh-Hans": "%@ 未运行。请先打开后再重新连接。", "en": "%@ is not running. Open it, then connect again.", "ja": "%@が起動していません。先に開いてから、もう一度接続してください。" },
+  "translation.problem.unreachable": { "zh-Hant": "連不上這個服務。請檢查網路或網址。", "zh-Hans": "无法连接到此服务。请检查网络或地址。", "en": "The service cannot be reached. Check your network or the address.", "ja": "このサービスに接続できません。ネットワークまたはアドレスを確認してください。" },
+  "translation.problem.other": { "zh-Hant": "服務回報錯誤（%d）。", "zh-Hans": "服务返回错误（%d）。", "en": "The service has reported an error (%d).", "ja": "サービスからエラーが返されました（%d）。" },
+  "translation.packs": { "zh-Hant": "這台 Mac 能翻成%@的語言", "zh-Hans": "这台 Mac 可翻译为%@的语言", "en": "Languages This Mac Translates into %@", "ja": "このMacで%@に翻訳できる言語" },
+  "translation.packs.note": { "zh-Hant": "語言由 macOS 下載和管理，所有 App 共用。簡體與繁體中文之間的轉換已經內建。", "zh-Hans": "语言由 macOS 下载和管理，所有 App 共享。简体与繁体中文之间的转换已内置。", "en": "macOS downloads and manages the languages, and all apps share them. Turning simplified into traditional Chinese and back is built in.", "ja": "言語はmacOSがダウンロードして管理し、すべてのアプリで共有されます。簡体字中国語と繁体字中国語の変換は標準で組み込まれています。" },
+  "translation.packs.others": { "zh-Hant": "其他語言（%d）", "zh-Hans": "其他语言（%d）", "en": "Other languages (%d)", "ja": "そのほかの言語（%d）" },
+  "translation.packs.installed": { "zh-Hant": "已下載", "zh-Hans": "已下载", "en": "Downloaded", "ja": "ダウンロード済み" },
+  "translation.packs.download": { "zh-Hant": "下載…", "zh-Hans": "下载…", "en": "Download…", "ja": "ダウンロード…" },
+  "translation.packs.loading": { "zh-Hant": "下載中", "zh-Hans": "正在下载", "en": "Downloading", "ja": "ダウンロード中" },
+  "translation.packs.manage": { "zh-Hant": "在系統設定中管理…", "zh-Hans": "在系统设置中管理…", "en": "Manage in System Settings…", "ja": "システム設定で管理…" },
+  "translation.glossary": { "zh-Hant": "詞彙表", "zh-Hans": "词汇表", "en": "Glossary", "ja": "用語集" },
+  "translation.glossary.note": { "zh-Hant": "產品名、人名或專有名詞可以固定譯法。右邊留空，就保留原文。", "zh-Hans": "产品名、人名或专有名词可以固定译法。右侧留空即保留原文。", "en": "Fix how names and technical terms are translated. Leave the right side empty to keep the original.", "ja": "製品名や人名、専門用語の訳し方を固定できます。右側を空欄にすると原文のまま残ります。" },
+  "translation.glossary.word": { "zh-Hant": "原文", "zh-Hans": "原文", "en": "Original", "ja": "原文" },
+  "translation.glossary.translation": { "zh-Hant": "譯法", "zh-Hans": "译法", "en": "Translation", "ja": "訳文" },
+  "translation.glossary.kept": { "zh-Hant": "保留原文", "zh-Hans": "保留原文", "en": "Keep the original", "ja": "原文のまま" },
+  "translation.glossary.add": { "zh-Hant": "加入", "zh-Hans": "添加", "en": "Add", "ja": "追加" },
+  "translation.glossary.remove": { "zh-Hant": "移除「%@」", "zh-Hans": "移除“%@”", "en": "Remove %@", "ja": "「%@」を取り除く" },
+  "translation.excluded": { "zh-Hant": "不使用雲端模型的 App", "zh-Hans": "不使用云端模型的 App", "en": "Apps That Never Use the Cloud", "ja": "クラウドのモデルを使わないアプリ" },
+  "translation.excluded.note": { "zh-Hant": "這些 App 的截圖只在這台 Mac 翻譯。密碼管理程式一律如此，不必加入。", "zh-Hans": "这些 App 的截屏只在这台 Mac 上翻译。密码管理器一律如此，无需添加。", "en": "Captures of these apps are only translated on this Mac. This always applies to password managers, which need not be added.", "ja": "これらのアプリのスクリーンショットはこのMacでのみ翻訳されます。パスワード管理アプリには常に適用されるため、追加する必要はありません。" },
+  "translation.excluded.message": { "zh-Hant": "選擇不使用雲端模型的 App", "zh-Hans": "选择不使用云端模型的 App", "en": "Choose the apps that never use the cloud", "ja": "クラウドのモデルを使わないアプリを選択" }
 }
