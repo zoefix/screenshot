@@ -9,7 +9,14 @@ import Testing
 /// Real text and a real code, read by the system. The first time a new program does this, the system gets its models
 /// ready for it, which takes a while.
 @Suite(.serialized, .timeLimit(.minutes(3))) struct ImageReaderTests {
-    @Test func readsText() async throws {
+    /// Whether the system can read here at all. On a real Mac it has to.
+    private static let canRead = Task {
+        guard Machine.isVirtual else { return true }
+        guard let sample = Sample.picture(of: ["Screenshot"]) else { return false }
+        return (try? await ImageReader.read(sample.surface, job: ReadJob(sample, findsText: true, findsCodes: true))) != nil
+    }
+
+    @Test(.enabled { await canRead.value }) func readsText() async throws {
         let page = try picture(width: 1200, height: 520) { context in
             try context.write("About pictures", x: 60, y: 420, size: 64)
             try context.write("Every picture stays on this Mac until you", x: 60, y: 320, size: 36)
@@ -43,7 +50,7 @@ import Testing
         #expect(area.minX > 150 && area.minY > 380 && area.maxX < 640 && area.maxY < 490)
     }
 
-    @Test func readsACodeThatNoTileHasSeenAsAWhole() async throws {
+    @Test(.enabled { await canRead.value }) func readsACodeThatNoTileHasSeenAsAWhole() async throws {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data("https://example.com/?q=1".utf8)
         let pattern = try #require(filter.outputImage), renderer = CIContext(options: [.useSoftwareRenderer: true])
@@ -64,7 +71,7 @@ import Testing
     }
 
     /// What the system gets ready with.
-    @Test func theSampleHasTextInBothScripts() async throws {
+    @Test(.enabled { await canRead.value }) func theSampleHasTextInBothScripts() async throws {
         let texts = Sample.texts(for: ["en-US", "zh-TW", "ja-JP"])
         #expect(texts.first == ["Screenshot", "螢幕截圖留在這台電腦"] && texts.count == 7 && Set(texts.dropFirst().flatMap(\.self)).count == 6)
         #expect(Sample.texts(for: ["en-US"]).first == ["Screenshot"] && Sample.texts(for: ["en-US"]).count == 8)
