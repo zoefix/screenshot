@@ -6,7 +6,7 @@ final class CardText: NSScrollView {
     var onEscape: (() -> Void)?
     var onChange: (() -> Void)?
 
-    private let view = CardTextView()
+    private let view = CardTextView(usingTextLayoutManager: false)
     private let width: CGFloat
     private let tallest: CGFloat
     private let inset: CGSize
@@ -26,6 +26,9 @@ final class CardText: NSScrollView {
         view.drawsBackground = false
         view.textContainerInset = inset
         view.textContainer?.lineFragmentPadding = 0
+        // The height is asked for before the view has ever been laid out, and would be that of one endless line.
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.size = CGSize(width: width - 2 * inset.width, height: .greatestFiniteMagnitude)
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticSpellingCorrectionEnabled = false
