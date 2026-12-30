@@ -15,7 +15,10 @@ pub(crate) fn find(assistant: Assistant) -> Option<PathBuf> {
 
 fn apps(assistant: Assistant) -> &'static [&'static str] {
     match assistant {
-        Assistant::Codex => &["/Applications/Codex.app/Contents/Resources/codex"],
+        Assistant::Codex => &[
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            "/Applications/Codex.app/Contents/Resources/codex",
+        ],
         Assistant::Dsh => &["/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"],
         Assistant::Agy | Assistant::Qwen => &[],
     }
