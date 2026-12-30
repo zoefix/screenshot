@@ -8,6 +8,8 @@ nonisolated struct Selection: Sendable {
         case copy, save, pin
         /// Text and codes instead of an image.
         case read
+        /// The same on the screen, but in the user's language.
+        case translate
         /// One long image of everything that scrolls through the area.
         case scroll
         /// Continue in the editor.
@@ -30,6 +32,8 @@ nonisolated struct Selection: Sendable {
     var appName: String?
     /// Of the app whose window is in the middle of the area.
     var bundleID: String?
+    /// The bundle identifiers of all apps that can be seen in the area, that one first. A picture of the window alone only shows that one.
+    var apps: [String] = []
     /// What was drawn on it, in desktop points; nil when that is nothing.
     var marks: MarkDocument?
 

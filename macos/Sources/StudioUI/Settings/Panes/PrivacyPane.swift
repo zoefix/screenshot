@@ -6,6 +6,9 @@ struct PrivacyPane: View {
 
     var body: some View {
         let preferences = studio.preferences, isAllowed = preferences[Key.screenPermission]
+        // Read through the model, so that the view follows it.
+        let _ = preferences[Key.modelConsent]
+        let consent = ModelConsent(preferences.store), hosts = consent.hosts
         Form {
             Section {
                 LabeledContent {
@@ -43,12 +46,28 @@ struct PrivacyPane: View {
                 Text(L("studio.privacy.network.note")).fixedSize(horizontal: false, vertical: true)
                 AutomaticUpdatesToggle()
             }
+
+            if !hosts.isEmpty {
+                Section {
+                    ForEach(hosts, id: \.self) { host in
+                        LabeledContent { Button(L("studio.privacy.models.stop")) { consent.remove(host) } } label: { Text(verbatim: name(of: host)) }
+                    }
+                } header: {
+                    Text(L("studio.privacy.models"))
+                } footer: {
+                    Footnote(L("studio.privacy.models.note"))
+                }
+            }
         }
         .formStyle(.grouped)
         .glides(with: isAllowed)
+        .glides(with: hosts)
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
     }
+
+    /// A computer goes by its own name, and an assistant by the company that it thinks at.
+    private func name(of consent: String) -> String { Assistant(consent: consent).map { "\($0.name) (\($0.company))" } ?? consent }
 
     private func refresh() {
         studio.send(.refreshPermission)

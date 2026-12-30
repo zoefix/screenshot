@@ -8,7 +8,8 @@ import ScreenshotKit
 ///     open -n -W --stdout report.txt /Applications/Screenshot.app --args --diagnose
 ///
 /// Started from Terminal directly, the program would use Terminal's permission instead of its own. With `recording` behind
-/// it, this only measures how much of the Mac a long recording takes.
+/// it, this only measures how much of the Mac a long recording takes. With `model` the model that is set up translates a few
+/// words, and with `assistants` each of those on this Mac does, which counts towards the plans of the user.
 final class Diagnosis {
     private static let argument = "--diagnose"
     private static let rounds = 20
@@ -17,13 +18,19 @@ final class Diagnosis {
     private var hasProblem = false
 
     static func runIfAsked() {
-        guard CommandLine.arguments.contains(argument) else { return }
-        let isLong = CommandLine.arguments.last == "recording"
+        guard let place = CommandLine.arguments.firstIndex(of: argument) else { return }
+        // More may follow: whatever looks like `-translate.engine cloud` counts as a preference this once.
+        let part = CommandLine.arguments.dropFirst(place + 1).first
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         Task {
             let diagnosis = Diagnosis()
-            if isLong { await diagnosis.checkLoad() } else { await diagnosis.report() }
+            switch part {
+            case "recording": await diagnosis.checkLoad()
+            case "model": await diagnosis.checkModel()
+            case "assistants": await diagnosis.checkAssistants()
+            default: await diagnosis.report()
+            }
             exit(diagnosis.hasProblem ? 1 : 0)
         }
         app.run()

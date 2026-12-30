@@ -11,23 +11,30 @@ enum ImageReader {
         _ surface: IOSurface, job: ReadJob, progress: @escaping @Sendable () -> Void = {}
     ) async throws -> ReadResult {
         let checked = try CheckedJob(job, of: surface)
-        let pictures = Pictures(of: checked, progress: progress)
-        let codes = try await job.findsCodes ? CodeFinder.codes(in: pictures) : []
-        guard job.findsText || job.findsSecrets else { return ReadResult(codes: codes) }
-
-        // Vision takes the pattern of a code for letters.
-        let lines = try await LineFinder(languages: checked.languages).lines(in: pictures).filter { line in
-            !codes.contains { 2 * $0.area.intersection(line.area).content >= line.area.content }
+        guard job.findsText || job.findsSecrets else {
+            return ReadResult(codes: try await CodeFinder.codes(in: Pictures(of: checked, progress: progress)))
         }
-        let found = arrangeLines(lines: lines.map { PlacedLine($0) })
-        let secrets = job.findsSecrets
-            ? SecretFinder.secrets(
-                in: lines, blocks: found.blocks, scale: checked.scale, bounds: CGRect(origin: .zero, size: pictures.size))
-            : []
-        guard job.findsText else { return ReadResult(codes: codes, secrets: secrets) }
+        let findings = try await findings(in: checked, withCodes: job.findsCodes, withSecrets: job.findsSecrets, progress: progress)
+        guard job.findsText else { return ReadResult(codes: findings.codes, secrets: findings.secrets) }
         return ReadResult(
-            blocks: found.blocks.map { TextBlock($0, of: lines, withWords: job.findsWords) }, text: found.text,
-            layout: found.layout, codes: codes, secrets: secrets)
+            blocks: findings.arrangement.blocks.map { TextBlock($0, of: findings.lines, withWords: job.findsWords) },
+            text: findings.arrangement.text, layout: findings.arrangement.layout, codes: findings.codes, secrets: findings.secrets)
+    }
+
+    /// The text of a picture, before a result is made of it.
+    static func findings(
+        in job: CheckedJob, withCodes: Bool, withSecrets: Bool, progress: @escaping @Sendable () -> Void
+    ) async throws -> Findings {
+        let pictures = Pictures(of: job, progress: progress)
+        let codes = try await withCodes ? CodeFinder.codes(in: pictures) : []
+        // What is in a code that fits into one tile was left out already. These may be larger.
+        let lines = CodeFinder.texts(try await LineFinder(languages: job.languages).lines(in: pictures), outside: codes.map(\.area))
+        let arrangement = arrangeLines(lines: lines.map { PlacedLine($0) })
+        let secrets = withSecrets
+            ? SecretFinder.secrets(
+                in: lines, blocks: arrangement.blocks, scale: job.scale, bounds: CGRect(origin: .zero, size: pictures.size))
+            : []
+        return Findings(lines: lines, arrangement: arrangement, codes: codes, secrets: secrets)
     }
 
     /// Reads a small picture the way every other one is read, so that the system has a model ready afterwards. True
@@ -40,6 +47,15 @@ enum ImageReader {
         }
         return step == samples.count - 1
     }
+}
+
+/// What was found in a picture. Places are in pixels of the region.
+struct Findings: Sendable {
+    let lines: [SeenLine]
+    /// Its blocks name the lines by their numbers.
+    let arrangement: Arrangement
+    var codes: [FoundCode] = []
+    var secrets: [FoundSecret] = []
 }
 
 extension PlacedLine {
@@ -61,7 +77,7 @@ extension TextBlock {
 }
 
 extension TextBlock.Kind {
-    fileprivate init(_ kind: BlockKind) {
+    init(_ kind: BlockKind) {
         switch kind {
         case .paragraph: self = .paragraph
         case .heading: self = .heading

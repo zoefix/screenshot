@@ -29,6 +29,8 @@ extension HistoryModel {
         case .read where viewer.text.isLit: viewer.text.isLit = false
         case .read where viewer.entry != nil: run { await $0.readPicture() }
         case .read: run { try await $0.readText(of: entries) }
+        // The resident app shows it in the middle of the screen, because only it gets to the keys of models.
+        case .translate: for entry in entries { studio.send(.translateCapture(entry.id)) }
         case .save: run { try await $0.save(entries) }
         case .reveal: reveal(entries)
         case .stack: run { try await $0.combine(entries, isVertical: true) }

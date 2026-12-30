@@ -25,6 +25,7 @@ struct SettingsView: View {
         case .capture: CapturePane()
         case .recording: RecordingPane()
         case .style: StylePane()
+        case .translation: TranslationPane()
         case .history: HistoryPane()
         case .privacy: PrivacyPane()
         case .about: AboutPane()

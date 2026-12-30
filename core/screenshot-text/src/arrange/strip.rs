@@ -10,6 +10,9 @@ const FARTHEST: f64 = 1e9;
 const GAP: f64 = 0.7;
 const MARKER_GAP: f64 = 2.5;
 
+/// From this length on, in font sizes, the width of a line tells more about its size than its height does.
+const LONG: f64 = 8.0;
+
 /// A line as the eye follows it, whichever way its text runs: from `start` to `end`, and the next one is below.
 #[derive(Debug, Clone)]
 pub(super) struct Strip {
@@ -33,9 +36,21 @@ impl Strip {
         self.end - self.start
     }
 
-    /// Whether the font size is the same but for the errors of measuring it.
+    /// Whether the font size is the same but for the errors of measuring it, which are small in sentences: the note below a
+    /// setting is only a little smaller than its name. A key or an address may have more wide letters in one line than in
+    /// the next.
     pub(super) fn is_alike(&self, other: &Self) -> bool {
-        self.size.max(other.size) <= 1.2 * self.size.min(other.size)
+        let is_key = |word: &str| {
+            word.len() > 12 && word.contains(|letter: char| letter.is_ascii_digit())
+                || word.chars().skip(1).filter(char::is_ascii_uppercase).count() > 5
+        };
+        let is_sentence = |strip: &Self| {
+            letters::measure(&strip.text) >= LONG
+                && strip.text.contains(|letter| letter == ' ' || letters::is_ideographic(letter))
+                && !strip.text.split_whitespace().any(is_key)
+        };
+        let most = if is_sentence(self) && is_sentence(other) { 1.12 } else { 1.2 };
+        self.size.max(other.size) <= most * self.size.min(other.size)
     }
 
     /// Whether both share more than half of the lower one's height, as texts on the same line do.
@@ -146,7 +161,10 @@ impl Direction {
             Self::TopToBottom => (line.y, -(line.x + line.width), line.height, line.width),
         };
         // The width of a line follows from its text, while its height also depends on which letters happen to be in it.
-        let size = (length / letters::measure(&text)).clamp(height / 1.25, height / 0.85);
+        // The box around a long one is sometimes much too high, but its width is still right.
+        let measure = letters::measure(&text);
+        let highest = if measure >= LONG { 1.7 } else { 1.25 };
+        let size = (length / measure).clamp(height / highest, height / 0.85);
         Strip { parts: vec![index], text, start, end: start + length, top, bottom: top + height, size }
     }
 }

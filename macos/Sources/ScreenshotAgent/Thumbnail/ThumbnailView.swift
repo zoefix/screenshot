@@ -3,7 +3,7 @@ import ScreenshotKit
 
 /// A clean picture until the pointer arrives; then its actions appear. Can be dragged into any app.
 final class ThumbnailView: NSView, NSDraggingSource {
-    enum Action { case copy, save, open, edit, pin, read, share, reveal, close, dragged }
+    enum Action { case copy, save, open, edit, pin, read, translate, share, reveal, close, dragged }
 
     var onAction: ((Action) -> Void)?
 
@@ -94,7 +94,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         ])
         let isRoomy = ThumbnailLayout.hasCorners(card.size) && thumbnail.capture != nil
         let corners: [(symbol: String, name: String, action: Action, x: CGFloat, y: CGFloat)] = [
-            ("xmark", L("action.close"), .close, 0, 0), ("text.viewfinder", L("selection.read"), .read, 1, 0),
+            ("xmark", L("action.close"), .close, 0, 0), ("translate", L("selection.translate"), .translate, 1, 0),
             ("pencil.tip", L("thumbnail.edit"), .edit, 0, 1), ("pin", L("selection.pin"), .pin, 1, 1),
         ]
         for corner in corners where corner.action == .close || isRoomy { place(corner, in: controls) }
@@ -188,7 +188,8 @@ final class ThumbnailView: NSView, NSDraggingSource {
             (.share, L("thumbnail.share"), "square.and.arrow.up"), nil,
             thumbnail.capture == nil ? nil : (.edit, L("thumbnail.edit"), "pencil.tip"),
             thumbnail.capture == nil ? nil : (.pin, L("selection.pin"), "pin"),
-            thumbnail.capture == nil ? nil : (.read, L("selection.read"), "text.viewfinder"), nil,
+            thumbnail.capture == nil ? nil : (.read, L("selection.read"), "text.viewfinder"),
+            thumbnail.capture == nil ? nil : (.translate, L("selection.translate"), "translate"), nil,
             (.open, L("thumbnail.open"), "eye"), (.reveal, L("thumbnail.reveal"), "folder"), nil, (.close, L("action.close"), "xmark"),
         ]
         for action in actions {

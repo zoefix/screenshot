@@ -136,6 +136,16 @@ import Testing
         #expect(history.shown == [.editor(ids[0])])
     }
 
+    @Test func theResidentAppTranslates() async throws {
+        let (model, ids) = try await filled()
+        model.select([ids[0], ids[1]])
+        #expect(!model.canPerform(.translate))
+        model.select([ids[1]])
+        #expect(model.canPerform(.translate))
+        model.perform(.translate)
+        #expect(history.outbox.commands == [.translateCapture(ids[1])])
+    }
+
     @Test func waitsForEverythingItWasAskedFor() async throws {
         let (model, ids) = try await filled()
         #expect(!model.isBusy)

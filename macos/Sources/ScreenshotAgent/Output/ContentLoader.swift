@@ -8,6 +8,8 @@ nonisolated struct CapturedContent: Sendable {
     var original: ImageContent
     /// In desktop points.
     var marks: MarkDocument?
+    /// The bundle identifiers of all apps in it, the most important one first.
+    var apps: [String] = []
 
     func finished() throws -> ImageContent { try marks.map(original.flattened) ?? original }
 }
@@ -18,12 +20,17 @@ nonisolated struct ContentLoader: Sendable {
     let options: CaptureOptions
 
     func load(_ selection: Selection) async throws -> CapturedContent {
-        CapturedContent(original: try await original(of: selection), marks: selection.marks)
+        if let window = selection.window, let content = try await load(window, in: selection) {
+            return CapturedContent(original: content, marks: selection.marks, apps: [selection.bundleID].compactMap(\.self))
+        }
+        return CapturedContent(original: try await area(of: selection), marks: selection.marks, apps: selection.apps)
     }
 
     /// Without the marks.
-    func original(of selection: Selection) async throws -> ImageContent {
-        if let window = selection.window, let content = try await load(window, in: selection) { return content }
+    func original(of selection: Selection) async throws -> ImageContent { try await load(selection).original }
+
+    /// Everything in the area, also what is in front of a chosen window that has closed since.
+    private func area(of selection: Selection) async throws -> ImageContent {
         // Displays that were not frozen are captured as they are now.
         let missing = selection.displays.filter { display in !selection.frames.contains { $0.display.id == display.id } }
         let frames = missing.isEmpty ? selection.frames : selection.frames + (try await source.capture(missing, options: options))

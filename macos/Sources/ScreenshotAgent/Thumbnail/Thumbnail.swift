@@ -14,7 +14,7 @@ struct Thumbnail: Identifiable {
     var settings: ExportSettings
     /// Where on the desktop it was taken.
     var origin: CGRect
-    /// The capture behind it, from which it can be pinned, read and changed.
+    /// The capture behind it, from which it can be pinned, read, translated and changed.
     var capture: String?
     /// How long it is, if it is a movie.
     var movieSeconds: Double?

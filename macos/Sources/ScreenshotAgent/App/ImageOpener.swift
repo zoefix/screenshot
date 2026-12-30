@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// Takes images from elsewhere: files, the clipboard and what other apps send. Only the encoder service, which can do
 /// nothing else, ever decodes them.
 final class ImageOpener {
-    enum Purpose { case edit, read, pin }
+    enum Purpose { case edit, read, translate, pin }
 
     /// Takes over what does not go into the editor.
     var onImage: ((Purpose, ImageContent) -> Void)?
@@ -68,7 +68,7 @@ final class ImageOpener {
                 let content = ImageContent(picture: bitmap, region: region, scale: scale, origin: .zero, display: CGMainDisplayID())
                 guard purpose == .edit else { return onImage?(purpose, content) ?? () }
                 await history.open(history.keep(
-                    content, marks: nil, style: preferences[Key.outputStyle], kind: .imported, appName: nil, bundleID: nil))
+                    content, marks: nil, style: preferences[Key.outputStyle], kind: .imported, appName: nil, bundleID: nil, apps: []))
             } catch {
                 Log.app.error("Image was not opened: \(String(describing: error), privacy: .public)")
                 Toast.show(L("open.failed"), symbol: "exclamationmark.triangle", seconds: 4)

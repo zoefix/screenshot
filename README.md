@@ -45,6 +45,7 @@ Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>. The screen freezes, including op
 | Key | While you choose | Key | When the area is there |
 | --- | --- | --- | --- |
 | <kbd>Tab</kbd> / <kbd>⇧</kbd><kbd>Tab</kbd> | the next larger or smaller element | <kbd>↩</kbd> or <kbd>C</kbd> | copy |
+| <kbd>T</kbd> | translate it where it is | <kbd>R</kbd> | record it |
 | <kbd>O</kbd> | take the text instead of an image | <kbd>S</kbd> | save |
 | <kbd>C</kbd> | copy the color under the pointer | <kbd>E</kbd> | open in the editor |
 | <kbd>M</kbd> | measure the space between edges | <kbd>F</kbd> | change the style |
@@ -73,6 +74,19 @@ Press <kbd>O</kbd>, before or after you draw an area, and its text is on the cli
 - **From any image.** Also from the one on the clipboard, and in the Finder: right-click an image and choose *Services → Copy Text from Image*.
 
 All of it happens on your Mac, in a program that ends when it is done.
+
+## Read it in your language
+
+<img src="docs/images/translate.webp" width="900" alt="A page and its translation next to each other: the words stand exactly where the original was, in the same size and color">
+
+Press <kbd>T</kbd>, before or after you draw an area. The words change right where they are, in the same size and color, as if the page had been made in your language.
+
+- **Free, offline and private.** Your Mac translates 20 languages by itself, usually in less than a second. Nothing leaves it.
+- **Better with a model.** Add a key for OpenAI, Anthropic, Google, DeepSeek, Kimi, Qwen, GLM, MiniMax, Grok, Mistral, OpenRouter or any compatible service. The translation of your Mac is there at once, and the model, which sees the whole picture, then improves it sentence by sentence. You choose the model, how long it thinks and what it gets to see.
+- **Or with what you already have.** Codex, Antigravity, DeepSeek Harness and Qwen Code translate on your plan, without a key. Models in Ollama and LM Studio never leave your Mac.
+- **What should stay, stays.** Code, addresses, numbers, shortcuts, icons and the names in your glossary.
+- **Look behind it.** Hold <kbd>⌥</kbd> to see the original, or put both next to each other. Click a sentence to copy or change it.
+- **Careful with secrets.** Card numbers and keys go to a model only if you say so, and even then they are covered. Apps such as your bank can be left out altogether.
 
 ## Keep it at hand
 
@@ -127,7 +141,7 @@ The memory check is part of the automatic tests: a change that makes the app gro
 
 - **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. Microphone, camera and Input Monitoring, for showing keys, are asked for only when you turn these on for a recording. Never Accessibility.
 - **You decide what is kept.** Turn the history off, set a limit, or leave out the apps that are nobody's business, such as your bank.
-- **Nothing leaves your Mac.** No account, no analytics, no server. The only connection is the check for a new version on GitHub, and you can turn it off.
+- **Nothing leaves your Mac unless you ask for it.** No account, no analytics, no server. The app looks for a new version on GitHub, which you can turn off, and talks to a model only if you have chosen one for translations. Your keys are in the keychain, and each goes to its own service and nowhere else.
 - **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything.
 
 ## Settings
@@ -143,8 +157,8 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 
 | | |
 | --- | --- |
-| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures, screen recording |
-| **Next** | Translation right inside the screenshot, on the device or with a model of your choice |
+| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording |
+| **Next** | HDR, captures that scroll by themselves, your own backdrops, Shortcuts and Control Center |
 | **Later** | Windows and Linux, on the same core |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).

@@ -44,7 +44,7 @@ struct CheckedJob: Sendable {
         languages = job.languages
     }
 
-    private static func isLanguage(_ tag: String) -> Bool {
+    static func isLanguage(_ tag: String) -> Bool {
         (1...longestLanguage).contains(tag.utf8.count) && tag.utf8.allSatisfy(isTagLetter)
     }
 

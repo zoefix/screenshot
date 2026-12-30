@@ -52,3 +52,37 @@ struct ExplainedToggle: View {
         }
     }
 }
+
+/// Shows or hides the rows below it. Each of them stays a row of its own, which those of a disclosure group do not.
+struct DisclosureRow: View {
+    let title: String
+    @Binding var isOpen: Bool
+
+    init(_ title: String, isOpen: Binding<Bool>) {
+        self.title = title
+        _isOpen = isOpen
+    }
+
+    var body: some View {
+        Button { isOpen.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { DisclosureGroup(title, isExpanded: $isOpen) { EmptyView() } }
+    }
+}
+
+extension View {
+    /// A field to type into at the end of a row. The one that a form makes by itself does not look like one.
+    func settingsField(width: CGFloat) -> some View {
+        labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading).autocorrectionDisabled().frame(maxWidth: width)
+    }
+}

@@ -53,7 +53,7 @@ private nonisolated struct FakeReader: TextReading {
         _ keeper: HistoryKeeper, marks: MarkDocument? = nil, kind: CaptureEntry.Kind = .selection,
         bundleID: String? = "com.example.notes"
     ) -> String {
-        keeper.keep(content(), marks: marks, style: .plain, kind: kind, appName: "Notes", bundleID: bundleID)
+        keeper.keep(content(), marks: marks, style: .plain, kind: kind, appName: "Notes", bundleID: bundleID, apps: [bundleID].compactMap { $0 })
     }
 
     private func size(of file: URL) throws -> CGSize {
@@ -86,7 +86,7 @@ private nonisolated struct FakeReader: TextReading {
         let keeper = keeper()
         let id = keeper.keep(
             content(space: CGColorSpace.displayP3), marks: MarkDocument(), style: .transparent, kind: .display,
-            appName: nil, bundleID: nil)
+            appName: nil, bundleID: nil, apps: [])
         let entry = try #require(await keeper.stored(id))
         #expect(!entry.hasMarks && store.marks(of: id) == nil)
         let source = try #require(CGImageSourceCreateWithURL(store.image(of: id) as CFURL, nil))
@@ -134,7 +134,7 @@ private nonisolated struct FakeReader: TextReading {
         let png = try long.read { try PixelCore.png($0) }
         let id = keeper.keep(
             longCapture: png, preview: solidPicture(60, 1200, 0xFF00_00FF), scale: 2, style: .plain, appName: "Safari",
-            bundleID: nil)
+            bundleID: nil, apps: [])
         let entry = try #require(await keeper.stored(id))
         #expect(entry.kind == .long && entry.width == 300 && entry.height == 6000 && entry.scale == 2)
         #expect(try Data(contentsOf: store.image(of: id)) == png)
@@ -142,7 +142,7 @@ private nonisolated struct FakeReader: TextReading {
         let preview = try #require(store.preview(of: id))
         #expect(try size(of: preview) == CGSize(width: 60, height: 90))
         let broken = keeper.keep(
-            longCapture: Data("PNG".utf8), preview: nil, scale: 2, style: .plain, appName: nil, bundleID: nil)
+            longCapture: Data("PNG".utf8), preview: nil, scale: 2, style: .plain, appName: nil, bundleID: nil, apps: [])
         #expect(await keeper.stored(broken) == nil)
     }
 

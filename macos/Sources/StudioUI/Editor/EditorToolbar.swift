@@ -22,6 +22,9 @@ struct EditorToolbar: ToolbarContent {
             }
             .help(L("history.read") + " (O)")
             .disabled(!isIdle)
+            Button(action: actions.translate) { Label(L("selection.translate"), systemImage: "translate") }
+                .help(L("selection.translate") + " (T)")
+                .disabled(!isIdle)
             button("editor.share", "square.and.arrow.up", action: actions.share).disabled(!isIdle)
             button("action.save", "square.and.arrow.down", action: actions.save).keyboardShortcut("s").disabled(!isIdle)
         }

@@ -17,6 +17,7 @@ screenshot-image.workspace = true
 screenshot-codec.workspace = true
 screenshot-text.workspace = true
 screenshot-store.workspace = true
+screenshot-translate.workspace = true
 screenshot-update.workspace = true
 uniffi.workspace = true
 

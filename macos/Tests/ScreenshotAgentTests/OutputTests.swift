@@ -94,6 +94,18 @@ import Testing
         #expect(!content.isShaped && content.region.width == 400 && content.region.x == 100)
     }
 
+    /// Whatever else is in the area can be seen in the frozen picture, but not in one of the window alone.
+    @Test func aWindowAloneShowsNobodyElse() async throws {
+        let frames = try await FakeSource().capture([FakeSource.left], options: CaptureOptions())
+        let shot = WindowShot(picture: solidPicture(400, 300, 0xFF11_2233), scale: 2)
+        var wanted = selection(FakeSource.window.frame, window: FakeSource.window, frames: frames)
+        wanted.bundleID = "com.example.notes"
+        wanted.apps = ["com.example.notes", "com.example.bank"]
+        let alone = try await ContentLoader(source: FakeSource(windowShot: shot), options: CaptureOptions()).load(wanted)
+        let frozen = try await loader.load(wanted)
+        #expect(alone.apps == ["com.example.notes"] && frozen.apps == ["com.example.notes", "com.example.bank"])
+    }
+
     @Test func marksAreInTheFinishedImage() async throws {
         let marks = MarkDocument()
         var style = markStyle(tool: .rectangle)

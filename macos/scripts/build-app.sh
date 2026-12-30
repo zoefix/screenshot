@@ -11,10 +11,14 @@ TEMPLATES="$MACOS_DIR/Resources"
 ICONS=("$REPO_ROOT/assets/icon/Assets.car" "$REPO_ROOT/assets/icon/Screenshot.icns")
 SCRATCH_PATH="$MACOS_DIR/.build/app"
 STAGE_DIR="$MACOS_DIR/.build/app-stage"
+LINK_DIR="$MACOS_DIR/.build/app-linked"
 PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader Recorder)
-# What all programs share.
+# What all programs share: the core, and the Swift side of it.
 CORE_LIBRARY="libscreenshot_core.dylib"
+KIT_LIBRARY="libScreenshotKit.dylib"
 CORE_DIR="$MACOS_DIR/.core"
+# Asks the assistants on this Mac. It is written in Rust alone and needs nothing but the system.
+ASSISTANTS="screenshot-assistants"
 SIZE_LIMIT=30000000
 
 usage() {
@@ -100,6 +104,7 @@ APP="$OUTPUT_DIR/Screenshot.app"
 CONTENTS="$APP/Contents"
 STUDIO="$CONTENTS/Helpers/Screenshot Studio.app"
 UPDATER="$CONTENTS/Helpers/screenshot-updater"
+ASSISTANTS_HELPER="$CONTENTS/Helpers/$ASSISTANTS"
 ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
 READER="$CONTENTS/XPCServices/Reader.xpc"
 RECORDER="$CONTENTS/XPCServices/Recorder.xpc"
@@ -114,32 +119,35 @@ step "Building the programs"
 SWIFT_FLAGS=(-c release --package-path "$MACOS_DIR" --scratch-path "$SCRATCH_PATH")
 # What takes time happens in the core and in the system, so the programs around them can be small.
 SWIFT_FLAGS+=(-Xswiftc -Osize)
-# Nobody looks for symbols in a program, and without them the linker leaves out whatever is not used.
-SWIFT_FLAGS+=(-Xlinker -exported_symbols_list -Xlinker /dev/null)
 for arch in "${ARCHS[@]}"; do SWIFT_FLAGS+=(--arch "$arch"); done
 for product in "${PRODUCTS[@]}"; do
     swift build "${SWIFT_FLAGS[@]}" --product "$product" || die "$product did not build."
 done
 BIN_DIR="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
 
+step "Linking what they share only once"
+rm -rf "$LINK_DIR"
+LINK_FLAGS=(--package "$MACOS_DIR" --scratch "$SCRATCH_PATH" --products "$BIN_DIR" --core "$CORE_DIR/lib" --output "$LINK_DIR" --minimum "$MIN_MACOS")
+for arch in "${ARCHS[@]}"; do LINK_FLAGS+=(--arch "$arch"); done
+"$SCRIPT_DIR/link-app.py" "${LINK_FLAGS[@]}" "${PRODUCTS[@]}" || die "The programs could not be linked."
+
 # Where a program finds the libraries of the app. The updater takes them along when it leaves the app to replace it.
 libraries_of() {
     case "$1" in
         Screenshot) echo "@executable_path/../Frameworks" ;;
         ScreenshotUpdater) echo "@executable_path/../Frameworks" "@executable_path" ;;
+        # It finds the core the way the program does that has loaded it.
+        "$KIT_LIBRARY") ;;
         *) echo "@executable_path/../../../../Frameworks" ;;
     esac
 }
 
-# Copies a program to the stage, stamped and stripped, after checking what it is made for and what it links.
+# Copies a program or a library to the stage, stripped, after checking what it is made for and what it links.
 prepare() {
-    local product="$1" source="$BIN_DIR/$1" target="$STAGE_DIR/$1" arch found stamp linked strangers log path
-    [[ -f "$source" ]] || die "$product is not in $BIN_DIR."
+    local product="$1" source="$LINK_DIR/$1" target="$STAGE_DIR/$1" arch found stamp linked strangers log path
+    [[ -f "$source" ]] || die "$product is not in $LINK_DIR."
 
-    # macOS gives today's design only to programs stamped with a recent SDK. Depending on the Xcode version SwiftPM
-    # stamps the deployment target instead of the SDK it compiled against.
-    log="$(vtool -set-build-version macos "$MIN_MACOS" "$SDK_VERSION" -replace -output "$target" "$source" 2>&1)" \
-        || die "vtool could not stamp $product." "$log"
+    cp "$source" "$target"
     log="$(strip -S -x "$target" 2>&1)" || die "strip failed for $product." "$log"
     # The programs look for libraries in the app and nowhere else.
     while read -r path; do
@@ -154,27 +162,33 @@ prepare() {
     for arch in "${ARCHS[@]}"; do
         [[ "$found" == *" $arch "* ]] || die "$product lacks $arch; it has$found"
         found="${found/ $arch / }"
-        stamp="$(vtool -arch "$arch" -show-build "$source" | awk '$1 == "minos" { print $2 }')"
+        stamp="$(vtool -arch "$arch" -show-build "$target" | awk '$1 == "minos" { print $2 }')"
         [[ "$stamp" == "$MIN_MACOS" ]] || die "$product is for macOS ${stamp:-?}, not $MIN_MACOS ($arch)."
+        # macOS gives today's design only to programs with the stamp of a recent SDK.
         stamp="$(vtool -arch "$arch" -show-build "$target" | awk '$1 == "sdk" { print $2 }')"
         [[ "${stamp%.0}" == "${SDK_VERSION%.0}" ]] || die "$product has SDK ${stamp:-?}, not $SDK_VERSION ($arch)."
     done
     [[ -z "${found// /}" ]] || die "$product has more than ${ARCHS[*]}:$found"
 
     linked="$(otool -arch all -L "$target")"
-    strangers="$(awk '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// { print $1 }' <<< "$linked" | sort -u)"
-    [[ "$strangers" == "@rpath/$CORE_LIBRARY" ]] || die "$product has to link the core and nothing else:" "$strangers"
+    strangers="$(awk -v core="@rpath/$CORE_LIBRARY" -v kit="@rpath/$KIT_LIBRARY" \
+        '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// && $1 != core && $1 != kit { print $1 }' <<< "$linked" | sort -u)"
+    [[ -z "$strangers" ]] || die "$product links something that is neither part of the app nor of the system:" "$strangers"
     # Whatever loads SwiftUI once keeps its memory for good, so only Studio may, which quits with its last window.
     [[ "$product" == ScreenshotStudio || "$linked" != *SwiftUI* ]] || die "$product links SwiftUI."
     info "$product: ${ARCHS[*]}, macOS $MIN_MACOS, SDK $SDK_VERSION, $(($(stat -f %z "$target") / 1000)) KB"
 }
 
-step "Checking, stamping and stripping"
+step "Checking and stripping"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
-for product in "${PRODUCTS[@]}"; do prepare "$product"; done
+for product in "${PRODUCTS[@]}" "$KIT_LIBRARY"; do prepare "$product"; done
 strip -S -x -o "$STAGE_DIR/$CORE_LIBRARY" "$CORE_DIR/lib/$CORE_LIBRARY" 2>/dev/null || die "strip failed for the core."
 info "$CORE_LIBRARY: $(lipo -archs "$STAGE_DIR/$CORE_LIBRARY"), $(($(stat -f %z "$STAGE_DIR/$CORE_LIBRARY") / 1000)) KB"
+strip -S -x -o "$STAGE_DIR/$ASSISTANTS" "$CORE_DIR/bin/$ASSISTANTS" 2>/dev/null || die "strip failed for $ASSISTANTS."
+strangers="$(otool -arch all -L "$STAGE_DIR/$ASSISTANTS" | awk '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// { print $1 }')"
+[[ -z "$strangers" ]] || die "$ASSISTANTS links something that is not part of the system:" "$strangers"
+info "$ASSISTANTS: $(lipo -archs "$STAGE_DIR/$ASSISTANTS"), $(($(stat -f %z "$STAGE_DIR/$ASSISTANTS") / 1000)) KB"
 
 # Fills in a template and leaves no gap.
 write_plist() {
@@ -195,11 +209,13 @@ write_plist "$TEMPLATES/Recorder/Info.plist" "$RECORDER/Contents/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 printf 'APPL????' > "$STUDIO/Contents/PkgInfo"
 install -m 644 "${ICONS[@]}" "$CONTENTS/Resources/"
-install -m 644 "${ICONS[@]}" "$STUDIO/Contents/Resources/"
-cp "$STAGE_DIR/$CORE_LIBRARY" "$CONTENTS/Frameworks/$CORE_LIBRARY"
+# Studio takes the other one from the app that it is in.
+install -m 644 "$REPO_ROOT/assets/icon/Screenshot.icns" "$STUDIO/Contents/Resources/"
+cp "$STAGE_DIR/$CORE_LIBRARY" "$STAGE_DIR/$KIT_LIBRARY" "$CONTENTS/Frameworks/"
 cp "$STAGE_DIR/Screenshot" "$CONTENTS/MacOS/Screenshot"
 cp "$STAGE_DIR/ScreenshotStudio" "$STUDIO/Contents/MacOS/ScreenshotStudio"
 cp "$STAGE_DIR/ScreenshotUpdater" "$UPDATER"
+install -m 755 "$STAGE_DIR/$ASSISTANTS" "$ASSISTANTS_HELPER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
 cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
 cp "$STAGE_DIR/Recorder" "$RECORDER/Contents/MacOS/Recorder"
@@ -242,7 +258,9 @@ fi
 xattr -cr "$APP"
 # From the inside out, because each signature seals what is inside.
 sign "$CONTENTS/Frameworks/$CORE_LIBRARY" --identifier io.github.zoefix.screenshot.core
+sign "$CONTENTS/Frameworks/$KIT_LIBRARY" --identifier io.github.zoefix.screenshot.kit
 sign "$UPDATER" --identifier io.github.zoefix.screenshot.updater
+sign "$ASSISTANTS_HELPER" --identifier io.github.zoefix.screenshot.assistants
 sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
 sign "$READER" --entitlements "$TEMPLATES/Reader/Reader.entitlements"
 sign "$RECORDER" --entitlements "$TEMPLATES/Recorder/Recorder.entitlements"

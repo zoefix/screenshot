@@ -16,12 +16,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "core"
 TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
+# What the app has of the core: the library, and the program that asks the assistants.
+PACKAGES = ("--package", "screenshot-ffi", "--package", "screenshot-assistants")
 # The first one that a package offers is the one it is used under.
 KNOWN = ("MIT", "Zlib", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Apache-2.0", "MPL-2.0")
 # Notices that packages have in other places, by the name of the package.
 PARTS = {"libwebp-sys": ("vendor/COPYING", "vendor/PATENTS")}
 # Data that is part of the core without being a package: its name, its license, its page and the file with the notice.
-DATA: tuple[tuple[str, str, str, str], ...] = ()
+DATA = (("The dictionaries of OpenCC", "Apache-2.0", "https://github.com/BYVoid/OpenCC", "core/screenshot-translate/data/LICENSE"),)
 STANDARD_LIBRARY = ("The Rust standard library", "MIT", "https://github.com/rust-lang/rust", "Copyright (c) The Rust Project Contributors")
 
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
@@ -52,11 +54,11 @@ def cargo(*arguments: str) -> str:
 
 
 def packages() -> list[dict]:
-    """Everything that is linked into the core for any kind of Mac."""
+    """Everything that is linked into these for any kind of Mac."""
     linked = set()
     for target in TARGETS:
-        tree = cargo("tree", "--locked", "--package", "screenshot-ffi", "--edges", "normal,no-proc-macro", "--target", target,
-                     "--prefix", "none", "--format", "{p}")
+        tree = cargo("tree", "--locked", *PACKAGES, "--edges", "normal,no-proc-macro", "--target", target, "--prefix", "none",
+                     "--format", "{p}")
         linked |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     known = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
     found = [package for package in known if package["source"] and (package["name"], "v" + package["version"]) in linked]

@@ -27,10 +27,11 @@ final class HistoryKeeper {
 
     // MARK: Keeping
 
-    /// `marks` are in desktop points. Returns at once, and the capture is there a moment later.
+    /// `marks` are in desktop points, and `apps` are all that can be seen. Returns at once, and the capture is there a moment
+    /// later.
     func keep(
-        _ content: ImageContent, marks: MarkDocument?, style: OutputStyle, kind: CaptureEntry.Kind, appName: String?,
-        bundleID: String?
+        _ content: ImageContent, marks: MarkDocument?, style: OutputStyle, kind: CaptureEntry.Kind, appName: String?, bundleID: String?,
+        apps: [String]
     ) -> String {
         let content = alone(content), origin = content.origin, size = content.size
         var placed: MarkDocument?
@@ -38,9 +39,8 @@ final class HistoryKeeper {
             placed = marks.placed(dx: -origin.x, dy: -origin.y, width: size.width, height: size.height)
         }
         let entry = CaptureEntry(
-            kind: kind, appName: appName, width: content.region.width, height: content.region.height,
-            scale: content.scale, isShaped: content.isShaped, style: style, hasMarks: placed != nil,
-            isTemporary: isUnwanted(kind, bundleID))
+            kind: kind, appName: appName, apps: apps, width: content.region.width, height: content.region.height, scale: content.scale,
+            isShaped: content.isShaped, style: style, hasMarks: placed != nil, isTemporary: isUnwanted(kind, bundleID))
         let writer = HistoryWriter(store: store, preferences: preferences, style: style)
         write(entry) { [placed] in try await writer.write(entry, content, marks: placed) }
         return entry.id
@@ -48,14 +48,14 @@ final class HistoryKeeper {
 
     /// The same for a long image, which is a PNG already. `preview` is all of it in small.
     func keep(
-        longCapture png: Data, preview: Bitmap?, scale: CGFloat, style: OutputStyle, appName: String?, bundleID: String?
+        longCapture png: Data, preview: Bitmap?, scale: CGFloat, style: OutputStyle, appName: String?, bundleID: String?, apps: [String]
     ) -> String {
         guard let size = HistoryWriter.size(ofPNG: png) else {
             Log.app.error("Long capture was not kept: this is no PNG")
             return UUID().uuidString
         }
         let entry = CaptureEntry(
-            kind: .long, appName: appName, width: size.width, height: size.height, scale: scale, style: style,
+            kind: .long, appName: appName, apps: apps, width: size.width, height: size.height, scale: scale, style: style,
             isTemporary: isUnwanted(.long, bundleID))
         let writer = HistoryWriter(store: store, preferences: preferences, style: style)
         write(entry) { try await writer.write(entry, longCapture: png, preview: preview) }

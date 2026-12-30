@@ -17,7 +17,7 @@ final class HistoryToolbar: NSObject {
         super.init()
         equip(back, L("history.back"), "chevron.backward", #selector(goBack))
         back.isNavigational = true
-        actions = [HistoryAction.delete, .edit, .save, .read, .copy].map { action in
+        actions = [HistoryAction.delete, .edit, .save, .read, .translate, .copy].map { action in
             let item = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier(action.rawValue))
             equip(item, action.title, action.symbol, #selector(press))
             if action == .copy { item.style = .prominent }

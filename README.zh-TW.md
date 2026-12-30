@@ -45,6 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | 按鍵 | 選取時 | 按鍵 | 選好範圍後 |
 | --- | --- | --- | --- |
 | <kbd>Tab</kbd> / <kbd>⇧</kbd><kbd>Tab</kbd> | 換成更大或更小的元件 | <kbd>↩</kbd> 或 <kbd>C</kbd> | 複製 |
+| <kbd>T</kbd> | 在原地翻譯 | <kbd>R</kbd> | 錄影 |
 | <kbd>O</kbd> | 不要圖片，只取文字 | <kbd>S</kbd> | 儲存 |
 | <kbd>C</kbd> | 複製滑鼠下的顏色 | <kbd>E</kbd> | 在編輯器開啟 |
 | <kbd>M</kbd> | 量出邊緣之間的距離 | <kbd>F</kbd> | 換樣式 |
@@ -73,6 +74,19 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 - **任何圖片都行**。剪貼簿裡的圖片可以，Finder 裡的也可以：在圖片上按右鍵，選「服務」→「複製圖片裡的文字」。
 
 全程在你的 Mac 上完成，由一個做完就結束的小程式負責。
+
+## 用你的語言看
+
+<img src="docs/images/translate.webp" width="900" alt="同一個頁面的原文與譯文並排：譯文就在原文的位置上，大小和顏色都一樣">
+
+框選之前或之後按 <kbd>T</kbd>，範圍裡的字就在原地換成你的語言：同樣的位置、大小和顏色，像是那個頁面本來就這樣做的。
+
+- **免費、離線、不外傳**。你的 Mac 自己就能翻譯 20 種語言，通常不到一秒，內容不會離開。
+- **搭配模型更準**。填入 OpenAI、Anthropic、Google、DeepSeek、Kimi、Qwen、GLM、MiniMax、Grok、Mistral、OpenRouter 或其他相容服務的金鑰。先看到這台 Mac 的譯文，看得懂整個畫面的模型再逐句改得更好。用哪個模型、想多久、看得到什麼，都由你決定。
+- **也能用你已經有的**。Codex、Antigravity、DeepSeek Harness 與 Qwen Code 直接用你原有的方案翻譯，不需要金鑰。Ollama 與 LM Studio 裡的模型則完全不離開你的 Mac。
+- **不該動的不會動**。程式碼、網址、數字、快速鍵、圖示，以及你詞彙表裡的名稱都保持原樣。
+- **隨時看原文**。按住 <kbd>⌥</kbd> 看原文，或把兩邊並排對照。點一句話，就能複製或修改。
+- **對機密謹慎**。卡號與金鑰要你同意才會送給模型，而且會先遮住。網路銀行這類 App 可以完全排除。
 
 ## 隨時找得回來
 
@@ -127,7 +141,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 - **只需要一個權限：螢幕與系統錄音**。只在你按下快捷鍵時使用。麥克風、相機，以及顯示按鍵用的「輸入監控」，都等你在錄影時打開才會詢問。從不需要輔助使用。
 - **留下什麼由你決定**。可以關閉歷史記錄、設定上限，或是排除網路銀行這類不想留下紀錄的 App。
-- **什麼都不會離開你的 Mac**。沒有帳號、沒有分析追蹤、沒有伺服器。唯一會連網的時候，是向 GitHub 查詢有沒有新版本，而且可以關閉。
+- **除非你要求，否則什麼都不會離開你的 Mac**。沒有帳號、沒有分析追蹤、沒有伺服器。App 會向 GitHub 查詢有沒有新版本，可以關閉；只有在你選了翻譯用的模型時，才會連到那個模型。金鑰存在鑰匙圈裡，每一把只會送到它自己的服務。
 - **更新前會先驗證**，替換任何檔案之前，都會先比對該版本的檔案大小、SHA-256，以及已安裝 App 的 Apple 開發者簽章。
 
 ## 設定
@@ -143,8 +157,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 | | |
 | --- | --- |
-| **現在** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖、螢幕錄影 |
-| **下一步** | 直接在截圖內翻譯，可在裝置端執行，或使用你選擇的模型 |
+| **現在** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影 |
+| **下一步** | HDR、會自己捲動的長截圖、自訂底圖、「捷徑」與控制中心 |
 | **未來** | Windows 與 Linux，共用同一個核心 |
 
 完整的設計文件在 [`spec/`](spec/DESIGN.md)（繁體中文）。

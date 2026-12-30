@@ -6,6 +6,8 @@ import ScreenshotKit
 
 /// The real screen, through ScreenCaptureKit.
 nonisolated final class SystemScreenSource: ScreenSource {
+    private static let modalPanels = Int(CGWindowLevelForKey(.modalPanelWindow))
+
     /// What it takes to capture a display. Asking the system for it lasts about as long as taking the picture, and the
     /// answer is nearly always the same as before.
     private struct Known {
@@ -110,14 +112,27 @@ nonisolated final class SystemScreenSource: ScreenSource {
         return Set(onScreen().compactMap { $0[kCGWindowOwnerPID] as? pid_t }.filter(own.contains))
     }
 
-    func windows() -> [WindowInfo] {
-        Self.onScreen().compactMap { entry in
-            guard let layer = entry[kCGWindowLayer] as? Int, layer == 0 || layer == Int(CGWindowLevelForKey(.modalPanelWindow)),
+    func windows() -> [WindowInfo] { Self.windows(in: Self.onScreen()) }
+    func overlays() -> [WindowInfo] { Self.overlays(in: Self.onScreen()) }
+
+    /// `entries` are what the system says about everything on the screen.
+    static func windows(in entries: [[CFString: Any]]) -> [WindowInfo] {
+        visible(entries, atLeast: 40) { $0 == 0 || $0 == modalPanels }
+    }
+
+    /// Whatever is smaller belongs to the menu bar.
+    static func overlays(in entries: [[CFString: Any]]) -> [WindowInfo] {
+        visible(entries, atLeast: 60) { $0 > 0 && $0 != modalPanels }
+    }
+
+    private static func visible(_ entries: [[CFString: Any]], atLeast side: CGFloat, on isWanted: (_ layer: Int) -> Bool) -> [WindowInfo] {
+        entries.compactMap { entry in
+            guard let layer = entry[kCGWindowLayer] as? Int, isWanted(layer),
                   let alpha = entry[kCGWindowAlpha] as? Double, alpha > 0.05,
                   let process = entry[kCGWindowOwnerPID] as? pid_t, process != getpid(),
                   let id = entry[kCGWindowNumber] as? CGWindowID,
                   let bounds = entry[kCGWindowBounds] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds),
-                  frame.width >= 40, frame.height >= 40
+                  frame.width >= side, frame.height >= side
             else { return nil }
             return WindowInfo(id: id, frame: frame, appName: entry[kCGWindowOwnerName] as? String, processID: process)
         }

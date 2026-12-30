@@ -24,6 +24,16 @@ import Testing
         #expect(CodeFinder.distinct(codes) == [code("1234", x: 0)])
     }
 
+    @Test func whatIsReadInACodeIsNoText() {
+        func line(_ text: String, _ area: CGRect) -> SeenLine { SeenLine(text: text, area: area, confidence: 0.3) { [] } }
+        let lines = [
+            line("Scan this code", CGRect(x: 60, y: 40, width: 190, height: 28)), line("口際", CGRect(x: 60, y: 140, width: 75, height: 35)),
+            line("ロF", CGRect(x: 40, y: 100, width: 60, height: 28)), line("Valid today", CGRect(x: 150, y: 120, width: 200, height: 28)),
+        ]
+        let texts = CodeFinder.texts(lines, outside: [CGRect(x: 60, y: 100, width: 108, height: 108)])
+        #expect(texts.map(\.text) == ["Scan this code", "Valid today"] && CodeFinder.texts(lines, outside: []).count == 4)
+    }
+
     @Test func aBarCodeIsOnlyALine() {
         let codes = [code("978", x: 0, y: 40, height: 1), code("978", x: 1, y: 60, height: 0)]
         #expect(CodeFinder.distinct(codes).count == 1)

@@ -32,6 +32,8 @@ final class EditorModel {
     let text: PictureReader
     /// Called when text is on the clipboard, or with the reason why there is none.
     @ObservationIgnored var onText: ((String) -> Void)?
+    /// Called when the user wants to see the image in another language.
+    @ObservationIgnored var onTranslate: (() -> Void)?
 
     @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored let controller: MarkController
@@ -40,6 +42,7 @@ final class EditorModel {
     @ObservationIgnored private var original: ImageContent?
     @ObservationIgnored private var turn: (quarters: UInt32, flipped: Bool) = (0, false)
     @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var writing: Task<Bool, Never>?
     @ObservationIgnored private var hasChanges = false
 
     init?(
@@ -198,18 +201,31 @@ final class EditorModel {
         }
     }
 
-    /// Writes what has changed. Called once more before the window closes.
-    func save() async {
-        guard hasChanges else { return }
+    /// Writes what has changed. Called once more before the window closes. False when it could not be written.
+    @discardableResult
+    func save() async -> Bool {
+        // One after the other, so that nothing older comes last.
+        let task = Task { [self, last = writing] in
+            _ = await last?.value
+            return await write()
+        }
+        writing = task
+        return await task.value
+    }
+
+    private func write() async -> Bool {
+        guard hasChanges else { return true }
         hasChanges = false
         let marks: String? = document.isEmpty() && isUntouched ? nil : document.toJson()
         entry.hasMarks = marks != nil
         let preview = try? await self.preview()
         do {
             try store.update(entry, marks: marks, preview: preview)
+            return true
         } catch {
             hasChanges = true
             Log.studio.error("Changes were not kept: \(String(describing: error), privacy: .public)")
+            return false
         }
     }
 

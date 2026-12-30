@@ -36,6 +36,9 @@ let package = Package(
         // Drawing marks on an image, in the selection and in the editor. AppKit only, because the resident app uses it.
         .target(name: "Canvas", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/Canvas", swiftSettings: interface),
 
+        // Writes translations where the original text was, in the font of the system.
+        .target(name: "Lettering", dependencies: ["ScreenshotCore"], path: "Sources/Lettering"),
+
         // From pixels to a finished file, for the resident app and the editor.
         .target(name: "Export", dependencies: ["Canvas", "ScreenshotKit", "ScreenshotCore"], path: "Sources/Export"),
 
@@ -63,8 +66,9 @@ let package = Package(
         .target(name: "EncoderKit", dependencies: ["MovieKit", "ScreenshotKit", "ScreenshotCore"], path: "Sources/EncoderKit"),
         .executableTarget(name: "Encoder", dependencies: ["EncoderKit"], path: "Sources/Encoder"),
 
-        // Reads text and codes in a process of its own, because the system's models stay in memory until it ends.
-        .target(name: "ReaderKit", dependencies: ["ScreenshotKit", "ScreenshotCore"], path: "Sources/ReaderKit"),
+        // Reads text and codes and translates pictures in a process of its own, because the system's models stay in memory until
+        // it ends.
+        .target(name: "ReaderKit", dependencies: ["Lettering", "ScreenshotKit", "ScreenshotCore"], path: "Sources/ReaderKit"),
         .executableTarget(name: "Reader", dependencies: ["ReaderKit"], path: "Sources/Reader"),
 
         // Records the screen in a process of its own, whose buffers are gone with the recording.
@@ -91,6 +95,7 @@ let package = Package(
         .testTarget(name: "UpdaterKitTests", dependencies: ["UpdaterKit"], path: "Tests/UpdaterKitTests"),
         .testTarget(name: "EncoderKitTests", dependencies: ["EncoderKit"], path: "Tests/EncoderKitTests"),
         .testTarget(name: "ReaderKitTests", dependencies: ["ReaderKit"], path: "Tests/ReaderKitTests"),
+        .testTarget(name: "LetteringTests", dependencies: ["Lettering"], path: "Tests/LetteringTests"),
         .testTarget(name: "MovieKitTests", dependencies: ["MovieKit"], path: "Tests/MovieKitTests"),
         .testTarget(name: "RecorderKitTests", dependencies: ["RecorderKit"], path: "Tests/RecorderKitTests"),
         .testTarget(name: "ExportTests", dependencies: ["Export"], path: "Tests/ExportTests"),

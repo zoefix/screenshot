@@ -5,12 +5,15 @@ import ScreenshotKit
 
 /// One pinned image. Drag to move it, scroll to resize it, double-click to close it.
 final class PinPanel: NSPanel {
-    enum Action { case copy, save, read, clickThrough, close, closeAll }
+    enum Action { case copy, save, read, translate, clickThrough, close, closeAll }
 
     var onAction: ((Action) -> Void)?
     /// Gets the text that was copied out of the picture.
     var onText: ((String) -> Void)?
     let content: ImageContent
+    /// The bundle identifiers of those in the picture, the most important one first, and the name of that one.
+    var apps: [String] = []
+    var appName: String?
     private let picture: PinView
     private let original: CGSize
     private var zoom: CGFloat = 1
@@ -127,7 +130,12 @@ final class PinPanel: NSPanel {
         case KeyCode.right: setFrameOrigin(CGPoint(x: frame.minX + step, y: frame.minY))
         case KeyCode.up: setFrameOrigin(CGPoint(x: frame.minX, y: frame.minY + step))
         case KeyCode.down: setFrameOrigin(CGPoint(x: frame.minX, y: frame.minY - step))
-        default: if event.charactersIgnoringModifiers?.lowercased() == "o" { onAction?(.read) } else { super.keyDown(with: event) }
+        default:
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "o": onAction?(.read)
+            case "t": onAction?(.translate)
+            default: super.keyDown(with: event)
+            }
         }
     }
 
@@ -170,6 +178,7 @@ final class PinPanel: NSPanel {
         let reading = add(L("menu.text"), "text.viewfinder", "o", #selector(readImage), to: menu)
         reading.keyEquivalentModifierMask = []
         reading.state = isReading ? .on : .off
+        add(L("selection.translate"), "translate", "t", #selector(translateImage), to: menu).keyEquivalentModifierMask = []
         menu.addItem(.separator())
         add(L("pin.reset"), "1.magnifyingglass", "0", #selector(reset), to: menu)
         add(L("pin.clickThrough"), "cursorarrow.rays", "", #selector(letClicksThrough), to: menu)
@@ -189,6 +198,7 @@ final class PinPanel: NSPanel {
     }
 
     @objc private func readImage() { onAction?(.read) }
+    @objc private func translateImage() { onAction?(.translate) }
     @objc private func copyImage() { onAction?(.copy) }
     @objc private func saveImage() { onAction?(.save) }
     @objc private func letClicksThrough() { onAction?(.clickThrough) }

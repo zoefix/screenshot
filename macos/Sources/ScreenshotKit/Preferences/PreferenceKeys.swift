@@ -20,6 +20,7 @@ public enum Key {
     public static let replayShortcut = PreferenceKey<HotKey?>("shortcut.replay", nil)
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
     public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
+    public static let translateShortcut = PreferenceKey<HotKey?>("shortcut.translate", nil)
     /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
 
@@ -81,6 +82,57 @@ public enum Key {
     /// The last seconds of a display are kept all the time, to save something that has just happened.
     public static let replay = PreferenceKey("replay", false)
     public static let replaySeconds = PreferenceKey("replay.seconds", 30)
+
+    // Translation
+    /// BCP 47, empty for the language of the app. `TranslationLanguages` knows what that comes to.
+    public static let translateTarget = PreferenceKey("translate.target", "")
+    /// For text that is in the first language already. Empty for one that suits it.
+    public static let translateSecond = PreferenceKey("translate.second", "")
+    public static let translateEngine = PreferenceKey("translate.engine", TranslationEngine.system)
+    public static let translateView = PreferenceKey("translate.view", TranslationView.translation)
+    public static let cloudService = PreferenceKey("translate.cloud", ModelService.openAI)
+    public static let localService = PreferenceKey("translate.local", ModelService.ollama)
+    public static let assistant = PreferenceKey("translate.assistant", Assistant.codex)
+    /// The computers and the assistants that the user allows to get pictures and texts, one on each line. This Mac needs no
+    /// permission.
+    public static let modelConsent = PreferenceKey("translate.consent", "")
+    public static let glossary = PreferenceKey("translate.glossary", Glossary())
+    /// Bundle identifiers of apps whose pictures never leave this Mac, one on each line.
+    public static let modelExcludedApps = PreferenceKey("translate.excludedApps", "")
+
+    /// Where the user has an account. Nil for what fits their country.
+    public static func modelRegion(of service: ModelService) -> PreferenceKey<ModelRegion?> { key(service, "region", nil) }
+
+    /// Nil for the one that suits the service best.
+    public static func modelProtocol(of service: ModelService) -> PreferenceKey<ModelProtocol?> { key(service, "protocol", nil) }
+
+    /// Another address than the usual one, such as that of a proxy. Empty if there is none.
+    public static func modelEndpoint(of service: ModelService) -> PreferenceKey<String> { key(service, "endpoint", "") }
+
+    /// With what is known about it.
+    public static func model(of service: ModelService) -> PreferenceKey<ModelChoice> { key(service, "model", .none) }
+
+    // How it works. Nil leaves that to the app.
+    public static func modelEffort(of service: ModelService) -> PreferenceKey<ModelEffort?> { key(service, "effort", nil) }
+    public static func modelTemperature(of service: ModelService) -> PreferenceKey<Double?> { key(service, "temperature", nil) }
+    /// The longest answer in tokens.
+    public static func modelLimit(of service: ModelService) -> PreferenceKey<Int?> { key(service, "limit", nil) }
+    public static func modelSeesPicture(of service: ModelService) -> PreferenceKey<Bool> { key(service, "picture", true) }
+    /// More fields for every request, as a JSON object.
+    public static func modelExtras(of service: ModelService) -> PreferenceKey<String> { key(service, "extras", "") }
+
+    private static func key<Value>(_ service: ModelService, _ name: String, _ value: Value) -> PreferenceKey<Value> {
+        PreferenceKey("translate.\(service.rawValue).\(name)", value)
+    }
+
+    /// What an assistant thinks with, and how hard. Empty for what is usual.
+    public static func assistantModel(of assistant: Assistant) -> PreferenceKey<String> {
+        PreferenceKey("translate.assistant.\(assistant.rawValue).model", "")
+    }
+
+    public static func assistantEffort(of assistant: Assistant) -> PreferenceKey<String> {
+        PreferenceKey("translate.assistant.\(assistant.rawValue).effort", "")
+    }
 
     // History
     public static let keepsHistory = PreferenceKey("history.enabled", true)

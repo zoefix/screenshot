@@ -15,7 +15,7 @@ enum HistoryMenu {
         if model.viewer.entry == nil { add(.preview, to: menu) }
         add(.edit, to: menu)
         menu.addItem(.separator())
-        add(.copy, .read, .save, to: menu)
+        add(.copy, .read, .translate, .save, to: menu)
         menu.addItem(.separator())
         add(.reveal, to: menu)
         if model.canPerform(.stack) {

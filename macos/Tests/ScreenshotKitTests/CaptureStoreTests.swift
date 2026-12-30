@@ -25,8 +25,8 @@ private final class TemporaryCaptures: Sendable {
 
     @Test func everythingComesBack() throws {
         var entry = CaptureEntry(
-            date: Date(timeIntervalSince1970: 1_798_554_036.25), kind: .window, appName: "Safari", width: 1280,
-            height: 720, scale: 1.5, isShaped: true, style: .backdrop, text: "Grüße, 世界")
+            date: Date(timeIntervalSince1970: 1_798_554_036.25), kind: .window, appName: "Safari",
+            apps: ["com.apple.Safari", "com.apple.Notes"], width: 1280, height: 720, scale: 1.5, isShaped: true, style: .backdrop, text: "Grüße, 世界")
         try store.add(entry, image: Data([1, 2, 3]), marks: "{\"marks\":[]}", preview: png)
         entry.hasMarks = true
         #expect(store.entry(entry.id) == entry)
@@ -125,5 +125,13 @@ private final class TemporaryCaptures: Sendable {
         let apps = ExcludedApps("com.apple.Passwords")
         #expect(apps.contains("com.apple.Passwords") && apps.contains("com.apple.passwords"))
         #expect(!apps.contains("com.apple.Password") && !apps.contains(nil) && !ExcludedApps("").contains(""))
+    }
+
+    /// The system's own app for passwords has another part in the menu bar.
+    @Test func knowsTheirPartsAsWell() {
+        let apps = ExcludedApps("com.apple.Passwords\ncom.example.bank")
+        for app in ["com.apple.Passwords", "com.apple.passwords.MenuBarExtra", "com.example.bank.a.b"] { #expect(apps.covers(app), "\(app)") }
+        for app in ["com.apple.PasswordsAndMore", "com.example.banking", "com.example", "", nil] { #expect(!apps.covers(app), "\(app ?? "nil")") }
+        #expect(!apps.contains("com.apple.Passwords.MenuBarExtra") && !ExcludedApps("").covers("com.example"))
     }
 }

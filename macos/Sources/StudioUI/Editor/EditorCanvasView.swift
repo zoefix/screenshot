@@ -212,6 +212,7 @@ final class EditorCanvasView: NSView {
         if let command = MarkController.Command(event, step: 1 / model.scale), model.controller.perform(command) { return }
         if event.keyCode == 53, model.controller.perform(.deselect) { return }
         if isPlain, event.keyCode == 31 { return model.toggleText() }
+        if isPlain, event.keyCode == 17, !event.isARepeat { return model.onTranslate?() ?? () }
         if isPlain, let tool = event.charactersIgnoringModifiers.flatMap({ MarkTool(digit: $0) }) { return model.controller.choose(tool) }
         super.keyDown(with: event)
     }

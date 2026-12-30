@@ -17,6 +17,16 @@ public struct ExcludedApps: Sendable, Equatable {
         return identifiers.contains { $0.caseInsensitiveCompare(identifier) == .orderedSame }
     }
 
+    /// The same, and also for what belongs to one of these apps: its part in the menu bar has the same identifier with a dot and more
+    /// behind it.
+    public func covers(_ identifier: String?) -> Bool {
+        guard let identifier = identifier?.lowercased() else { return false }
+        return identifiers.contains { app in
+            let app = app.lowercased()
+            return identifier == app || identifier.hasPrefix(app + ".")
+        }
+    }
+
     /// Leaves out what is there already, and what is no identifier.
     public mutating func add(_ identifier: String) {
         let identifier = identifier.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -44,11 +44,15 @@ import Testing
     @Test func endsWhenThereIsNoProgress() async throws {
         let lifetime = makeLifetime(work: 1)
         lifetime.begin()
+        var last = ContinuousClock.now, longest = Duration.zero
         for _ in 0..<15 {
             try await Task.sleep(for: .milliseconds(100))
+            longest = max(longest, last.duration(to: .now))
+            last = .now
             lifetime.progress()
         }
-        #expect(!end.hasCome)
+        // A busy virtual machine may sleep for so long that ending is right.
+        #expect(!end.hasCome || longest > .milliseconds(950))
         try await end.wait()
     }
 
@@ -59,6 +63,36 @@ import Testing
         // Neither of these is a reason to wait any longer.
         lifetime.begin()
         lifetime.touch()
+        try await end.wait()
+    }
+
+    /// Whoever waits for a model that thinks for long is not to be interrupted, whatever else happens in the meantime.
+    @Test func theLongestWaitCounts() async throws {
+        let lifetime = makeLifetime(work: 0.05, farewell: 0.05), start = ContinuousClock.now
+        lifetime.begin()
+        lifetime.begin()
+        lifetime.wait(1)
+        lifetime.wait(0.1)
+        lifetime.progress()
+        lifetime.abandon()
+        lifetime.finish()
+        try await end.wait()
+        #expect(ContinuousClock.now - start > .milliseconds(990))
+    }
+
+    @Test func nobodyWaitsForTheOnlyOneThatIsGone() async throws {
+        let lifetime = makeLifetime(farewell: 0.05)
+        lifetime.begin()
+        lifetime.wait(600)
+        lifetime.abandon()
+        try await end.wait()
+    }
+
+    @Test func aWaitEndsWithItsRequest() async throws {
+        let lifetime = makeLifetime(rest: 0.05)
+        lifetime.begin()
+        lifetime.wait(600)
+        lifetime.finish()
         try await end.wait()
     }
 

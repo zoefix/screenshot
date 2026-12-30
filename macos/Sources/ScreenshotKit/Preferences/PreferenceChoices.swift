@@ -78,6 +78,26 @@ public enum RecordFormat: String, CaseIterable, PreferenceValue {
     }
 }
 
+/// Who translates what is on a picture.
+public enum TranslationEngine: String, CaseIterable, PreferenceValue {
+    /// The system, on this Mac.
+    case system
+    /// The system at once, and then a model elsewhere with the key of the user.
+    case cloud
+    /// The same with a model in another program on this Mac.
+    case local
+    /// The same with an assistant that the user has installed and signed in to.
+    case assistant
+}
+
+/// How a translation begins to be shown.
+public enum TranslationView: String, CaseIterable, PreferenceValue {
+    /// In place of the original.
+    case translation
+    /// Next to the original.
+    case both
+}
+
 public enum ImageScale: String, CaseIterable, PreferenceValue {
     /// As many pixels as the screen has.
     case native

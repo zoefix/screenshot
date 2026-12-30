@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Vision
 
 /// A line of text the way Vision sees it. Places are in pixels of the region.
@@ -7,6 +8,8 @@ struct SeenLine: Sendable {
     let area: CGRect
     /// 0 to 1.
     let confidence: Double
+    /// In degrees, away from the nearer edge of the page: 0 for a line across it, and for one that runs straight down as well.
+    var slant = 0.0
     /// From the first word to the last. Finding their places takes a moment, so only a few lines are asked for them.
     let words: @Sendable () -> [SeenWord]
 }
@@ -25,9 +28,9 @@ extension SeenLine {
         guard !area.isEmpty, let text = observation.topCandidates(1).first,
               !text.string.allSatisfy({ $0.isWhitespace })
         else { return nil }
-        let line = SeenLine(text: text.string, area: area, confidence: Double(text.confidence)) {
-            Self.words(of: text, area: area, in: tile)
-        }
+        let line = SeenLine(
+            text: text.string, area: area, confidence: Double(text.confidence), slant: Self.slant(of: observation, in: tile)
+        ) { Self.words(of: text, area: area, in: tile) }
         let corrections = proofreader?.corrections(
             of: text.string, Proofreader.Unit.all(of: text, in: tile), in: tile.pixels(of: observation.boundingBox)) ?? []
         self = corrections.isEmpty ? line : line.corrected(corrections.map {
@@ -55,7 +58,7 @@ extension SeenLine {
             if isSpace, self.text.part(start..<self.text.utf16.count).first?.isDense == false { text += " " }
         }
         keep(start..<self.text.utf16.count)
-        return SeenLine(text: text, area: area, confidence: confidence) { [words, added, kept] in
+        return SeenLine(text: text, area: area, confidence: confidence, slant: slant) { [words, added, kept] in
             let known = words().compactMap { word -> SeenWord? in
                 guard let part = kept.first(where: { $0.range.contains(word.range.lowerBound) }) else { return nil }
                 let range = word.range.lowerBound + part.shift..<word.range.upperBound + part.shift
@@ -63,6 +66,13 @@ extension SeenLine {
             }
             return (known + added).sorted { $0.range.lowerBound < $1.range.lowerBound }
         }
+    }
+
+    private static func slant(of observation: RecognizedTextObservation, in tile: Tile) -> Double {
+        let size = CGSize(width: tile.width, height: tile.height)
+        let start = observation.topLeft.toImageCoordinates(size), end = observation.topRight.toImageCoordinates(size)
+        let angle = abs(atan2(end.y - start.y, end.x - start.x)) * 180 / .pi, rest = angle.truncatingRemainder(dividingBy: 90)
+        return Double(min(rest, 90 - rest))
     }
 
     private static func words(of text: RecognizedText, area: CGRect, in tile: Tile) -> [SeenWord] {

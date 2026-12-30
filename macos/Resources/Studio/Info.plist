@@ -8,8 +8,6 @@
 	<string>ScreenshotStudio</string>
 	<key>CFBundleIconFile</key>
 	<string>Screenshot</string>
-	<key>CFBundleIconName</key>
-	<string>Screenshot</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.zoefix.screenshot.studio</string>
 	<key>CFBundleInfoDictionaryVersion</key>

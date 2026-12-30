@@ -7,6 +7,8 @@ final class PinBoard {
     /// Copying and saving go the same way as for a new screenshot.
     var onDeliver: ((ImageDelivery.Order, @escaping @Sendable () async throws -> ImageContent) -> Void)?
     var style: () -> OutputStyle = { .transparent }
+    /// Gets a pin whose text is wanted in another language.
+    var onTranslate: ((PinPanel) -> Void)?
 
     private let reader: any TextReading
     private var panels: [PinPanel] = []
@@ -17,9 +19,12 @@ final class PinBoard {
     var count: Int { panels.count }
     var hasHidden: Bool { panels.contains { !$0.isVisible } }
 
-    /// Puts the image exactly where it was taken from, or at `place` on the desktop.
-    func pin(_ content: ImageContent, at place: CGPoint? = nil) throws {
+    /// Puts the image exactly where it was taken from, or at `place` on the desktop. `apps` are the bundle identifiers of those
+    /// in the picture, and `appName` is the name of the first one.
+    func pin(_ content: ImageContent, at place: CGPoint? = nil, apps: [String] = [], appName: String? = nil) throws {
         let panel = PinPanel(try fitting(content, at: place ?? content.origin))
+        panel.apps = apps
+        panel.appName = appName
         panel.onAction = { [weak self, weak panel] in if let panel { self?.perform($0, on: panel) } }
         panel.onText = { [weak self] in self?.copy($0) }
         panels.append(panel)
@@ -49,6 +54,7 @@ final class PinBoard {
         case .copy: deliver(panel, saves: false)
         case .save: deliver(panel, saves: true)
         case .read: read(panel)
+        case .translate: onTranslate?(panel)
         case .close: close(panel)
         case .closeAll: closeAll()
         case .clickThrough:

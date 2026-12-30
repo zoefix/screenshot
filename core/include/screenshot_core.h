@@ -188,4 +188,28 @@ ScStatus sc_animation_add(ScAnimation *animation, const ScImage *picture, uint32
 ScStatus sc_animation_finish(ScAnimation *animation);
 void sc_animation_free(ScAnimation *animation);
 
+// Translation: what text on a screen looks like, and the screen without it. Lines are the boxes that reading the text has
+// found, in pixels. They may be a little too large, too small or off.
+
+typedef struct {
+    uint32_t color;       // of the letters, 0xRRGGBB
+    uint32_t background;  // behind them, on average
+    double weight;        // of a font that looks like it: 400 is regular, 500 medium, 600 semibold, 700 bold
+    double height;        // of capital letters, or of the whole character in Chinese, Japanese and Korean, in pixels
+    bool is_monospaced;
+    ScRect ink;           // the smallest box around everything that is drawn there
+} ScTextLook;
+
+// False when there is no text to be seen in the box. is_dense says that most of the line is Chinese, Japanese or Korean.
+bool sc_text_look(const ScImage *screen, ScRect line, double scale, bool is_dense, ScTextLook *look);
+
+#define SC_ERASED_NOTHING 0   // there was no text to be seen, and nothing has changed
+#define SC_ERASED_FLAT 1      // one color behind it
+#define SC_ERASED_GRADIENT 2  // colors that change evenly
+#define SC_ERASED_TEXTURE 3   // a photo or a pattern, which had to be made up
+
+// Replaces the letters in all of the boxes by what seems to be behind them. Lines under the text, borders and icons
+// stay. Writes one of the values above for each box.
+ScStatus sc_erase_text(const ScImageMut *image, const ScRect *lines, size_t count, double scale, int32_t *results);
+
 #endif

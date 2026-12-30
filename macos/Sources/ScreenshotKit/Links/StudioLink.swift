@@ -43,7 +43,7 @@ public enum StudioWindow: Hashable, Sendable {
 }
 
 public enum SettingsPane: String, CaseIterable, Sendable {
-    case general, shortcuts, capture, recording, style, history, privacy, about
+    case general, shortcuts, capture, recording, style, translation, history, privacy, about
 }
 
 public enum StudioLink {

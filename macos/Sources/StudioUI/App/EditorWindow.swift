@@ -44,6 +44,11 @@ final class EditorWindow: NSWindow {
     @objc func copyImage(_ sender: Any?) { press("c", code: 8) }
     @objc func copyText(_ sender: Any?) { model.toggleText() }
 
+    @objc func translateImage(_ sender: Any?) {
+        endTyping()
+        model.onTranslate?()
+    }
+
     /// The button that copies the image knows ⌘C as well, but text that is selected comes first.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -71,7 +76,8 @@ final class EditorWindow: NSWindow {
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(saveImage(_:)), #selector(copyImage(_:)), #selector(copyText(_:)): model.phase == .ready && model.crop == nil
+        case #selector(saveImage(_:)), #selector(copyImage(_:)), #selector(copyText(_:)), #selector(translateImage(_:)):
+            model.phase == .ready && model.crop == nil
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(zoomToActualSize(_:)), #selector(zoomToFit(_:)):
             model.phase == .ready
         default: super.validateMenuItem(item)

@@ -1,0 +1,111 @@
+{
+  "$version": 4,
+  "general": {
+    "chatRecording": false,
+    "enableAutoUpdate": false,
+    "preventSystemSleep": false,
+    "showSessionRecap": false,
+    "batchAutoCollect": false,
+    "outputStyle": "",
+    "outputLanguage": "auto",
+    "displayLanguage": "off"
+  },
+  "ui": {
+    "enableFollowupSuggestions": false,
+    "enableSpeculation": false,
+    "enableUserFeedback": false,
+    "disableWorkflowKeywordTrigger": true
+  },
+  "ide": {
+    "enabled": false
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "dualOutput": {
+    "jsonFile": "",
+    "inputFile": ""
+  },
+  "fastModel": "",
+  "advisorModel": "",
+  "visionModel": "",
+  "compactionModel": "",
+  "imageModel": "",
+  "voiceModel": "",
+  "modelFallbacks": "",
+  "model": {
+    "catalogRefresh": false,
+    "skipStartupContext": true,
+    "skipNextSpeakerCheck": true,
+    "enableOpenAILogging": false,
+    "maxSessionTurns": -1,
+    "maxWallTimeSeconds": -1,
+    "sessionTokenLimit": -1
+  },
+  "context": {
+    "fileName": "screenshot-none.md",
+    "loadFromIncludeDirectories": false,
+    "autoCompactTokenLimit": 0,
+    "autoCompactThreshold": 0.85
+  },
+  "memory": {
+    "enableManagedAutoMemory": false,
+    "enableManagedAutoDream": false,
+    "enableAutoSkill": false,
+    "enableTeamMemory": false,
+    "enableTeamMemorySync": false,
+    "enableStructuredRecall": false,
+    "mem0": null
+  },
+  "tools": {
+    "approvalMode": "default",
+    "mode": "direct",
+    "eager": [],
+    "core": ["none"],
+    "discoveryCommand": "",
+    "callCommand": "",
+    "sandbox": false,
+    "autoAccept": false,
+    "workflowsEnabled": false,
+    "lspEnabled": false,
+    "toolSearch": {"enabled": false},
+    "webSearch": {"enabled": false},
+    "todoWrite": {"enabled": false},
+    "listDirectory": {"enabled": false}
+  },
+  "permissions": {
+    "deny": ["exec", "agent", "skill", "send_message", "list_agents", "get_goal", "update_goal", "propose_goal", "prune_tool_result", "report_findings", "enter_worktree", "exit_worktree", "display_image", "image_gen", "artifact", "record_source", "record_artifact", "workflow", "structured_output", "exit_plan_mode", "enter_plan_mode", "ask_user_question", "ask_user_question_async", "wait_for_user_input", "task_stop", "tool_call", "tool_search"]
+  },
+  "mcp": {
+    "excluded": ["*"],
+    "serverCommand": ""
+  },
+  "security": {
+    "folderTrust": {"enabled": false}
+  },
+  "agents": {
+    "crossSessionMessaging": false,
+    "crossSessionInbound": "refuse"
+  },
+  "disableAllHooks": true,
+  "experimental": {
+    "cron": false,
+    "artifact": false,
+    "generatedUi": false,
+    "mods": false,
+    "emitToolUseSummaries": false,
+    "agentTeam": false,
+    "agentCollaboration": false,
+    "todoStopGuard": false,
+    "modelAvailabilityTracking": false,
+    "sessionWorkflow": false,
+    "liveVoice": {"enabled": false},
+    "sessionWriterLease": false
+  },
+  "omni": {
+    "enabled": false
+  }
+}

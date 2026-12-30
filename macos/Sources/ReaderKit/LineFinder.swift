@@ -32,9 +32,10 @@ struct LineFinder: Sendable {
     }
 
     func lines(in pictures: Pictures) async throws -> [SeenLine] {
-        let lines = try await look(at: pictures)
-        // When the system could not load a model, Vision finds nothing instead of saying so. The next time it works.
-        return try await lines.isEmpty ? look(at: pictures) : lines
+        // When the system could not load a model, Vision fails, or finds nothing without saying so. The next time it works.
+        if let lines = try? await look(at: pictures), !lines.isEmpty { return lines }
+        try Task.checkCancellation()
+        return try await look(at: pictures)
     }
 
     private func look(at pictures: Pictures) async throws -> [SeenLine] {
@@ -43,33 +44,35 @@ struct LineFinder: Sendable {
             var pages: [Int: Page] = [:]
             for (number, tile) in tiles.enumerated() {
                 if number >= Self.atOnce, let done = try await group.next() { pages[done.number] = done.page }
-                group.addTask {
-                    (number, Page(area: tile.area, lines: try await lines(in: pictures.picture(of: tile), of: tile)))
-                }
+                group.addTask { (number, try await page(of: tile, in: pictures.picture(of: tile))) }
             }
             for try await done in group { pages[done.number] = done.page }
             return pages
         }
         var number = 0
-        return Page.joined(pictures.tiles.map { row in
+        return Lookalikes.resolved(in: Page.joined(pictures.tiles.map { row in
             defer { number += row.count }
             return row.indices.compactMap { pages[number + $0] }
-        })
+        }))
     }
 
-    /// Reads a picture twice when there may be more in it than one kind of writing. Both at once take hardly longer.
-    func lines(in picture: CVPixelBuffer, of tile: Tile) async throws -> [SeenLine] {
+    /// Reads a picture twice when there may be more in it than one kind of writing. Everything at once takes hardly longer. Then looks closer
+    /// at what has been missed.
+    func page(of tile: Tile, in picture: CVPixelBuffer) async throws -> Page {
         let handler = ImageRequestHandler(picture)
         if let writing = languages.likely {
-            let (first, second) = try await handler.perform(request, closer(writing))
-            return lines(first, second, in: picture, of: tile)
+            let (first, second, boxes, codes) = try await handler.perform(request, closer(writing), CloserLook.boxes, DetectBarcodesRequest())
+            let found = lines(first, second, in: picture, of: tile)
+            return Page(tile, try await CloserLook(tile, request).completed(found, boxes, handler), codes)
         }
-        let first = try await handler.perform(request)
+        let (first, boxes, codes) = try await handler.perform(request, CloserLook.boxes, DetectBarcodesRequest())
         // Pictures from elsewhere have other languages than those that somebody reads every day.
-        guard let writing = Writing(in: first.compactMap { $0.topCandidates(1).first?.string }) else {
-            return first.compactMap { SeenLine($0, in: tile) }
+        let found = if let writing = Writing(in: first.compactMap { $0.topCandidates(1).first?.string }) {
+            lines(first, try await handler.perform(closer(writing)), in: picture, of: tile)
+        } else {
+            first.compactMap { SeenLine($0, in: tile) }
         }
-        return lines(first, try await handler.perform(closer(writing)), in: picture, of: tile)
+        return Page(tile, try await CloserLook(tile, request).completed(found, boxes, handler), codes)
     }
 
     /// Reads all lines with the model for this kind of writing.
@@ -94,5 +97,11 @@ struct LineFinder: Sendable {
                 .max { $0.area.intersection(line.area).content < $1.area.intersection(line.area).content }
             return other.flatMap { SecondLook(latin: line, dense: $0)?.line } ?? line
         }
+    }
+}
+
+extension Page {
+    fileprivate init(_ tile: Tile, _ lines: [SeenLine], _ codes: [BarcodeObservation]) {
+        self.init(area: tile.area, lines: lines, codes: codes.map { tile.place($0.boundingBox) })
     }
 }

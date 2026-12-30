@@ -19,11 +19,14 @@ final class StudioCheck {
         preferences = Preferences(suite: suite)
     }
 
-    func run() async throws {
+    /// `isQuick` leaves out everything but the settings of the translation.
+    func run(isQuick: Bool = false) async throws {
         defer { try? FileManager.default.removeItem(at: captures.root) }
         for look in [NSAppearance.Name.aqua, .darkAqua] {
             NSApp.appearance = NSAppearance(named: look)
             let suffix = look == .aqua ? "" : "-dark"
+            try await TranslationSettingsCheck(preferences, captures) { [self] in try await save($0, $1) }.run(suffix)
+            if isQuick { continue }
             try await settings(suffix)
             try await onboarding(suffix)
             try await updates(suffix)
@@ -33,8 +36,9 @@ final class StudioCheck {
     }
 
     private func settings(_ suffix: String) async throws {
-        let studio = Studio(preferences: preferences, service: service, captures: captures) { _ in }
+        let studio = Studio(preferences: preferences, service: service, captures: captures, languages: ScriptedLanguages()) { _ in }
         preferences[Key.screenPermission] = true
+        preferences[Key.glossary] = Glossary([.init(word: "Aurora"), .init(word: "workspace", translation: "工作區")])
         for (index, pane) in SettingsPane.allCases.enumerated() {
             studio.navigation.show(pane)
             let window = NSWindow.settings(equip(SettingsView(), studio))
@@ -78,10 +82,6 @@ final class StudioCheck {
         }
     }
 
-    private func equip(_ content: some View, _ studio: Studio) -> some View {
-        content.environment(studio).environment(\.locale, Locale(identifier: Localization.current)).environment(\.controlActiveState, .key)
-    }
-
     private func save(_ window: NSWindow, _ name: String) async throws {
         window.level = Stage.level
         window.orderBack(nil)
@@ -90,6 +90,11 @@ final class StudioCheck {
         window.contentViewController = nil
         window.close()
     }
+}
+
+/// Everything that a view gets in the app, as if its window were the one in front.
+func equip(_ content: some View, _ studio: Studio) -> some View {
+    content.environment(studio).environment(\.locale, Localization.locale).environment(\.controlActiveState, .key)
 }
 
 private nonisolated struct ScriptedUpdates: UpdateService {
@@ -125,5 +130,12 @@ private nonisolated struct ScriptedUpdates: UpdateService {
             for event in events { continuation.yield(event) }
             if ends { continuation.finish() }
         }
+    }
+}
+
+nonisolated struct ScriptedLanguages: LanguagePackSource {
+    func packs(into target: String) async -> [LanguagePack] {
+        let tags = ["en", "ja", "ko", "zh-Hant", "de", "es", "fr", "it", "pt-BR"].filter { $0 != target }
+        return tags.map { LanguagePack(id: $0, state: ["en", "ja"].contains($0) ? .installed : .missing) }
     }
 }

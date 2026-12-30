@@ -575,6 +575,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-assistants"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "screenshot-translate",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "screenshot-codec"
 version = "0.1.0"
 dependencies = [
@@ -596,6 +606,7 @@ dependencies = [
  "screenshot-model",
  "screenshot-store",
  "screenshot-text",
+ "screenshot-translate",
  "screenshot-update",
  "uniffi",
 ]
@@ -628,6 +639,14 @@ dependencies = [
 [[package]]
 name = "screenshot-text"
 version = "0.1.0"
+
+[[package]]
+name = "screenshot-translate"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "screenshot-update"

@@ -46,7 +46,7 @@ final class ThumbnailStack {
         case .open:
             NSWorkspace.shared.open(panel.thumbnail.savedFile ?? panel.thumbnail.file)
             remove(panel)
-        case .edit, .pin, .read:
+        case .edit, .pin, .read, .translate:
             // Whoever takes over still needs the capture.
             onCapture?(action, panel.thumbnail)
             remove(panel, isGone: false)

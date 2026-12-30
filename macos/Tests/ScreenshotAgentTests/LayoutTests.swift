@@ -33,6 +33,35 @@ import Testing
         }
     }
 
+    @Test func cardsGoBesideThenBelowThenAbove() {
+        let card = CGSize(width: 320, height: 200)
+        #expect(Placement.beside(CGRect(x: 400, y: 300, width: 200, height: 30), size: card, in: screen) == CGPoint(x: 610, y: 288))
+        #expect(Placement.beside(CGRect(x: 1000, y: 300, width: 200, height: 30), size: card, in: screen) == CGPoint(x: 670, y: 288))
+        #expect(Placement.beside(CGRect(x: 100, y: 300, width: 1240, height: 30), size: card, in: screen) == CGPoint(x: 100, y: 340))
+        #expect(Placement.beside(CGRect(x: 100, y: 800, width: 1240, height: 30), size: card, in: screen) == CGPoint(x: 100, y: 590))
+        for area in [screen, CGRect(x: 1400, y: 880, width: 40, height: 20), CGRect(x: -300, y: -200, width: 200, height: 100)] {
+            #expect(screen.contains(CGRect(origin: Placement.beside(area, size: card, in: screen), size: card)), "\(area)")
+        }
+    }
+
+    @Test func onlyWhatCanBeSeenIsInAnArea() {
+        func window(_ id: CGWindowID, _ frame: CGRect) -> WindowInfo { WindowInfo(id: id, frame: frame, appName: nil, processID: 0) }
+        let front = window(1, CGRect(x: 0, y: 0, width: 600, height: 900)), behind = window(2, CGRect(x: 100, y: 100, width: 300, height: 300))
+        let beside = window(3, CGRect(x: 500, y: 0, width: 400, height: 900)), away = window(4, CGRect(x: 1000, y: 0, width: 400, height: 900))
+        let seen = VisibleWindows.inside(CGRect(x: 50, y: 50, width: 800, height: 600), of: [front, behind, beside, away])
+        #expect(Set(seen.map(\.id)) == [1, 3])
+        #expect(VisibleWindows.inside(.zero, of: []).isEmpty)
+    }
+
+    /// Some lie over a whole display without anything in them.
+    @Test func whatIsInFrontOfEverythingHidesNothing() {
+        func window(_ id: CGWindowID, _ frame: CGRect) -> WindowInfo { WindowInfo(id: id, frame: frame, appName: nil, processID: 0) }
+        let page = window(1, CGRect(x: 0, y: 0, width: 800, height: 600)), veil = window(2, screen)
+        let popOver = window(3, CGRect(x: 595, y: 20, width: 300, height: 400)), away = window(4, CGRect(x: 1000, y: 20, width: 300, height: 400))
+        let areas = [CGRect(x: 100, y: 100, width: 500, height: 300), CGRect(x: 0, y: 700, width: 50, height: 50)]
+        #expect(VisibleWindows.inside(areas, of: [page], overlays: [veil, popOver, away]).map(\.id) == [1, 2, 3])
+    }
+
     @Test func thumbnailsStackUpwardsAndStopAtTheTop() {
         let sizes = Array(repeating: CGSize(width: 200, height: 180), count: 6)
         let frames = ThumbnailLayout.frames(for: sizes, in: screen, onRight: true)

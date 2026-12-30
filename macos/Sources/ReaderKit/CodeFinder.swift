@@ -18,6 +18,11 @@ enum CodeFinder {
         return distinct(codes).sorted { rank($0) < rank($1) }
     }
 
+    /// Vision takes the pattern of a code for letters, so what is mostly inside of one is no text.
+    static func texts(_ lines: [SeenLine], outside codes: [CGRect]) -> [SeenLine] {
+        lines.filter { line in !codes.contains { 2 * $0.intersection(line.area).content >= line.area.content } }
+    }
+
     private static func rank(_ code: FoundCode) -> (Int, CGFloat, CGFloat) {
         (code.isQR ? 0 : 1, code.area.minY, code.area.minX)
     }

@@ -14,6 +14,8 @@ final class SelectionSession {
         // For these the area is all there is to choose, without any tools.
         /// The text in it.
         case text
+        /// The same text in another language.
+        case translation
         /// Everything that happens in it.
         case recording
 
@@ -21,6 +23,7 @@ final class SelectionSession {
             switch self {
             case .image, .window: nil
             case .text: .read
+            case .translation: .translate
             case .recording: .record
             }
         }
@@ -29,9 +32,11 @@ final class SelectionSession {
     let preferences: Preferences
     let displays: [Display]
     let windows: [WindowInfo]
+    /// What was in front of those when the screen froze.
+    let overlays: [WindowInfo]
     let chrome: SelectionChrome
     private(set) var purpose: Purpose
-    /// Called when this turns out to be about text.
+    /// Called when this turns out to be about text, in whatever language.
     var onText: (() -> Void)?
     private(set) var frames: [Frame]
     private let finder: CandidateFinder
@@ -69,13 +74,14 @@ final class SelectionSession {
     private var chosenWindow: WindowInfo?
 
     init(
-        environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], preferences: Preferences,
-        purpose: Purpose = .image, secrets: SecretFinder = SecretFinder(), freeze: @escaping () async throws -> [Frame] = { [] },
-        onFinish: @escaping (Selection?) -> Void
+        environment: CaptureEnvironment, screens: [SelectionScreen], frames: [Frame], windows: [WindowInfo], overlays: [WindowInfo] = [],
+        preferences: Preferences, purpose: Purpose = .image, secrets: SecretFinder = SecretFinder(),
+        freeze: @escaping () async throws -> [Frame] = { [] }, onFinish: @escaping (Selection?) -> Void
     ) {
         self.preferences = preferences
         self.frames = frames
         self.windows = windows
+        self.overlays = overlays
         self.freeze = freeze
         self.secrets = secrets
         self.purpose = purpose
@@ -87,7 +93,8 @@ final class SelectionSession {
         model = AreaModel(bounds: displays.map(\.frame).reduce(.null) { $0.union($1) })
         finder = CandidateFinder(displays: displays, windows: windows)
         findsElements = preferences[Key.detectElements] && purpose != .window
-        chrome = SelectionChrome(actions: [.read, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
+        chrome = SelectionChrome(
+            actions: [.read, .translate, .pin, .scroll, .record, .edit, .save, .cancel], showsHints: HintCounter.shouldShow(preferences))
         panels = screens.map { screen in
             let picture = frames.first { $0.display.id == screen.display.id }?.picture
             let view = SelectionView(display: screen.display, picture: picture)
@@ -347,7 +354,7 @@ final class SelectionSession {
         purpose = purpose == wanted ? .image : wanted
         isMeasuring = false
         chrome.hideNote()
-        if purpose == .text { onText?() }
+        if purpose == .text || purpose == .translation { onText?() }
         refresh()
     }
 
@@ -410,6 +417,7 @@ final class SelectionSession {
         case .save: complete(.save)
         case .pin: complete(.pin)
         case .read: complete(.read)
+        case .translate: complete(.translate)
         case .scroll: complete(.scroll)
         case .record: complete(.record)
         case .edit: complete(.edit)
@@ -433,7 +441,8 @@ final class SelectionSession {
         let touches: (Display) -> Bool = { display in ([rect] + self.others).contains { display.frame.intersects($0) } }
         end(with: Selection(
             rect: rect, others: others, window: chosenWindow, frames: frames.filter { touches($0.display) }, displays: displays.filter(touches),
-            style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID, marks: drawn))
+            style: style, action: action, appName: owner?.appName, bundleID: owner?.bundleID,
+            apps: VisibleWindows.apps(in: [rect] + others, of: windows, overlays: overlays, first: owner), marks: drawn))
     }
 
     private func end(with selection: Selection?) {

@@ -36,6 +36,8 @@ final class ImageDelivery {
         var kind = CaptureEntry.Kind.selection
         var appName: String?
         var bundleID: String?
+        /// The bundle identifiers of all apps in it.
+        var apps: [String] = []
         /// Desktop points: the thumbnail flies from here to its corner.
         var place: CGRect
     }
@@ -45,7 +47,7 @@ final class ImageDelivery {
         let order = Order(
             style: selection.style, saves: selection.action == .save, copies: selection.action == .copy || preferences[Key.copyWhenSaving],
             kind: selection.window != nil ? .window : isDisplay ? .display : .selection, appName: selection.appName,
-            bundleID: selection.bundleID, place: selection.rect)
+            bundleID: selection.bundleID, apps: selection.apps, place: selection.rect)
         // Several areas are several images, in the order they were drawn, but one copy.
         let areas = selection.others.map(selection.alone) + [selection]
         deliver(order, isNew: true, areas.map { area in Part(place: area.rect) { try await loader.load(area) } })
@@ -113,7 +115,7 @@ final class ImageDelivery {
         let original = try await client.finish(plain, backdrop: nil), png = try await client.finish(export, backdrop: backdrop)
         copy([png])
         let order = Order(
-            style: selection.style, kind: .long, appName: selection.appName, bundleID: selection.bundleID, place: area)
+            style: selection.style, kind: .long, appName: selection.appName, bundleID: selection.bundleID, apps: selection.apps, place: area)
         let capture = onLongCapture?(original, preview, display.scale, order)
         guard preferences[Key.showThumbnail], let preview else { return }
         let factor = area.width / max(preview.size.width, 1)

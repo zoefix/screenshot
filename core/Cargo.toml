@@ -6,8 +6,10 @@ members = [
     "screenshot-codec",
     "screenshot-text",
     "screenshot-store",
+    "screenshot-translate",
     "screenshot-update",
     "screenshot-ffi",
+    "screenshot-assistants",
     "bindgen",
 ]
 
@@ -25,6 +27,7 @@ screenshot-image = { path = "screenshot-image" }
 screenshot-codec = { path = "screenshot-codec" }
 screenshot-text = { path = "screenshot-text" }
 screenshot-store = { path = "screenshot-store" }
+screenshot-translate = { path = "screenshot-translate" }
 screenshot-update = { path = "screenshot-update" }
 uniffi = "0.33"
 libc = "0.2"
@@ -45,3 +48,15 @@ codegen-units = 1
 # rust-objcopy leaves proc-macro dylibs with a misaligned LINKEDIT that macOS 27's dyld refuses to load.
 # The apps are stripped when they are linked.
 strip = false
+
+# A program of its own, which only passes on lines of text.
+[profile.small]
+inherits = "release"
+opt-level = "s"
+
+# The tests touch every pixel many times, which takes minutes without this.
+[profile.dev.package.screenshot-image]
+opt-level = 2
+
+[profile.dev.package.screenshot-codec]
+opt-level = 2

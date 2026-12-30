@@ -9,6 +9,15 @@ public enum PeerRequirement {
         return "identifier \"\(identifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
     }
 
+    /// Whether a running process is that part of the app.
+    public static func isMet(by process: pid_t, for identifier: String) -> Bool {
+        var code: SecCode?, requirement: SecRequirement?
+        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: process] as CFDictionary, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(text(for: identifier) as CFString, [], &requirement) == errSecSuccess, let requirement
+        else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
     static let teamID: String? = {
         var running: SecCode?, onDisk: SecStaticCode?, information: CFDictionary?
         guard SecCodeCopySelf([], &running) == errSecSuccess, let code = running,

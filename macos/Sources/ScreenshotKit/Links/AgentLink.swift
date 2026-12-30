@@ -24,27 +24,40 @@ public enum AgentCommand: Hashable, Sendable {
     /// Look at the image with this identifier in `AppPaths.imports` and open it in the editor. Images from elsewhere are
     /// only ever decoded in the encoder service, which Studio cannot reach.
     case openImport(String)
+    /// Translate the capture with this identifier from the history. Only the resident app gets to the keys of models.
+    case translateCapture(String)
 
     private static let plain: [(String, AgentCommand)] = [
         ("requestPermission", .requestPermission), ("refreshPermission", .refreshPermission), ("capture", .capture),
         ("requestCamera", .requestCamera), ("requestKeys", .requestKeys), ("refreshRecorderPermissions", .refreshRecorderPermissions),
         ("requestMicrophone", .requestMicrophone), ("suspendShortcuts", .suspendShortcuts), ("resumeShortcuts", .resumeShortcuts), ("relaunch", .relaunch),
     ]
-    private static let openImport = "openImport/"
+    private static let openImport = "openImport/", translateCapture = "translateCapture/"
 
     public init?(text: String) {
         if let command = Self.plain.first(where: { $0.0 == text })?.1 {
             self = command
-        } else if text.hasPrefix(Self.openImport), let id = UUID(uuidString: String(text.dropFirst(Self.openImport.count))) {
-            self = .openImport(id.uuidString)
+        } else if let id = Self.identifier(in: text, after: Self.openImport) {
+            self = .openImport(id)
+        } else if let id = Self.identifier(in: text, after: Self.translateCapture) {
+            self = .translateCapture(id)
         } else {
             return nil
         }
     }
 
+    /// It becomes part of a path, so nothing but an identifier may pass.
+    private static func identifier(in text: String, after start: String) -> String? {
+        guard text.hasPrefix(start) else { return nil }
+        return UUID(uuidString: String(text.dropFirst(start.count)))?.uuidString
+    }
+
     public var text: String {
-        if case .openImport(let id) = self { return Self.openImport + id }
-        return Self.plain.first { $0.1 == self }?.0 ?? ""
+        switch self {
+        case .openImport(let id): Self.openImport + id
+        case .translateCapture(let id): Self.translateCapture + id
+        default: Self.plain.first { $0.1 == self }?.0 ?? ""
+        }
     }
 }
 

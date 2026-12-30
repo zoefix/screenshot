@@ -7,7 +7,7 @@ import SwiftUI
 @testable import ScreenshotAgent
 @testable import StudioUI
 
-/// Writes pictures of the history and the editor, with captures that were never taken.
+/// Writes pictures of the history, the editor and translations, with captures that were never taken.
 final class WorkplaceCheck {
     private let folder: URL
     private let stage = Stage()
@@ -49,6 +49,7 @@ final class WorkplaceCheck {
             }
         }
         try await editor(marked, "e3-backdrop") { $0.style = .backdrop }
+        try await TranslationPanelCheck(folder: folder).run()
     }
 
     // MARK: Captures

@@ -1,0 +1,8 @@
+(version 1)
+(allow default)
+; DSH takes a sign-in away that it finds wanting, and Qwen writes settings anew that are not of its own version. Those
+; belong to the user, like everything else on this computer.
+(deny file-write*)
+(allow file-write* (subpath "/dev") (subpath (param "TEMP")))
+(deny file-write* (subpath (param "HOME")) (subpath (param "THEIRS")))
+(allow file-write* (subpath (param "OURS")))
