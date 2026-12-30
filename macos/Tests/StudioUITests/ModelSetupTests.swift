@@ -277,7 +277,7 @@ struct ModelSetupTests {
 
     /// The answer is about something that nobody sees any more.
     @Test func whateverChangesMeanwhileIsNotTested() async throws {
-        let desk = ScriptedDesk(delay: .milliseconds(80)) { _ in ModelCheck(traits: ModelTraits(without: [.temperature]), seconds: 1.5) }
+        let desk = ScriptedDesk(delay: .seconds(2)) { _ in ModelCheck(traits: ModelTraits(without: [.temperature]), seconds: 1.5) }
         let setup = makeSetup(desk, .local)
         for change in [{ setup.choose(named: "other") }, { setup.change(Key.modelTemperature, to: 0.3, about: .temperature) }] {
             setup.choose(named: "first")

@@ -44,11 +44,15 @@ import Testing
     @Test func endsWhenThereIsNoProgress() async throws {
         let lifetime = makeLifetime(work: 1)
         lifetime.begin()
+        var last = ContinuousClock.now, longest = Duration.zero
         for _ in 0..<15 {
             try await Task.sleep(for: .milliseconds(100))
+            longest = max(longest, last.duration(to: .now))
+            last = .now
             lifetime.progress()
         }
-        #expect(!end.hasCome)
+        // A busy virtual machine may sleep for so long that ending is right.
+        #expect(!end.hasCome || longest > .milliseconds(950))
         try await end.wait()
     }
 

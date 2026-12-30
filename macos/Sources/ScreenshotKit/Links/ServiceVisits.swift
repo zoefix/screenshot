@@ -12,12 +12,17 @@ public final class ServiceVisits: Sendable {
 
     private let rest: Double
     private let end: @Sendable () -> Void
+    private let later: @Sendable (Double, @escaping @Sendable () -> Void) -> Void
     private let state = Mutex(State())
 
-    /// `rest` is in seconds. The usual end does not wait for the libraries of the system to clean up.
-    public init(rest: Double, end: @escaping @Sendable () -> Void = { _exit(0) }) {
+    /// `rest` is in seconds. The usual end does not wait for the libraries of the system to clean up. Tests have a clock of their own.
+    public init(
+        rest: Double, end: @escaping @Sendable () -> Void = { _exit(0) },
+        later: @escaping @Sendable (Double, @escaping @Sendable () -> Void) -> Void = { DispatchQueue.global().asyncAfter(deadline: .now() + $0, execute: $1) }
+    ) {
         self.rest = rest
         self.end = end
+        self.later = later
     }
 
     public func arrive() {
@@ -32,7 +37,7 @@ public final class ServiceVisits: Sendable {
             state.present -= 1
             return state.arrivals
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + rest) { [self] in
+        later(rest) { [self] in
             // With the lock, so that nobody arrives between the decision and the end.
             state.withLock { if $0.present == 0, $0.arrivals == arrivals { end() } }
         }

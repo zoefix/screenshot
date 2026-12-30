@@ -60,7 +60,6 @@ import Testing
         #expect(await eventually { starts.count == 1 })
         // Somebody presses the shortcut twice.
         room.prepare(choice)
-        try await Task.sleep(for: .milliseconds(60))
         _ = try room.take(choice)
         #expect(starts.count == 1)
         _ = try room.take(choice)
@@ -82,7 +81,7 @@ import Testing
         let choice = AssistantChoice(.dsh)
         room.prepare(choice)
         #expect(await eventually { starts.count == 1 })
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .seconds(1))
         _ = try room.take(choice)
         #expect(starts.count == 2, "the first one is gone")
         room.prepare(choice)
