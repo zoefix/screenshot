@@ -464,6 +464,12 @@ pub fn to_traditional(text: &str) -> String {
     screenshot_translate::to_traditional(text)
 }
 
+/// Puts the right characters in the place of those that a model has written the way of the other side of the strait.
+#[uniffi::export]
+pub fn unmixed_chinese(text: &str, is_traditional: bool) -> String {
+    screenshot_translate::unmixed(text, is_traditional)
+}
+
 /// Turns Chinese as it is written in Taiwan into the characters and words of mainland China. Everything else stays as
 /// it is.
 #[uniffi::export]

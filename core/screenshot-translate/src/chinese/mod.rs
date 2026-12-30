@@ -2,6 +2,9 @@
 
 mod table;
 
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
 use table::Table;
 
 const ST_PHRASES: Table = Table::new(include_str!("../../data/STPhrases.txt"));
@@ -35,6 +38,55 @@ pub fn to_traditional(text: &str) -> String {
 /// it is.
 pub fn to_simplified(text: &str) -> String {
     convert(text, TS_PHRASES, [&FROM_TAIWAN, &TO_SIMPLIFIED])
+}
+
+/// Puts the right characters in the place of those that a model has written the way of the other side, which some do now
+/// and then. When most of a text is like that, its words are those of the other side as well.
+pub fn unmixed(text: &str, is_traditional: bool) -> String {
+    let strays = strays(is_traditional);
+    let count = text.chars().filter(|letter| strays.contains(letter)).count();
+    if count == 0 {
+        return text.to_owned();
+    }
+    let dense = text.chars().filter(|&letter| is_ideographic(letter)).count();
+    if count > 1 && count * 4 >= dense {
+        return if is_traditional { to_traditional(text) } else { to_simplified(text) };
+    }
+    let (first, second) = if is_traditional { (ST_CHARACTERS, TW_VARIANTS) } else { (TW_VARIANTS_REV, TS_CHARACTERS) };
+    let mut result = String::with_capacity(text.len());
+    for letter in text.chars() {
+        if !strays.contains(&letter) {
+            result.push(letter);
+            continue;
+        }
+        let half = character(first, letter).map_or_else(|| letter.to_string(), str::to_owned);
+        result.extend(half.chars().map(|letter| character(second, letter).map_or(letter.to_string(), str::to_owned)));
+    }
+    result
+}
+
+fn is_ideographic(letter: char) -> bool {
+    matches!(letter, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{20000}'..='\u{3FFFF}')
+}
+
+/// Characters that only the other side has. Those such as 后 and 里 mean something here as well, so they are none.
+fn strays(is_traditional: bool) -> &'static HashSet<char> {
+    static STRAYS: [OnceLock<HashSet<char>>; 2] = [OnceLock::new(), OnceLock::new()];
+    STRAYS[usize::from(is_traditional)].get_or_init(|| {
+        // Whatever a conversion to this side has written belongs to it.
+        let (characters, results): (Table, &[Table]) = if is_traditional {
+            (ST_CHARACTERS, &[ST_CHARACTERS, ST_PHRASES, TW_PHRASES, TW_VARIANTS_PHRASES, TW_VARIANTS])
+        } else {
+            (TS_CHARACTERS, &[TS_CHARACTERS, TS_PHRASES])
+        };
+        let mut strays: HashSet<char> = characters.keys().filter_map(|key| key.chars().next()).collect();
+        for value in results.iter().flat_map(|table| table.values()) {
+            for letter in value.chars() {
+                strays.remove(&letter);
+            }
+        }
+        strays
+    })
 }
 
 /// Whether traditional Chinese has another character for this one.
@@ -125,6 +177,28 @@ mod tests {
         let traditional = "頭髮 發現 皇后 後天 裡面 公里 乾淨 幹部 餅乾";
         assert_eq!(to_traditional(simplified), traditional);
         assert_eq!(to_simplified(traditional), simplified);
+    }
+
+    #[test]
+    fn a_single_wrong_character_is_put_right() {
+        assert_eq!(
+            unmixed("有人看過週六的天氣了嗎？我有点擔心山路。", true),
+            "有人看過週六的天氣了嗎？我有點擔心山路。"
+        );
+        assert_eq!(unmixed("我有點担心这段山路。", false), "我有点担心这段山路。");
+        // What both sides have means something here.
+        for text in ["皇后在公里外的面前", "一隻貓，只有一杯乾淨的水", "Aurora ⟦1⟧ 2.0"] {
+            assert_eq!(unmixed(text, true), text);
+        }
+        for text in ["头发 皇后 公里", "干净的面", "Aurora ⟦1⟧ 2.0"] {
+            assert_eq!(unmixed(text, false), text);
+        }
+    }
+
+    #[test]
+    fn a_text_of_the_other_side_gets_other_words() {
+        assert_eq!(unmixed("打开软件的设置", true), "開啟軟體的設定");
+        assert_eq!(unmixed("開啟軟體的設定", false), "打开软件的设置");
     }
 
     #[test]

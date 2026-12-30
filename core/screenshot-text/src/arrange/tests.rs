@@ -303,6 +303,14 @@ fn a_comment_does_not_go_on_in_the_code_below_it() {
     assert_eq!(texts(&column(&both, 4.0, 2.0, 1.5)), [both.join("\n")]);
 }
 
+/// 13 points above 11, as in the settings of the system.
+#[test]
+fn a_note_is_no_part_of_the_name_above_it() {
+    let both = ["Tint windows with the wallpaper color", "Windows take on some of the color behind them."];
+    let lines = [line(both[0], 4.0, 2.0), sized(both[1], 4.0, 3.45, 11.0 / 13.0)];
+    assert_eq!(texts(&lines), both);
+}
+
 /// The box around the first line is much too high, as reading makes it now and then.
 #[test]
 fn the_last_word_stays_with_its_paragraph() {

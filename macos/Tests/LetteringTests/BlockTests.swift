@@ -77,6 +77,24 @@ import Testing
             BlockAlignment.Position(lines: [line(x, 7, 40)], container: container, size: 13)
         }
         #expect(BlockAlignment.alignments(of: segments) == [.center, .center, .center])
+        // Nobody has read the first one, but the others stand in the middle of a third each.
+        let others = [(129.0, 42.0), (222, 56)].map { x, width in BlockAlignment.Position(lines: [line(x, 7, width)], container: bar, size: 13) }
+        #expect(BlockAlignment.alignments(of: others) == [.center, .center])
+        // A bar that only has something at both of its ends.
+        let status = [(20.0, 90.0), (236, 44)].map { x, width in BlockAlignment.Position(lines: [line(x, 7, width)], container: bar, size: 11) }
+        #expect(BlockAlignment.alignments(of: status) == [.leading, .trailing])
+    }
+
+    /// The head of a table, and what is below it. The dates are no texts to translate, but they show where the column begins.
+    @Test func theTitleOfAColumnStandsWhereTheColumnDoes() {
+        let head = CGRect(x: 0, y: 0, width: 860, height: 40), row = CGRect(x: 16, y: 41, width: 828, height: 48)
+        func title(_ x: CGFloat, _ width: CGFloat) -> BlockAlignment.Position { BlockAlignment.Position(lines: [line(x, 14, width)], container: head, size: 12) }
+        let name = BlockAlignment.Position(lines: [line(28, 58, 120)], container: row, size: 13)
+        let next = BlockAlignment.Position(lines: [line(28, 108, 90)], container: row.offsetBy(dx: 0, dy: 50), size: 13)
+        let badge = BlockAlignment.Position(lines: [line(376, 58, 36)], container: CGRect(x: 342, y: 54, width: 104, height: 23), size: 11)
+        let dates = [line(512, 58, 80), line(512, 108, 78)], sizes = [line(780, 58, 52), line(790, 108, 42)]
+        let found = BlockAlignment.alignments(of: [title(28, 30), title(342, 40), title(512, 60), title(806, 26), name, next, badge], beside: dates + sizes)
+        #expect(found == [.leading, .leading, .leading, .trailing, .leading, .leading, .center])
     }
 
     @Test func tabsStayWhereTheyAre() {

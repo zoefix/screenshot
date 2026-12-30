@@ -15,6 +15,7 @@ import Testing
 
     @Test func otherLanguagesHaveOtherSigns() {
         #expect(Punctuation.tidied("設定, 保存.", language: "ja") == "設定、保存。")
+        #expect(Punctuation.tidied("我有点擔心山路", language: "zh-Hant") == "我有點擔心山路" && Punctuation.tidied("点", language: "ja") == "点")
         #expect(Punctuation.tidied("选择 “保存”", language: "zh-Hans") == "选择“保存”")
         #expect(Punctuation.tidied("Name：Aurora，please  wait...", language: "en") == "Name: Aurora, please wait…")
         #expect(Punctuation.tidied("Hello, world (1.5 GB)", language: "en") == "Hello, world (1.5 GB)")

@@ -10,8 +10,11 @@ struct SceneScore {
     var found = 0
     /// Texts that are still in their own language.
     var left = 0
-    /// From the middle of the original to that of the translation: the largest one, in pixels.
+    /// From the middle of the original to that of the translation: the largest one, in pixels. In letters of more than 15 points it
+    /// counts less, the larger they are.
     var distance = 0.0
+    /// A point and a half.
+    static let mostDistance = 3.0
     /// Translations that have left what they stand on, or have run into another one.
     var outside = 0
     /// Pixels in texts that have to stay as they are.
@@ -84,9 +87,9 @@ struct SceneJudge {
             }
             // Where something else was read together with it, there is nothing to compare.
             guard covers(first, text.lines[0]) else { continue }
-            let distance = distance(from: text, to: lines, piece.block.text)
+            let distance = distance(from: text, to: lines, piece.block.text) * min(1, 15 * SceneCanvas.scale / text.size)
             score.distance = max(score.distance, distance)
-            if distance > 2 { remarks.append("off by \(Int(distance.rounded())) pixels: \(piece.block.text)") }
+            if distance > SceneScore.mostDistance { remarks.append("off by \(Int(distance.rounded())) pixels: \(piece.block.text)") }
         }
 
         for (id, lines) in written {

@@ -19,7 +19,7 @@ struct PageMaker {
     func page(of findings: Findings) -> TranslationPage {
         let cutter = PieceCutter(seen: findings.lines, blocks: findings.arrangement.blocks)
         var pieces = findings.arrangement.blocks.flatMap { cutter.pieces(of: $0) }
-        for index in ShortcutFinder.shortcuts(in: pieces) { pieces[index].isKept = true }
+        for index in ShortcutFinder.shortcuts(in: pieces).union(IconFinder.icons(in: pieces, findings.lines)) { pieces[index].isKept = true }
         var blocks: [PageBlock] = [], letters = 0
         for piece in pieces {
             letters += piece.text.utf16.count

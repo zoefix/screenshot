@@ -103,8 +103,13 @@ struct PieceCutter {
         }
         let mark = LineMark.length(in: whole.text)
         if mark > 0 { return cut(whole, row, front: mark, back: 0) }
-        let placed = row.words()
-        return cut(whole, row, front: IconFinder.front(in: whole.text, placed), back: IconFinder.back(in: whole.text, placed, height: row.area.height))
+        let placed = row.words(), ends = IconFinder.ends(of: placed)
+        let front = IconFinder.front(in: whole.text, placed), back = IconFinder.back(in: whole.text, placed, height: row.area.height)
+        var piece = cut(whole, row, front: front, back: back)
+        if front == 0, let start = ends.start { piece.lines[0] = CGRect(x: start, y: row.area.minY, width: piece.lines[0].maxX - start, height: row.area.height) }
+        if back == 0, let end = ends.end { piece.lines[0].size.width = end - piece.lines[0].minX }
+        piece.area = .around(piece.lines)
+        return piece
     }
 
     /// Without so many characters at the beginning of the first line and at its end.

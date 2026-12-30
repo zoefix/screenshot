@@ -1,15 +1,22 @@
 import Foundation
+import ScreenshotCore
 
 /// Tidies up what an engine has written, the way people write the language. Markers such as ⟦1⟧ still stand for what has to stay, so
 /// nothing of that can be changed.
 enum Punctuation {
     static func tidied(_ text: String, language: String) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+        let lines = unmixed(text, language: language).split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
             let plain = squeezed(line)
             let tidy = isWide(language) ? wide(plain, language: language) : narrow(plain, language: language)
             return tidy.trimmingCharacters(in: .whitespaces)
         }
         return lines.joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
+    /// Some models from mainland China write a simplified character in traditional Chinese now and then, and others the other way round.
+    private static func unmixed(_ text: String, language: String) -> String {
+        guard code(of: language) == "zh", text.contains(where: \.isDense) else { return text }
+        return unmixedChinese(text: text, isTraditional: isSameLanguage(one: language, other: "zh-Hant"))
     }
 
     /// Whether the signs of a language are as wide as its characters.

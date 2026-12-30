@@ -61,7 +61,8 @@ struct PageLayout: Sendable {
         let positions = zip(shapes, containers).map { shape, container in
             BlockAlignment.Position(lines: shape.lines, container: container, size: shape.style.size)
         }
-        let alignments = BlockAlignment.alignments(of: positions, on: whole)
+        let measured = Set(sources.map(\.id)), fixed = page.blocks.filter { !measured.contains($0.id) }.map { $0.area.points(pixels) }
+        let alignments = BlockAlignment.alignments(of: positions, on: whole, beside: fixed)
         for index in shapes.indices {
             // The columns of a text that runs down begin on the right.
             let alignment = shapes[index].isVertical ? .trailing : turned(

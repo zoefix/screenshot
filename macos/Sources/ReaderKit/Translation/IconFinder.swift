@@ -56,6 +56,36 @@ enum IconFinder {
         return !isWord && gap > (sign.isLetter ? 0.6 : 0.33) * size ? 1 + space : 0
     }
 
+    /// Where a line begins and ends without the icons that are in the box of its first or its last word, although nobody has read
+    /// them. Nil where there is none.
+    static func ends(of words: [PlacedWord]) -> (start: CGFloat?, end: CGFloat?) {
+        guard let first = words.first, let last = words.last, words.count > 1, !words.contains(where: { $0.text.contains(where: \.isDense) })
+        else { return (nil, nil) }
+        /// Nothing when the word is about as wide as the others say.
+        func width(of word: PlacedWord, beside others: ArraySlice<PlacedWord>) -> CGFloat? {
+            guard others.reduce(0, { $0 + $1.text.count }) > 3 else { return nil }
+            let size = others.reduce(0) { $0 + $1.area.width } / others.reduce(0) { $0 + self.width(of: String($1.text)) }
+            let usual = self.width(of: String(word.text)) * size
+            return word.area.width > 1.3 * usual + 0.6 * size ? usual + 0.1 * size : nil
+        }
+        return (width(of: first, beside: words.dropFirst()).map { first.area.maxX - $0 }, width(of: last, beside: words.dropLast()).map { last.area.minX + $0 })
+    }
+
+    /// The numbers of the pieces that are icons as a whole: a single character of which reading itself is not sure, or one with its name
+    /// below it. Only the days of the week in a calendar look like that as well.
+    static func icons(in pieces: [Piece], _ lines: [SeenLine]) -> Set<Int> {
+        let doubtful = lines.filter { $0.confidence < 0.4 && $0.text.count == 1 }.map(\.area)
+        let single = pieces.indices.filter { pieces[$0].text.count == 1 }
+        return Set(single.filter { index in
+            let area = pieces[index].area
+            let hasName = pieces.contains { other in
+                other.text.count > 1 && abs(other.area.midX - area.midX) < 0.3 * area.width && other.area.minY >= area.maxY
+                    && other.area.minY - area.maxY < 1.2 * area.height
+            }
+            return hasName || (doubtful.contains(area) && single.count { abs(pieces[$0].area.midY - area.midY) < 0.5 * area.height } < 5)
+        })
+    }
+
     /// How far the characters of a dense writing are from each other. Nil when there are none.
     private static func steps(of words: ArraySlice<PlacedWord>) -> (usual: CGFloat, longest: CGFloat)? {
         let dense = words.prefix { $0.text.count == 1 && $0.text.first?.isDense == true }

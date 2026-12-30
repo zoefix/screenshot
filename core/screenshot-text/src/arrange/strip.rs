@@ -36,9 +36,21 @@ impl Strip {
         self.end - self.start
     }
 
-    /// Whether the font size is the same but for the errors of measuring it.
+    /// Whether the font size is the same but for the errors of measuring it, which are small in sentences: the note below a
+    /// setting is only a little smaller than its name. A key or an address may have more wide letters in one line than in
+    /// the next.
     pub(super) fn is_alike(&self, other: &Self) -> bool {
-        self.size.max(other.size) <= 1.2 * self.size.min(other.size)
+        let is_key = |word: &str| {
+            word.len() > 12 && word.contains(|letter: char| letter.is_ascii_digit())
+                || word.chars().skip(1).filter(char::is_ascii_uppercase).count() > 5
+        };
+        let is_sentence = |strip: &Self| {
+            letters::measure(&strip.text) >= LONG
+                && strip.text.contains(|letter| letter == ' ' || letters::is_ideographic(letter))
+                && !strip.text.split_whitespace().any(is_key)
+        };
+        let most = if is_sentence(self) && is_sentence(other) { 1.12 } else { 1.2 };
+        self.size.max(other.size) <= most * self.size.min(other.size)
     }
 
     /// Whether both share more than half of the lower one's height, as texts on the same line do.

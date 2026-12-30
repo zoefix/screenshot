@@ -22,7 +22,7 @@ mod request;
 mod services;
 
 pub use answer::{Answer, Item};
-pub use chinese::{to_simplified, to_traditional};
+pub use chinese::{to_simplified, to_traditional, unmixed};
 pub use complaint::complaint;
 pub use effort::Effort;
 pub use endpoint::EndpointError;

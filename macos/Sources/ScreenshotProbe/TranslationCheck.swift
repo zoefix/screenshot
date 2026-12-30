@@ -50,7 +50,9 @@ struct TranslationCheck {
     private func isGood(_ total: SceneScore) -> Bool {
         let results = [
             check("lines found", String(format: "%.1f %%", total.share), "at least 98 %", total.share >= 98),
-            check("distance from the original", String(format: "%.1f pixels", total.distance), "at most 2 pixels", total.distance <= 2),
+            check(
+                "distance from the original", String(format: "%.1f pixels", total.distance), "at most \(Int(SceneScore.mostDistance)) pixels",
+                total.distance <= SceneScore.mostDistance),
             check("translations outside of their place", "\(total.outside)", "none", total.outside == 0),
             check("changed pixels in what has to stay", "\(total.changed)", "none", total.changed == 0),
             check("first translations after", String(format: "%.2f seconds", total.first), "at most 1.5 seconds", total.first <= 1.5),

@@ -36,6 +36,15 @@ impl Table {
         }
     }
 
+    pub fn keys(self) -> impl Iterator<Item = String> {
+        self.0.lines().flat_map(entries).map(|entry| format!("{}{}", entry.first, entry.rest))
+    }
+
+    /// What the keys are turned into. Some have none of their own.
+    pub fn values(self) -> impl Iterator<Item = &'static str> {
+        self.0.lines().flat_map(entries).filter_map(|entry| entry.value)
+    }
+
     /// The last entry that does not come after `wanted`.
     fn last_up_to(self, wanted: &[u8]) -> Option<Entry> {
         let bytes = self.0.as_bytes();

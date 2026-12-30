@@ -100,6 +100,42 @@ import Testing
         #expect(text("Q", step: 38, ["搜", "索"].map { ($0, 30) }) == "搜索")
     }
 
+    /// Privacy & Security in the system settings, where the hand in front of it was taken for a part of the first word.
+    @Test func anIconInTheBoxOfAWordIsNotATheText() {
+        func line(_ first: CGFloat, _ last: CGFloat) -> CGRect? {
+            let words = [("Privacy", first), ("&", 21), ("Security", last)]
+            var seen: [SeenWord] = [], text = "", x: CGFloat = 200 - first
+            for (word, width) in words {
+                if !text.isEmpty { text += " " }
+                seen.append(SeenWord(range: text.utf16.count..<text.utf16.count + word.utf16.count, area: CGRect(x: x, y: 0, width: width, height: 53)))
+                text += word
+                x += width + 4
+            }
+            let line = SeenLine(text: text, area: .around(seen.map(\.area)), confidence: 1) { [seen] in seen }
+            let block = ArrangedBlock(kind: .button, cell: nil, lines: [0], text: text)
+            return PieceCutter(seen: [line], blocks: [block]).pieces(of: block).first.flatMap { $0.text == text ? $0.lines.first : nil }
+        }
+        #expect(line(90, 108)?.minX == 110 && line(90, 108)?.maxX == 337)
+        #expect((98...112).contains(line(148, 108)?.minX ?? 0) && line(148, 108)?.maxX == 337)
+        #expect(line(90, 170)?.minX == 110 && (330...342).contains(line(90, 170)?.maxX ?? 0))
+    }
+
+    /// The arrow above "Reply" is no word, but the days of a week are.
+    @Test func anIconAboveALabelIsNoWord() {
+        func icons(_ signs: [(String, Double)]) -> Set<Int> {
+            let lines = signs.enumerated().map { index, sign in
+                SeenLine(text: sign.0, area: CGRect(x: CGFloat(index) * 90, y: 0, width: 38, height: 32), confidence: sign.1) { [] }
+            }
+            return IconFinder.icons(in: lines.map { Piece(kind: .button, text: $0.text, area: $0.area, lines: [$0.area]) }, lines)
+        }
+        #expect(icons([("分", 0.3), ("是", 1), ("面", 0.3), ("回覆", 0.3)]) == [0, 2])
+        #expect(icons("日一二三四五六".map { (String($0), 0.3) }).isEmpty)
+        // A flag that reading is sure to be a P.
+        func piece(_ text: String, _ area: CGRect) -> Piece { Piece(kind: .button, text: text, area: area, lines: [area]) }
+        let flag = [piece("P", CGRect(x: 100, y: 30, width: 36, height: 38)), piece("Flag", CGRect(x: 92, y: 90, width: 52, height: 26))]
+        #expect(IconFinder.icons(in: flag, []) == [0])
+    }
+
     @Test func linesOfAProgramTellAboutEachOther() {
         let lines = [
             MadeLine("import AppKit", x: 100, y: 0), MadeLine("final class Panel: NSPanel {", x: 100, y: 80),
