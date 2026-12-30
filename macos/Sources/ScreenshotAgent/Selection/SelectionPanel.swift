@@ -19,6 +19,8 @@ final class SelectionPanel: NSPanel {
         isReleasedWhenClosed = false
         isMovable = false
         acceptsMouseMovedEvents = true
+        // Only saying so makes a difference: whatever shines through a clear window would get the clicks otherwise.
+        ignoresMouseEvents = false
         contentView = content
         setFrame(frame, display: false)
         setAccessibilityLabel(L("selection.window"))

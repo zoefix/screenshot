@@ -20,6 +20,20 @@ import Testing
         #expect(Placement.toolbar(size: bar, extra: 46, around: area, in: screen).y == 148)
     }
 
+    /// Above the area there is its size as well.
+    @Test func toolsDoNotLieOnTheSize() {
+        let size = CGSize(width: 140, height: 28), narrow = CGRect(x: 500, y: 400, width: 300, height: 480)
+        let badge = CGRect(origin: Placement.badge(size: size, around: narrow, in: screen), size: size)
+        let tools = CGRect(origin: Placement.toolbar(size: bar, extra: 46, around: narrow, badge: badge, in: screen), size: bar)
+        #expect(badge.maxY < narrow.minY && tools.maxY <= badge.minY - 8 && screen.contains(tools))
+        // Both have room next to each other.
+        let wide = CGRect(x: 100, y: 400, width: 1200, height: 480), other = CGRect(origin: Placement.badge(size: size, around: wide, in: screen), size: size)
+        #expect(Placement.toolbar(size: bar, extra: 46, around: wide, badge: other, in: screen).y == 400 - 16 - bar.height)
+        // There is no room for both.
+        let high = CGRect(x: 500, y: 90, width: 300, height: 790), top = CGRect(origin: Placement.badge(size: size, around: high, in: screen), size: size)
+        #expect(Placement.toolbar(size: bar, extra: 46, around: high, badge: top, in: screen).y > high.minY)
+    }
+
     @Test func toolsNeverLeaveTheScreen() {
         for x in stride(from: 0.0, through: 1400, by: 100) {
             for y in stride(from: 0.0, through: 880, by: 80) {

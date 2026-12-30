@@ -49,6 +49,7 @@ final class Diagnosis {
             await check(screen)
         }
         await checkWindow()
+        await checkOverlay()
         await checkScrolling()
         await checkLight()
         await checkRecording()
@@ -119,6 +120,20 @@ final class Diagnosis {
         } catch {
             problem("Capturing a window failed: \(error)")
         }
+    }
+
+    /// The selection lets everything shine through that moves, but no click.
+    private func checkOverlay() async {
+        guard let screen = NSScreen.main else { return }
+        let frame = CGRect(x: screen.visibleFrame.midX - 100, y: screen.visibleFrame.midY - 100, width: 200, height: 200)
+        let area = Desktop.flipped(frame), view = SelectionView(display: Display(id: 0, frame: area, scale: screen.backingScaleFactor), picture: nil)
+        let panel = SelectionPanel(content: view, frame: frame, isLive: true)
+        view.update(SelectionView.Appearance(rect: area.insetBy(dx: 40, dy: 40), isCandidate: true))
+        panel.orderFrontRegardless()
+        defer { panel.close() }
+        try? await Task.sleep(for: .milliseconds(400))
+        let hit = NSWindow.windowNumber(at: CGPoint(x: frame.midX, y: frame.midY), belowWindowWithWindowNumber: 0)
+        if hit == panel.windowNumber { print("Selecting while the screen moves: takes the clicks.") } else { problem("A click reaches what is behind the selection.") }
     }
 
     private func opacity(of picture: Bitmap, x: Int, y: Int) -> UInt8 {

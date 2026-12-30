@@ -31,7 +31,8 @@ final class PinPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // A picture that brings a shadow of its own needs no other: the system would draw a line around all of it.
+        hasShadow = !content.hasMargin
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         isMovableByWindowBackground = true

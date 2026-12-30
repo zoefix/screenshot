@@ -34,6 +34,16 @@ public struct ImageContent: Sendable {
 
     public func read<Result>(_ body: (PixelImage) throws -> Result) rethrows -> Result { try picture.read(region, body) }
 
+    /// Whether there is nothing at its edges, as in an image with a shadow around it.
+    public var hasMargin: Bool {
+        guard region.width > 2, region.height > 2 else { return false }
+        let right = region.x + region.width - 1, bottom = region.y + region.height - 1
+        let middle = (x: region.x + region.width / 2, y: region.y + region.height / 2)
+        return [(middle.x, region.y), (middle.x, bottom), (region.x, middle.y), (right, middle.y)].allSatisfy { x, y in
+            picture.read(PixelRect(x: x, y: y, width: 1, height: 1)) { $0.data.load(fromByteOffset: 3, as: UInt8.self) } < 128
+        }
+    }
+
     /// The region alone, in memory of its own, so that the picture it came from can go.
     public func cut() throws -> ImageContent {
         guard let result = picture.copy(region) else { throw ExportError.memory }

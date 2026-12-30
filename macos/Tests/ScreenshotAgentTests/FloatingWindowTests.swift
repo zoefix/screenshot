@@ -1,5 +1,6 @@
 import AppKit
 import Export
+import ScreenshotCore
 import ScreenshotKit
 import Testing
 @testable import ScreenshotAgent
@@ -82,6 +83,15 @@ import Testing
 
 @Suite struct PinAccessTests {
     private func pin() -> PinPanel { PinPanel(TranslationSample.content()) }
+
+    /// The system draws a line around everything that has a shadow, and that would be somewhere in the empty space.
+    @Test func whatHasAShadowOfItsOwnGetsNoOther() {
+        func panel(_ color: UInt32) -> PinPanel {
+            PinPanel(ImageContent(
+                picture: solidPicture(40, 30, color), region: PixelRect(x: 0, y: 0, width: 40, height: 30), scale: 2, origin: .zero, display: 1))
+        }
+        #expect(!panel(0x1000_0000).hasShadow && panel(0xFFFF_FFFF).hasShadow)
+    }
 
     @Test func itIsAPictureWithActions() throws {
         let pin = pin(), picture = try #require(pin.contentView)
