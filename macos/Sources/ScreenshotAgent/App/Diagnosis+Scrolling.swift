@@ -4,7 +4,7 @@ import ScreenshotKit
 /// Lets a page of its own scroll by itself, all the way: from the wheel through the system to the pictures that the encoder service puts together.
 /// Without the permission for the wheel there is nothing to check, and this never asks for it.
 extension Diagnosis {
-    private static let area = CGSize(width: 320, height: 300), page: CGFloat = 1500, patience = Duration.seconds(20)
+    private static let area = CGSize(width: 320, height: 300), page: CGFloat = 1500, patience = Duration.seconds(40)
 
     func checkScrolling() async {
         guard ScrollPermission.isGranted else { return print("Scrolling by itself: skipped, because macOS does not allow it.") }
@@ -41,6 +41,7 @@ extension Diagnosis {
             } else {
                 let reason = outcome.ending?.rawValue ?? "it took too long"
                 problem("Scrolling by itself has stopped after \(outcome.length) rows of \(wanted): \(reason).")
+                print("  " + outcome.trail.suffix(60).joined(separator: ", "))
             }
         } catch {
             problem("Scrolling by itself failed: \(error)")
@@ -51,9 +52,11 @@ extension Diagnosis {
         let client = try await StitchClient(job: StitchJob(
             width: Int(area.width * display.scale), height: Int(area.height * display.scale), isHorizontal: false, scale: display.scale))
         defer { client.cancel() }
+        let outcome = Outcome(), start = ContinuousClock.now
+        func note(_ words: String) { outcome.trail.append(String(format: "%.2f ", (ContinuousClock.now - start) / .seconds(1)) + words) }
         let turner = PageTurner(
-            in: area, isHorizontal: false, scale: display.scale, last: nil, controls: nil, surroundings: NobodyAround())
-        let outcome = Outcome()
+            in: area, isHorizontal: false, scale: display.scale, last: nil, controls: nil, wheel: NotedWheel { note("\($0)") },
+            surroundings: NobodyAround())
         turner.onEnd = { outcome.ending = $0 }
         let pictures = Task {
             do {
@@ -62,6 +65,7 @@ extension Diagnosis {
                     turner.look()
                     let progress = try await client.add(picture)
                     outcome.length = progress.length
+                    note("\(progress.result) \(progress.position)")
                     turner.saw(progress)
                 }
             } catch {
@@ -73,7 +77,6 @@ extension Diagnosis {
             pictures.cancel()
         }
         turner.start()
-        let start = ContinuousClock.now
         while outcome.ending == nil, ContinuousClock.now - start < Self.patience {
             if let failure = outcome.failure { throw failure }
             try await Task.sleep(for: .milliseconds(50))
@@ -86,6 +89,20 @@ extension Diagnosis {
         var failure: (any Error)?
         /// Rows of the image so far.
         var length = 0
+        /// When it was turned by how many points, and what came of it.
+        var trail: [String] = []
+    }
+}
+
+private final class NotedWheel: ScrollWheel {
+    private let wheel = SystemWheel()
+    private let onTurn: (Int) -> Void
+
+    init(onTurn: @escaping (Int) -> Void) { self.onTurn = onTurn }
+
+    func turn(by points: Int, isHorizontal: Bool, at place: CGPoint) {
+        onTurn(points)
+        wheel.turn(by: points, isHorizontal: isHorizontal, at: place)
     }
 }
 

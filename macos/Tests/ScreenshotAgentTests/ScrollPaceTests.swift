@@ -93,7 +93,7 @@ import Testing
     @Test func whatDoesNotMoveIsStuckAndNothingElse() {
         var fresh = pace()
         let stuck = ask(&fresh, from: 0, to: 5)
-        #expect(stuck.ending == .stuck && stuck.end >= 0.8 && stuck.end < 1.2)
+        #expect(stuck.ending == .stuck && stuck.end >= 1.6 && stuck.end < 2)
         // The user has scrolled here, or it has moved before.
         var later = pace(last: progress(.unchanged, 2400))
         let end = ask(&later, from: 0, to: 5)
@@ -136,7 +136,7 @@ import Testing
 
     // MARK: What an app makes of the wheel
 
-    @Test(arguments: [(30, 1.0), (28, 1.0), (15, 1.0), (33, 1.0), (90, 3.0), (3, 0.25), (600, 8.0)])
+    @Test(arguments: [(30, 1.0), (28, 1.0), (15, 1.0), (33, 1.0), (90, 3.0), (600, 8.0)])
     func itFindsOutHowFarAPageGoes(points: Int, factor: Double) {
         var gauge = ScrollGauge(scale: Self.scale)
         _ = gauge.see(0)
@@ -147,12 +147,31 @@ import Testing
         #expect(gauge.factor == factor && !gauge.isUntested)
     }
 
+    /// An app that did nothing for a moment looks the same as one that goes less far.
+    @Test func onlyWhatHappensTwiceIsAHabit() {
+        var gauge = ScrollGauge(scale: Self.scale), position = 0
+        _ = gauge.see(0)
+        func go(_ points: Int, of asked: Int) -> Double {
+            gauge.ask(asked)
+            position += points * Int(Self.scale)
+            _ = gauge.see(position)
+            gauge.compare()
+            return gauge.factor
+        }
+        #expect(go(40, of: 200) == 1)
+        #expect(go(200, of: 200) == 1)
+        #expect(go(40, of: 200) == 1, "it went the whole way in between")
+        #expect(go(44, of: 200) == 0.25, "that is as little as it believes")
+        // It has never been like that. Now it goes further than it was asked to, and that is not to be waited for.
+        #expect(go(200, of: 200) == 1)
+    }
+
     @Test func nothingIsLearntFromAPageThatStands() {
         var gauge = ScrollGauge(scale: Self.scale)
         _ = gauge.see(500)
         gauge.ask(30)
         let hasMoved = gauge.see(500)
         gauge.compare()
-        #expect(!hasMoved && gauge.isUntested && gauge.factor == 1 && gauge.asked == 0)
+        #expect(!hasMoved && gauge.isUntested && gauge.factor == 1 && gauge.asked == 30, "it may still be on its way")
     }
 }

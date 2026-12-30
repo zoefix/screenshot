@@ -12,6 +12,8 @@ nonisolated struct ScrollGauge {
     private(set) var isUntested = true
     /// Points, since the page was at rest for the last time.
     private(set) var asked = 0.0
+    /// The page has gone less far than it should. That may be its habit, or it was only slow. The next time will tell.
+    private var suspicion: Double?
 
     /// Pixels in each point.
     private let scale: Double
@@ -47,13 +49,25 @@ nonisolated struct ScrollGauge {
         origin = position ?? 0
     }
 
-    /// The same for a page that has been left alone for a while, which is the time to find out how far it goes.
+    /// The same for a page that has moved and was left alone for a while, which is the time to find out how far it goes.
     mutating func compare() {
-        guard moved > 0, asked > 0 else { return rest() }
-        let isUsual = moved >= 0.8 * asked - Self.line && moved <= 1.1 * asked + 4, isFirst = isUntested
+        guard moved > 0, asked > 0 else { return }
+        let found = moved / asked, wanted = factor * asked, isFirst = isUntested
         isUntested = false
-        factor = isUsual ? 1 : (moved / asked).clamped(to: 0.25...8)
-        // In a slow app a little may still be missing. As long as nothing speaks against it, that goes on to count.
-        if !isUsual || !isFirst { rest() }
+        if moved >= 0.8 * wanted - Self.line, moved <= 1.1 * wanted + 4 {
+            // Of a short way nobody can tell that it was too short.
+            if moved >= 0.8 * wanted { suspicion = nil }
+            // In a slow app a little may still be missing. As long as nothing speaks against it, that goes on to count.
+            if !isFirst { rest() }
+            return
+        }
+        // To go further than it should is dangerous, so that counts at once. To go less far has to happen twice.
+        if moved > wanted || suspicion.map({ abs(found / $0 - 1) < 0.3 }) ?? false {
+            factor = abs(found - 1) <= 0.2 ? 1 : found.clamped(to: 0.25...8)
+            suspicion = nil
+        } else {
+            suspicion = found
+        }
+        rest()
     }
 }

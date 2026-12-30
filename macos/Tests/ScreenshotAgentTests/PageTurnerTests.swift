@@ -35,6 +35,22 @@ import Testing
         #expect(length > page.pixels - Int(MadeUpPage.scale * max(habits.line, 1)))
     }
 
+    /// A page that loads while it moves does nothing for a moment and then everything at once. That is neither its end nor its habit, and
+    /// what comes at once must not be too much.
+    @Test(arguments: [0.5, 1, 2], [
+        MadeUpPage.Habits(jitter: 40), MadeUpPage.Habits(work: 12, jitter: 40), MadeUpPage.Habits(hang: (every: 200, lasts: 45)),
+        MadeUpPage.Habits(work: 12, hang: (every: 240, lasts: 60)), MadeUpPage.Habits(hang: (every: 300, lasts: 90)),
+    ])
+    func anAppMayTakeItsTime(factor: Double, habits: MadeUpPage.Habits) {
+        var habits = habits
+        habits.factor = factor
+        for dice in 1...6 as ClosedRange<UInt64> {
+            let page = MadeUpPage(size: 3000, habits, dice: dice)
+            page.play(page.turner(), seconds: 120)
+            #expect(page.ending == .end && page.progress?.length == page.pixels && page.widest <= 0.5)
+        }
+    }
+
     @Test func aVideoDoesNotHideTheEnd() {
         let page = MadeUpPage(size: 3000)
         page.isRestless = true

@@ -11,14 +11,14 @@ nonisolated struct ScrollPace {
         case stop(ScrollEnding)
     }
 
-    /// A page that has not moved for this long, although it was asked to, is at its end.
-    private static let stillness = 0.8
+    /// A page that has not moved for this long, although it was asked to, is at its end. Many load what comes next only then.
+    private static let stillness = 1.6...4.0
     /// After this time nothing that was asked for is still on its way.
-    private static let patience = 0.4
+    private static let patience = 0.4...2.0
     /// If nobody looks at a picture for this long, none is waiting either.
     private static let margin = 0.1
     /// How often it goes back for a picture that fits before it gives up.
-    private static let mostReturns = 5
+    private static let mostReturns = 8
 
     /// Of the area, along the page.
     private let length: Double
@@ -38,6 +38,10 @@ nonisolated struct ScrollPace {
     private var remainder = 0.0
     private var lastStep: Double?
     private var lastTurn = -Double.infinity
+    /// When the last picture was taken that shows it further down.
+    private var lastMove = -Double.infinity
+    /// How long the app has taken to do what it was asked to, when it was slow. It is forgotten little by little.
+    private var response = 0.0
 
     /// Since when the page has been asked to move without doing so, and how far.
     private var stillSince: Double?
@@ -97,7 +101,8 @@ nonisolated struct ScrollPace {
             return gauge.rest()
         }
         guard isFurther else { return }
-        (stillSince, pushed, hasMoved) = (nil, 0, true)
+        if let stillSince { response = max(seenUntil - stillSince, 0.9 * response) }
+        (stillSince, pushed, hasMoved, lastMove) = (nil, 0, true, seenUntil)
         if gauge.ahead < -8 { isSettling = true }
         speed = min(1.12 * speed, topSpeed)
         room = min(1.3 * room, length / 3)
@@ -116,6 +121,11 @@ nonisolated struct ScrollPace {
 
     // MARK: Turning
 
+    private var stillness: Double { (3 * response).clamped(to: Self.stillness) }
+
+    /// Whether everything that was asked for has come.
+    private func isSettled(_ known: Double) -> Bool { known - max(lastTurn, lastMove) >= (1.5 * response).clamped(to: Self.patience) }
+
     /// To be asked many times a second.
     mutating func step(at now: Double) -> Step {
         let elapsed = min(now - (lastStep ?? now), 0.1), known = knownUntil(now)
@@ -123,13 +133,10 @@ nonisolated struct ScrollPace {
         if isFull { return .stop(.full) }
         if isLost { return stepBack(at: now, known) }
         guard gauge.hasPosition else { return .wait }
-        if let stillSince, known - stillSince >= Self.stillness, pushed >= 2 * ScrollGauge.line { return .stop(hasMoved ? .end : .stuck) }
+        if let stillSince, known - stillSince >= stillness, pushed >= 2 * ScrollGauge.line { return .stop(hasMoved ? .end : .stuck) }
         let free = free
         guard free >= 1 else {
-            if known - lastTurn >= Self.patience {
-                gauge.compare()
-                isSettling = false
-            }
+            if isSettled(known) { settle() }
             return .wait
         }
         remainder += min(speed * elapsed, free) / gauge.factor
@@ -141,6 +148,19 @@ nonisolated struct ScrollPace {
         stillSince = stillSince ?? now
         lastTurn = now
         return .turn(points)
+    }
+
+    private mutating func settle() {
+        guard gauge.moved > 0 else {
+            // It is at its end, or it does nothing at the moment and will do all of it at once. Only so much more that every app would move.
+            if pushed < 2 * ScrollGauge.line { gauge.rest() }
+            return
+        }
+        // Whatever has not come yet may still do so, and together with that it must not go too far.
+        let missing = max(gauge.ahead, 0)
+        gauge.compare()
+        if gauge.asked == 0, missing > ScrollGauge.line { room = min(room, max(length / 3 - missing, leastRoom)) }
+        isSettling = false
     }
 
     /// Points that the page may still go before there is another picture of it.
@@ -161,11 +181,12 @@ nonisolated struct ScrollPace {
     private mutating func stepBack(at now: Double, _ known: Double) -> Step {
         guard returns <= Self.mostReturns else { return .stop(.lost) }
         guard wayBack >= 1 else {
-            if known - lastTurn >= Self.patience { goBack(length / 4) }
+            if isSettled(known) { goBack(length / 4) }
             return .wait
         }
-        let points = max(1, Int(min(wayBack, leastRoom) / gauge.factor))
-        wayBack -= gauge.factor * Double(points)
+        // Who knows whether it really goes less far than it is asked to. If so, it only takes longer.
+        let factor = max(gauge.factor, 1), points = max(1, Int(min(wayBack, leastRoom) / factor))
+        wayBack -= factor * Double(points)
         lastTurn = now
         return .turn(-points)
     }

@@ -191,9 +191,8 @@ actor Recording {
     private func hear(_ sample: CMSampleBuffer, of sound: RecordResult.Sound) {
         let isMuted = muted.withLock { $0.contains(sound) }
         if !isMuted { meters[sound]?.listen(to: sample) }
-        guard phase == .running, let time = clock.time(of: sample.presentationTimeStamp, lasting: sample.duration),
-              let heard = isMuted ? sample.silenced : sample else { return }
-        writer.append(heard, of: sound, at: time)
+        guard phase == .running, let time = clock.time(of: sample.presentationTimeStamp, lasting: sample.duration) else { return }
+        if isMuted { writer.appendSilence(of: sound, until: time + sample.duration) } else { writer.append(sample, of: sound, at: time) }
     }
 
     private var hasPicture: Bool { latest.map { $0.written >= .zero } ?? false }
@@ -205,6 +204,7 @@ actor Recording {
             guard !DiskSpace.isShort(at: writer.file.deletingLastPathComponent()) else { return end(.diskFull) }
             guard writer.error == nil else { return end(.failed) }
             if let latest, !clock.isPaused, length - latest.written >= Self.longestStill { show(latest.picture, at: Self.now) }
+            if clock.hasBegun { writer.catchUp(with: length) }
         }
         report(RecordProgress(
             seconds: length.seconds, bytes: phase == .running ? size : 0, systemLevel: meters[.system]?.take(),

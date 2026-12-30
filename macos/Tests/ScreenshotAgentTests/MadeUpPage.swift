@@ -15,6 +15,10 @@ final class MadeUpPage: ScrollWheel, ScrollSurroundings {
         var delay = 2
         /// Steps that it takes to put a picture in its place.
         var work = 4
+        /// Up to so many steps more until the page moves, different every time.
+        var jitter = 0
+        /// The app does nothing at all for `lasts` steps, once in every `every`.
+        var hang: (every: Int, lasts: Int)?
     }
 
     static let area = CGRect(x: 100, y: 50, width: 600, height: 400), middle = CGPoint(x: 400, y: 250), scale = 2.0
@@ -47,6 +51,8 @@ final class MadeUpPage: ScrollWheel, ScrollSurroundings {
     private let isHorizontal: Bool
     private let habits: Habits
     private var step = 0
+    /// Different numbers, but the same in every run.
+    private var dice: UInt64
     private var orders: [(step: Int, points: Double)] = []
     private var goal = 0.0
     // Pictures, each of which is only the place where it was taken: the last one, one that waits, and one that somebody is looking at.
@@ -58,8 +64,9 @@ final class MadeUpPage: ScrollWheel, ScrollSurroundings {
     private var last: Double?
     private var furthest: Double?
 
-    init(size: Double, isHorizontal: Bool = false, _ habits: Habits = Habits()) {
+    init(size: Double, isHorizontal: Bool = false, _ habits: Habits = Habits(), dice: UInt64 = 1) {
         self.size = size
+        self.dice = dice
         self.isHorizontal = isHorizontal
         self.habits = habits
         length = Double(isHorizontal ? Self.area.width : Self.area.height)
@@ -95,8 +102,15 @@ final class MadeUpPage: ScrollWheel, ScrollSurroundings {
 
     func turn(by points: Int, isHorizontal: Bool, at place: CGPoint) {
         turns.append((points: points, isHorizontal: isHorizontal, place: place))
-        orders.append((step: step + habits.delay, points: Double(points)))
+        orders.append((step: max(step + habits.delay + roll(habits.jitter), orders.last?.step ?? 0), points: Double(points)))
     }
+
+    private func roll(_ most: Int) -> Int {
+        dice = dice &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Int((dice >> 33) % UInt64(most + 1))
+    }
+
+    private var isHanging: Bool { habits.hang.map { step % $0.every >= $0.every - $0.lasts } ?? false }
 
     func window(at place: CGPoint) -> Int { windows.first { $0.frame.contains(place) }?.number ?? Self.number }
     func owner(of window: Int) -> pid_t? { window < 10 ? 1 : 2 }
@@ -105,13 +119,13 @@ final class MadeUpPage: ScrollWheel, ScrollSurroundings {
 
     private func live(_ turner: PageTurner) {
         step += 1
-        while let order = orders.first, order.step <= step {
+        while !isHanging, let order = orders.first, order.step <= step {
             orders.removeFirst()
             goal = (goal + habits.factor * order.points).clamped(to: 0...max(size - length, 0))
         }
         let offset = habits.line > 0 ? (goal / habits.line).rounded(.down) * habits.line : goal
         // At most 20 pictures a second, and none as long as nothing changes.
-        if step.isMultiple(of: 3), offset != shown || isRestless {
+        if step.isMultiple(of: 3), !isHanging, offset != shown || isRestless {
             shown = offset
             waiting = offset
         }

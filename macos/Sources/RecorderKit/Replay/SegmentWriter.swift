@@ -14,6 +14,7 @@ final class SegmentWriter {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
     private let pictures: AVAssetWriterInputPixelBufferAdaptor?
+    private let sound: SoundTrack
     private var last = CMTime.negativeInfinity
 
     /// Writes pictures.
@@ -31,6 +32,7 @@ final class SegmentWriter {
         shelf = try SegmentShelf(folder: folder)
         self.input = input
         self.pictures = pictures
+        sound = SoundTrack(input, from: Self.beginning)
         input.expectsMediaDataInRealTime = true
         writer = AVAssetWriter(contentType: .mpeg4Movie)
         writer.outputFileTypeProfile = .mpeg4AppleHLS
@@ -54,11 +56,10 @@ final class SegmentWriter {
         return true
     }
 
-    func append(_ sample: CMSampleBuffer, at time: CMTime) {
-        guard time >= Self.beginning, time > last, writer.status == .writing, input.isReadyForMoreMediaData,
-              let moved = sample.moved(to: time), input.append(moved) else { return }
-        last = time
-    }
+    func append(_ sample: CMSampleBuffer, at time: CMTime) { if time >= Self.beginning, writer.status == .writing { sound.append(sample, at: time) } }
+
+    /// For a sound that has fallen silent, such as that of a microphone that was unplugged. One that has never come stays away.
+    func fillSilence(until time: CMTime) { if sound.hasSound, writer.status == .writing { sound.fill(until: time) } }
 
     /// Lets go of everything that is not on the disk yet.
     func cancel() { if writer.status == .writing { writer.cancelWriting() } }
