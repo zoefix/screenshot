@@ -9,7 +9,6 @@ final class MovieWriter {
 
     let file: URL
     let sounds: [Sound]
-    private(set) var lostPictures = 0
 
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
@@ -43,21 +42,19 @@ final class MovieWriter {
     /// What went wrong, if anything did.
     var error: (any Error)? { writer.status == .failed ? writer.error ?? CocoaError(.fileWriteUnknown) : nil }
 
-    /// `time` is that of the movie. A picture for which the encoder has no time is left out.
-    func append(_ picture: CVPixelBuffer, at time: CMTime) {
-        guard time > lastPicture, writer.status == .writing else { return }
-        guard video.isReadyForMoreMediaData, pictures.append(picture, withPresentationTime: time) else {
-            lostPictures += 1
-            return
-        }
+    /// `time` is that of the movie. A picture for which the encoder has no time is left out. Returns whether it is written.
+    @discardableResult
+    func append(_ picture: CVPixelBuffer, at time: CMTime) -> Bool {
+        guard time > lastPicture, writer.status == .writing, video.isReadyForMoreMediaData,
+              pictures.append(picture, withPresentationTime: time) else { return false }
         lastPicture = time
+        return true
     }
 
     func append(_ sample: CMSampleBuffer, of sound: Sound, at time: CMTime) {
         guard let input = tracks[sound], input.isReadyForMoreMediaData, writer.status == .writing,
               time > lastSound[sound] ?? .negativeInfinity else { return }
-        let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: sample.sampleRate), presentationTimeStamp: time, decodeTimeStamp: .invalid)
-        guard let moved = try? CMSampleBuffer(copying: sample, withNewTiming: [timing]), input.append(moved) else { return }
+        guard let moved = sample.moved(to: time), input.append(moved) else { return }
         lastSound[sound] = time
     }
 
@@ -75,11 +72,5 @@ final class MovieWriter {
     func cancel() {
         if writer.status == .writing { writer.cancelWriting() }
         try? FileManager.default.removeItem(at: file)
-    }
-}
-
-extension CMSampleBuffer {
-    var sampleRate: CMTimeScale {
-        CMTimeScale(formatDescription?.audioStreamBasicDescription?.mSampleRate ?? 48_000)
     }
 }

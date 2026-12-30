@@ -11,7 +11,7 @@ final class RecordFrame {
         content = RecordFrameView(target.area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY))
         panel = NSPanel(
             contentRect: Desktop.flipped(display.frame), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = .statusBar
+        panel.level = RecordLevel.frame
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -40,7 +40,7 @@ final class RecordFrame {
     }
 }
 
-private final class RecordFrameView: NSView {
+final class RecordFrameView: NSView {
     private static let corner: CGFloat = 22
     private static let thickness: CGFloat = 3
 

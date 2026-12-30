@@ -1,29 +1,36 @@
 import AppKit
 import ScreenshotKit
 
-/// The controls of a recording. Before it begins they say what will be in it, afterwards how long it is and how to end
-/// it. Can be moved anywhere and is never part of the movie.
+/// The controls of a recording. Before it begins they say what will be in it, afterwards how long it is, what is in it and how
+/// to end it. Can be moved anywhere and is never part of the movie.
 final class RecordBar: NSPanel {
-    enum Action { case start, cancel, stop, pause, restart, discard, microphone }
+    enum Action: Equatable {
+        case start, cancel, stop, pause, restart, discard, draw
+        /// These sounds are silent from now on, and all others are to be heard.
+        case mute(Set<RecordResult.Sound>)
+    }
 
     var onAction: ((Action) -> Void)?
 
     private let preferences: Preferences
-    private let caption = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.86))
+    private let menus: RecordMenus
+    private let caption = RecordCaption()
     private let time = NSTextField.plain(size: 13, weight: .semibold, digits: true, color: .white)
     private let bytes = NSTextField.plain(size: 11.5, digits: true, color: .white.withAlphaComponent(0.72))
-    /// Moves with what the microphone hears.
-    private let wave = NSImageView()
+    private let wave = LevelWave()
     private let light = CALayer()
     private var pauseButton: BarButton?
-    private var toggles: [(key: PreferenceKey<Bool>, button: BarButton)] = []
+    private var drawButton: BarButton?
     private var formatButton: BarMenuButton?
+    private var toggles: [(button: RecordToggle, isOn: () -> Bool, isEnabled: () -> Bool)] = []
+    private var muted: Set<RecordResult.Sound> = []
     private var isRunning = false
 
-    init(preferences: Preferences) {
+    init(preferences: Preferences, menus: RecordMenus) {
         self.preferences = preferences
+        self.menus = menus
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        level = RecordLevel.controls
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
@@ -33,7 +40,6 @@ final class RecordBar: NSPanel {
         isMovableByWindowBackground = true
         appearance = NSAppearance(named: .darkAqua)
         setAccessibilityLabel(L("record.controls"))
-        caption.alignment = .center
     }
 
     /// Only before the recording: afterwards the keyboard belongs to whatever is recorded.
@@ -43,7 +49,7 @@ final class RecordBar: NSPanel {
         switch Int(event.keyCode) {
         case KeyCode.returnKey, KeyCode.enter: onAction?(.start)
         case KeyCode.escape: onAction?(.cancel)
-        default: super.keyDown(with: event)
+        default: if event.charactersIgnoringModifiers?.lowercased() == "d" { onAction?(.draw) } else { super.keyDown(with: event) }
         }
     }
 
@@ -51,82 +57,127 @@ final class RecordBar: NSPanel {
 
     /// `target` decides about the place: below the area, or in the lower part of a whole display.
     func showOptions(for target: RecordTarget) {
-        isRunning = false
-        toggles = [
-            (Key.recordSystemSound, toggle(Key.recordSystemSound, "speaker.wave.2.fill", L("record.systemSound"))),
-            (Key.recordMicrophone, toggle(Key.recordMicrophone, "mic.fill", L("record.microphone"))),
-            (Key.recordPointer, toggle(Key.recordPointer, "cursorarrow", L("record.pointer"))),
-            (Key.recordClicks, toggle(Key.recordClicks, "cursorarrow.rays", L("record.clicks"))),
-        ]
-        let format = BarMenuButton { [weak self] in self?.formatMenu() ?? NSMenu() }
-        describe(format, L("record.format"))
-        formatButton = format
-        let cancel = button("xmark", L("action.cancel"), .cancel)
-        let start = ProminentButton(symbol: "record.circle", title: L("record.start"), color: .systemRed, target: self, action: #selector(begin))
-        start.onFocusChange = { [weak self] in self?.describe($0 ? L("record.start") + "  ↩" : nil) }
-        show([group(toggles.map(\.button)), group([format, Hairline(), cancel]), start])
-        refresh()
+        offerOptions()
         place(for: target)
         alphaValue = 0
         makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.18; animator().alphaValue = 1 }
     }
 
-    /// A ring around the microphone that fills up while it hears something. Nil takes it away.
-    func show(level: Double?) { toggles.first { $0.key.name == Key.recordMicrophone.name }?.button.level = level }
+    /// Only what is in it. Checks look at that without a window on the screen.
+    func offerOptions() {
+        isRunning = false
+        toggles = []
+        let format = BarMenuButton { [weak self] in self?.menus.format() ?? NSMenu() }
+        describe(format, L("record.format"))
+        formatButton = format
+        let start = ProminentButton(symbol: "record.circle", title: L("record.start"), color: .systemRed, target: self, action: #selector(begin))
+        start.onFocusChange = { [weak self] in self?.caption.show($0 ? L("record.start") : nil, key: "↩") }
+        let contents: [NSView] = [
+            toggle(Key.recordSystemSound, .sound, L("record.systemSound")), microphone(), wave, camera(showsArrow: true),
+            toggle(Key.recordPointer, .pointer, L("record.pointer")), toggle(Key.recordClicks, .clicks, L("record.clicks")), keys(showsArrow: true),
+            Hairline(), draw(),
+        ]
+        show([group(contents), group([format, Hairline(), button("xmark", L("action.cancel"), .cancel, key: "esc")]), start])
+        refresh()
+    }
 
-    /// Another process may have changed what is shown here.
+    /// How loud the microphone is, from 0 to 1.
+    func show(level: Double) { wave.level = level }
+
+    func show(isDrawing: Bool) { drawButton?.isChosen = isDrawing }
+
+    /// Something else may have changed what is shown here.
     func refresh() {
-        for (key, button) in toggles {
-            button.isChosen = preferences[key]
-            // Animations are silent.
-            if key.name == Key.recordSystemSound.name || key.name == Key.recordMicrophone.name { button.isEnabled = !preferences[Key.recordFormat].movie.isAnimation }
+        for (button, isOn, isEnabled) in toggles {
+            button.isOn = isOn()
+            button.isEnabled = isEnabled()
         }
         formatButton?.title = preferences[Key.recordFormat].name
+        wave.isHidden = isRunning ? muted.contains(.microphone) : !(preferences[Key.recordMicrophone] && hasSound)
         resize()
     }
 
-    private func toggle(_ key: PreferenceKey<Bool>, _ symbol: String, _ name: String) -> BarButton {
-        let button = BarButton(.symbol(symbol), label: name) { [weak self] in
+    /// Animations are silent.
+    private var hasSound: Bool { !preferences[Key.recordFormat].movie.isAnimation }
+
+    // MARK: What is in it
+
+    private func microphone() -> NSView {
+        let name = L("record.microphone")
+        let toggle = RecordToggle(.microphone, name: name, menu: { [menus] in menus.microphone() }, showsArrow: true) { [weak self] in
+            self?.change(Key.recordMicrophone)
+        }
+        return add(toggle, name, isOn: { [preferences] in preferences[Key.recordMicrophone] }) { [weak self] in self?.hasSound == true }
+    }
+
+    private func camera(showsArrow: Bool) -> NSView {
+        let name = L("record.camera")
+        let toggle = RecordToggle(.camera, name: name, menu: { [menus] in menus.camera() }, showsArrow: showsArrow) { [weak self] in
+            self?.change(Key.recordCamera)
+        }
+        return add(toggle, name, isOn: { [preferences] in preferences[Key.recordCamera] })
+    }
+
+    private func keys(showsArrow: Bool) -> NSView {
+        let name = L("record.keys")
+        let toggle = RecordToggle(.keys, name: name, menu: { [menus] in menus.keys() }, showsArrow: showsArrow) { [weak self] in
             guard let self else { return }
-            preferences[key].toggle()
-            if key.name == Key.recordMicrophone.name, preferences[key] { onAction?(.microphone) }
+            menus.toggleKeys()
             refresh()
         }
-        describe(button, name)
+        return add(toggle, name, isOn: { [preferences] in preferences[Key.recordKeys] != .off })
+    }
+
+    private func draw() -> NSView {
+        let button = button("pencil.tip", L("record.draw"), .draw, key: isRunning ? "" : "D")
+        drawButton = button
         return button
     }
 
-    private func formatMenu() -> NSMenu {
-        let menu = NSMenu()
-        for format in RecordFormat.allCases {
-            let item = NSMenuItem(format.name, isOn: preferences[Key.recordFormat] == format) { [weak self] in
-                self?.preferences[Key.recordFormat] = format
-                self?.refresh()
-            }
-            item.subtitle = L("record.format.\(format.rawValue)")
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        menu.addItem(submenu(L("record.rate"), [30, 60], Key.recordRate) { L("record.rate.value", $0) })
-        menu.addItem(submenu(L("record.countdown"), [0, 3, 5], Key.recordCountdown) { $0 == 0 ? L("record.countdown.none") : L("record.countdown.value", $0) })
-        return menu
+    private func toggle(_ key: PreferenceKey<Bool>, _ symbol: RecordToggle.Symbol, _ name: String) -> NSView {
+        let toggle = RecordToggle(symbol, name: name) { [weak self] in self?.change(key) }
+        let isSound = key.name == Key.recordSystemSound.name
+        return add(toggle, name, isOn: { [preferences] in preferences[key] }) { [weak self] in !isSound || self?.hasSound == true }
     }
 
-    private func submenu(_ title: String, _ values: [Int], _ key: PreferenceKey<Int>, _ name: (Int) -> String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: ""), menu = NSMenu()
-        for value in values {
-            menu.addItem(NSMenuItem(name(value), isOn: preferences[key] == value) { [weak self] in self?.preferences[key] = value })
+    /// While it is recorded a sound can only become silent: its track is there from the beginning.
+    private func mute(_ sound: RecordResult.Sound, _ symbol: RecordToggle.Symbol, _ name: String) -> NSView {
+        let toggle = RecordToggle(symbol, name: name) { [weak self] in
+            guard let self else { return }
+            if muted.remove(sound) == nil { muted.insert(sound) }
+            refresh()
+            onAction?(.mute(muted))
         }
-        item.submenu = menu
-        return item
+        return add(toggle, name, isOn: { [weak self] in self?.muted.contains(sound) == false })
+    }
+
+    /// Whoever has to do something about it follows the preferences.
+    private func change(_ key: PreferenceKey<Bool>) {
+        preferences[key].toggle()
+        refresh()
+    }
+
+    private func add(_ toggle: RecordToggle, _ name: String, isOn: @escaping () -> Bool, isEnabled: @escaping () -> Bool = { true }) -> NSView {
+        toggles.append((toggle, isOn, isEnabled))
+        describe(toggle, name)
+        return toggle
     }
 
     // MARK: While it runs
 
-    func showControls() {
+    /// `sounds` are those that are recorded.
+    func showControls(sounds: [RecordResult.Sound]) {
+        offerControls(sounds: sounds)
+        // The keyboard goes back to where it was.
+        orderFrontRegardless()
+        resignKey()
+    }
+
+    func offerControls(sounds: [RecordResult.Sound]) {
         isRunning = true
         toggles = []
+        muted = []
         formatButton = nil
         let dot = NSView()
         dot.wantsLayer = true
@@ -137,31 +188,30 @@ final class RecordBar: NSPanel {
         dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
         time.setAccessibilityLabel(L("record.time"))
-        wave.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
-        wave.contentTintColor = .white
-        wave.isHidden = true
-        let numbers = NSStackView(views: [dot, time, wave, bytes])
+        let numbers = NSStackView(views: [dot, time, bytes])
         numbers.spacing = 7
-        numbers.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 6)
+        numbers.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         numbers.heightAnchor.constraint(equalToConstant: BarButton.side).isActive = true
+        var contents: [NSView] = []
+        if sounds.contains(.system) { contents.append(mute(.system, .sound, L("record.systemSound"))) }
+        if sounds.contains(.microphone) { contents += [mute(.microphone, .microphone, L("record.microphone")), wave] }
+        contents += [camera(showsArrow: false), toggle(Key.recordClicks, .clicks, L("record.clicks")), keys(showsArrow: false), draw()]
         let pause = button("pause.fill", L("record.pause"), .pause)
         pauseButton = pause
-        let stop = ProminentButton(symbol: "stop.fill", title: L("record.stop"), color: .systemRed, target: self, action: #selector(end))
-        show([group([numbers]), group([pause, button("arrow.counterclockwise", L("record.restart"), .restart), button("trash", L("record.discard"), .discard)]), stop])
+        let others = [pause, button("arrow.counterclockwise", L("record.restart"), .restart), button("trash", L("record.discard"), .discard)]
+        let stop = ProminentButton(symbol: "stop.fill", title: L("action.done"), color: .systemRed, target: self, action: #selector(end))
+        stop.setAccessibilityLabel(L("record.stop"))
+        let shortcut = preferences[Key.recordShortcut]?.displayText ?? ""
+        stop.onFocusChange = { [weak self] in self?.caption.show($0 ? L("record.stop") : nil, key: shortcut) }
+        show([group([numbers]), group(contents), group(others), stop])
         show(RecordProgress(seconds: 0, bytes: 0), isPaused: false)
-        resize()
-        // The keyboard goes back to where it was.
-        orderFrontRegardless()
-        resignKey()
+        refresh()
     }
 
     func show(_ progress: RecordProgress, isPaused: Bool) {
         time.stringValue = Self.text(progress.seconds)
         bytes.stringValue = ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file)
-        wave.isHidden = progress.microphoneLevel == nil
-        if let level = progress.microphoneLevel {
-            wave.image = NSImage(systemSymbolName: "waveform", variableValue: level, accessibilityDescription: L("record.microphone"))
-        }
+        wave.level = progress.microphoneLevel ?? 0
         light.opacity = isPaused ? 0.35 : Int(progress.seconds * 2).isMultiple(of: 2) ? 1 : 0.55
         pauseButton?.show(.symbol(isPaused ? "play.fill" : "pause.fill"))
         pauseButton?.setAccessibilityLabel(isPaused ? L("record.resume") : L("record.pause"))
@@ -175,6 +225,7 @@ final class RecordBar: NSPanel {
     }
 
     func showFinishing() {
+        toggles = []
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -192,6 +243,7 @@ final class RecordBar: NSPanel {
     func disappear() {
         guard contentView != nil else { return }
         onAction = nil
+        toggles = []
         orderOut(nil)
         contentView = nil
         close()
@@ -204,35 +256,39 @@ final class RecordBar: NSPanel {
         row.spacing = 8
         container.spacing = 8
         container.contentView = row
-        caption.stringValue = " "
+        caption.show(nil)
         let column = NSStackView(views: [container, caption])
         column.orientation = .vertical
-        column.spacing = 8
-        column.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 4, right: 8)
+        column.spacing = RecordCaption.gap
+        column.edgeInsets = RecordCaption.insets
         contentView = column
     }
 
     private func group(_ views: [NSView]) -> NSView {
         let row = NSStackView(views: views)
         row.spacing = 2
-        return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2)
+        for view in views where view is LevelWave { row.setCustomSpacing(8, after: view) }
+        return GlassView(row, insets: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4), cornerRadius: BarButton.barHeight / 2, isDark: true)
     }
 
-    private func button(_ symbol: String, _ name: String, _ action: Action) -> BarButton {
+    private func button(_ symbol: String, _ name: String, _ action: Action, key: String = "") -> BarButton {
         let button = BarButton(.symbol(symbol), label: name) { [weak self] in self?.onAction?(action) }
-        describe(button, name)
+        describe(button, name, key: key)
         return button
     }
 
-    private func describe(_ button: BarButton, _ name: String) { button.onFocusChange = { [weak self] in self?.describe($0 ? name : nil) } }
-    private func describe(_ text: String?) { caption.stringValue = text ?? " " }
+    private func describe(_ button: BarButton, _ name: String, key: String = "") {
+        button.onFocusChange = { [weak self] in self?.caption.show($0 ? name : nil, key: key) }
+    }
 
-    /// Keeps the middle where it is.
+    /// Keeps the middle where it is, and that of the tools next to it.
     private func resize() {
         guard let contentView else { return }
-        let size = contentView.fittingSize
+        let size = contentView.fittingSize, middle = frame.midX
         guard size != frame.size else { return }
-        setFrame(CGRect(x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
+        let others = (childWindows ?? []).map { ($0, $0.frame.origin) }
+        setFrame(CGRect(x: (middle - size.width / 2).rounded(), y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
+        for (other, origin) in others { other.setFrameOrigin(origin) }
     }
 
     private func place(for target: RecordTarget) {
@@ -245,6 +301,15 @@ final class RecordBar: NSPanel {
 
     @objc private func begin() { onAction?(.start) }
     @objc private func end() { onAction?(.stop) }
+}
+
+extension RecordToggle.Symbol {
+    static let sound = Self(on: "speaker.wave.2.fill", off: "speaker.slash.fill")
+    static let microphone = Self(on: "mic.fill", off: "mic.slash.fill")
+    static let camera = Self(on: "video.fill", off: "video.slash.fill")
+    static let pointer = Self(on: "cursorarrow", off: "cursorarrow.slash")
+    static let clicks = Self(on: "cursorarrow.rays")
+    static let keys = Self(on: "keyboard")
 }
 
 /// A word in a bar that opens a menu.

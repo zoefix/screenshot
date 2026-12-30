@@ -21,8 +21,10 @@ enum StreamEvent {
 
 /// Where the pictures and sounds of a recording come from. Tests make their own.
 protocol RecordSource: Sendable {
-    /// Calls `receive` on the queue until it is stopped.
+    /// Calls `receive` on the queue until it is stopped. Nothing else may be asked for before this has returned.
     func start(_ job: RecordJob, on queue: DispatchQueue, _ receive: @escaping @Sendable (StreamEvent) -> Void) async throws
+    /// These windows of the app belong into the picture from now on, and no others.
+    func show(windows: [UInt32]) async throws
     func stop() async
 }
 
@@ -34,6 +36,7 @@ final class ScreenStream: RecordSource, @unchecked Sendable {
     /// Set once, before anybody else can ask for them.
     private var stream: SCStream?
     private var receiver: Receiver?
+    private var job: RecordJob?
 
     func start(_ job: RecordJob, on queue: DispatchQueue, _ receive: @escaping @Sendable (StreamEvent) -> Void) async throws {
         do {
@@ -42,11 +45,17 @@ final class ScreenStream: RecordSource, @unchecked Sendable {
             try stream.addStreamOutput(receiver, type: .screen, sampleHandlerQueue: queue)
             if job.capturesSystemSound { try stream.addStreamOutput(receiver, type: .audio, sampleHandlerQueue: queue) }
             if job.microphone != nil { try stream.addStreamOutput(receiver, type: .microphone, sampleHandlerQueue: queue) }
-            (self.stream, self.receiver) = (stream, receiver)
+            (self.stream, self.receiver, self.job) = (stream, receiver, job)
             try await stream.startCapture()
         } catch let error as SCStreamError where error.code == .userDeclined {
             throw RecordError.noPermission
         }
+    }
+
+    func show(windows: [UInt32]) async throws {
+        guard let stream, var job, case .display = job.source else { return }
+        job.shownWindows = windows
+        try await stream.updateContentFilter(try await Self.filter(job))
     }
 
     /// Fails when it has ended by itself already, which is just as well.
@@ -57,6 +66,9 @@ final class ScreenStream: RecordSource, @unchecked Sendable {
         switch job.source {
         case .window(let id):
             guard let window = content.windows.first(where: { $0.windowID == id }) else { throw RecordError.sourceGone }
+            // This filter asks the window server, and the system aborts a process without an interface that has never done so
+            // before. Asking for a display is enough.
+            _ = CGMainDisplayID()
             return SCContentFilter(desktopIndependentWindow: window)
         case .display(let id):
             guard let display = content.displays.first(where: { $0.displayID == id }) else { throw RecordError.sourceGone }

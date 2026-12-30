@@ -44,6 +44,7 @@ Task { @MainActor in
             let part = arguments.dropFirst(3).first { !$0.hasPrefix("-") && !$0.hasPrefix("(") }
             if part == nil || part == "app" { try await PictureCheck(folder: folder).run() }
             if part == nil || part == "work" { try await WorkplaceCheck(folder: folder).run() }
+            if part == nil || part == "recording" { try await RecordingCheck(folder: folder).run() }
             if part == nil || part == "studio" { try await StudioCheck(folder: folder).run() }
             exit(0)
         } catch {
@@ -52,7 +53,7 @@ Task { @MainActor in
         }
     default:
         print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | reading <texts>... [loud] | translation <folder> [loud]")
-        print("       | pictures <folder> [app | work | studio]")
+        print("       | pictures <folder> [app | work | recording | studio]")
         exit(2)
     }
 }

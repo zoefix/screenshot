@@ -11,6 +11,12 @@ nonisolated struct RecordTarget: Sendable, Equatable {
 
     var isWholeDisplay: Bool { area == display.frame }
 
+    /// All of a display.
+    init(whole display: Display) {
+        self.display = display
+        area = display.frame
+    }
+
     /// The part on the display that has most of the selection. Nil when that is next to nothing.
     init?(_ selection: Selection) {
         func share(_ display: Display) -> CGFloat {
@@ -55,6 +61,14 @@ nonisolated struct RecordOptions: Sendable, Equatable {
         hasSystemSound = preferences[Key.recordSystemSound]
         microphone = preferences[Key.recordMicrophone] ? preferences[Key.microphone] : nil
         showsPointer = preferences[Key.recordPointer]
+    }
+
+    /// Without what the user does not allow: asking for it would bring up a question of the system while something is recorded.
+    @MainActor
+    static func allowed(_ preferences: Preferences) -> RecordOptions {
+        var options = RecordOptions(preferences)
+        if preferences[Key.microphonePermission] != .granted { options.microphone = nil }
+        return options
     }
 
     /// Animations are silent, and more pictures than they can show would only cost time.

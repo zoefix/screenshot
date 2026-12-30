@@ -84,10 +84,15 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.style.scale"),
         Entry(name: "record.systemSound", texts: ["studio.recording.sound"]),
         Entry(name: "record.microphone", texts: ["studio.recording.sound", "studio.recording.microphone"]),
+        Entry(name: "record.camera", texts: [
+            "studio.recording.camera.note", "studio.recording.camera", "record.camera.shape", "record.camera.mirrored",
+        ]),
         Entry(name: "record.pointer"),
         Entry(name: "record.clicks", texts: ["studio.recording.clicks.note"]),
+        Entry(name: "record.keys", texts: ShownKeys.allCases.flatMap { ["record.keys.\($0.rawValue)", "studio.recording.keys.\($0.rawValue)"] }),
         Entry(name: "record.countdown"),
         Entry(name: "studio.recording.copy", texts: ["studio.recording.copy.note"]),
+        Entry(name: "replay", texts: ["studio.recording.replay.note", "studio.recording.replay.seconds"]),
     ]
 
     private static let style = [
@@ -132,6 +137,9 @@ nonisolated enum SettingsSearch {
 
     private static let privacy = [
         Entry(name: "permission.screen.name", texts: ["studio.privacy.permission", "studio.privacy.purpose"]),
+        Entry(name: "record.microphone", texts: ["studio.privacy.onDemand", "studio.privacy.microphone.purpose"]),
+        Entry(name: "record.camera", texts: ["studio.privacy.onDemand", "studio.privacy.camera.purpose"]),
+        Entry(name: "studio.privacy.keys", texts: ["studio.privacy.onDemand", "studio.privacy.keys.purpose"]),
         Entry(name: "studio.privacy.network", texts: ["studio.privacy.network.note"]),
         Entry(name: "studio.updates.automatic"),
     ]

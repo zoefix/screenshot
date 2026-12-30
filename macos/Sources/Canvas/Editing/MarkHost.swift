@@ -22,6 +22,13 @@ public final class MarkHost {
     }
 
     public var isTyping: Bool { editor != nil }
+
+    /// How long a mark takes to go away, in seconds.
+    public var fadeOut: Double {
+        get { stage.fadeOut }
+        set { stage.fadeOut = newValue }
+    }
+
     private var zoom: CGFloat { area.width > 0 ? frame.width / area.width : 1 }
 
     /// `area` is the visible part of the document, `frame` its place in the view. `isSettled` is false while the user is

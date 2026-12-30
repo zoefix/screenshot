@@ -9,18 +9,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let preferences: Preferences
     private let captures: CaptureController
     private let recorder: RecordController
+    private let replay: ReplayController
     private let pins: PinBoard
     private let updates: UpdateWatcher
     private let history: HistoryKeeper
     private let opener: ImageOpener
 
     init(
-        preferences: Preferences, captures: CaptureController, recorder: RecordController, pins: PinBoard, updates: UpdateWatcher,
-        history: HistoryKeeper, opener: ImageOpener
+        preferences: Preferences, captures: CaptureController, recorder: RecordController, replay: ReplayController, pins: PinBoard,
+        updates: UpdateWatcher, history: HistoryKeeper, opener: ImageOpener
     ) {
         self.preferences = preferences
         self.captures = captures
         self.recorder = recorder
+        self.replay = replay
         self.pins = pins
         self.updates = updates
         self.history = history
@@ -69,16 +71,31 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func addRecording(to menu: NSMenu) {
         guard case .running(let isPaused) = recorder.phase else {
-            return add(L("menu.record"), "record.circle", to: menu, #selector(record), preferences[Key.recordShortcut])
+            add(L("menu.record"), "record.circle", to: menu, #selector(record), preferences[Key.recordShortcut])
+            if recorder.canDraw { addDrawing(to: menu) }
+            return addReplay(to: menu)
         }
         add(L("record.stop"), "stop.circle", to: menu, #selector(stopRecording), preferences[Key.recordShortcut])
         add(L(isPaused ? "record.resume" : "record.pause"), isPaused ? "play" : "pause", to: menu, #selector(pauseRecording))
+        addDrawing(to: menu)
         add(L("record.restart"), "arrow.counterclockwise", to: menu, #selector(restartRecording))
         add(L("record.discard"), "trash", to: menu, #selector(discardRecording))
         menu.addItem(.separator())
     }
 
+    private func addDrawing(to menu: NSMenu) {
+        menu.addItem(NSMenuItem(L("record.draw"), symbol: "pencil.tip", isOn: recorder.isDrawing) { [recorder] in recorder.perform(.draw) })
+    }
+
+    private func addReplay(to menu: NSMenu) {
+        menu.addItem(NSMenuItem(L("replay"), symbol: "gobackward", isOn: preferences[Key.replay]) { [replay] in replay.toggle() })
+        guard preferences[Key.replay] else { return }
+        let title = L("replay.save", preferences[Key.replaySeconds])
+        add(title, "square.and.arrow.down", to: menu, #selector(saveReplay), preferences[Key.replayShortcut], isEnabled: replay.canSave)
+    }
+
     @objc private func record() { if !recorder.toggle() { captures.start(.recording) } }
+    @objc private func saveReplay() { replay.save() }
     @objc private func stopRecording() { recorder.stop() }
     @objc private func pauseRecording() { recorder.perform(.pause) }
     @objc private func restartRecording() { recorder.perform(.restart) }

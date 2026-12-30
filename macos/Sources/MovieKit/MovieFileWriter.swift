@@ -54,9 +54,11 @@ struct MovieFileWriter {
             }
             try writer.start()
             writer.startSession(atSourceTime: .zero)
+            // Reading blocks its thread until the system has something, and for that the system needs a thread, too. There are only as
+            // many for all tasks as the processor has cores, so these two bring their own.
             try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask(operation: pictures)
-                if let sound { group.addTask(operation: sound) }
+                group.addTask(executorPreference: Self.queue("pictures"), operation: pictures)
+                if let sound { group.addTask(executorPreference: Self.queue("sound"), operation: sound) }
                 try await group.waitForAll()
             }
             writer.endSession(atSourceTime: source.duration)
@@ -66,6 +68,10 @@ struct MovieFileWriter {
             if writer.status == .writing { writer.cancelWriting() }
             throw error
         }
+    }
+
+    private static func queue(_ name: String) -> DispatchSerialQueue {
+        DispatchSerialQueue(label: AppIdentity.bundleID + ".movie." + name, qos: .userInitiated)
     }
 
     private func copy(into receiver: AVAssetWriterInput.SampleBufferReceiver) async throws {
@@ -106,7 +112,9 @@ struct MovieFileWriter {
             let stage = try PictureStage(
                 picture: source.pictureSize, crop: source.crop, look: look, scale: job.scale, wallpaper: wallpaper, size: (format.width, format.height),
                 isOpaque: !format.hasAlpha)
-            return { try stage.staged($0) }
+            guard !format.hasAlpha else { return { try stage.staged($0) } }
+            let packer = try PicturePacker(width: format.width, height: format.height)
+            return { try packer.packed(try stage.staged($0)) }
         }
         guard source.crop != nil || format.width != source.width || format.height != source.height else { return nil }
         let scaler = try PictureScaler(

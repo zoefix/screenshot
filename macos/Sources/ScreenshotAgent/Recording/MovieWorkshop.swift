@@ -7,13 +7,12 @@ import ScreenshotKit
 final class MovieWorkshop {
     let folder: URL
     private let preferences: Preferences
+    private var access: Data?
 
-    /// The app remembers it, so that a movie is not lost when the app or the Mac comes to a sudden end.
     init(near target: URL, _ preferences: Preferences) throws {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
         self.preferences = preferences
-        preferences[Key.unfinishedRecording] = folder.path
     }
 
     /// The one that was left behind, if there is something in it.
@@ -31,8 +30,16 @@ final class MovieWorkshop {
     /// The name the recorder service gives it.
     var movie: URL { folder.appending(path: "recording.mp4") }
 
-    /// Gives the sandboxed services access to the folder, and to nothing else.
-    func bookmark() throws -> Data { try folder.bookmarkData() }
+    /// From now on there is something in it that must not be lost, even if the app or the Mac comes to a sudden end.
+    func remember() { preferences[Key.unfinishedRecording] = folder.path }
+
+    /// Gives the sandboxed services access to the folder, and to nothing else. Always the same, so that jobs can be compared.
+    func bookmark() throws -> Data {
+        if let access { return access }
+        let new = try folder.bookmarkData()
+        access = new
+        return new
+    }
 
     /// Moves what there is into the user's folder, as it is.
     func rescue(_ delivery: MovieDelivery) {

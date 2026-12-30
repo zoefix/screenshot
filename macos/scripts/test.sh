@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the tests. If they get stuck, shows where and fails, instead of waiting until somebody gives up.
+# Runs the tests, one after the other. If they get stuck, shows where and fails, instead of waiting until somebody gives up.
 set -euo pipefail
 
 if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
@@ -9,13 +9,13 @@ Usage: $(basename "$0") [options of swift test]
 Needs macos/scripts/build-core.sh to have run before.
 
 Environment:
-  TEST_LIMIT   Seconds until the tests count as stuck (default: 240).
+  TEST_LIMIT   Seconds until the tests count as stuck (default: 480).
 USAGE
     exit 0
 fi
 
 MACOS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-LIMIT="${TEST_LIMIT:-240}"
+LIMIT="${TEST_LIMIT:-480}"
 
 descendants() {
     local child
@@ -39,7 +39,9 @@ expose() {
 }
 
 swift build --package-path "$MACOS_DIR" --build-tests "$@"
-swift test --package-path "$MACOS_DIR" --skip-build "$@" &
+# Many of them wait for services of the system, and block a thread meanwhile. Side by side they would take all threads that
+# there are, and then none is left for the answers.
+swift test --package-path "$MACOS_DIR" --skip-build --no-parallel "$@" &
 tests=$!
 
 for ((waited = 0; waited < LIMIT; waited += 1)); do

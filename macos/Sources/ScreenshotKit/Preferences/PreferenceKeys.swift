@@ -16,6 +16,8 @@ public enum Key {
     public static let windowShortcut = PreferenceKey<HotKey?>("shortcut.window", nil)
     public static let repeatShortcut = PreferenceKey<HotKey?>("shortcut.repeat", nil)
     public static let recordShortcut = PreferenceKey<HotKey?>("shortcut.record", HotKey(keyCode: 19, modifiers: [.command, .shift]))
+    /// Saves what the replay has kept.
+    public static let replayShortcut = PreferenceKey<HotKey?>("shortcut.replay", nil)
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
     public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
     public static let translateShortcut = PreferenceKey<HotKey?>("shortcut.translate", nil)
@@ -62,7 +64,24 @@ public enum Key {
     public static let microphone = PreferenceKey("record.microphoneID", "")
     public static let recordPointer = PreferenceKey("record.pointer", true)
     public static let recordClicks = PreferenceKey("record.clicks", false)
+    public static let recordCamera = PreferenceKey("record.camera", false)
+    /// The unique identifier of the camera, empty for the one the system prefers.
+    public static let camera = PreferenceKey("record.cameraID", "")
+    public static let cameraShape = PreferenceKey("record.cameraShape", CameraShape.circle)
+    /// As in a mirror, which is how people know themselves.
+    public static let cameraMirrored = PreferenceKey("record.cameraMirrored", true)
+    /// The diameter in points.
+    public static let cameraSize = PreferenceKey("record.cameraSize", 144.0)
+    public static let cameraCorner = PreferenceKey("record.cameraCorner", CameraCorner.bottomRight)
+    public static let recordKeys = PreferenceKey("record.keys", ShownKeys.off)
+    /// What is drawn during a recording goes away by itself after a few seconds.
+    public static let drawingFades = PreferenceKey("record.drawingFades", false)
     public static let copyRecording = PreferenceKey("record.copy", true)
+
+    // Replay
+    /// The last seconds of a display are kept all the time, to save something that has just happened.
+    public static let replay = PreferenceKey("replay", false)
+    public static let replaySeconds = PreferenceKey("replay.seconds", 30)
 
     // Translation
     /// BCP 47, empty for the language of the app. `TranslationLanguages` knows what that comes to.
@@ -115,7 +134,12 @@ public enum Key {
     /// Only the resident app can tell: the permission belongs to it, not to Studio.
     public static let screenPermission = PreferenceKey("state.screenPermission", false)
     /// Asked for by the resident app when the user wants the microphone in a recording.
-    public static let microphonePermission = PreferenceKey("state.microphonePermission", MicrophonePermission.unknown)
+    public static let microphonePermission = PreferenceKey("state.microphonePermission", AskedPermission.unknown)
+    /// The same for the camera, and for seeing which keys are pressed.
+    public static let cameraPermission = PreferenceKey("state.cameraPermission", AskedPermission.unknown)
+    public static let keysPermission = PreferenceKey("state.keysPermission", AskedPermission.unknown)
+    /// The display of the replay, as a UUID that stays the same when displays come and go.
+    public static let replayDisplay = PreferenceKey("state.replayDisplay", "")
     /// The folder of a recording that is not finished, empty when there is none.
     public static let unfinishedRecording = PreferenceKey("state.unfinishedRecording", "")
     /// The versions of the app and of macOS for which the models that read text are ready.

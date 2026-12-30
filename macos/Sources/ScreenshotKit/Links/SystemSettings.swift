@@ -15,6 +15,19 @@ public enum SystemSettings {
     }
 
     @MainActor
+    public static func openCamera() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Where the user allows an app to see which keys are pressed.
+    @MainActor
+    public static func openInputMonitoring() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    @MainActor
     public static func openKeyboardShortcuts() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts") else { return }
         NSWorkspace.shared.open(url)

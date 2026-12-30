@@ -6,14 +6,20 @@ import ScreenshotKit
 final class RecordController {
     enum Phase: Equatable {
         case idle
-        /// The area is chosen, and the bar offers what can be recorded.
+        /// The area is chosen, and the bar offers what can be recorded. The service gets everything ready meanwhile.
         case ready
         case counting, starting
         case running(isPaused: Bool)
         case finishing
     }
 
-    private(set) var phase = Phase.idle { didSet { if phase != oldValue { onChange?() } } }
+    private(set) var phase = Phase.idle {
+        didSet {
+            guard phase != oldValue else { return }
+            overlays?.isLive = phase == .running(isPaused: false)
+            onChange?()
+        }
+    }
     /// Of the movie so far.
     private(set) var seconds = 0.0
     /// The phase has changed, or a second has passed.
@@ -22,21 +28,30 @@ final class RecordController {
 
     private let preferences: Preferences
     private let delivery: MovieDelivery
+    private let menus: RecordMenus
     private var target: RecordTarget?
     private var bar: RecordBar?
     private var frame: RecordFrame?
     private var countdown: Countdown?
-    private var rings: ClickRings?
+    private var overlays: RecordOverlays?
     private var client: RecorderClient?
     private var workshop: MovieWorkshop?
     private var observation: AnyObject?
+    /// The user is being asked for something.
+    private var question: Task<Void, Never>?
+    /// The tools for drawing are out of the way until the recording runs.
+    private var drawsAgain = false
 
-    init(preferences: Preferences, delivery: MovieDelivery) {
+    init(preferences: Preferences, delivery: MovieDelivery, devices: CaptureDeviceList = CaptureDeviceList()) {
         self.preferences = preferences
         self.delivery = delivery
+        menus = RecordMenus(preferences: preferences, devices: devices)
     }
 
     var isRunning: Bool { if case .running = phase { true } else { false } }
+
+    /// From its beginning until the movie is where it belongs. Nothing else should keep the encoder busy meanwhile.
+    var isBusy: Bool { isRunning || phase == .starting || phase == .finishing }
 
     /// Shows what will be recorded and how.
     func prepare(_ selection: Selection) {
@@ -44,7 +59,8 @@ final class RecordController {
         clear()
         guard let target = RecordTarget(selection) else { return NSSound.beep() }
         self.target = target
-        let bar = RecordBar(preferences: preferences)
+        menus.devices.refresh()
+        let bar = RecordBar(preferences: preferences, menus: menus)
         bar.onAction = { [weak self] in self?.perform($0) }
         self.bar = bar
         if !target.isWholeDisplay {
@@ -52,29 +68,17 @@ final class RecordController {
             frame?.appear()
         }
         bar.showOptions(for: target)
-        observation = preferences.observe { [weak self] name in
-            guard name.hasPrefix("record."), self?.phase == .ready else { return }
-            self?.bar?.refresh()
-            self?.listen()
-        }
+        let overlays = RecordOverlays(for: target, preferences: preferences, menus: menus)
+        overlays.drawing.anchor = { [weak bar] in bar?.isVisible == true ? bar : nil }
+        overlays.onChange = { [weak self] in self?.windowsChanged() }
+        overlays.onDrawing = { [weak self] in self?.drawingChanged() }
+        overlays.onKeysMissing = { [weak self] in self?.showKeysMissing() }
+        self.overlays = overlays
+        observation = preferences.observe { [weak self] in self?.changed($0) }
         phase = .ready
-        listen()
-    }
-
-    /// Shows how loud the microphone is as long as nothing is recorded, once the user has allowed it.
-    private func listen() {
-        let isWanted = preferences[Key.recordMicrophone] && preferences[Key.microphonePermission] == .granted && !preferences[Key.recordFormat].movie.isAnimation
-        guard isWanted else {
-            client?.close()
-            client = nil
-            bar?.show(level: nil)
-            return
-        }
-        let client = client ?? RecorderClient()
-        client.onLevel = { [weak self] in self?.bar?.show(level: $0) }
-        client.onEnd = { [weak self] _, _ in self?.client = nil }
-        self.client = client
-        Task { await client.listen(to: preferences[Key.microphone]) }
+        overlays.follow()
+        getReady()
+        ask()
     }
 
     /// What the shortcut does while a recording is under way. Returns false when there is none.
@@ -97,25 +101,132 @@ final class RecordController {
         case (.pause, .running(let isPaused)): setPaused(!isPaused)
         case (.restart, .running): restart()
         case (.discard, .running): discard()
-        case (.microphone, .ready): Task { await requestMicrophone() }
+        case (.mute(let sounds), .running): client?.mute(sounds)
+        case (.draw, .ready), (.draw, .running): overlays?.drawing.toggle()
         default: break
+        }
+    }
+
+    // MARK: Drawing
+
+    var canDraw: Bool { isRunning || phase == .ready }
+    var isDrawing: Bool { overlays?.drawing.isDrawing == true }
+
+    private func drawingChanged() {
+        bar?.show(isDrawing: isDrawing)
+        // The keyboard comes back, so that Return and Escape do what the bar says.
+        if !isDrawing, phase == .ready { bar?.makeKeyAndOrderFront(nil) }
+    }
+
+    // MARK: Getting ready
+
+    /// Everything that takes time happens while the user is still choosing, so that the movie can begin at once.
+    private func getReady() {
+        guard phase == .ready || phase == .counting, let job = try? makeJob() else { return }
+        let client = client ?? makeClient()
+        self.client = client
+        client.prepare(job)
+    }
+
+    private func makeJob() throws -> RecordJob {
+        guard let target else { throw CaptureError.failed("no target") }
+        let workshop = try workshop ?? MovieWorkshop(near: FileSaver.folder(preferences), preferences)
+        self.workshop = workshop
+        return RecordOptions.allowed(preferences).job(
+            for: target, folder: try workshop.bookmark(), hidden: Self.ownProcesses, shown: overlays?.windows ?? [])
+    }
+
+    private func makeClient() -> RecorderClient {
+        let client = RecorderClient()
+        client.onProgress = { [weak self] in self?.show($0) }
+        client.onEnd = { [weak self] in self?.ended($0, $1) }
+        client.onFailure = { [weak self] error in
+            // Anything else is tried again when the recording begins.
+            guard case CaptureError.noPermission = error, let self, phase == .ready else { return }
+            clear()
+            onPermissionMissing?()
+        }
+        return client
+    }
+
+    /// Nothing that belongs to this app is recorded, apart from the windows that are made for it.
+    private static var ownProcesses: [Int32] {
+        [getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: AppIdentity.studioBundleID).map(\.processIdentifier)
+    }
+
+    private func windowsChanged() {
+        guard let overlays else { return }
+        client?.show(windows: overlays.windows)
+    }
+
+    /// The user has changed what is recorded, here or in the settings, or what this app may use.
+    private func changed(_ name: String) {
+        guard name.hasPrefix("record.") || name.hasPrefix("state.") else { return }
+        overlays?.follow()
+        bar?.refresh()
+        getReady()
+        switch name {
+        case Key.recordMicrophone.name, Key.recordCamera.name, Key.recordFormat.name: if needsMicrophone || needsCamera { ask() }
+        case Key.recordKeys.name: if needsKeys { Task { await requestKeys() } }
+        default: break
+        }
+    }
+
+    // MARK: What the user has to allow
+
+    /// Animations are silent.
+    private var needsMicrophone: Bool {
+        preferences[Key.recordMicrophone] && preferences[Key.microphonePermission] != .granted && !preferences[Key.recordFormat].movie.isAnimation
+    }
+    private var needsCamera: Bool { preferences[Key.recordCamera] && preferences[Key.cameraPermission] != .granted }
+    private var needsKeys: Bool { preferences[Key.recordKeys] != .off && preferences[Key.keysPermission] != .granted }
+
+    /// Asks for what is switched on and not allowed yet, one after the other.
+    private func ask() {
+        guard question == nil else { return }
+        question = Task {
+            await RecorderAccess.refresh(preferences)
+            // Something else may be switched on while the user is still being asked. Every answer allows it or switches it off.
+            while needsMicrophone || needsCamera {
+                if needsMicrophone { await requestMicrophone() } else { await requestCamera() }
+            }
+            question = nil
         }
     }
 
     /// The microphone goes off again when the user does not allow it, so nobody records in silence by mistake.
     func requestMicrophone() async {
-        guard !(await RecorderClient.requestMicrophone(preferences)) else { return phase == .ready ? listen() : () }
+        guard !(await RecorderAccess.requestMicrophone(preferences)) else { return }
         preferences[Key.recordMicrophone] = false
         Toast.show(L("record.microphone.denied"), symbol: "mic.slash", seconds: 6)
     }
+
+    func requestCamera() async {
+        guard !(await RecorderAccess.requestCamera(preferences)) else { return }
+        preferences[Key.recordCamera] = false
+        Toast.show(L("record.camera.denied"), symbol: "video.slash", seconds: 6)
+    }
+
+    /// The keys stay on: they appear as soon as the user has allowed it in the system's settings. The first time the system
+    /// itself offers to go there.
+    func requestKeys() async {
+        let hasAsked = preferences[Key.keysPermission] != .unknown
+        guard !(await RecorderAccess.requestKeys(preferences)) else { return }
+        showKeysMissing()
+        if hasAsked { SystemSettings.openInputMonitoring() }
+    }
+
+    private func showKeysMissing() { Toast.show(L("record.keys.denied"), symbol: "keyboard", seconds: 7) }
 
     // MARK: Beginning
 
     private func count() {
         guard let target else { return }
         let seconds = preferences[Key.recordCountdown]
-        guard seconds > 0 else { return begin() }
         phase = .counting
+        drawsAgain = isDrawing
+        overlays?.drawing.stop()
+        guard seconds > 0 else { return begin() }
         bar?.orderOut(nil)
         countdown = Countdown(seconds: seconds, center: CGPoint(x: target.area.midX, y: target.area.midY), clickSkips: true) { [weak self] finished in
             guard let self else { return }
@@ -123,28 +234,35 @@ final class RecordController {
             if finished { return begin() }
             phase = .ready
             bar?.makeKeyAndOrderFront(nil)
+            drawAgain()
         }
     }
 
+    private func drawAgain() {
+        if drawsAgain { overlays?.drawing.start() }
+        drawsAgain = false
+        bar?.show(isDrawing: isDrawing)
+    }
+
     private func begin() {
-        guard let target else { return }
+        let asked = ContinuousClock.now
         phase = .starting
         seconds = 0
-        let options = RecordOptions(preferences), client = client ?? RecorderClient()
-        client.onProgress = { [weak self] in self?.show($0) }
-        client.onEnd = { [weak self] in self?.ended($0, $1) }
-        self.client = client
         Task {
             do {
-                let workshop = try MovieWorkshop(near: FileSaver.folder(preferences), preferences)
-                self.workshop = workshop
-                if preferences[Key.recordClicks] { rings = ClickRings(on: target.display) }
-                let job = options.job(for: target, folder: try workshop.bookmark(), hidden: Self.ownProcesses, shown: rings.map { [$0.windowID] } ?? [])
+                // Until the user has answered, nobody knows whether there will be a voice in it.
+                await question?.value
+                guard let target else { return }
+                let job = try makeJob(), client = client ?? makeClient()
+                self.client = client
+                workshop?.remember()
                 try await client.start(job)
+                Log.capture.notice("Recording began after \(Int((ContinuousClock.now - asked) / .milliseconds(1))) ms")
                 // On a whole display every control would be in the way. The menu bar has them all.
-                if target.isWholeDisplay { bar?.orderOut(nil) } else { bar?.showControls() }
+                if target.isWholeDisplay { bar?.orderOut(nil) } else { bar?.showControls(sounds: job.sounds) }
                 frame?.show(isRecording: true)
                 phase = .running(isPaused: false)
+                drawAgain()
             } catch CaptureError.noPermission {
                 clear()
                 onPermissionMissing?()
@@ -156,15 +274,13 @@ final class RecordController {
         }
     }
 
-    /// Nothing that belongs to this app is recorded, apart from the rings.
-    private static var ownProcesses: [Int32] {
-        [getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: AppIdentity.studioBundleID).map(\.processIdentifier)
-    }
-
     // MARK: While it runs
 
     private func show(_ progress: RecordProgress) {
-        guard case .running(let isPaused) = phase else { return }
+        guard case .running(let isPaused) = phase else {
+            if phase == .ready { bar?.show(level: progress.microphoneLevel ?? 0) }
+            return
+        }
         bar?.show(progress, isPaused: isPaused)
         let hasTicked = Int(progress.seconds) != Int(seconds)
         seconds = progress.seconds
@@ -176,12 +292,18 @@ final class RecordController {
         Task { await client?.setPaused(isPaused) }
     }
 
+    /// What is on the screen stays there, also what was drawn. Only the movie begins again.
     private func restart() {
+        let old = (client: client, workshop: workshop)
+        old.client?.onProgress = nil
+        old.client?.onEnd = nil
+        (client, workshop) = (nil, nil)
+        drawsAgain = isDrawing
+        bar?.show(RecordProgress(seconds: 0, bytes: 0), isPaused: false)
+        begin()
         Task {
-            await client?.discard()
-            release()
-            bar?.show(level: nil)
-            begin()
+            await old.client?.discard()
+            old.workshop?.close()
         }
     }
 
@@ -198,8 +320,6 @@ final class RecordController {
     func stop() {
         guard isRunning, let client else { return }
         phase = .finishing
-        rings?.stop()
-        rings = nil
         frame?.disappear()
         bar?.showFinishing()
         Task {
@@ -209,11 +329,14 @@ final class RecordController {
                 failed(error)
             }
         }
+        // The service hears of it first, or the end of the movie would show how the windows go away.
+        Task { closeOverlays() }
     }
 
     private func ended(_ ending: RecordEnding, _ recorded: Recorded?) {
         guard isRunning || phase == .starting else { return }
         phase = .finishing
+        closeOverlays()
         frame?.disappear()
         let message = L("record.ended.\(ending.rawValue)")
         Toast.show(message, symbol: ending == .stoppedByUser ? "record.circle" : "exclamationmark.triangle", seconds: 5)
@@ -229,8 +352,7 @@ final class RecordController {
 
     private func deliver(_ recorded: Recorded) async throws {
         guard let target, let workshop else { return clear() }
-        let options = RecordOptions(preferences)
-        try await delivery.deliver(recorded, from: workshop, options: options, target: target)
+        try await delivery.deliver(recorded, from: workshop, options: RecordOptions(preferences), target: target)
         clear()
     }
 
@@ -241,26 +363,27 @@ final class RecordController {
         Toast.show(L("error.record.finish"), symbol: "exclamationmark.triangle", seconds: 6)
     }
 
-    /// Everything that belongs to one recording, but not to the choice of what is recorded.
-    private func release() {
-        client?.close()
-        client = nil
-        rings?.stop()
-        rings = nil
-        workshop?.close()
-        workshop = nil
+    /// The light of the camera goes out.
+    private func closeOverlays() {
+        overlays?.close()
+        overlays = nil
     }
 
     private func clear() {
-        release()
+        observation = nil
+        closeOverlays()
+        client?.close()
+        client = nil
+        workshop?.close()
+        workshop = nil
         countdown?.cancel()
         countdown = nil
         bar?.disappear()
         bar = nil
         frame?.disappear()
         frame = nil
-        observation = nil
         target = nil
+        drawsAgain = false
         seconds = 0
         phase = .idle
     }
