@@ -89,7 +89,7 @@ nonisolated enum Texts {
     }
 }
 
-/// Lets work on the main actor go on until the condition holds. False after five seconds.
+/// Lets work on the main actor go on until the condition holds. False when that takes far too long.
 func eventually(_ condition: () -> Bool) async -> Bool {
     let start = ContinuousClock.now
     // Long, because the system reports changes of files late while somebody else writes many thousands of them.
