@@ -15,6 +15,7 @@ final class LanguageButton: WordButton {
             .withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
         imagePosition = .imageTrailing
         setAccessibilityRole(.popUpButton)
+        setAccessibilityHelp(L("access.key", "L"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -29,8 +30,8 @@ final class LanguageButton: WordButton {
     private func showLanguages() {
         let words = NSMutableAttributedString()
         if let source = languages.source, !isShort {
-            words.append(Self.words(source, opacity: 0.74))
-            words.append(Self.words("  →  ", opacity: 0.6))
+            words.append(Self.words(source, opacity: 0.76))
+            words.append(Self.words("  →  ", opacity: 0.76))
         }
         words.append(Self.words(languages.target))
         show(words, name: L("translate.languages", languages.source ?? L("translate.source.unknown"), languages.target))
@@ -40,10 +41,6 @@ final class LanguageButton: WordButton {
         makeMenu().popUp(positioning: nil, at: CGPoint(x: 0, y: isFlipped ? bounds.maxY + 6 : -6), in: self)
     }
 
+    override func press() { open() }
     override func mouseDown(with event: NSEvent) { open() }
-
-    override func accessibilityPerformPress() -> Bool {
-        open()
-        return true
-    }
 }

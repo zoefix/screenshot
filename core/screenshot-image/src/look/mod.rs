@@ -1,13 +1,15 @@
-//! The finished look of an image: rounded corners, a shadow and a backdrop.
+//! The finished look of an image: rounded corners, a shadow, a backdrop and a stamp.
 
 mod backdrop;
 mod corner;
 mod renderer;
 mod shadow;
+mod stamp;
 
 use crate::image::{Image, InvalidArgument, MAX_SIDE};
 
 pub use renderer::Renderer;
+pub use stamp::Stamp;
 
 /// Far beyond any look, in pixels. The tiles for corners and shadows grow with the square of these.
 const MAX_RADIUS: f64 = 1024.0;
@@ -25,6 +27,8 @@ pub struct Look<'a> {
     pub shadow: Shadow,
     pub padding: Padding,
     pub backdrop: Backdrop<'a>,
+    /// Lies over everything else.
+    pub stamp: Option<Stamp<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -85,11 +89,17 @@ impl Default for Look<'_> {
             shadow: Shadow::default(),
             padding: Padding::default(),
             backdrop: Backdrop::None,
+            stamp: None,
         }
     }
 }
 
-impl Look<'_> {
+impl<'a> Look<'a> {
+    /// The same with a small picture over everything else, which begins at this pixel of the canvas.
+    pub fn stamped(self, image: Image<'a>, left: usize, top: usize) -> Self {
+        Self { stamp: Some(Stamp { image, left, top }), ..self }
+    }
+
     /// The canvas around content of the given size.
     pub fn canvas(&self, width: usize, height: usize) -> Result<Canvas, InvalidArgument> {
         self.check()?;
@@ -101,10 +111,11 @@ impl Look<'_> {
             let side = before + content.min(MAX_SIDE + 1) + after;
             if content > 0 && side <= MAX_SIDE { Ok(side) } else { Err(InvalidArgument) }
         };
-        Ok(Canvas { width: side(left, width, right)?, height: side(top, height, bottom)?, left, top })
+        let canvas = Canvas { width: side(left, width, right)?, height: side(top, height, bottom)?, left, top };
+        if self.stamp.is_none_or(|stamp| stamp.fits(canvas)) { Ok(canvas) } else { Err(InvalidArgument) }
     }
 
-    /// Everything but the padding.
+    /// Everything but the padding and the stamp.
     fn check(&self) -> Result<(), InvalidArgument> {
         let limit = MAX_SIDE as f64;
         within(self.scale, 0.01, 64.0)?;
@@ -181,5 +192,15 @@ mod tests {
         assert!(!check(&[stop(0.0), stop(1.1)], 0.0));
         assert!(!check(&[stop(f64::NAN)], 0.0));
         assert!(!check(&[stop(0.0), stop(1.0)], f64::INFINITY));
+    }
+
+    #[test]
+    fn rejects_a_stamp_beyond_the_canvas() {
+        let data = [255; 4 * 2 * 4];
+        let stamp = Image::new(&data, 4, 2, 16).unwrap();
+        let look = Look { padding: Padding { bottom: 6.0, ..Padding::default() }, ..Look::default() };
+        assert_eq!(look.stamped(stamp, 6, 14).canvas(10, 10), look.canvas(10, 10));
+        assert_eq!(look.stamped(stamp, 7, 14).canvas(10, 10), Err(InvalidArgument));
+        assert_eq!(look.stamped(stamp, 6, 15).canvas(10, 10), Err(InvalidArgument));
     }
 }

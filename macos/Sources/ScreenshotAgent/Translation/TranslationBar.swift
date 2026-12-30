@@ -26,7 +26,7 @@ final class TranslationBar: NSView {
     private enum Room: CaseIterable { case ample, short, tight }
 
     private var state = State()
-    private let modes = WordSegments(TranslationMode.allCases.map(\.name))
+    private let modes = WordSegments(TranslationMode.allCases.map(\.name), keys: TranslationMode.allCases.map { String($0.rawValue) })
     private let status = StatusWords()
     private let languageButton: LanguageButton
     private let row = NSStackView()
@@ -34,7 +34,7 @@ final class TranslationBar: NSView {
     private lazy var pinButton = button("pin", "P", L("selection.pin"), .pin)
     private lazy var saveButton = button("square.and.arrow.down", "S", L("action.save"), .save)
     private lazy var copyButton = ProminentButton(
-        symbol: "checkmark", title: L("translate.copyPicture"), target: self, action: #selector(copyPicture))
+        symbol: "checkmark", title: L("translate.copyPicture"), key: "⌘C", target: self, action: #selector(copyPicture))
 
     init(languages: @escaping () -> NSMenu) {
         languageButton = LanguageButton(languages)
@@ -80,7 +80,7 @@ final class TranslationBar: NSView {
     }
 
     private func button(_ symbol: String, _ key: String, _ name: String, _ command: TranslationCommand) -> BarButton {
-        let button = BarButton(.symbol(symbol), label: name) { [weak self] in self?.onCommand?(command) }
+        let button = BarButton(.symbol(symbol), label: name, key: key) { [weak self] in self?.onCommand?(command) }
         button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? [(key, name)] : nil) }
         return button
     }

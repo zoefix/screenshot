@@ -1,4 +1,5 @@
 import AppKit
+import ScreenshotKit
 
 /// How loud something is, as a few bars next to it. They lie flat while it is silent.
 final class LevelWave: NSView {
@@ -15,8 +16,7 @@ final class LevelWave: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         for (index, bar) in bars.enumerated() {
-            // Lighter than the green of the system, to be readable on glass above anything.
-            bar.backgroundColor = CGColor(srgbRed: 0.55, green: 0.95, blue: 0.68, alpha: 1)
+            bar.backgroundColor = NSColor.success.cgColor
             bar.cornerRadius = Self.width / 2
             bar.position = CGPoint(x: Self.width / 2 + CGFloat(index) * (Self.width + Self.gap), y: Self.height / 2)
             bar.bounds = CGRect(x: 0, y: 0, width: Self.width, height: Self.width)
@@ -25,10 +25,18 @@ final class LevelWave: NSView {
         let count = CGFloat(Self.heights.count)
         widthAnchor.constraint(equalToConstant: count * Self.width + (count - 1) * Self.gap).isActive = true
         heightAnchor.constraint(equalToConstant: Self.height).isActive = true
-        setAccessibilityElement(false)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.levelIndicator)
+        setAccessibilityLabel(L("movie.volume"))
+        setAccessibilityMinValue(0)
+        setAccessibilityMaxValue(1)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    // It changes all the time, so it is only told to those who ask.
+    override func accessibilityValue() -> Any? { level }
+    override func accessibilityValueDescription() -> String? { level.formatted(.percent.precision(.fractionLength(0))) }
 
     private func move() {
         CATransaction.begin()

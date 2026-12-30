@@ -49,11 +49,20 @@ final class TextPanel: NSPanel {
         isReleasedWhenClosed = false
         isMovableByWindowBackground = true
         becomesKeyOnlyIfNeeded = true
+        autorecalculatesKeyViewLoop = true
+        // This app is never the active one.
+        allowsToolTipsWhenApplicationIsInactive = true
+        setAccessibilityLabel(L("access.text"))
         build()
         show(.reading)
     }
 
     override var canBecomeKey: Bool { true }
+
+    func takeKeyboard() {
+        makeKeyAndOrderFront(nil)
+        if !scroll.isHidden { makeFirstResponder(text) }
+    }
 
     func present() {
         place()
@@ -67,7 +76,7 @@ final class TextPanel: NSPanel {
         spinner.stopAnimation(nil)
         ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.14 : 0
+            context.duration = isVisible ? 0.14 : 0
             animator().alphaValue = 0
         } completionHandler: {
             MainActor.assumeIsolated {
@@ -92,8 +101,14 @@ final class TextPanel: NSPanel {
         if isBusy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         resize()
         if !isBusy { leaveLater() }
-        if case .reading = state { return }
-        NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: heading.stringValue])
+        switch state {
+        case .reading: break
+        case .waiting, .nothing, .failed: Announcement.say(heading.stringValue)
+        // Whoever cannot take a glance at it hears how it begins.
+        case .found(let result):
+            let words = result.text.isEmpty ? result.codes.map(\.text).joined(separator: ", ") : result.text
+            Announcement.say(heading.stringValue + ": " + String(words.prefix(300)))
+        }
     }
 
     // MARK: Leaving by itself
@@ -101,7 +116,8 @@ final class TextPanel: NSPanel {
     private func leaveLater() {
         leaving?.cancel()
         guard !isKeyWindow else { return }
-        leaving = Task { [weak self, seconds] in
+        let seconds = AccessOptions.current.patience(seconds)
+        leaving = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             self?.onClose?()
@@ -166,7 +182,8 @@ final class TextPanel: NSPanel {
             image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("action.close")) ?? NSImage(), target: self,
             action: #selector(closePanel))
         close.isBordered = false
-        close.contentTintColor = .secondaryLabelColor
+        close.contentTintColor = .white.withAlphaComponent(0.76)
+        close.toolTip = L("action.close") + " (esc)"
         let header = NSStackView(views: [spinner, heading, NSView(), close])
         header.spacing = 8
 
@@ -177,6 +194,7 @@ final class TextPanel: NSPanel {
         text.isAutomaticQuoteSubstitutionEnabled = false
         text.isAutomaticDashSubstitutionEnabled = false
         text.textContainer?.lineFragmentPadding = 0
+        text.setAccessibilityLabel(L("access.text"))
         text.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = text
         scroll.drawsBackground = false
@@ -271,6 +289,7 @@ final class TextPanel: NSPanel {
         let range = text.selectedRange()
         onCopy?(range.length > 0 ? (text.string as NSString).substring(with: range) : text.string)
         heading.stringValue = L("read.copied")
+        Announcement.say(heading.stringValue)
     }
 }
 
@@ -286,6 +305,9 @@ private final class PanelSegments: NSSegmentedControl {
 
 private final class PanelTextView: NSTextView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // To the next control. With Option it is still a tab.
+    override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
+    override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
 }
 
 /// The text of a code with what can be done with it.
@@ -301,6 +323,7 @@ private final class CodeRow: NSStackView {
         distribution = .fill
         let icon = NSImageView(image: NSImage(systemSymbolName: code.isQR ? "qrcode" : "barcode", accessibilityDescription: nil) ?? NSImage())
         icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setAccessibilityElement(false)
         let label = NSTextField.plain(size: 12.5)
         label.stringValue = code.text
         label.isSelectable = true
@@ -318,6 +341,8 @@ private final class CodeRow: NSStackView {
     private func button(_ title: String, _ action: Selector) -> NSButton {
         let button = PanelButton(title: title, target: self, action: action)
         button.controlSize = .small
+        // There may be several rows.
+        button.setAccessibilityLabel(title + " " + code.text)
         return button
     }
 

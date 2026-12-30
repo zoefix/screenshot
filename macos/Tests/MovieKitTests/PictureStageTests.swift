@@ -47,6 +47,47 @@ struct PictureStageTests {
         #expect(color(try stage.staged(makePicture(400, 300, 0x00FF00)), 260, 210) == 0xFF00FF00)
     }
 
+    @Test func thePictureStaysInTheMiddleOfAnyRatio() throws {
+        var look = Self.look
+        look.ratio = 9.0 / 16
+        let size = PictureStage.size(of: (400, 300), look, scale: 2)
+        #expect(size.width == 520 && size.height == 924)
+        let stage = try PictureStage(picture: (400, 300), crop: nil, look: look, scale: 2, wallpaper: nil, size: size, isOpaque: true)
+        let result = try stage.staged(makePicture(400, 300, 0xF0A010))
+        #expect(CVPixelBufferGetHeight(result) == 924 && color(result, 260, 462) == 0xFFF0A010)
+        #expect(color(result, 260, 312) == 0xFFF0A010 && color(result, 260, 611) == 0xFFF0A010)
+        #expect(color(result, 260, 311) != 0xFFF0A010 && color(result, 260, 612) != 0xFFF0A010)
+    }
+
+    @Test func theLineOfTextIsBelowEveryPicture() throws {
+        func staged(_ text: String?, _ shade: UInt32) throws -> CVPixelBuffer {
+            var look = Self.look
+            look.watermark = text
+            let stage = try PictureStage(picture: (400, 300), crop: nil, look: look, scale: 2, wallpaper: nil, size: (520, 420), isOpaque: true)
+            _ = try stage.staged(makePicture(400, 300, 0))
+            return try stage.staged(makePicture(400, 300, shade))
+        }
+        let with = try staged("Aurora", 0xF0A010), without = try staged(nil, 0xF0A010)
+        let rows = (0..<420).filter { y in (0..<520).contains { x in color(with, x, y) != color(without, x, y) } }
+        #expect(rows.count > 8 && (rows.first ?? 0) >= 360)
+    }
+
+    @Test func aPictureOfTheUserIsAsGoodAsTheWallpaper() throws {
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB)), behind = try #require(Bitmap(width: 52, height: 42, colorSpace: sRGB))
+        _ = behind.write { bytes, stride in memset(bytes, 0xFF, stride * 42) }
+        for backdrop in [Backdrop.wallpaper, .picture(UUID().uuidString)] {
+            var look = Self.look
+            look.shadow = nil
+            look.backdrop = backdrop
+            func corner(_ wallpaper: Bitmap?) throws -> UInt32 {
+                let stage = try PictureStage(
+                    picture: (400, 300), crop: nil, look: look, scale: 2, wallpaper: wallpaper, size: (520, 420), isOpaque: true)
+                return color(try stage.staged(makePicture(400, 300, 0)), 3, 3)
+            }
+            #expect(try corner(behind) == 0xFFFFFFFF && corner(nil) == 0xFF3A3D46)
+        }
+    }
+
     @Test func roundCornersHaveNoDarkEdge() throws {
         var look = Self.look
         look.shadow = nil

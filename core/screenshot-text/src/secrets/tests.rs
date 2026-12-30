@@ -292,7 +292,7 @@ fn names_and_paths_are_not_random() {
         "NSXPCConnectionInvalidationHandler2026",
         "AppleSiliconM5Pro2026Edition",
         "x86_64-apple-darwin23.6.0",
-        "/Volumes/Data/Developer/rust/screenshot/core/target",
+        "/Volumes/Work/Developer/rust/example/core/target",
         "screenshot-2026-12-29-at-14-20-36",
         "123e4567-e89b-12d3-a456-426614174000",
         "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",

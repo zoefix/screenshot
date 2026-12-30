@@ -7,6 +7,7 @@ public final class MarkHost {
     private let view: NSView
     private let controller: MarkController
     private let stage = MarkStage()
+    private let elements: MarkElements
     private var editor: (view: MarkTextEditor, id: UInt64)?
     /// The size for which the text that is being typed was measured.
     private var typedSize = 0.0
@@ -18,7 +19,12 @@ public final class MarkHost {
     public init(view: NSView, controller: MarkController, insert: (_ content: CALayer, _ decoration: CALayer) -> Void) {
         self.view = view
         self.controller = controller
+        elements = MarkElements(controller)
         insert(stage.content, stage.decoration)
+        elements.frame = view.bounds
+        elements.autoresizingMask = [.width, .height]
+        elements.place = { [weak self] in self?.rect(inView: $0) ?? .zero }
+        view.addSubview(elements)
     }
 
     public var isTyping: Bool { editor != nil }
@@ -41,11 +47,21 @@ public final class MarkHost {
         stage.show(
             background, area: area, in: frame, cornerRadius: cornerRadius, contentsScale: view.window?.backingScaleFactor ?? 2,
             isSettled: isSettled)
+        // Several views may show parts of the same document, or nothing of it.
+        if !area.isEmpty { controller.room = { [weak self] in self?.visibleArea ?? .zero } }
         refresh()
+    }
+
+    /// What can be seen of the document while a part of the view is scrolled away.
+    private var visibleArea: CGRect {
+        let visible = view.visibleRect.intersection(frame)
+        guard !visible.isEmpty else { return area }
+        return CGRect(origin: point(inDocument: visible.origin), size: CGSize(width: visible.width / zoom, height: visible.height / zoom))
     }
 
     public func refresh() {
         stage.update(controller.document)
+        elements.refresh()
         guard let (editor, id) = editor, !isFollowing else { return }
         if let style = controller.document.selection()?.style {
             editor.show(size: style.size * zoom, color: textColor(of: id) ?? style.color, alignment: style.alignment)
@@ -101,6 +117,7 @@ public final class MarkHost {
     public func release() {
         editor?.view.removeFromSuperview()
         editor = nil
+        elements.removeFromSuperview()
         stage.release()
     }
 

@@ -72,9 +72,9 @@ extension SelectionSession {
     private func showNote() {
         guard let view = view(at: point) else { return chrome.hideNote() }
         switch purpose {
-        case .text: chrome.showNote("text.viewfinder", L("read.hint"), at: point, in: view)
-        case .translation: chrome.showNote("translate", L("translate.hint"), at: point, in: view)
-        case .recording: chrome.showNote("record.circle", L("record.hint"), at: point, in: view)
+        case .text: chrome.showNote("text.viewfinder", purpose.hint, at: point, in: view)
+        case .translation: chrome.showNote("translate", purpose.hint, at: point, in: view)
+        case .recording: chrome.showNote("record.circle", purpose.hint, at: point, in: view)
         case .image, .window: chrome.hideNote()
         }
     }
@@ -114,6 +114,18 @@ extension SelectionSession {
     }
 
     private func area(_ rect: CGRect) -> CGFloat { rect.isNull ? 0 : rect.width * rect.height }
+}
+
+extension SelectionSession.Purpose {
+    /// What to do now.
+    var hint: String {
+        switch self {
+        case .text: L("read.hint")
+        case .translation: L("translate.hint")
+        case .recording: L("record.hint")
+        case .image, .window: L("selection.window")
+        }
+    }
 }
 
 extension OutputStyle {

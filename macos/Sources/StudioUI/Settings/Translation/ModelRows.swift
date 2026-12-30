@@ -96,7 +96,7 @@ private struct ConnectionRow: View {
             Label {
                 Text(seconds.map { L("translation.state.tested", $0) } ?? L("translation.state.ready"))
             } icon: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
             }
         case .idle, .failed, .undeleted: Text(L(setup.hasKey == true ? "translation.state.kept" : "translation.state.idle"))
         }

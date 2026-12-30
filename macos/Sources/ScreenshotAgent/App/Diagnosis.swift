@@ -8,7 +8,8 @@ import ScreenshotKit
 ///     open -n -W --stdout report.txt /Applications/Screenshot.app --args --diagnose
 ///
 /// Started from Terminal directly, the program would use Terminal's permission instead of its own. With `recording` behind
-/// it, this only measures how much of the Mac a long recording takes. With `model` the model that is set up translates a few
+/// it, this only measures how much of the Mac a long recording takes, and with `recording 120` whether the recorder grows
+/// within two hours. With `model` the model that is set up translates a few
 /// words, and with `assistants` each of those on this Mac does, which counts towards the plans of the user.
 final class Diagnosis {
     private static let argument = "--diagnose"
@@ -19,6 +20,8 @@ final class Diagnosis {
 
     static func runIfAsked() {
         guard let place = CommandLine.arguments.firstIndex(of: argument) else { return }
+        // If something never ends, the report tells what it was.
+        setlinebuf(stdout)
         // More may follow: whatever looks like `-translate.engine cloud` counts as a preference this once.
         let part = CommandLine.arguments.dropFirst(place + 1).first
         let app = NSApplication.shared
@@ -26,7 +29,7 @@ final class Diagnosis {
         Task {
             let diagnosis = Diagnosis()
             switch part {
-            case "recording": await diagnosis.checkLoad()
+            case "recording": await diagnosis.checkLoad(minutes: CommandLine.arguments.dropFirst(place + 2).first.flatMap { Int($0) }?.clamped(to: 10...720))
             case "model": await diagnosis.checkModel()
             case "assistants": await diagnosis.checkAssistants()
             default: await diagnosis.report()
@@ -48,6 +51,9 @@ final class Diagnosis {
             await check(screen)
         }
         await checkWindow()
+        await checkOverlay()
+        await checkScrolling()
+        await checkLight()
         await checkRecording()
         await measure()
     }
@@ -116,6 +122,20 @@ final class Diagnosis {
         } catch {
             problem("Capturing a window failed: \(error)")
         }
+    }
+
+    /// The selection lets everything shine through that moves, but no click.
+    private func checkOverlay() async {
+        guard let screen = NSScreen.main else { return }
+        let frame = CGRect(x: screen.visibleFrame.midX - 100, y: screen.visibleFrame.midY - 100, width: 200, height: 200)
+        let area = Desktop.flipped(frame), view = SelectionView(display: Display(id: 0, frame: area, scale: screen.backingScaleFactor), picture: nil)
+        let panel = SelectionPanel(content: view, frame: frame, isLive: true)
+        view.update(SelectionView.Appearance(rect: area.insetBy(dx: 40, dy: 40), isCandidate: true))
+        panel.orderFrontRegardless()
+        defer { panel.close() }
+        try? await Task.sleep(for: .milliseconds(400))
+        let hit = NSWindow.windowNumber(at: CGPoint(x: frame.midX, y: frame.midY), belowWindowWithWindowNumber: 0)
+        if hit == panel.windowNumber { print("Selecting while the screen moves: takes the clicks.") } else { problem("A click reaches what is behind the selection.") }
     }
 
     private func opacity(of picture: Bitmap, x: Int, y: Int) -> UInt8 {

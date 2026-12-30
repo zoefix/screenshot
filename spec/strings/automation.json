@@ -1,0 +1,20 @@
+{
+  "permission.control.accessibility": { "zh-Hant": "輔助使用", "zh-Hans": "辅助功能", "en": "Accessibility", "ja": "アクセシビリティ" },
+  "permission.control.devices": { "zh-Hant": "裝置控制和資料取用", "zh-Hans": "设备控制和数据访问", "en": "Device Control and Data Access", "ja": "デバイスの制御とデータへのアクセス" },
+  "permission.control.override": { "zh-Hant": "覆蓋系統與 App 防護", "zh-Hans": "系统与 App 保护覆盖", "en": "System & App Protection Override", "ja": "システムとアプリの保護の上書き" },
+  "scroll.auto.begin": { "zh-Hant": "在框裡慢慢捲動，或按播放讓它自己捲", "zh-Hans": "在框内慢慢滚动，或点按播放自动滚动", "en": "Scroll slowly inside the frame, or press play", "ja": "枠内をゆっくりスクロールするか、再生を押してください" },
+  "scroll.auto.denied": { "zh-Hant": "macOS 沒有讓 Screenshot 捲動這個 App。請在系統設定的「%@」裡允許，或自己捲動。", "zh-Hans": "macOS 未允许 Screenshot 滚动此 App。请在系统设置的“%@”中允许，或手动滚动。", "en": "macOS does not let Screenshot scroll in this app. Allow it in System Settings under “%@”, or scroll by hand.", "ja": "macOSで許可されていないため、このアプリではスクロールできません。システム設定の「%@」で許可するか、手動でスクロールしてください。" },
+  "scroll.auto.going": { "zh-Hant": "正在自動捲動。自己捲動或按一下滑鼠，就會停下來。", "zh-Hans": "正在自动滚动。手动滚动或点按鼠标即可停止。", "en": "Scrolling by itself. Scroll or click to stop it.", "ja": "自動でスクロールしています。スクロールするかクリックすると止まります。" },
+  "scroll.auto.key": { "zh-Hant": "%@（空白鍵）", "zh-Hans": "%@（空格键）", "en": "%@ (Space)", "ja": "%@（スペースキー）" },
+  "scroll.auto.pause": { "zh-Hant": "暫停自動捲動", "zh-Hans": "暂停自动滚动", "en": "Pause scrolling", "ja": "自動スクロールを一時停止" },
+  "scroll.auto.start": { "zh-Hant": "自動捲動", "zh-Hans": "自动滚动", "en": "Scroll automatically", "ja": "自動でスクロール" },
+  "scroll.stopped.covered": { "zh-Hant": "有視窗擋住了頁面。移開之後，再按一次播放。", "zh-Hans": "有窗口挡住了页面。移开后，请再次点按播放。", "en": "Something is in front of the page. Move it away, then press play again.", "ja": "ページの前に別のウインドウがあります。移動してから、もう一度再生を押してください。" },
+  "scroll.stopped.end": { "zh-Hant": "已經捲到盡頭，按「完成」取得圖片。", "zh-Hans": "已滚动到尽头，请点按“完成”获取图片。", "en": "This is the end. Press Done to get the image.", "ja": "最後までスクロールしました。「完了」で画像を取得できます。" },
+  "scroll.stopped.lost": { "zh-Hant": "畫面接不起來了。往回捲一點，再按一次播放。", "zh-Hans": "画面衔接不上了。请往回滚一点，再次点按播放。", "en": "The pictures no longer fit together. Scroll back a little, then press play again.", "ja": "画面がつながらなくなりました。少し戻してから、もう一度再生を押してください。" },
+  "scroll.stopped.paused": { "zh-Hant": "已暫停。可以自己捲動，或按播放繼續。", "zh-Hans": "已暂停。可以手动滚动，或点按播放继续。", "en": "Paused. Scroll by hand, or press play to go on.", "ja": "一時停止しました。手動でスクロールするか、再生を押すと続けられます。" },
+  "scroll.stopped.stuck": { "zh-Hant": "頁面沒有動。可以換個方向，或自己捲動。", "zh-Hans": "页面没有移动。可以更改方向，或手动滚动。", "en": "The page did not move. Try the other direction, or scroll by hand.", "ja": "ページが動きませんでした。方向を変えるか、手動でスクロールしてください。" },
+  "studio.capture.scrolls": { "zh-Hant": "長截圖自動捲動", "zh-Hans": "长截图自动滚动", "en": "Scroll automatically in scrolling captures", "ja": "スクロールキャプチャで自動スクロール" },
+  "studio.capture.scrolls.missing": { "zh-Hant": "macOS 還沒有允許。請在「%@」裡打開 Screenshot。", "zh-Hans": "macOS 尚未允许。请在“%@”中打开 Screenshot。", "en": "macOS does not allow it yet. Turn on Screenshot under “%@”.", "ja": "macOSでまだ許可されていません。「%@」でScreenshotをオンにしてください。" },
+  "studio.capture.scrolls.note": { "zh-Hant": "長截圖時會多一個播放按鈕，按下後頁面自己往下捲。macOS 會為此要求控制這台 Mac 的權限，Screenshot 只在長截圖進行時，用它捲動你框選的範圍，不做別的事。不打開也可以自己動手捲。", "zh-Hans": "长截图时会多一个播放按钮，点按后页面自动滚动。macOS 会为此要求控制这台 Mac 的权限，Screenshot 只在长截图进行时，用它滚动你框选的区域，不做其他事。不开启也可以手动滚动。", "en": "Adds a play button to scrolling captures, and the page then scrolls by itself. macOS asks for permission to control this Mac for that. Screenshot uses it only to turn the wheel inside the area you have chosen, while such a capture runs. Scrolling by hand works without it.", "ja": "スクロールキャプチャに再生ボタンが加わり、押すとページが自動でスクロールします。そのためmacOSからこのMacを制御する許可を求められますが、Screenshotが行うのは、キャプチャ中に選択範囲をスクロールすることだけです。オフのままでも手動でスクロールできます。" },
+  "studio.capture.scrolls.single": { "zh-Hant": "macOS 還沒有允許控制整台 Mac。在「%@」裡只允許要捲動的 App，也可以使用。", "zh-Hans": "macOS 尚未允许控制整台 Mac。在“%@”中只允许需要滚动的 App，也可以使用。", "en": "macOS does not let Screenshot control the whole Mac. Under “%@”, it is enough to allow the apps you want to scroll in.", "ja": "Mac全体の制御は許可されていません。「%@」で、スクロールしたいアプリだけを許可しても使えます。" }
+}

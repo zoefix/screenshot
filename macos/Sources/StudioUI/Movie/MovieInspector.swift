@@ -47,7 +47,12 @@ struct MovieInspector: View {
                             Text(L("movie.style.\($0.rawValue)")).tag($0)
                         }
                     }
-                    if model.style == .backdrop { BackdropRow() }
+                    PresetMenu(style: $model.style) { $0 != .transparent || kind.hasTransparency }
+                    if model.style == .backdrop {
+                        BackdropRow()
+                        RatioRow()
+                        WatermarkRow()
+                    }
                 } footer: {
                     if model.style != .plain { Footnote(L("movie.style.note")) }
                 }

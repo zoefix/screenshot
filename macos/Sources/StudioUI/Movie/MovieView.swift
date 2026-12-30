@@ -64,7 +64,8 @@ struct MovieView: View {
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle)
                 .keyboardShortcut(.space, modifiers: [])
-                .help(L(model.isPlaying ? "record.pause" : "movie.play"))
+                .help(L(model.isPlaying ? "record.pause" : "movie.play") + " (␣)")
+                .accessibilityLabel(L(model.isPlaying ? "record.pause" : "movie.play"))
                 Text(verbatim: MovieTime.text(model.time)).monospacedDigit().fontWeight(.medium)
                 Spacer()
                 if !model.isWhole {
@@ -103,7 +104,7 @@ struct MovieView: View {
             Button { if model.crop == nil { model.beginCropping() } else { model.endCropping(applying: false) } } label: {
                 Label(L("editor.crop"), systemImage: "crop")
             }
-            .help(L("editor.crop"))
+            .help(L("editor.crop") + " (⌘K)")
             .keyboardShortcut("k", modifiers: .command)
             .disabled(model.phase != .ready || model.progress != nil || model.job.format.isSound)
         }
@@ -116,13 +117,14 @@ struct MovieView: View {
             } label: {
                 Label(L("action.save"), systemImage: "square.and.arrow.down")
             }
-            .help(L("action.save"))
+            .help(L("action.save") + " (⌘S)")
             .disabled(!isIdle)
         }
         ToolbarSpacer(.fixed)
         ToolbarItem {
             Button(action: copy) { Label(L("action.copy"), systemImage: "doc.on.doc").labelStyle(.titleAndIcon) }
                 .buttonStyle(.glassProminent)
+                .help(L("action.copy") + " (⌘C)")
                 .keyboardShortcut("c")
                 .disabled(!isIdle)
         }

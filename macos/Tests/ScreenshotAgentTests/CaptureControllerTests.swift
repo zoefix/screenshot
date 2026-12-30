@@ -101,4 +101,16 @@ private nonisolated final class MenuBarSource: ScreenSource {
         #expect(await eventually { kept != nil })
         #expect(kept == [name])
     }
+
+    /// Whoever asks from outside has to wait until this is so.
+    @Test func itIsBusyFromTheShortcutToTheDecision() async {
+        let captures = controller(FakeSource())
+        #expect(captures.isIdle)
+        captures.start(.area)
+        #expect(!captures.isIdle)
+        #expect(await eventually { captures.currentSession != nil })
+        #expect(!captures.isIdle)
+        captures.start(.area)
+        #expect(captures.isIdle)
+    }
 }

@@ -15,8 +15,10 @@ final class EncoderSession: NSObject, EncoderProtocol, Sendable {
     private let capture = Mutex<LongCapture?>(nil)
     private let exports = Mutex<[Task<Void, Never>]>([])
 
-    func encode(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
-        answer(reply) { try ImageFileWriter.write(surface, job: Self.read(job)) }
+    func ping(reply: @escaping @Sendable () -> Void) { reply() }
+
+    func encode(_ surface: IOSurface, light: IOSurface?, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
+        answer(reply) { try ImageFileWriter.write(surface, light: light, job: Self.read(job)) }
     }
 
     func convert(_ image: Data, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
@@ -77,7 +79,12 @@ final class EncoderSession: NSObject, EncoderProtocol, Sendable {
     }
 
     func export(_ job: Data, reply: @escaping @Sendable (String?) -> Void) {
+        let isAnswered = Atomic(false)
+        let answer: @Sendable (String?) -> Void = { if !isAnswered.exchange(true, ordering: .relaxed) { reply($0) } }
+        let watch = StallWatch { answer("stalled") }
+        watch.start()
         let work = Task {
+            defer { watch.stop() }
             do {
                 let export: MovieExport = try Self.read(job)
                 var isStale = false
@@ -86,9 +93,9 @@ final class EncoderSession: NSObject, EncoderProtocol, Sendable {
                       let folder = try? URL(resolvingBookmarkData: export.folder, options: .withoutUI, bookmarkDataIsStale: &isStale)
                 else { throw EncoderError.badInput }
                 try await MovieExporter.export(folder.appending(path: export.source), export.job, to: folder.appending(path: export.target))
-                reply(nil)
+                answer(nil)
             } catch {
-                reply(String(describing: error))
+                answer(String(describing: error))
             }
         }
         exports.withLock { $0.append(work) }

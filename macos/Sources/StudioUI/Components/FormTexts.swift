@@ -10,7 +10,7 @@ struct Notice: View {
         Label {
             Text(text).foregroundStyle(.secondary)
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
         }
         .font(.callout)
         .fixedSize(horizontal: false, vertical: true)

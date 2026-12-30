@@ -71,10 +71,12 @@ nonisolated final class SystemScreenSource: ScreenSource {
                 nonisolated(unsafe) let view = filter
                 group.addTask {
                     let configuration = Self.configuration(options)
-                    configuration.width = Int((display.frame.width * display.scale).rounded())
-                    configuration.height = Int((display.frame.height * display.scale).rounded())
+                    let width = Int((display.frame.width * display.scale).rounded()), height = Int((display.frame.height * display.scale).rounded())
+                    configuration.width = width
+                    configuration.height = height
+                    async let light = options.keepsLight && display.showsLight ? Self.light(view, width: width, height: height, options) : nil
                     let picture = try await Self.picture(view, configuration, colorSpace: CGDisplayCopyColorSpace(display.id))
-                    return (index, Frame(display: display, picture: picture))
+                    return (index, Frame(display: display, picture: picture, light: await light))
                 }
             }
             var frames: [(Int, Frame)] = []
@@ -98,7 +100,9 @@ nonisolated final class SystemScreenSource: ScreenSource {
         var display = CGMainDisplayID(), count: UInt32 = 0
         CGGetDisplaysWithPoint(center, 1, &display, &count)
         let picture = try await Self.picture(filter, configuration, colorSpace: CGDisplayCopyColorSpace(display))
-        return WindowShot(picture: picture, scale: scale)
+        guard options.keepsLight else { return WindowShot(picture: picture, scale: scale) }
+        let light = await Self.light(filter, width: configuration.width, height: configuration.height, options, isAlone: true)
+        return WindowShot(picture: picture, scale: scale, light: light)
     }
 
     private static func onScreen() -> [[CFString: Any]] {
@@ -173,6 +177,29 @@ nonisolated final class SystemScreenSource: ScreenSource {
         }
         // Toll-free bridging needs the detour through AnyObject.
         return Bitmap(surface: unsafeDowncast(surface as AnyObject, to: IOSurface.self), colorSpace: colorSpace)
+    }
+
+    /// The same picture with everything that is brighter than white. Whatever goes wrong with it, there is still the other one.
+    private static func light(_ filter: SCContentFilter, width: Int, height: Int, _ options: CaptureOptions, isAlone: Bool = false) async -> CGImage? {
+        let configuration = SCScreenshotConfiguration()
+        configuration.width = width
+        configuration.height = height
+        configuration.showsCursor = options.includesPointer
+        configuration.ignoreShadows = isAlone
+        configuration.ignoreClipping = isAlone
+        configuration.displayIntent = .local
+        // macOS 27 cuts off everything above white if it is asked for the bright picture alone, and hands it over as the other one if it is asked
+        // for both.
+        configuration.dynamicRange = .bothSDRAndHDR
+        do {
+            let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: configuration)
+            return [output.hdrImage, output.sdrImage].compactMap(\.self).first {
+                $0.bitmapInfo.contains(.floatComponents) && $0.width == width && $0.height == height
+            }
+        } catch {
+            Log.capture.notice("No bright picture: \(String(describing: error), privacy: .public)")
+            return nil
+        }
     }
 
     private static func isDesktopIcons(_ window: SCWindow) -> Bool {

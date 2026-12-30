@@ -8,9 +8,12 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
     var onDescribe: (((key: String, label: String)?) -> Void)?
 
     private let size = NSTextField.plain(size: 12, weight: .semibold, digits: true, color: .white)
-    private let style = NSTextField.plain(size: 11.5, color: .white.withAlphaComponent(0.72))
+    private let style = NSTextField.plain(size: 11.5, color: .white.withAlphaComponent(0.76))
     private let row: NSStackView
     private var shownSize = ""
+    /// Both words can be pressed, but only the pointer knows.
+    private lazy var sizeElement = element(of: size) { [weak self] in self?.type() }
+    private lazy var styleElement = element(of: style) { [weak self] in self?.onStyle?() }
 
     init() {
         row = NSStackView(views: [size, style])
@@ -26,8 +29,9 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
         size.delegate = self
         size.focusRingType = .none
         size.setAccessibilityLabel(L("selection.size"))
-        style.setAccessibilityRole(.button)
-        style.setAccessibilityLabel(L("action.style"))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(L("selection.size"))
         appearance = NSAppearance(named: .darkAqua)
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
@@ -43,7 +47,26 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
         if !isTyping { size.stringValue = shownSize }
         style.stringValue = name ?? ""
         style.isHidden = name == nil
-        style.setAccessibilityValue(name)
+    }
+
+    // MARK: VoiceOver
+
+    override func accessibilityChildren() -> [Any]? {
+        guard !isTyping else { return [size] }
+        sizeElement.setAccessibilityLabel(L("selection.size"))
+        sizeElement.setAccessibilityValue(shownSize)
+        sizeElement.setAccessibilityHelp(L("selection.size.help"))
+        guard !style.isHidden else { return [sizeElement] }
+        styleElement.setAccessibilityLabel(L("action.style"))
+        styleElement.setAccessibilityValue(style.stringValue)
+        styleElement.setAccessibilityHelp(L("access.key", "F"))
+        return [sizeElement, styleElement]
+    }
+
+    private func element(of label: NSTextField, onPress: @escaping @MainActor () -> Void) -> DrawnElement {
+        let element = DrawnElement(.button, place: { [weak label] in label.map { $0.placeOnScreen($0.bounds) } ?? .zero }, onPress: onPress)
+        element.setAccessibilityParent(self)
+        return element
     }
 
     // MARK: Pointer
@@ -51,12 +74,12 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
     override func mouseMoved(with event: NSEvent) {
         guard !style.isHidden else { return }
         let isOnStyle = isOnStyle(event)
-        style.textColor = .white.withAlphaComponent(isOnStyle ? 1 : 0.72)
-        onDescribe?(isOnStyle ? ("F", L("action.style")) : ("", L("selection.size.help")))
+        style.textColor = .white.withAlphaComponent(isOnStyle ? 1 : 0.76)
+        onDescribe?(isOnStyle ? ("F", L("action.style")) : ("D", L("selection.size.help")))
     }
 
     override func mouseExited(with event: NSEvent) {
-        style.textColor = .white.withAlphaComponent(0.72)
+        style.textColor = .white.withAlphaComponent(0.76)
         onDescribe?(nil)
     }
 
@@ -69,7 +92,9 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
 
     // MARK: Typing
 
-    private func type() {
+    /// Only once there is an area that could get another size.
+    func type() {
+        guard !style.isHidden else { return }
         size.isEditable = true
         window?.makeFirstResponder(size)
         size.currentEditor()?.selectAll(nil)
@@ -92,7 +117,9 @@ final class SizeBadge: NSView, NSTextFieldDelegate {
         size.stringValue = shownSize
         window?.makeFirstResponder(owner)
         guard accepting, typed != shownSize else { return }
-        if let input = SizeInput(typed) { onSize?(input) } else { NSSound.beep() }
+        if let input = SizeInput(typed) { return onSize?(input) ?? () }
+        NSSound.beep()
+        Announcement.say(L("selection.size.help"))
     }
 }
 

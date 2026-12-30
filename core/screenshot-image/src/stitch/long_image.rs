@@ -120,10 +120,14 @@ impl LongImage {
         }
     }
 
-    /// The first `length` lines as an image.
-    pub(super) fn image(&self, length: usize) -> Result<Image<'_>, InvalidArgument> {
-        let (width, height) = if self.is_horizontal { (length, self.breadth) } else { (self.breadth, length) };
-        Image::new(&self.pixels, width, height, self.stride)
+    /// Some of its lines as an image.
+    pub(super) fn image(&self, lines: Range<usize>) -> Result<Image<'_>, InvalidArgument> {
+        let (start, width, height) = if self.is_horizontal {
+            (lines.start * PIXEL_BYTES, lines.len(), self.breadth)
+        } else {
+            (lines.start * self.stride, self.breadth, lines.len())
+        };
+        Image::new(self.pixels.get(start..).ok_or(InvalidArgument)?, width, height, self.stride)
     }
 }
 
@@ -170,7 +174,10 @@ mod tests {
             let (first, second) = (picture(6, 5, 1), picture(6, 5, 2));
             long.write(&Image::new(&first, 6, 5, 24).unwrap(), 0..4, 0);
             long.write(&Image::new(&second, 6, 5, 24).unwrap(), 1..5, 3);
-            let image = long.image(7).unwrap();
+            let part = long.image(2..5).unwrap();
+            assert_eq!((part.width(), part.height()), if is_horizontal { (3, 5) } else { (6, 3) });
+            assert_eq!(part.row(0)[0], if is_horizontal { [1, 2, 0, 255] } else { [1, 0, 2, 255] });
+            let image = long.image(0..7).unwrap();
             let expected = if is_horizontal { (7, 5) } else { (6, 7) };
             assert_eq!((image.width(), image.height()), expected);
             for line in 0..7 {

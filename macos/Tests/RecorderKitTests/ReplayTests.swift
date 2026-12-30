@@ -72,19 +72,25 @@ private func seconds(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, pre
         take.close()
     }
 
-    @Test func soundsKeepInStepWithThePictures() async throws {
+    /// Also when nothing has come for a while. It is loud from the fifth second on for a fifth of a second.
+    @Test(arguments: [false, true]) func soundsKeepInStepWithThePictures(hasGap: Bool) async throws {
         let take = try take(sounds: true), file = folder.url.appending(path: "movie.mp4")
         for step in 0..<400 {
             let time = Double(step) / 50
             if step.isMultiple(of: 5) { try await show([time], in: take) }
-            take.hear(try tone(at: start + CMTime(value: Int64(step), timescale: 50), loudness: 0.5), of: .system)
+            if !hasGap || !(170..<230).contains(step) {
+                let loudness: Float = (250..<260).contains(step) ? 0.5 : 0.01
+                take.hear(try tone(at: start + CMTime(value: Int64(step), timescale: 50), loudness: loudness), of: .system)
+            }
             try await Task.sleep(for: .milliseconds(3))
         }
         try await wait(for: take, until: 6)
         let excerpt = try #require(try take.excerpt(from: start + seconds(3), to: start + seconds(6), in: folder.url))
         #expect(try await excerpt.write(to: file) == [.system])
-        let movie = try await MovieContents(file), peaks = try await loudness(of: file)
-        #expect(movie.sounds == 1 && abs(movie.seconds - excerpt.range.duration.seconds) < 0.15 && (peaks.first ?? 0) > 0.3)
+        let movie = try await MovieContents(file), loud = try await loudParts(of: file)
+        #expect(movie.sounds == 1 && abs(movie.seconds - excerpt.range.duration.seconds) < 0.15)
+        let moment = 5 + SegmentWriter.beginning.seconds - excerpt.range.start.seconds, part = try #require(loud.first)
+        #expect(loud.count == 1 && abs(part.lowerBound - moment) < 0.08, "\(loud), not \(moment)")
         take.close()
     }
 

@@ -14,6 +14,10 @@ public enum AgentCommand: Hashable, Sendable {
     case requestKeys
     /// Look what the user allows of these three, without asking, and publish it.
     case refreshRecorderPermissions
+    /// Ask the system whether long captures may scroll by themselves, and publish `Key.scrollPermission`.
+    case requestScrolling
+    /// The same without asking.
+    case refreshScrolling
     /// Open the area selection, as the shortcut does.
     case capture
     /// While a shortcut is being recorded in the settings, the global ones must not fire.
@@ -24,21 +28,26 @@ public enum AgentCommand: Hashable, Sendable {
     /// Look at the image with this identifier in `AppPaths.imports` and open it in the editor. Images from elsewhere are
     /// only ever decoded in the encoder service, which Studio cannot reach.
     case openImport(String)
+    /// The same, but make it the picture behind images. `Key.backdropPicture` tells when it is there.
+    case importBackdrop(String)
     /// Translate the capture with this identifier from the history. Only the resident app gets to the keys of models.
     case translateCapture(String)
 
     private static let plain: [(String, AgentCommand)] = [
         ("requestPermission", .requestPermission), ("refreshPermission", .refreshPermission), ("capture", .capture),
         ("requestCamera", .requestCamera), ("requestKeys", .requestKeys), ("refreshRecorderPermissions", .refreshRecorderPermissions),
-        ("requestMicrophone", .requestMicrophone), ("suspendShortcuts", .suspendShortcuts), ("resumeShortcuts", .resumeShortcuts), ("relaunch", .relaunch),
+        ("requestMicrophone", .requestMicrophone), ("requestScrolling", .requestScrolling), ("refreshScrolling", .refreshScrolling),
+        ("suspendShortcuts", .suspendShortcuts), ("resumeShortcuts", .resumeShortcuts), ("relaunch", .relaunch),
     ]
-    private static let openImport = "openImport/", translateCapture = "translateCapture/"
+    private static let openImport = "openImport/", importBackdrop = "importBackdrop/", translateCapture = "translateCapture/"
 
     public init?(text: String) {
         if let command = Self.plain.first(where: { $0.0 == text })?.1 {
             self = command
         } else if let id = Self.identifier(in: text, after: Self.openImport) {
             self = .openImport(id)
+        } else if let id = Self.identifier(in: text, after: Self.importBackdrop) {
+            self = .importBackdrop(id)
         } else if let id = Self.identifier(in: text, after: Self.translateCapture) {
             self = .translateCapture(id)
         } else {
@@ -55,6 +64,7 @@ public enum AgentCommand: Hashable, Sendable {
     public var text: String {
         switch self {
         case .openImport(let id): Self.openImport + id
+        case .importBackdrop(let id): Self.importBackdrop + id
         case .translateCapture(let id): Self.translateCapture + id
         default: Self.plain.first { $0.1 == self }?.0 ?? ""
         }

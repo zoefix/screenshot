@@ -12,7 +12,14 @@ final class RecordToggle: BarButton {
 
     private static let arrowWidth: CGFloat = 12
 
-    var isOn = false { didSet { if isOn != oldValue { showSymbol() } } }
+    var isOn = false {
+        didSet {
+            guard isOn != oldValue else { return }
+            showSymbol()
+            tell(isOn: isOn)
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
 
     private let symbol: Symbol
     private let menuToShow: (() -> NSMenu)?
@@ -25,11 +32,12 @@ final class RecordToggle: BarButton {
         self.symbol = symbol
         menuToShow = menu
         hasArrow = showsArrow && menu != nil
-        super.init(.text(""), label: name, isWide: true, onPress: onPress)
+        super.init(.text(""), label: name, kind: .toggle, isWide: true, onPress: onPress)
         icon.symbolConfiguration = .init(pointSize: BarButton.side * 0.48, weight: .medium)
         arrow.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
         arrow.symbolConfiguration = .init(pointSize: 7, weight: .bold)
-        arrow.contentTintColor = .white.withAlphaComponent(0.7)
+        arrow.contentTintColor = .white.withAlphaComponent(0.76)
+        for view in [icon, arrow] { view.setAccessibilityElement(false) }
         for view in hasArrow ? [icon, arrow] : [icon] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -37,7 +45,6 @@ final class RecordToggle: BarButton {
         }
         icon.centerXAnchor.constraint(equalTo: leadingAnchor, constant: BarButton.side / 2).isActive = true
         if hasArrow { arrow.centerXAnchor.constraint(equalTo: trailingAnchor, constant: -Self.arrowWidth / 2 - 2).isActive = true }
-        setAccessibilityRole(.checkBox)
         if menu != nil {
             setAccessibilityCustomActions([NSAccessibilityCustomAction(name: L("record.options")) { [weak self] in
                 self?.openMenu()
@@ -50,7 +57,9 @@ final class RecordToggle: BarButton {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize { NSSize(width: BarButton.side + (hasArrow ? Self.arrowWidth : 0), height: BarButton.side) }
-    override func accessibilityValue() -> Any? { isOn ? 1 : 0 }
+
+    /// What is on is told by the symbol alone, not by the color behind it.
+    override func tell(isOn: Bool) { super.tell(isOn: self.isOn) }
 
     /// The pictures are views of their own, and none of them wants the mouse.
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
@@ -70,8 +79,7 @@ final class RecordToggle: BarButton {
     private func openMenu() { menuToShow?().popUp(positioning: nil, at: CGPoint(x: 0, y: isFlipped ? bounds.maxY + 6 : -6), in: self) }
 
     private func showSymbol() {
-        let isClear = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        icon.contentTintColor = .white.withAlphaComponent(isOn || isClear ? 0.96 : 0.62)
+        icon.contentTintColor = .white.withAlphaComponent(isOn || AccessOptions.current.isContrasting ? 0.96 : 0.76)
         guard !isOn else { return icon.image = NSImage(systemSymbolName: symbol.on, accessibilityDescription: nil) }
         icon.image = symbol.off.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) } ?? Self.crossedOut(symbol.on)
     }

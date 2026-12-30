@@ -183,8 +183,10 @@ private struct HistoryUsageRow: View {
     }
 
     private func deleteAll() async {
+        let count = usage?.count ?? 0
         for id in await HistoryUsage.identifiers(in: studio.captures) { studio.close(.editor(id)) }
         hasFailed = await !HistoryUsage.deleteAll(in: studio.captures)
+        if !hasFailed { Announcement.say(L("access.history.deleted", count)) }
         await onChange()
     }
 }

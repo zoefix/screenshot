@@ -26,6 +26,11 @@ final class TranslationPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    func takeKeyboard() {
+        makeKeyAndOrderFront(nil)
+        makeFirstResponder(contentView)
+    }
+
     /// Borderless windows are otherwise kept below the menu bar.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 

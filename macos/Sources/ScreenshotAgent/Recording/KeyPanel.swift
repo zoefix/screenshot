@@ -44,6 +44,8 @@ final class KeyPanel {
             view.centerXAnchor.constraint(equalTo: holder.centerXAnchor), view.centerYAnchor.constraint(equalTo: holder.centerYAnchor), room,
         ])
         panel.contentView = holder
+        // VoiceOver says what is typed by itself.
+        panel.setAccessibilityElement(false)
         panel.orderFrontRegardless()
     }
 
@@ -141,12 +143,12 @@ final class KeyLineView: NSView {
     private func cap(_ key: String) -> NSView {
         let isWord = key.count > 1, name = label(key, size: side * (isWord ? 0.32 : 0.45)), cap = NSView()
         cap.wantsLayer = true
-        cap.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.2).cgColor
+        cap.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.16).cgColor
         cap.layer?.cornerRadius = cornerRadius
         cap.layer?.cornerCurve = .continuous
         // A thin light from above, as on a real key.
         cap.layer?.borderWidth = 0.5
-        cap.layer?.borderColor = NSColor.white.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.9 : 0.22).cgColor
+        cap.layer?.borderColor = NSColor.white.withAlphaComponent(AccessOptions.current.isContrasting ? 0.9 : 0.22).cgColor
         name.translatesAutoresizingMaskIntoConstraints = false
         cap.addSubview(name)
         NSLayoutConstraint.activate([
@@ -170,6 +172,7 @@ final class KeyLineView: NSView {
     private func label(_ text: String, size: CGFloat, opacity: CGFloat = 1) -> NSTextField {
         let label = NSTextField.plain(size: size, weight: .semibold, color: .white.withAlphaComponent(opacity))
         label.stringValue = text
+        label.setAccessibilityElement(false)
         return label
     }
 }

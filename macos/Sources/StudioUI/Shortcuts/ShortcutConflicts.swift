@@ -5,7 +5,7 @@ nonisolated struct ShortcutConflicts: Equatable, Sendable {
     /// Something a combination can belong to.
     enum Owner: Hashable, Sendable {
         case slot(ShortcutSlot)
-        /// ⇧⌘3 and ⇧⌘4 while the app stands in for those of the system.
+        /// ⇧⌘3, ⇧⌘4 and ⇧⌘5 while the app stands in for those of the system.
         case system
 
         var title: String {
@@ -18,6 +18,7 @@ nonisolated struct ShortcutConflicts: Equatable, Sendable {
 
     static let systemScreen = HotKey(keyCode: 20, modifiers: [.command, .shift])
     static let systemArea = HotKey(keyCode: 21, modifiers: [.command, .shift])
+    static let systemPanel = HotKey(keyCode: 23, modifiers: [.command, .shift])
 
     private var owners: [HotKey: [Owner]] = [:]
 
@@ -26,7 +27,7 @@ nonisolated struct ShortcutConflicts: Equatable, Sendable {
             if let hotKey = shortcuts[slot] { owners[hotKey, default: []].append(.slot(slot)) }
         }
         guard replacesSystem else { return }
-        for hotKey in [Self.systemScreen, Self.systemArea] { owners[hotKey, default: []].append(.system) }
+        for hotKey in [Self.systemScreen, Self.systemArea, Self.systemPanel] { owners[hotKey, default: []].append(.system) }
     }
 
     /// Who else answers to a combination of this owner.

@@ -55,13 +55,11 @@ nonisolated extension HotKey {
     }
 
     /// The names of the keys instead of their symbols, for VoiceOver.
-    var spokenText: String { (modifiers.names + displayParts.suffix(1)).joined(separator: " ") }
+    var spokenText: String { SpokenKeys.text(for: displayText) }
 }
 
 nonisolated extension HotKey.Modifiers {
-    private static let all: [(Self, symbol: String, name: String)] = [
-        (.control, "⌃", "Control"), (.option, "⌥", "Option"), (.shift, "⇧", "Shift"), (.command, "⌘", "Command"),
-    ]
+    private static let all: [(Self, symbol: String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
 
     init(_ flags: NSEvent.ModifierFlags) {
         self = []
@@ -73,5 +71,4 @@ nonisolated extension HotKey.Modifiers {
 
     /// In the system's order.
     var symbols: String { Self.all.filter { contains($0.0) }.map(\.symbol).joined() }
-    fileprivate var names: [String] { Self.all.filter { contains($0.0) }.map(\.name) }
 }

@@ -17,6 +17,8 @@ actor Replay {
     private static let longestTake = CMTime(value: 30 * 60, timescale: 1)
     /// How long to wait until the last moment is on the disk.
     private static let patience = CMTime(value: 4, timescale: 1)
+    /// A sound that has not come after this time never will.
+    private static let longestDelay = CMTime(value: 3, timescale: 1)
     /// More than what is asked for is kept. A movie begins with a whole segment, and nothing may go while its end is waited for.
     private static let margin = CMTime(value: 6, timescale: 1)
 
@@ -147,7 +149,10 @@ actor Replay {
         guard !DiskSpace.isShort(at: folder) else { return end(.diskFull) }
         let now = Self.now
         renew(at: now)
-        for take in takes { take.forget(before: now - length - Self.margin) }
+        for take in takes {
+            take.fillSilence(until: now - Self.longestDelay)
+            take.forget(before: now - length - Self.margin)
+        }
     }
 
     private func renew(at now: CMTime) {

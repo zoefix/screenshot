@@ -29,8 +29,9 @@ final class CameraView: NSView {
         appearance = NSAppearance(named: .darkAqua)
         // White on glass has to be readable above a white page, too.
         disc.wantsLayer = true
-        disc.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.3).cgColor
+        disc.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.5).cgColor
         symbol.contentTintColor = .white.withAlphaComponent(0.85)
+        symbol.setAccessibilityElement(false)
         for view in [glass, screen] as [NSView] { addSubview(view) }
         screen.wantsLayer = true
         screen.layer?.masksToBounds = true

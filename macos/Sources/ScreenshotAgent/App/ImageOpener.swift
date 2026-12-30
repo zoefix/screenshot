@@ -20,10 +20,18 @@ final class ImageOpener {
 
     private let preferences: Preferences
     private let history: HistoryKeeper
+    private let backdrops: BackdropPictures
+    private let makeBackdrop: @Sendable (Data) async throws -> Data
 
-    init(preferences: Preferences, history: HistoryKeeper) {
+    /// `makeBackdrop` turns the image in a file into another file that is fit to lie behind images.
+    init(
+        preferences: Preferences, history: HistoryKeeper, backdrops: BackdropPictures = BackdropPictures(),
+        makeBackdrop: @escaping @Sendable (Data) async throws -> Data = { try await ImageOpener.backdrop(of: $0) }
+    ) {
         self.preferences = preferences
         self.history = history
+        self.backdrops = backdrops
+        self.makeBackdrop = makeBackdrop
     }
 
     /// Looks only at what kind of thing is there, not at the thing itself.
@@ -60,6 +68,33 @@ final class ImageOpener {
         }
     }
 
+    /// The same, but it is to lie behind images from now on, which `Key.backdropPicture` tells.
+    func importBackdrop(_ id: String) {
+        Task {
+            do {
+                try await takeBackdrop(AppPaths.imports.appending(path: id), as: id)
+                await cleanBackdrops()
+            } catch {
+                refuse(error)
+            }
+        }
+    }
+
+    /// Studio takes the end of the file for the end of the work, so everything else has to be done by then.
+    func takeBackdrop(_ file: URL, as id: String) async throws {
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await Self.keep(file, as: id, in: backdrops, makeBackdrop)
+        preferences[Key.backdropPicture] = id
+        preferences[Key.backdrop] = .picture
+    }
+
+    /// Later, because an image may still be on its way with the picture that was there before.
+    private func cleanBackdrops() async {
+        try? await Task.sleep(for: .seconds(90))
+        let backdrops = backdrops, needed = preferences.neededBackdropPictures
+        await Task.detached(priority: .utility) { backdrops.clean(keeping: needed) }.value
+    }
+
     private func open(for purpose: Purpose, _ load: @escaping @Sendable () async throws -> Data) {
         Task {
             do {
@@ -70,10 +105,40 @@ final class ImageOpener {
                 await history.open(history.keep(
                     content, marks: nil, style: preferences[Key.outputStyle], kind: .imported, appName: nil, bundleID: nil, apps: []))
             } catch {
-                Log.app.error("Image was not opened: \(String(describing: error), privacy: .public)")
-                Toast.show(L("open.failed"), symbol: "exclamationmark.triangle", seconds: 4)
+                refuse(error)
             }
         }
+    }
+
+    private func refuse(_ error: any Error) {
+        // Errors of the system would name the file.
+        let system = error as NSError, reason = (error as? ExportError).map { String(describing: $0) } ?? "\(system.domain) \(system.code)"
+        Log.app.error("Image was not opened: \(reason, privacy: .public)")
+        Toast.show(L("open.failed"), symbol: "exclamationmark.triangle", seconds: 4)
+    }
+
+    @concurrent
+    private nonisolated static func keep(
+        _ file: URL, as id: String, in backdrops: BackdropPictures, _ makeBackdrop: @Sendable (Data) async throws -> Data
+    ) async throws {
+        try backdrops.add(await makeBackdrop(read(file)), as: id)
+    }
+
+    /// The encoder service decodes it and writes it anew, no larger than it has to be.
+    @concurrent
+    nonisolated static func backdrop(of data: Data) async throws -> Data {
+        let picture = try fitted(await ImageDecoder.decode(data).0)
+        let job = EncodeJob(
+            format: BackdropPictures.format, quality: BackdropPictures.quality, pixelsPerPoint: 1,
+            colorProfile: picture.colorSpace.copyICCData() as Data?)
+        return try await EncoderClient().encode(picture, job: job)
+    }
+
+    /// The large one, which may take up hundreds of megabytes, is gone right after this.
+    nonisolated static func fitted(_ picture: Bitmap) throws -> Bitmap {
+        let region = PixelRect(x: 0, y: 0, width: picture.width, height: picture.height)
+        let content = ImageContent(picture: picture, region: region, scale: 1, origin: .zero, display: CGMainDisplayID())
+        return try content.shrunk(by: CGFloat(BackdropPictures.longestSide) / CGFloat(max(picture.width, picture.height))).picture
     }
 
     @concurrent

@@ -14,7 +14,9 @@ final class MarkOptionsBar: NSView {
 
     private let row = NSStackView()
     private var shown: [String] = []
-    private var buttons: [(option: MarkOption, choice: String, button: BarButton)] = []
+    private var choices: [(option: MarkOption, choice: String, button: BarButton)] = []
+    /// All of them, from left to right.
+    private(set) var buttons: [GlassButton] = []
 
     init() {
         super.init(frame: .zero)
@@ -38,35 +40,40 @@ final class MarkOptionsBar: NSView {
         let options = controller.options, contents = options.flatMap { option in option.choices.map { option.id + "." + $0.id } }
         if contents != shown {
             shown = contents
+            // A choice may lead to others. The keyboard stays where it was among them.
+            let place = buttons.firstIndex { $0.hasKeyboard }
             build(options)
             if controller.styledTool == .redaction { addFinder() }
+            if let place, !buttons.isEmpty { buttons[min(place, buttons.count - 1)].takeKeyboard() }
         }
         guard let style = controller.style else { return }
-        for (option, choice, button) in buttons { button.isChosen = option.chosen(in: style) == choice }
+        for (option, choice, button) in choices { button.isChosen = option.chosen(in: style) == choice }
     }
 
     private func build(_ options: [MarkOption]) {
         row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        choices = []
         buttons = []
         for (index, option) in options.enumerated() {
             if index > 0 { row.addArrangedSubview(Hairline()) }
             for choice in option.choices {
-                let button = BarButton(choice.picture.face, label: choice.name, side: 24) { [weak self] in self?.onChoose?(option, choice.id) }
-                button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? choice.name : nil) }
-                buttons.append((option, choice.id, button))
-                row.addArrangedSubview(button)
+                let button = add(choice.picture.face, choice.name, .choice) { [weak self] in self?.onChoose?(option, choice.id) }
+                choices.append((option, choice.id, button))
             }
         }
     }
-}
 
-private extension MarkOptionsBar {
-    func addFinder() {
-        let name = L("secrets.find")
-        let button = BarButton(.symbol("text.magnifyingglass"), label: name, side: 24) { [weak self] in self?.onFind?() }
-        button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? name : nil) }
+    private func addFinder() {
         row.addArrangedSubview(Hairline())
+        _ = add(.symbol("text.magnifyingglass"), L("secrets.find"), .action) { [weak self] in self?.onFind?() }
+    }
+
+    private func add(_ face: BarButton.Face, _ name: String, _ kind: GlassButton.Kind, _ perform: @escaping () -> Void) -> BarButton {
+        let button = BarButton(face, label: name, kind: kind, side: 24, onPress: perform)
+        button.onFocusChange = { [weak self] in self?.onDescribe?($0 ? name : nil) }
+        buttons.append(button)
         row.addArrangedSubview(button)
+        return button
     }
 }
 
@@ -94,7 +101,7 @@ final class Hairline: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         let line = CALayer()
-        line.backgroundColor = NSColor.white.withAlphaComponent(0.2).cgColor
+        line.backgroundColor = NSColor.white.withAlphaComponent(AccessOptions.current.isContrasting ? 0.8 : 0.2).cgColor
         line.cornerRadius = 0.5
         line.frame = CGRect(x: 4, y: 0, width: 1, height: 16)
         layer?.addSublayer(line)

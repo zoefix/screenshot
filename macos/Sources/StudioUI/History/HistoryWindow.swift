@@ -11,6 +11,9 @@ final class HistoryWindow: NSWindow {
 
     let model: HistoryModel
     private let bar: HistoryToolbar
+    /// Says what the subtitle shows, once the user has stopped typing or selecting.
+    private let settled = LateAnnouncement()
+    private var said = (filter: HistoryFilter(), selected: 0)
 
     init(_ model: HistoryModel, _ content: some View) {
         self.model = model
@@ -38,6 +41,7 @@ final class HistoryWindow: NSWindow {
         withObservationTracking {
             bar.update()
             updateTitle()
+            announce()
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.follow() }
         }
@@ -64,6 +68,19 @@ final class HistoryWindow: NSWindow {
             return found == 0 ? "" : L("history.found", found.formatted())
         }
         return model.count == 1 ? L("history.count.one") : L("history.count", model.count.formatted())
+    }
+
+    private func announce() {
+        let now = (filter: model.filter, selected: model.selection.count), before = said
+        said = now
+        if now.selected > 1, now.selected != before.selected {
+            settled.say { [weak self] in self?.summary }
+        } else if now.filter != before.filter, !now.filter.isEmpty {
+            settled.say { [weak self] in
+                guard let self else { return nil }
+                return model.shown.isEmpty ? L("history.none") : summary
+            }
+        }
     }
 
     // MARK: Commands of the menu bar

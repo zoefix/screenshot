@@ -13,6 +13,8 @@ SCRATCH_PATH="$MACOS_DIR/.build/app"
 STAGE_DIR="$MACOS_DIR/.build/app-stage"
 LINK_DIR="$MACOS_DIR/.build/app-linked"
 PRODUCTS=(Screenshot ScreenshotStudio ScreenshotUpdater Encoder Reader Recorder)
+# For Shortcuts and Control Center. It shares nothing with the others.
+CONTROLS="Controls"
 # What all programs share: the core, and the Swift side of it.
 CORE_LIBRARY="libscreenshot_core.dylib"
 KIT_LIBRARY="libScreenshotKit.dylib"
@@ -108,6 +110,7 @@ ASSISTANTS_HELPER="$CONTENTS/Helpers/$ASSISTANTS"
 ENCODER="$CONTENTS/XPCServices/Encoder.xpc"
 READER="$CONTENTS/XPCServices/Reader.xpc"
 RECORDER="$CONTENTS/XPCServices/Recorder.xpc"
+EXTENSION="$CONTENTS/PlugIns/Controls.appex"
 ZIP="$OUTPUT_DIR/$ZIP_NAME"
 
 step "Screenshot $VERSION (build $BUILD_NUMBER) for ${ARCHS[*]}"
@@ -120,7 +123,7 @@ SWIFT_FLAGS=(-c release --package-path "$MACOS_DIR" --scratch-path "$SCRATCH_PAT
 # What takes time happens in the core and in the system, so the programs around them can be small.
 SWIFT_FLAGS+=(-Xswiftc -Osize)
 for arch in "${ARCHS[@]}"; do SWIFT_FLAGS+=(--arch "$arch"); done
-for product in "${PRODUCTS[@]}"; do
+for product in "${PRODUCTS[@]}" "$CONTROLS"; do
     swift build "${SWIFT_FLAGS[@]}" --product "$product" || die "$product did not build."
 done
 BIN_DIR="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)"
@@ -129,15 +132,15 @@ step "Linking what they share only once"
 rm -rf "$LINK_DIR"
 LINK_FLAGS=(--package "$MACOS_DIR" --scratch "$SCRATCH_PATH" --products "$BIN_DIR" --core "$CORE_DIR/lib" --output "$LINK_DIR" --minimum "$MIN_MACOS")
 for arch in "${ARCHS[@]}"; do LINK_FLAGS+=(--arch "$arch"); done
-"$SCRIPT_DIR/link-app.py" "${LINK_FLAGS[@]}" "${PRODUCTS[@]}" || die "The programs could not be linked."
+"$SCRIPT_DIR/link-app.py" "${LINK_FLAGS[@]}" "${PRODUCTS[@]}" "$CONTROLS" || die "The programs could not be linked."
 
 # Where a program finds the libraries of the app. The updater takes them along when it leaves the app to replace it.
 libraries_of() {
     case "$1" in
         Screenshot) echo "@executable_path/../Frameworks" ;;
         ScreenshotUpdater) echo "@executable_path/../Frameworks" "@executable_path" ;;
-        # It finds the core the way the program does that has loaded it.
-        "$KIT_LIBRARY") ;;
+        # The first one finds the core the way the program does that has loaded it, and the other one needs none.
+        "$KIT_LIBRARY" | "$CONTROLS") ;;
         *) echo "@executable_path/../../../../Frameworks" ;;
     esac
 }
@@ -174,15 +177,15 @@ prepare() {
     strangers="$(awk -v core="@rpath/$CORE_LIBRARY" -v kit="@rpath/$KIT_LIBRARY" \
         '/^\t/ && $1 !~ /^\/(System\/Library|usr\/lib)\// && $1 != core && $1 != kit { print $1 }' <<< "$linked" | sort -u)"
     [[ -z "$strangers" ]] || die "$product links something that is neither part of the app nor of the system:" "$strangers"
-    # Whatever loads SwiftUI once keeps its memory for good, so only Studio may, which quits with its last window.
-    [[ "$product" == ScreenshotStudio || "$linked" != *SwiftUI* ]] || die "$product links SwiftUI."
+    # Whatever loads SwiftUI once keeps its memory for good, so only those may that never stay.
+    [[ "$product" == ScreenshotStudio || "$product" == "$CONTROLS" || "$linked" != *SwiftUI* ]] || die "$product links SwiftUI."
     info "$product: ${ARCHS[*]}, macOS $MIN_MACOS, SDK $SDK_VERSION, $(($(stat -f %z "$target") / 1000)) KB"
 }
 
 step "Checking and stripping"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
-for product in "${PRODUCTS[@]}" "$KIT_LIBRARY"; do prepare "$product"; done
+for product in "${PRODUCTS[@]}" "$KIT_LIBRARY" "$CONTROLS"; do prepare "$product"; done
 strip -S -x -o "$STAGE_DIR/$CORE_LIBRARY" "$CORE_DIR/lib/$CORE_LIBRARY" 2>/dev/null || die "strip failed for the core."
 info "$CORE_LIBRARY: $(lipo -archs "$STAGE_DIR/$CORE_LIBRARY"), $(($(stat -f %z "$STAGE_DIR/$CORE_LIBRARY") / 1000)) KB"
 strip -S -x -o "$STAGE_DIR/$ASSISTANTS" "$CORE_DIR/bin/$ASSISTANTS" 2>/dev/null || die "strip failed for $ASSISTANTS."
@@ -200,12 +203,13 @@ write_plist() {
 step "Assembling Screenshot.app"
 rm -rf "$APP" "$ZIP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Frameworks" "$CONTENTS/Resources" "$STUDIO/Contents/MacOS" "$STUDIO/Contents/Resources" \
-    "$ENCODER/Contents/MacOS" "$READER/Contents/MacOS" "$RECORDER/Contents/MacOS"
+    "$ENCODER/Contents/MacOS" "$READER/Contents/MacOS" "$RECORDER/Contents/MacOS" "$EXTENSION/Contents/MacOS" "$EXTENSION/Contents/Resources"
 write_plist "$TEMPLATES/App/Info.plist" "$CONTENTS/Info.plist"
 write_plist "$TEMPLATES/Studio/Info.plist" "$STUDIO/Contents/Info.plist"
 write_plist "$TEMPLATES/Encoder/Info.plist" "$ENCODER/Contents/Info.plist"
 write_plist "$TEMPLATES/Reader/Info.plist" "$READER/Contents/Info.plist"
 write_plist "$TEMPLATES/Recorder/Info.plist" "$RECORDER/Contents/Info.plist"
+write_plist "$TEMPLATES/Controls/Info.plist" "$EXTENSION/Contents/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 printf 'APPL????' > "$STUDIO/Contents/PkgInfo"
 install -m 644 "${ICONS[@]}" "$CONTENTS/Resources/"
@@ -219,7 +223,9 @@ install -m 755 "$STAGE_DIR/$ASSISTANTS" "$ASSISTANTS_HELPER"
 cp "$STAGE_DIR/Encoder" "$ENCODER/Contents/MacOS/Encoder"
 cp "$STAGE_DIR/Reader" "$READER/Contents/MacOS/Reader"
 cp "$STAGE_DIR/Recorder" "$RECORDER/Contents/MacOS/Recorder"
-python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --allow-missing
+cp "$STAGE_DIR/$CONTROLS" "$EXTENSION/Contents/MacOS/$CONTROLS"
+python3 "$SCRIPT_DIR/sync-strings.py" --output "$CONTENTS/Resources" --controls "$EXTENSION/Contents/Resources" --allow-missing
+"$SCRIPT_DIR/extract-actions.sh" "$EXTENSION/Contents/Resources" "$MIN_MACOS" || die "Shortcuts would not find the app."
 log="$(python3 "$SCRIPT_DIR/licenses.py" --output "$CONTENTS/Resources/Acknowledgements.txt" 2>&1)" || die "The licenses are not in order." "$log"
 info "$log"
 rm -rf "$STAGE_DIR"
@@ -264,6 +270,7 @@ sign "$ASSISTANTS_HELPER" --identifier io.github.zoefix.screenshot.assistants
 sign "$ENCODER" --entitlements "$TEMPLATES/Encoder/Encoder.entitlements"
 sign "$READER" --entitlements "$TEMPLATES/Reader/Reader.entitlements"
 sign "$RECORDER" --entitlements "$TEMPLATES/Recorder/Recorder.entitlements"
+sign "$EXTENSION" --entitlements "$TEMPLATES/Controls/Controls.entitlements"
 sign "$STUDIO"
 # The permission for the microphone belongs to the app, although the service is what listens.
 sign "$APP" --entitlements "$TEMPLATES/App/App.entitlements"

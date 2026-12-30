@@ -27,6 +27,13 @@ public enum SystemSettings {
         NSWorkspace.shared.open(url)
     }
 
+    /// Where the user allows an app to control the Mac. Turning the wheel takes that, and nothing less will do.
+    @MainActor
+    public static func openControl() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     @MainActor
     public static func openKeyboardShortcuts() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts") else { return }
@@ -38,6 +45,20 @@ public enum SystemSettings {
     public static func openLanguages() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    /// What the running system calls the pane that `openControl` leads to.
+    public static var controlName: String { L("permission.control.\(control(in: ProcessInfo.processInfo.operatingSystemVersion))") }
+
+    /// From macOS 27.3 the user may allow it for single apps only. Then the system still says no to an app that asks whether it is allowed.
+    public static var controlsSingleApps: Bool { control(in: ProcessInfo.processInfo.operatingSystemVersion) == "override" }
+
+    static func control(in version: OperatingSystemVersion) -> String {
+        switch (version.majorVersion, version.minorVersion) {
+        case (...26, _): "accessibility"
+        case (27, ..<3): "devices"
+        default: "override"
+        }
     }
 
     /// From macOS 27.3 an app may be missing from the list, and the user has to add it.

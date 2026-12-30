@@ -15,19 +15,18 @@ nonisolated struct HistoryPicture: Sendable {
         let content: CGSize
         /// With the look around it, in points.
         let size: CGSize
+        /// Where the image without the look around it lies, in points.
+        let place: CGRect
 
         init(_ entry: CaptureEntry, in store: CaptureStore, _ look: OutputLook) {
             marks = StoredCapture.marks(of: entry, in: store)
-            let crop = marks.frame()?.crop.rect.size ?? CGSize(width: 1, height: 1), padding = look.padding
+            let crop = marks.frame()?.crop.rect.size ?? CGSize(width: 1, height: 1)
             content = CGSize(width: max(crop.width, 1), height: max(crop.height, 1))
+            let padding = look.padding(around: content, scale: entry.scale)
             size = CGSize(
                 width: content.width + padding.left + padding.right,
                 height: content.height + padding.top + padding.bottom)
-        }
-
-        /// Where the image without the look around it lies, in points.
-        func place(_ look: OutputLook) -> CGRect {
-            CGRect(origin: CGPoint(x: look.padding.left, y: look.padding.top), size: content)
+            place = CGRect(origin: CGPoint(x: padding.left, y: padding.top), size: content)
         }
 
         func cornerRadius(_ entry: CaptureEntry, _ look: OutputLook) -> CGFloat {
@@ -72,8 +71,7 @@ nonisolated struct HistoryPicture: Sendable {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, options) else { throw ExportError.unreadable }
         return HistoryPicture(
-            image: image, size: plan.size, place: plan.place(settings.look), cornerRadius: plan.cornerRadius(entry, settings.look),
-            pixels: plan.pixels(entry))
+            image: image, size: plan.size, place: plan.place, cornerRadius: plan.cornerRadius(entry, settings.look), pixels: plan.pixels(entry))
     }
 
     /// How many times as many pixels in each direction are enough.
@@ -122,7 +120,7 @@ nonisolated struct HistoryPicture: Sendable {
         // The look may be another one than at that time, and the picture must not be stretched because of it.
         let height = plan.size.width * CGFloat(image.height) / CGFloat(image.width)
         return HistoryPicture(
-            image: image, size: CGSize(width: plan.size.width, height: height), place: plan.place(settings.look),
+            image: image, size: CGSize(width: plan.size.width, height: height), place: plan.place,
             cornerRadius: plan.cornerRadius(entry, settings.look), pixels: plan.pixels(entry))
     }
 

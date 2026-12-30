@@ -27,32 +27,65 @@ public struct OutputLook: Codable, Sendable, Equatable {
             left = shadow.reach
             right = shadow.reach
         }
+
+        /// With as much more on two opposite sides as the finished image needs for its ratio, in whole pixels and on both sides the
+        /// same, so that the image stays in the middle. `content` is its size in points, `scale` the number of pixels in each of them.
+        /// An image that is so long that no format could hold the result keeps its own shape.
+        public func grown(to ratio: Double?, around content: CGSize, scale: Double) -> Padding {
+            guard let ratio, ratio.isFinite, ratio > 0, scale > 0 else { return self }
+            func pixels(_ points: Double) -> Double { (points * scale).rounded() }
+            let width = pixels(left) + pixels(content.width) + pixels(right), height = pixels(top) + pixels(content.height) + pixels(bottom)
+            let across = (max(height * ratio - width, 0) / 2).rounded(), down = (max(width / ratio - height, 0) / 2).rounded()
+            guard max(width + 2 * across, height + 2 * down) <= OutputLook.longestSide * scale else { return self }
+            var padding = Padding()
+            padding.top = (pixels(top) + down) / scale
+            padding.left = (pixels(left) + across) / scale
+            padding.bottom = (pixels(bottom) + down) / scale
+            padding.right = (pixels(right) + across) / scale
+            return padding
+        }
     }
 
     public var cornerRadius: Double
     public var shadow: Shadow?
     public var backdrop: Backdrop?
+    /// At least. How much it is around a certain image depends on the ratio.
     public var padding: Padding
+    /// Width divided by height of the finished image, nil for whatever comes of it.
+    public var ratio: Double?
+    /// A line of text below the image, nil for none.
+    public var watermark: String?
 
     /// The corners of a system window, as a continuous curve.
     public static let systemCornerRadius = 16.0
+    /// Nothing gets longer than this for its ratio. With two pixels for each point it is as much as WebP and HEIC can hold.
+    public static let longestSide = 8191.0
 
-    public init(cornerRadius: Double = 0, shadow: Shadow? = nil, backdrop: Backdrop? = nil, padding: Padding = Padding()) {
+    public init(
+        cornerRadius: Double = 0, shadow: Shadow? = nil, backdrop: Backdrop? = nil, padding: Padding = Padding(), ratio: Double? = nil,
+        watermark: String? = nil
+    ) {
         self.cornerRadius = cornerRadius
         self.shadow = shadow
         self.backdrop = backdrop
         self.padding = padding
+        self.ratio = ratio
+        self.watermark = watermark
     }
 
     /// The look the user set up, or the one they picked for a single image.
     public init(preferences: Preferences, style: OutputStyle? = nil) {
-        let shadow: Shadow? = switch preferences[Key.shadow] {
+        self.init(StyleSettings(preferences), style: style ?? preferences[Key.outputStyle])
+    }
+
+    public init(_ settings: StyleSettings, style: OutputStyle) {
+        let shadow: Shadow? = switch settings.shadow {
         case .system: .system
         case .soft: .soft
         case .none: nil
         }
-        let radius = preferences[Key.followSystemCorners] ? Self.systemCornerRadius : preferences[Key.cornerRadius].clamped(to: 0...64)
-        switch style ?? preferences[Key.outputStyle] {
+        let radius = settings.followsSystemCorners ? Self.systemCornerRadius : settings.cornerRadius.clamped(to: 0...64)
+        switch style {
         case .plain:
             self.init()
         case .transparent:
@@ -60,10 +93,14 @@ public struct OutputLook: Codable, Sendable, Equatable {
         case .backdrop:
             self.init(
                 cornerRadius: radius, shadow: shadow,
-                backdrop: Backdrop(preferences[Key.backdrop], solid: preferences[Key.backdropColor]),
-                padding: Padding(all: preferences[Key.backdropPadding].clamped(to: 0...240)))
+                backdrop: Backdrop(settings.backdrop, solid: settings.color ?? "", picture: settings.picture ?? ""),
+                padding: Padding(all: settings.padding.clamped(to: 0...240)), ratio: settings.ratio.value,
+                watermark: Watermark.cleaned(settings.watermark))
         }
     }
+
+    /// The room around an image of this size in points, which has so many pixels in each of them.
+    public func padding(around content: CGSize, scale: Double) -> Padding { padding.grown(to: ratio, around: content, scale: scale) }
 
     /// Small images get smaller corners, or they would turn into pills.
     public func cornerRadius(forContent size: CGSize) -> Double {

@@ -16,13 +16,17 @@ enum LongImageWriter {
     private static func finished(
         _ image: PixelImage, _ scale: Double, _ export: StitchExport, _ backdrop: PixelImage?
     ) throws -> Data {
-        let job = export.file
+        let job = export.file, size = (width: image.width, height: image.height)
         guard export.look.isVisible else { return try write(image, job) }
-        var look = Look(export.look, scale: scale)
+        var look = Look(export.look, around: size, scale: scale)
         look.backdrop = backdrop
         if !job.format.hasTransparency, look.stops.isEmpty, backdrop == nil {
             look.stops = [ColorStop(position: 0, red: 255, green: 255, blue: 255)]
         }
+        return try look.withWatermark(export.look.watermark, around: size) { try finished(image, $0, job) }
+    }
+
+    private static func finished(_ image: PixelImage, _ look: Look, _ job: EncodeJob) throws -> Data {
         // This one never exists as a whole.
         guard job.format != .png else { return try png(image, look, job) }
         let (width, height) = try PixelCore.size(contentWidth: image.width, contentHeight: image.height, look: look)
@@ -50,19 +54,18 @@ enum LongImageWriter {
 private extension ExportLook {
     /// Whether it makes any difference. A shadow and a backdrop need room around the image or round corners.
     var isVisible: Bool {
-        [cornerRadius, paddingTop, paddingLeft, paddingBottom, paddingRight].contains { $0 != 0 }
+        ratio != nil || [cornerRadius, paddingTop, paddingLeft, paddingBottom, paddingRight].contains { $0 != 0 }
     }
 }
 
 private extension Look {
-    init(_ look: ExportLook, scale: Double) {
+    init(_ look: ExportLook, around content: (width: Int, height: Int), scale: Double) {
+        let size = CGSize(width: Double(content.width) / scale, height: Double(content.height) / scale)
+        let padding = look.padding(around: size, scale: scale)
         self.init(
             scale: scale, cornerRadius: look.cornerRadius, shadowSigma: look.shadowSigma,
-            shadowOffsetY: look.shadowOffsetY, shadowOpacity: look.shadowOpacity, paddingTop: look.paddingTop,
-            paddingLeft: look.paddingLeft, paddingBottom: look.paddingBottom, paddingRight: look.paddingRight,
-            stops: look.stops.map {
-                ColorStop(position: $0.position, red: $0.color.red, green: $0.color.green, blue: $0.color.blue)
-            },
-            gradientAngle: look.gradientAngle)
+            shadowOffsetY: look.shadowOffsetY, shadowOpacity: look.shadowOpacity, paddingTop: padding.top,
+            paddingLeft: padding.left, paddingBottom: padding.bottom, paddingRight: padding.right,
+            stops: look.stops.map { ColorStop(position: $0.position, $0.color) }, gradientAngle: look.gradientAngle)
     }
 }

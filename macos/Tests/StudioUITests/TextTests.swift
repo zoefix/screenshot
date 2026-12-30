@@ -36,6 +36,14 @@ import Testing
         for key in keys { #expect(texts[key] != nil, "\(key)") }
     }
 
+    /// All but one are the same in every language.
+    @Test func ratiosAreWrittenAsPeopleWriteThem() {
+        for ratio in OutputRatio.allCases where ratio != .free {
+            let parts = ratio.rawValue.split(separator: ":").compactMap { Double($0) }
+            #expect(parts.count == 2 && ratio.value == parts[0] / parts[1], "\(ratio.rawValue)")
+        }
+    }
+
     @Test func everyFailureHasAText() throws {
         let texts = try Texts.load("update")
         for failure in UpdateFailure.allCases { #expect(texts["update.failed.\(failure.rawValue)"] != nil) }

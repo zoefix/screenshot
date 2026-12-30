@@ -65,6 +65,9 @@ pub struct ScLook {
     stop_count: usize,
     gradient_angle: f64,
     backdrop: ScImage,
+    stamp: ScImage,
+    stamp_left: usize,
+    stamp_top: usize,
 }
 
 #[repr(C)]
@@ -136,8 +139,9 @@ pub unsafe extern "C" fn sc_look_render(
             return Err(EncodeError::InvalidArgument);
         }
         let backdrop = if let Backdrop::Image(image) = look.backdrop { image } else { content };
+        let stamp = look.stamp.map_or(content, |stamp| stamp.image);
         // SAFETY: the output is the caller's, and these are all the pixels anyone reads meanwhile.
-        let pixels = unsafe { output.pixels([content, backdrop])? };
+        let pixels = unsafe { output.pixels([content, backdrop, stamp])? };
         renderer.render(pixels, output.stride)?;
         Ok(())
     })
@@ -304,7 +308,7 @@ impl ScImageMut {
     ///
     /// # Safety
     /// For `'a` nobody else may use them.
-    unsafe fn pixels<'a>(&self, inputs: [Image<'_>; 2]) -> Result<&'a mut [u8], InvalidArgument> {
+    unsafe fn pixels<'a>(&self, inputs: [Image<'_>; 3]) -> Result<&'a mut [u8], InvalidArgument> {
         let length = Image::byte_length(self.width, self.height, self.stride)?;
         let start = self.data.addr();
         let overlaps = |input: &Image<'_>| {
@@ -321,7 +325,7 @@ impl ScImageMut {
 
 impl ScLook {
     /// # Safety
-    /// The stops and the backdrop have to stay as they are for `'a`.
+    /// The stops, the backdrop and the stamp have to stay as they are for `'a`.
     unsafe fn look<'a>(&self) -> Result<Look<'a>, InvalidArgument> {
         let backdrop = if !self.backdrop.data.is_null() {
             // SAFETY: the caller promises that for the picture,
@@ -333,7 +337,7 @@ impl ScLook {
         } else {
             return Err(InvalidArgument);
         };
-        Ok(Look {
+        let look = Look {
             scale: self.scale,
             corner_radius: self.corner_radius,
             content_is_shaped: self.content_is_shaped,
@@ -345,7 +349,13 @@ impl ScLook {
                 right: self.padding_right,
             },
             backdrop,
-        })
+            stamp: None,
+        };
+        if self.stamp.data.is_null() {
+            return Ok(look);
+        }
+        // SAFETY: the caller promises the same for the stamp.
+        Ok(look.stamped(unsafe { self.stamp.image()? }, self.stamp_left, self.stamp_top))
     }
 }
 
@@ -369,6 +379,9 @@ mod tests {
         stop_count: 0,
         gradient_angle: 0.0,
         backdrop: NO_IMAGE,
+        stamp: NO_IMAGE,
+        stamp_left: 0,
+        stamp_top: 0,
     };
     const PNG: ScPngOptions =
         ScPngOptions { icc_profile: ptr::null(), icc_length: 0, pixels_per_point: 2.0, effort: 4 };
@@ -416,11 +429,25 @@ mod tests {
     }
 
     #[test]
+    fn draws_a_stamp_over_everything_else() {
+        let line = [7, 8, 9, 255].repeat(5);
+        let stamped = draw(&ScLook { stamp: image(&line, 5, 1), stamp_left: 47, stamp_top: 37, ..LOOK });
+        let before = draw(&LOOK);
+        let start = (37 * 52 + 47) * 4;
+        assert_eq!(stamped[..start], before[..start]);
+        assert_eq!(stamped[start..], line);
+    }
+
+    #[test]
     fn refuses_an_output_that_does_not_fit() {
         let data = vec![255; 40 * 30 * 4];
         let content = image(&data, 40, 30);
         let mut pixels = vec![0; 52 * 38 * 4];
         let output = ScImageMut { data: pixels.as_mut_ptr(), width: 52, height: 38, stride: 52 * 4 };
+        let own = ScImage { data: pixels.as_ptr(), width: 5, height: 1, stride: 20 };
+        // SAFETY: the pointers lead to values of this function.
+        let status = unsafe { sc_look_render(&content, &ScLook { stamp: own, ..LOOK }, &output) };
+        assert_eq!(status, SC_INVALID_ARGUMENT, "a stamp out of the output itself");
         for output in [
             ScImageMut { width: 51, ..output },
             ScImageMut { height: 39, ..output },
@@ -540,6 +567,9 @@ mod tests {
             ScLook { stop_count: 1, ..LOOK },
             ScLook { stops: &stop, stop_count: usize::MAX, ..LOOK },
             ScLook { backdrop: ScImage { data: &stop.red, ..NO_IMAGE }, ..LOOK },
+            ScLook { stamp: ScImage { data: &stop.red, ..NO_IMAGE }, ..LOOK },
+            ScLook { stamp: image(&[0; 4], 1, 1), stamp_left: usize::MAX, ..LOOK },
+            ScLook { stamp: image(&[0; 4], 1, 1), stamp_top: 9 + 8, ..LOOK },
             ScLook { scale: f64::NAN, ..LOOK },
         ];
         // SAFETY: the pointers are null or lead to values of this function.

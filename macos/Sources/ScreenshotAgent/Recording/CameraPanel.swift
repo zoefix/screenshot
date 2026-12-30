@@ -43,12 +43,13 @@ final class CameraPanel: NSPanel {
             action(L("record.camera.larger")) { $0.resize(to: $0.size * 1.25) }, action(L("record.camera.smaller")) { $0.resize(to: $0.size / 1.25) },
             action(L("record.camera.nextShape")) { $0.changeShape() }, action(L("record.options")) { $0.openMenu() },
         ])
+        setAccessibilityLabel(L("record.camera"))
     }
 
     override var canBecomeKey: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
-    private var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var isCalm: Bool { AccessOptions.current.isCalm }
 
     func appear() {
         alphaValue = 0

@@ -60,6 +60,7 @@ private struct GlossaryRow: View {
             GlossaryArrow()
             TextField(L("translation.glossary.translation"), text: $translation, prompt: Text(L("translation.glossary.kept")))
                 .labelsHidden()
+                .accessibilityLabel(L("access.glossary.translation", entry.word))
                 .textFieldStyle(.plain)
                 .focused($isFocused)
                 .onSubmit(finish)

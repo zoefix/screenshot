@@ -18,13 +18,22 @@ struct EditorInspector: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
+                PresetMenu(style: $model.style)
             }
             if model.entry.style != .plain {
                 Section {
                     ShapeRows()
-                    if model.entry.style == .backdrop { BackdropRows() }
                 } header: {
                     Text(L("studio.style.shape"))
+                } footer: {
+                    if model.entry.style != .backdrop { Footnote(L("editor.look.note")) }
+                }
+            }
+            if model.entry.style == .backdrop {
+                Section {
+                    BackdropRows()
+                } header: {
+                    Text(L("studio.style.backdrop"))
                 } footer: {
                     Footnote(L("editor.look.note"))
                 }

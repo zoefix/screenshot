@@ -7,6 +7,8 @@ import ScreenshotKit
 /// The part of a picture that becomes an image, still in the memory it was captured into.
 public struct ImageContent: Sendable {
     public var picture: Bitmap
+    /// The region once more, with everything in it that is brighter than white, if there is anything like that and somebody wants it.
+    public var light: BrightPicture?
     public var region: PixelRect
     public var scale: CGFloat
     /// Where the region begins on the desktop, in points.
@@ -16,9 +18,11 @@ public struct ImageContent: Sendable {
     public var display: CGDirectDisplayID
 
     public init(
-        picture: Bitmap, region: PixelRect, scale: CGFloat, origin: CGPoint, isShaped: Bool = false, display: CGDirectDisplayID
+        picture: Bitmap, light: BrightPicture? = nil, region: PixelRect, scale: CGFloat, origin: CGPoint, isShaped: Bool = false,
+        display: CGDirectDisplayID
     ) {
         self.picture = picture
+        self.light = light
         self.region = region
         self.scale = scale
         self.origin = origin
@@ -29,6 +33,16 @@ public struct ImageContent: Sendable {
     public var size: CGSize { CGSize(width: CGFloat(region.width) / scale, height: CGFloat(region.height) / scale) }
 
     public func read<Result>(_ body: (PixelImage) throws -> Result) rethrows -> Result { try picture.read(region, body) }
+
+    /// Whether there is nothing at its edges, as in an image with a shadow around it.
+    public var hasMargin: Bool {
+        guard region.width > 2, region.height > 2 else { return false }
+        let right = region.x + region.width - 1, bottom = region.y + region.height - 1
+        let middle = (x: region.x + region.width / 2, y: region.y + region.height / 2)
+        return [(middle.x, region.y), (middle.x, bottom), (region.x, middle.y), (right, middle.y)].allSatisfy { x, y in
+            picture.read(PixelRect(x: x, y: y, width: 1, height: 1)) { $0.data.load(fromByteOffset: 3, as: UInt8.self) } < 128
+        }
+    }
 
     /// The region alone, in memory of its own, so that the picture it came from can go.
     public func cut() throws -> ImageContent {
@@ -45,7 +59,15 @@ public struct ImageContent: Sendable {
         var content = self
         content.picture = result
         content.region = PixelRect(x: 0, y: 0, width: result.width, height: result.height)
+        content.light = light(under: marks, content)
         return content
+    }
+
+    /// What is left of the light after something was drawn. Nothing may shine through where it covers anything, and least of all where that
+    /// is what it is for.
+    private func light(under marks: MarkDocument, _ finished: ImageContent) -> BrightPicture? {
+        guard let light, !marks.marks().contains(where: { $0.level == .redaction }) else { return nil }
+        return read { before in finished.read { after in light.without(changesFrom: before, to: after) } }
     }
 
     /// Converted to another color space, or itself when there is nothing to convert.
@@ -81,6 +103,7 @@ public struct ImageContent: Sendable {
         let longest = max(1, min(region.width, region.height) * 3 / 2)
         var content = self
         content.region = PixelRect(x: region.x, y: region.y, width: min(region.width, longest), height: min(region.height, longest))
+        content.light = nil
         return content
     }
 
@@ -122,8 +145,8 @@ public struct ImageContent: Sendable {
         }
         guard status == kvImageNoError else { throw ExportError.memory }
         return ImageContent(
-            picture: result, region: PixelRect(x: 0, y: 0, width: width, height: height), scale: scale, origin: origin, isShaped: isShaped,
-            display: display)
+            picture: result, light: light, region: PixelRect(x: 0, y: 0, width: width, height: height), scale: scale, origin: origin,
+            isShaped: isShaped, display: display)
     }
 }
 
@@ -132,4 +155,6 @@ public enum ExportError: Error, Equatable {
     case encoder(String)
     /// The service has ended without an answer.
     case serviceLost
+    /// The service has shown no sign of life for a while, and was ended.
+    case serviceHangs
 }

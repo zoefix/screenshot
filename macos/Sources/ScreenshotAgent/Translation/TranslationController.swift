@@ -84,7 +84,7 @@ final class TranslationController {
         surface.canBeDragged = !coversDisplay
     }
 
-    var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var isCalm: Bool { AccessOptions.current.isCalm }
 
     // MARK: Opening and closing
 
@@ -137,7 +137,7 @@ final class TranslationController {
         for task in [folding, settling, peeking] { task?.cancel() }
         hideNote()
         translation.close()
-        let seconds = isCalm || !isAnimated ? 0 : Self.fading, surface = surface
+        let seconds = isAnimated ? Self.fading : 0, surface = surface
         card?.disappear(seconds: seconds)
         bar?.leave(seconds: seconds)
         (card, bar) = (nil, nil)
@@ -186,6 +186,7 @@ final class TranslationController {
         wantsBoth = false
         preferences[Key.translateView] = new == .both ? .both : .translation
         change(to: new)
+        Announcement.say(new.name)
     }
 
     func change(to new: TranslationMode) {

@@ -44,7 +44,7 @@ final class BlockCard: NSPanel {
         self.id = id
         self.content = content
         let room = Self.width - 2 * Self.inset
-        original = CardText(size: 11.5, color: .white.withAlphaComponent(0.66), width: room - 30, tallest: 92, isEditable: false)
+        original = CardText(size: 11.5, color: .white.withAlphaComponent(0.8), width: room - 30, tallest: 92, isEditable: false)
         translation = CardText(
             size: 13.5, color: .white, width: room - 30, tallest: 150, inset: CGSize(width: 9, height: 7), isEditable: true)
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -52,6 +52,8 @@ final class BlockCard: NSPanel {
         self.level = level
         hasShadow = true
         autorecalculatesKeyViewLoop = true
+        // This app is never the active one.
+        allowsToolTipsWhenApplicationIsInactive = true
         appearance = NSAppearance(named: .darkAqua)
         setAccessibilityLabel(L("translate.card"))
         build()
@@ -77,11 +79,11 @@ final class BlockCard: NSPanel {
     }
 
     /// Ready for typing at once.
-    func appear(isCalm: Bool) {
+    func appear() {
         translation.focus()
         alphaValue = 0
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = isCalm ? 0 : 0.14
+            context.duration = 0.14
             animator().alphaValue = 1
         }
     }
@@ -103,7 +105,7 @@ final class BlockCard: NSPanel {
         plate.layer?.cornerRadius = 9
         plate.layer?.cornerCurve = .continuous
         plate.layer?.borderColor = CGColor(gray: 1, alpha: 0.7)
-        plate.layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0
+        plate.layer?.borderWidth = AccessOptions.current.isContrasting ? 1 : 0
         translation.translatesAutoresizingMaskIntoConstraints = false
         plate.addSubview(translation)
         NSLayoutConstraint.activate([

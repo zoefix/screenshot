@@ -54,6 +54,8 @@ final class SelectionSession {
     var style: OutputStyle
     var point: CGPoint
     var isRelocating = false
+    /// Drawing has begun with the space bar, so there is no mouse button that somebody will let go.
+    var isDrawnByKeys = false
     var isPickingColor = false
     var isMeasuring = false
     /// The key that shows all keys, while it is held down.
@@ -62,6 +64,8 @@ final class SelectionSession {
     private(set) var others: [CGRect] = []
     /// What C copies while nothing is selected: the color under the pointer or what the ruler shows.
     var readout: String?
+    /// Says what the keyboard has led to, once it rests.
+    let settled = LateAnnouncement()
     private(set) var marks: SelectionMarks?
     private var pressPoint: CGPoint?
     private var isMarkPressed = false
@@ -121,6 +125,7 @@ final class SelectionSession {
         let active = ready.first { $0.content.display.frame.contains(point) } ?? ready.first
         for panel in ready { present(panel, isActive: panel === active) }
         propose()
+        if purpose.decision != nil { Announcement.say(purpose.hint) }
         findElements(in: frames)
     }
 
@@ -180,6 +185,7 @@ final class SelectionSession {
             chosenWindow = nil
             model.beginDrawing(at: start)
             stage = .drawing
+            isDrawnByKeys = false
         }
         guard model.drag != nil else { return }
         model.continueDrag(to: point, modifiers)
@@ -314,9 +320,10 @@ final class SelectionSession {
         }
     }
 
-    private func pickColor() {
+    func pickColor() {
         isPickingColor = false
         if let color = pixelColor(at: point) { marks?.controller.apply(color: color) }
+        if let readout { Announcement.say(readout) }
         refresh()
     }
 
@@ -341,6 +348,15 @@ final class SelectionSession {
         refresh()
     }
 
+    /// What a click would do.
+    func takeCandidate() { choose(currentCandidate) }
+
+    func take(_ window: WindowInfo) { take(Candidate(rect: window.frame.intersection(model.bounds), kind: .window(window))) }
+    func take(_ display: Display) { take(Candidate(rect: display.frame, kind: .display)) }
+
+    /// Something that VoiceOver has found, wherever the pointer is.
+    private func take(_ candidate: Candidate) { if stage == .proposing { choose(candidate) } }
+
     private func choose(_ candidate: Candidate?) {
         guard let candidate else { return }
         model.select(candidate.rect)
@@ -356,11 +372,13 @@ final class SelectionSession {
         chrome.hideNote()
         if purpose == .text || purpose == .translation { onText?() }
         refresh()
+        Announcement.say(purpose.hint)
     }
 
     func changeStyle() {
         style = style.next
         refresh()
+        Announcement.say(style.name)
     }
 
     func settle() {
@@ -369,13 +387,12 @@ final class SelectionSession {
         if let original, model.rect != original { chosenWindow = nil }
         stage = model.isEmpty ? .proposing : .selected
         isRelocating = false
+        isDrawnByKeys = false
         if stage == .selected, let decision = purpose.decision { return complete(decision) }
         refresh()
-        if stage == .selected, let size = outputPixels {
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-                .announcement: L("selection.announce", Int(size.width), Int(size.height)), .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ])
-        }
+        settled.cancel()
+        if let words = selectedText { Announcement.say(words) }
+        for view in views { NSAccessibility.post(element: view, notification: .layoutChanged) }
     }
 
     /// Moving or resizing with the keyboard makes an area out of a window.
@@ -409,6 +426,7 @@ final class SelectionSession {
             x: rect.minX.clamped(bounds.minX, bounds.maxX - size.width), y: rect.minY.clamped(bounds.minY, bounds.maxY - size.height),
             width: size.width, height: size.height))
         refresh()
+        if let words = selectedText { Announcement.say(words) }
     }
 
     func perform(_ action: SelectionBar.Action) {
@@ -426,6 +444,7 @@ final class SelectionSession {
         case .pickColor:
             guard marks?.controller.style != nil else { return }
             isPickingColor.toggle()
+            if isPickingColor { Announcement.say(action.name) }
             refresh()
             updateCursor()
         }
@@ -449,6 +468,7 @@ final class SelectionSession {
         guard let finish else { return }
         self.finish = nil
         search?.cancel()
+        settled.cancel()
         marks?.release()
         chrome.release()
         for panel in panels {

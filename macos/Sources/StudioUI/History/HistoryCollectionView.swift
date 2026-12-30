@@ -104,6 +104,14 @@ final class HistoryCollectionView: NSCollectionView {
         indexPathForItem(at: convert(event.locationInWindow, from: nil)).flatMap { menuAt?($0) }
     }
 
+    /// From the keyboard it is about what is selected, wherever the pointer is.
+    override func showContextMenuForSelection(_ sender: Any?) {
+        guard let path = selectionIndexPaths.min(), let frame = layoutAttributesForItem(at: path)?.frame, let menu = menuAt?(path)
+        else { return NSSound.beep() }
+        scrollToVisible(frame)
+        menu.popUp(positioning: nil, at: CGPoint(x: frame.midX, y: frame.midY), in: self)
+    }
+
     @objc func copy(_ sender: Any?) { model?.perform(.copy) }
     @objc func delete(_ sender: Any?) { model?.perform(.delete) }
 }

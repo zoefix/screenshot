@@ -9,8 +9,8 @@ struct EditorToolbar: ToolbarContent {
     var body: some ToolbarContent {
         let isIdle = model.phase == .ready && model.crop == nil
         ToolbarItemGroup {
-            button("editor.crop", "crop") { model.beginCropping() }.keyboardShortcut("k").disabled(!isIdle)
-            button("editor.rotate", "rotate.right") { model.rotate() }.keyboardShortcut("r").disabled(!isIdle)
+            button("editor.crop", "crop", key: "⌘K") { model.beginCropping() }.keyboardShortcut("k").disabled(!isIdle)
+            button("editor.rotate", "rotate.right", key: "⌘R") { model.rotate() }.keyboardShortcut("r").disabled(!isIdle)
             button("editor.flip", "arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right") { model.flip() }.disabled(!isIdle)
         }
         ToolbarSpacer(.fixed)
@@ -26,12 +26,13 @@ struct EditorToolbar: ToolbarContent {
                 .help(L("selection.translate") + " (T)")
                 .disabled(!isIdle)
             button("editor.share", "square.and.arrow.up", action: actions.share).disabled(!isIdle)
-            button("action.save", "square.and.arrow.down", action: actions.save).keyboardShortcut("s").disabled(!isIdle)
+            button("action.save", "square.and.arrow.down", key: "⌘S", action: actions.save).keyboardShortcut("s").disabled(!isIdle)
         }
         ToolbarSpacer(.fixed)
         ToolbarItem {
             Button(action: actions.copy) { Label(L("action.copy"), systemImage: "doc.on.doc").labelStyle(.titleAndIcon) }
                 .buttonStyle(.glassProminent)
+                .help(L("action.copy") + " (⌘C)")
                 .keyboardShortcut("c")
                 .disabled(!isIdle)
         }
@@ -41,8 +42,8 @@ struct EditorToolbar: ToolbarContent {
         }
     }
 
-    private func button(_ key: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(L(key), systemImage: symbol) }.help(L(key))
+    private func button(_ name: String, _ symbol: String, key: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(L(name), systemImage: symbol) }.help(key.map { "\(L(name)) (\($0))" } ?? L(name))
     }
 }
 

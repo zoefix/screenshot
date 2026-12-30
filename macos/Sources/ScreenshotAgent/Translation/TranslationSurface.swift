@@ -43,7 +43,7 @@ final class TranslationSurface: NSView {
     /// What the pointer and VoiceOver can find, in the order people read it.
     private var targets: [Target] = []
     /// Made when somebody asks for them, which hardly anybody does.
-    private var elements: [BlockElement]?
+    private var elements: [DrawnElement]?
     private var press: NSEvent?
 
     override var isFlipped: Bool { true }
@@ -70,7 +70,7 @@ final class TranslationSurface: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    private var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var isCalm: Bool { AccessOptions.current.isCalm }
 
     func release() {
         translation.release()
@@ -176,10 +176,10 @@ final class TranslationSurface: NSView {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let elements: [BlockElement] = elements ?? targets.map { target -> BlockElement in
+        let elements: [DrawnElement] = elements ?? targets.map { target -> DrawnElement in
             let id = target.id
-            let element = BlockElement(
-                place: { [weak self] in self?.screenArea(of: id) ?? .zero }, onPress: { [weak self] in self?.onClick?(id) })
+            let element = DrawnElement(
+                .button, place: { [weak self] in self?.screenArea(of: id) ?? .zero }, onPress: { [weak self] in self?.onClick?(id) })
             element.setAccessibilityLabel(target.words)
             element.setAccessibilityHelp(target.original)
             element.setAccessibilityParent(self)
@@ -189,10 +189,10 @@ final class TranslationSurface: NSView {
         return (elements as [Any]) + (titles as [Any])
     }
 
-    private func screenArea(of id: Int) -> CGRect? {
-        guard let area = area(of: id), let window else { return nil }
-        return window.convertToScreen(convert(area, to: nil))
-    }
+    /// The same as in the menu, also what can be done about something that is in the way.
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { onMenu?(selected).spokenActions }
+
+    private func screenArea(of id: Int) -> CGRect? { area(of: id).map(placeOnScreen) }
 
     /// Outlines a block in every picture that is shown.
     func mark(_ id: Int?, _ marking: PictureCard.Marking) {

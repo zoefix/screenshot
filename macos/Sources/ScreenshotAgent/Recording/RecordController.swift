@@ -262,6 +262,7 @@ final class RecordController {
                 if target.isWholeDisplay { bar?.orderOut(nil) } else { bar?.showControls(sounds: job.sounds) }
                 frame?.show(isRecording: true)
                 phase = .running(isPaused: false)
+                announceBeginning()
                 drawAgain()
             } catch CaptureError.noPermission {
                 clear()
@@ -290,6 +291,13 @@ final class RecordController {
     private func setPaused(_ isPaused: Bool) {
         phase = .running(isPaused: isPaused)
         Task { await client?.setPaused(isPaused) }
+        Announcement.say(L(isPaused ? "access.record.paused" : "access.record.running"))
+    }
+
+    /// And how to end it, because on a whole display there is nothing to be found that would.
+    private func announceBeginning() {
+        let stop = preferences[Key.recordShortcut].map { L("record.stop") + ": " + SpokenKeys.text(for: $0.displayText) }
+        Announcement.say([L("access.record.running"), stop].compactMap(\.self).joined(separator: ". "))
     }
 
     /// What is on the screen stays there, also what was drawn. Only the movie begins again.
@@ -309,6 +317,7 @@ final class RecordController {
 
     private func discard() {
         phase = .finishing
+        Announcement.say(L("access.record.discarded"))
         Task {
             await client?.discard()
             clear()
@@ -320,6 +329,7 @@ final class RecordController {
     func stop() {
         guard isRunning, let client else { return }
         phase = .finishing
+        Announcement.say(L("record.finishing"))
         frame?.disappear()
         bar?.showFinishing()
         Task {

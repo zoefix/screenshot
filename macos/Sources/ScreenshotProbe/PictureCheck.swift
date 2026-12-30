@@ -110,6 +110,11 @@ final class PictureCheck {
         let content = try ContentLoader(source: stage.source, options: CaptureOptions()).content(of: StageScene.card, in: frames)
         if let preview = content.preview(fitting: ScrollPanel.previewPixels) { scroll.show(preview) }
         try await show(scroll, "11-scroll")
+        scroll.canPlay = true
+        scroll.show(isPlaying: true)
+        try await show(scroll, "11-scroll-playing")
+        scroll.show(isPlaying: false, because: .covered)
+        try await show(scroll, "11-scroll-stopped")
         try await show(PinPanel(try content.cut()), "12-pin")
         try await pinnedText()
     }
@@ -158,6 +163,17 @@ final class PictureCheck {
             let exporter = ImageExporter(settings: ExportSettings(preferences, style: style), encoder: InProcessEncoder())
             try await exporter.png(exporter.prepare(content)).write(to: folder.appending(path: "output-\(style.rawValue).png"))
         }
+        // Everything that can be around an image.
+        preferences[Key.outputRatio] = .wide
+        preferences[Key.watermark] = "aurora.example"
+        for backdrop in [BackdropChoice.dusk, .paper] {
+            preferences[Key.backdrop] = backdrop
+            let exporter = ImageExporter(settings: ExportSettings(preferences, style: .backdrop), encoder: InProcessEncoder())
+            try await exporter.png(exporter.prepare(content)).write(to: folder.appending(path: "output-watermark-\(backdrop.rawValue).png"))
+        }
+        preferences.reset(Key.outputRatio)
+        preferences.reset(Key.watermark)
+        preferences.reset(Key.backdrop)
     }
 
     private func selection(

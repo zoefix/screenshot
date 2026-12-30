@@ -7,15 +7,17 @@ import ScreenshotKit
 final class MovieWriter {
     typealias Sound = RecordResult.Sound
 
+    /// A sound that stays behind the pictures by more than this has probably come to its end, such as that of a microphone that was unplugged.
+    private static let patience = CMTime(value: 3, timescale: 1)
+
     let file: URL
     let sounds: [Sound]
 
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
     private let pictures: AVAssetWriterInputPixelBufferAdaptor
-    private let tracks: [Sound: AVAssetWriterInput]
+    private let tracks: [Sound: SoundTrack]
     private var lastPicture = CMTime.negativeInfinity
-    private var lastSound: [Sound: CMTime] = [:]
 
     init(file: URL, format: VideoFormat, sounds: [Sound]) throws {
         self.file = file
@@ -32,9 +34,9 @@ final class MovieWriter {
         tracks = Dictionary(uniqueKeysWithValues: sounds.map { sound in
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: VideoFormat.sound)
             input.expectsMediaDataInRealTime = true
-            return (sound, input)
+            return (sound, SoundTrack(input))
         })
-        for sound in sounds { writer.add(tracks[sound]!) }
+        for sound in sounds { writer.add(tracks[sound]!.input) }
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
     }
@@ -52,17 +54,28 @@ final class MovieWriter {
     }
 
     func append(_ sample: CMSampleBuffer, of sound: Sound, at time: CMTime) {
-        guard let input = tracks[sound], input.isReadyForMoreMediaData, writer.status == .writing,
-              time > lastSound[sound] ?? .negativeInfinity else { return }
-        guard let moved = sample.moved(to: time), input.append(moved) else { return }
-        lastSound[sound] = time
+        guard writer.status == .writing else { return }
+        tracks[sound]?.append(sample, at: time)
+    }
+
+    /// Nothing is to be heard until then.
+    func appendSilence(of sound: Sound, until time: CMTime) {
+        guard writer.status == .writing else { return }
+        tracks[sound]?.fill(until: time)
+    }
+
+    /// The file is saved only as far as picture and sound go, and the writer keeps everything else in memory. So whoever has fallen silent must not
+    /// hold up the others. `time` is now.
+    func catchUp(with time: CMTime) {
+        guard writer.status == .writing else { return }
+        for track in tracks.values where time - track.end > Self.patience { track.fill(until: time - CMTime(value: 1, timescale: 1)) }
     }
 
     /// Completes the file. The last picture stays until `end`.
-    nonisolated(nonsending) func finish(at end: CMTime) async throws {
+    func finish(isolation: isolated (any Actor)? = #isolation, at end: CMTime) async throws {
         guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         video.markAsFinished()
-        tracks.values.forEach { $0.markAsFinished() }
+        tracks.values.forEach { $0.input.markAsFinished() }
         writer.endSession(atSourceTime: max(end, lastPicture))
         await writer.finishWriting()
         if let error { throw error }

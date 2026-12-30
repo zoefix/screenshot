@@ -21,6 +21,10 @@ struct CapturePane: View {
                 Toggle(L("studio.capture.pointer"), isOn: preferences.binding(Key.showCursor))
             }
 
+            if Machine.capturesLight { Section { BrightRows() } }
+
+            Section { ScrollingRows() }
+
             Section {
                 Picker(L("studio.capture.delay"), selection: preferences.binding(Key.captureDelay)) {
                     ForEach([3, 5, 10], id: \.self) { Text(L("studio.capture.delay.seconds", $0)).tag($0) }
@@ -42,5 +46,9 @@ struct CapturePane: View {
             }
         }
         .formStyle(.grouped)
+        .glides(with: studio.lacksScrolling)
+        .glides(with: preferences.lacksRoomForLight)
+        .onAppear { studio.lookAfterScrolling() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in studio.lookAfterScrolling() }
     }
 }

@@ -95,7 +95,7 @@ Press <kbd>T</kbd>, before or after you draw an area. The words change right whe
   <img src="docs/images/history.webp" width="760" alt="The history: captures sorted by day, with a search field">
 </picture>
 
-- **Scrolling captures.** Press <kbd>L</kbd> and scroll: a page, a chat or a table becomes one long image, with its header and footer only once.
+- **Scrolling captures.** Press <kbd>L</kbd> and scroll: a page, a chat or a table becomes one long image, with its header and footer only once. If you allow it, the page scrolls by itself: press the play button and watch.
 - **Pinned images.** Press <kbd>P</kbd> and the image stays in front of everything. Scroll to resize it, hold <kbd>⌥</kbd> as well to see through it, or let clicks pass to what is below.
 - **History.** Captures stay on your Mac for 30 days, or as long as you like. Find one by its app, by its date or, if you turn that on, by the text in it.
 
@@ -118,9 +118,36 @@ Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd>, or <kbd>R</kbd> in a selection. 
 | <img src="docs/images/output-transparent.webp" alt="Rounded corners and a soft shadow on a transparent background"> | <img src="docs/images/output-backdrop.webp" alt="The same image on a gradient"> |
 
 - **The system's own look.** Corners and shadow were measured on real macOS windows: the same continuous curve, the same blur, offset and darkness. Nothing to adjust, though you can.
-- **Backdrops** for apps that turn images into JPEG and lose the transparency: six built-in ones, your wallpaper, or any color.
+- **Backdrops** for apps that turn images into JPEG and lose the transparency: gradients, your wallpaper, a picture of your own, or any color. Pick the proportions, such as 16:9 for slides, put your name below the image, and keep the whole look as a preset.
+- **HDR.** On a display that can show it, HEIC and JPEG files keep what is brighter than white in videos and photos. Everywhere else they look as usual.
 - **PNG, JPEG, HEIC, AVIF, WebP, TIFF and PDF**, at the full or the standard resolution, in sRGB or the full color of your display.
 - **File names and folders** follow a template, with a folder per app if you like.
+
+## Start it from anywhere
+
+- **Shortcuts, Spotlight and Siri.** Take a screenshot, copy text, translate, record or save the last seconds, as a step of any shortcut.
+- **Control Center.** Add buttons for screenshots, recordings, text and translations there, or right to the menu bar.
+- **Scripts and other apps.** Open an address, for example with `open -g "screenshot://capture/area?delay=3"`.
+
+<details>
+<summary>All addresses</summary>
+
+| Address | What it does |
+| --- | --- |
+| `screenshot://capture/area`, `…/window`, `…/screen`, `…/last` | takes a screenshot, like the shortcuts |
+| `screenshot://capture/text`, `…/translation`, `…/recording` | lets you choose what to read, translate or record |
+| `screenshot://recording/stop`, `screenshot://replay/save` | ends and keeps the recording, saves the last seconds |
+| `screenshot://clipboard/edit`, `…/pin`, `…/text`, `…/translation` | uses the image on the clipboard |
+| `screenshot://history`, `screenshot://settings` | opens these windows |
+
+Captures can wait 1 to 60 seconds, except for recordings. A recording still begins only with its own button.
+</details>
+
+## Made for everyone
+
+- **Nothing needs a mouse.** Draw an area, put an arrow on it, read it, translate it, record it: every function has a key, and <kbd>?</kbd> shows them all.
+- **VoiceOver finds everything**: windows and areas, each annotation, each translated sentence, thumbnails and pinned images, with all that can be done to them.
+- **It follows your Mac.** Increase contrast, reduce transparency, reduce motion, differentiate without color: what you have set once is true here as well.
 
 ## Light on purpose
 
@@ -139,7 +166,7 @@ The memory check is part of the automatic tests: a change that makes the app gro
 
 ## Privacy
 
-- **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. Microphone, camera and Input Monitoring, for showing keys, are asked for only when you turn these on for a recording. Never Accessibility.
+- **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. Microphone, camera and Input Monitoring, for showing keys, are asked for only when you turn these on for a recording. Permission to control your Mac is asked for only if you let scrolling captures scroll by themselves.
 - **You decide what is kept.** Turn the history off, set a limit, or leave out the apps that are nobody's business, such as your bank.
 - **Nothing leaves your Mac unless you ask for it.** No account, no analytics, no server. The app looks for a new version on GitHub, which you can turn off, and talks to a model only if you have chosen one for translations. Your keys are in the keychain, and each goes to its own service and nowhere else.
 - **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything.
@@ -157,8 +184,7 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 
 | | |
 | --- | --- |
-| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording |
-| **Next** | HDR, captures that scroll by themselves, your own backdrops, Shortcuts and Control Center |
+| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
 | **Later** | Windows and Linux, on the same core |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).

@@ -13,10 +13,16 @@ public final class PictureTextView: NSView {
     private let pixels: CGSize
     private let veil = PictureVeil()
     private let marker = CAShapeLayer()
-    private var content: PictureText?
+    private(set) var content: PictureText?
     private var links: [WebLinks.Link] = []
+    private(set) var stops: [TextStop] = []
+    /// Where Tab goes on from. Only a code is chosen by this alone.
+    private var stop: Int?
 
     private var selection: Range<Int>? { didSet { if selection != oldValue { showSelection() } } }
+    /// Whether the keyboard moves the beginning of the selection instead of its end.
+    private var movesStart = false
+    private let settled = LateAnnouncement()
     /// What the press has selected. Dragging goes on from there, in units of the same kind.
     private var anchor = 0..<0
     private var unit = Unit.letter
@@ -60,20 +66,37 @@ public final class PictureTextView: NSView {
     public func show(_ content: PictureText?) {
         self.content = content
         links = content.map { WebLinks.links(in: $0.text) } ?? []
-        selection = nil
+        stops = content.map(TextStop.all) ?? []
+        clearSelection()
         isWaiting = false
         veil.show(content.map { $0.lineAreas + $0.codes.map(\.area) } ?? [], of: pixels)
         veil.isLit = isLit && content != nil
-        setAccessibilityElement(content?.isEmpty == false)
-        setAccessibilityValue(content?.text)
+        setAccessibilityElement(!stops.isEmpty)
+        setAccessibilityValue(content.map { ([$0.text] + $0.codes.map(\.text)).filter { !$0.isEmpty }.joined(separator: "\n") })
+        setAccessibilityCustomActions(stops.filter { $0.url != nil || $0.range == nil }.flatMap(actions(for:)))
         needsLayout = true
+    }
+
+    /// A link or a code is nothing that VoiceOver could press.
+    private func actions(for stop: TextStop) -> [NSAccessibilityCustomAction] {
+        let copy = NSAccessibilityCustomAction(name: L("action.copy") + " " + stop.title) { [weak self] in
+            self?.deliver(stop.text)
+            return true
+        }
+        guard let url = stop.url else { return [copy] }
+        return [NSAccessibilityCustomAction(name: L("read.open") + " " + stop.title) { NSWorkspace.shared.open(url) }, copy]
     }
 
     public var hasContent: Bool { content != nil }
     public var hasText: Bool { content?.isEmpty == false }
-    public var selectedText: String? { selection.flatMap { range in range.isEmpty ? nil : content?[range] } }
+    public var selectedText: String? { chosenCode?.text ?? selection.flatMap { range in range.isEmpty ? nil : content?[range] } }
+    private var chosenCode: TextStop? { stop.flatMap { stops[$0].range == nil ? stops[$0] : nil } }
 
-    public func clearSelection() { selection = nil }
+    public func clearSelection() {
+        stop = nil
+        selection = nil
+        showSelection()
+    }
 
     public override func layout() {
         super.layout()
@@ -91,7 +114,8 @@ public final class PictureTextView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let path = CGMutablePath(), scale = scale
-        for area in selection.flatMap({ content?.areas(of: $0) }) ?? [] {
+        marker.strokeColor = AccessOptions.current.isContrasting ? NSColor.controlAccentColor.cgColor : nil
+        for area in chosenCode.map({ [$0.area] }) ?? selection.flatMap({ content?.areas(of: $0) }) ?? [] {
             let shape = area.applying(CGAffineTransform(scaleX: scale, y: scale)).insetBy(dx: -1, dy: -1)
             path.addRoundedRect(in: shape, cornerWidth: min(3, shape.width / 2), cornerHeight: min(3, shape.height / 2))
         }
@@ -137,6 +161,7 @@ public final class PictureTextView: NSView {
         window?.makeFirstResponder(self)
         hasMoved = false
         guard let content, content.code(at: point) == nil, let place = content.place(closestTo: point) else { return }
+        stop = nil
         dim(false)
         if event.modifierFlags.contains(.shift), let selection {
             let isBefore = abs(place - selection.lowerBound) < abs(place - selection.upperBound)
@@ -161,16 +186,17 @@ public final class PictureTextView: NSView {
         let point = pixel(event)
         guard !hasMoved, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
         if let code = content?.code(at: point) {
-            offer(code.text, WebLinks.url(of: code.text), event)
+            NSMenu.popUpContextMenu(offer(TextStop(text: code.text, url: WebLinks.url(of: code.text))), with: event, for: self)
         } else if let link = link(at: point), let text = content?[link.range] {
             selection = link.range
-            offer(text, link.url, event)
+            NSMenu.popUpContextMenu(offer(TextStop(text: text, url: link.url)), with: event, for: self)
         }
     }
 
     private func select(to place: Int) {
         let end = range(of: unit, at: place)
         let all = min(anchor.lowerBound, end.lowerBound)..<max(anchor.upperBound, end.upperBound)
+        movesStart = place < anchor.lowerBound
         selection = all.isEmpty ? nil : all
     }
 
@@ -192,8 +218,15 @@ public final class PictureTextView: NSView {
 
     @objc public override func selectAll(_ sender: Any?) {
         guard let content, !content.isEmpty else { return }
+        select(content.range)
+    }
+
+    private func select(_ range: Range<Int>?) {
         dim(false)
-        selection = content.range
+        stop = nil
+        movesStart = false
+        selection = range
+        showSelection()
     }
 
     private func dim(_ isDark: Bool) {
@@ -208,31 +241,98 @@ public final class PictureTextView: NSView {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    private func offer(_ text: String, _ url: URL?, _ event: NSEvent) {
+    // MARK: Menus
+
+    /// For an address or a code.
+    private func offer(_ stop: TextStop) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let title = text.count > 60 ? text.prefix(40) + "…" + text.suffix(18) : text[...]
-        menu.addItem(NSMenuItem(String(title), isEnabled: false) {})
+        menu.addItem(NSMenuItem(stop.title, isEnabled: false) {})
         menu.addItem(.separator())
-        if let url { menu.addItem(NSMenuItem(L("read.open"), symbol: "safari") { NSWorkspace.shared.open(url) }) }
+        if let url = stop.url { menu.addItem(NSMenuItem(L("read.open"), symbol: "safari") { NSWorkspace.shared.open(url) }) }
+        menu.addItem(NSMenuItem(L("action.copy"), symbol: "doc.on.doc") { [weak self] in self?.deliver(stop.text) })
+        return menu
+    }
+
+    private func menu(about text: String) -> NSMenu {
+        let menu = NSMenu(), corner = corner
         menu.addItem(NSMenuItem(L("action.copy"), symbol: "doc.on.doc") { [weak self] in self?.deliver(text) })
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        menu.addItem(NSMenuItem(L("read.selectAll"), symbol: "text.line.first.and.arrowtriangle.forward") { [weak self] in self?.selectAll(nil) })
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(L("read.lookUp"), symbol: "character.book.closed") { [weak self] in
+            self?.showDefinition(for: NSAttributedString(string: text), at: corner)
+        })
+        return menu
+    }
+
+    /// Below the beginning of what is selected.
+    private var corner: CGPoint {
+        let area = chosenCode?.area ?? content?.areas(of: selection ?? 0..<0).first
+        return area.map { CGPoint(x: $0.minX * scale, y: $0.maxY * scale) } ?? .zero
     }
 
     public override func menu(for event: NSEvent) -> NSMenu? {
         let point = pixel(event)
         guard let content, content.code(at: point) == nil, let place = content.place(closestTo: point) else { return nil }
-        if selection?.contains(place) != true { selection = range(of: .word, at: place) }
-        guard let text = selectedText else { return nil }
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(L("action.copy"), symbol: "doc.on.doc") { [weak self] in self?.deliver(text) })
-        menu.addItem(NSMenuItem(L("read.selectAll"), symbol: "text.line.first.and.arrowtriangle.forward") { [weak self] in self?.selectAll(nil) })
-        menu.addItem(.separator())
-        let corner = content.areas(of: selection ?? 0..<0).first.map { CGPoint(x: $0.minX * scale, y: $0.maxY * scale) } ?? .zero
-        menu.addItem(NSMenuItem(L("read.lookUp"), symbol: "character.book.closed") { [weak self] in
-            self?.showDefinition(for: NSAttributedString(string: text), at: corner)
-        })
-        return menu
+        if selection?.contains(place) != true { select(range(of: .word, at: place)) }
+        return selectedText.map { menu(about: $0) }
+    }
+
+    /// From the keyboard or from VoiceOver, without a pointer that would say what is meant.
+    public override func showContextMenuForSelection(_ sender: Any?) {
+        guard let text = selectedText else {
+            nextResponder?.tryToPerform(#selector(showContextMenuForSelection(_:)), with: sender)
+            return
+        }
+        let chosen = stop.map { stops[$0] }, isAddress = chosen?.text == text && (chosen?.url != nil || chosen?.range == nil)
+        let menu = isAddress ? chosen.map(offer) : nil
+        (menu ?? self.menu(about: text)).popUp(positioning: nil, at: corner, in: self)
+    }
+
+    // MARK: Keyboard
+
+    public override func keyDown(with event: NSEvent) { if !handleKey(event) { super.keyDown(with: event) } }
+
+    /// Tab goes from one paragraph, address and code to the next, and Shift with an arrow takes in more or less. Returns false when the
+    /// key means nothing here.
+    func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags, isExtending = flags.contains(.shift) && selection != nil
+        guard flags.isDisjoint(with: [.command, .control]) else { return false }
+        switch event.keyCode {
+        case 36, 76:
+            guard selectedText != nil else { return false }
+            showContextMenuForSelection(self)
+        case 48: return walk(flags.contains(.shift) ? -1 : 1)
+        case 123 where isExtending: extend(isForward: false, byWord: flags.contains(.option))
+        case 124 where isExtending: extend(isForward: true, byWord: flags.contains(.option))
+        default: return false
+        }
+        return true
+    }
+
+    private func walk(_ step: Int) -> Bool {
+        let next = stop.map { $0 + step } ?? (step > 0 ? 0 : stops.count - 1)
+        guard stops.indices.contains(next) else { return false }
+        select(stops[next].range)
+        stop = next
+        showSelection()
+        Announcement.say(stops[next].text)
+        return true
+    }
+
+    private func extend(isForward: Bool, byWord: Bool) {
+        guard let content, let selection else { return }
+        let text = content.text as NSString, all = 0..<text.length
+        let moving = movesStart ? selection.lowerBound : selection.upperBound, fixed = movesStart ? selection.upperBound : selection.lowerBound
+        guard isForward ? moving < all.upperBound : moving > all.lowerBound else { return }
+        let letter = text.rangeOfComposedCharacterSequence(at: isForward ? moving : moving - 1)
+        let next = byWord ? NSAttributedString(string: content.text).nextWord(from: moving, forward: isForward)
+            : isForward ? NSMaxRange(letter) : letter.location
+        // Something is always selected, or the next key would have nothing to go on from.
+        guard next != fixed, (0...all.upperBound).contains(next) else { return }
+        movesStart = next < fixed
+        self.selection = min(next, fixed)..<max(next, fixed)
+        settled.say { [weak self] in self?.selectedText }
     }
 }
 

@@ -124,8 +124,19 @@ final class HistoryCanvasView: NSScrollView {
         window?.makeFirstResponder(self)
     }
 
+    /// About the text that is selected, or else about the whole capture.
+    override func showContextMenuForSelection(_ sender: Any?) {
+        if let text = page.text, text.selectedText != nil { return text.showContextMenuForSelection(sender) }
+        HistoryMenu.make(for: model).popUp(positioning: nil, at: CGPoint(x: bounds.midX, y: bounds.midY), in: self)
+    }
+
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        // Into the text. What Tab cannot do there comes back here, and is for the window.
+        if event.keyCode == 48, modifiers.isSubset(of: .shift), let text = page.text, text.hasContent, window?.firstResponder !== text {
+            window?.makeFirstResponder(text)
+            return text.keyDown(with: event)
+        }
         guard modifiers.isEmpty || (modifiers == .command && event.keyCode == 51)
         else { return super.keyDown(with: event) }
         let isFirst = !event.isARepeat, page = contentView.bounds.size

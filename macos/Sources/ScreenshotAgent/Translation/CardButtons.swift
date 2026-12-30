@@ -33,7 +33,7 @@ final class GlossaryRow: NSStackView {
 
     private let word = GlossaryRow.field(L("translation.glossary.word"))
     private let translation = GlossaryRow.field(L("translation.glossary.translation"))
-    private let note = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.66))
+    private let note = NSTextField.plain(size: 11, color: .white.withAlphaComponent(0.8))
     private let button = CardButton(L("translation.glossary.add"))
 
     init(width: CGFloat) {
@@ -41,8 +41,9 @@ final class GlossaryRow: NSStackView {
         orientation = .vertical
         alignment = .leading
         spacing = 6
-        let arrow = NSTextField.plain(size: 12, color: .white.withAlphaComponent(0.6))
+        let arrow = NSTextField.plain(size: 12, color: .white.withAlphaComponent(0.76))
         arrow.stringValue = "→"
+        arrow.setAccessibilityElement(false)
         let fields = NSStackView(views: [word, arrow, translation, button])
         fields.spacing = 6
         word.widthAnchor.constraint(equalTo: translation.widthAnchor).isActive = true
@@ -82,7 +83,9 @@ final class GlossaryRow: NSStackView {
     /// The glossary itself takes care of empty translations.
     private func add() {
         let entry = Glossary.Entry(word: word.stringValue, translation: translation.stringValue)
-        if onAdd?(entry) != true { note.stringValue = L("translate.glossary.full", Glossary.limit) }
+        guard onAdd?(entry) != true else { return }
+        note.stringValue = L("translate.glossary.full", Glossary.limit)
+        Announcement.say(note.stringValue)
     }
 }
 

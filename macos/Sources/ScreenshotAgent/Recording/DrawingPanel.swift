@@ -23,7 +23,7 @@ final class DrawingPanel: NSPanel {
         isMovable = false
         ignoresMouseEvents = true
         contentView = content
-        content.host.fadeOut = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : fadeOut
+        content.host.fadeOut = fadeOut
         setAccessibilityLabel(L("record.draw"))
         orderFrontRegardless()
     }
@@ -58,10 +58,8 @@ final class DrawingPanel: NSPanel {
 
 /// The marks, in points from the top left corner of what is recorded.
 final class DrawingView: NSView {
-    private(set) lazy var host = MarkHost(view: self, controller: controller) { [self] marks, decoration in
-        layer?.addSublayer(marks)
-        layer?.addSublayer(decoration)
-    }
+    /// Without the handles of a mark that is selected, because they would be in the movie.
+    private(set) lazy var host = MarkHost(view: self, controller: controller) { [self] marks, _ in layer?.addSublayer(marks) }
     /// The hand has let go.
     var onStroke: (() -> Void)?
     var onKey: ((NSEvent) -> Bool)?
@@ -78,6 +76,10 @@ final class DrawingView: NSView {
         layerContentsRedrawPolicy = .never
         let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect]
         addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.layoutArea)
+        setAccessibilityLabel(L("record.draw"))
+        setAccessibilityHelp(L("access.draw.help"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }

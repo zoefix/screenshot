@@ -6,6 +6,8 @@ nonisolated struct Display: Sendable, Equatable {
     var id: CGDirectDisplayID
     var frame: CGRect
     var scale: CGFloat
+    /// It can show what is brighter than white.
+    var showsLight = false
 
     /// A desktop position as a pixel of this display's picture.
     func pixel(at point: CGPoint) -> (x: Int, y: Int) {
@@ -27,7 +29,11 @@ nonisolated struct Display: Sendable, Equatable {
 }
 
 extension NSScreen {
-    var display: Display { Display(id: displayID, frame: Desktop.flipped(frame), scale: backingScaleFactor) }
+    var display: Display {
+        Display(
+            id: displayID, frame: Desktop.flipped(frame), scale: backingScaleFactor,
+            showsLight: maximumPotentialExtendedDynamicRangeColorComponentValue > 1)
+    }
 }
 
 enum Desktop {

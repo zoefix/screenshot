@@ -1,4 +1,5 @@
 import AppKit
+import ScreenshotKit
 
 final class ThumbnailPanel: NSPanel {
     var thumbnail: Thumbnail
@@ -15,12 +16,41 @@ final class ThumbnailPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         becomesKeyOnlyIfNeeded = true
+        // This app is never the active one.
+        allowsToolTipsWhenApplicationIsInactive = true
         contentView = content
+        setAccessibilityLabel(L("thumbnail.name"))
     }
 
     override var canBecomeKey: Bool { true }
 
-    private var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    override func becomeKey() {
+        super.becomeKey()
+        content.isAttended = true
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        content.isAttended = false
+    }
+
+    func takeKeyboard() {
+        makeKeyAndOrderFront(nil)
+        makeFirstResponder(content)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        event.type == .keyDown && event.modifierFlags.contains(.command) && content.handleKey(event) || super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch Int(event.keyCode) {
+        case KeyCode.tab: FloatingWindows.focusNext(event.modifierFlags.contains(.shift) ? -1 : 1)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    private var isCalm: Bool { AccessOptions.current.isCalm }
 
     /// Flies from the place the image was taken to the corner.
     func enter(from origin: CGRect, to target: CGRect) {

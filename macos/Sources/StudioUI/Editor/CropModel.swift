@@ -71,6 +71,16 @@ final class CropModel {
 
     func nudge(dx: CGFloat, dy: CGFloat) { model.nudge(dx: dx / scale, dy: dy / scale) }
 
+    /// Moves the right and bottom edges, in pixels. With a ratio both of them go along.
+    func grow(dx: CGFloat, dy: CGFloat) {
+        guard let value = ratio.value(for: model.bounds.size), let rect = model.rect else {
+            return model.grow(dx: dx / scale, dy: dy / scale, step: 1 / scale)
+        }
+        let limit = min(model.bounds.maxX - rect.minX, (model.bounds.maxY - rect.minY) * value)
+        let width = (rect.width + (dx + dy * value) / scale).clamped(1 / scale, limit)
+        model.select(CGRect(x: rect.minX, y: rect.minY, width: width, height: width / value))
+    }
+
     func cursor(at point: CGPoint, reach: CGFloat) -> NSCursor {
         if case .moving = model.drag { return .closedHand }
         if let handle = model.handle(at: point, reach: reach) { return handle.cursor }

@@ -102,6 +102,7 @@ final class AssistantSetup {
         asksAbout = nil
         ModelConsent(preferences.store).add(assistant.consent)
         if let wanted { take(model: wanted.id) }
+        Announcement.say(L("translation.state.ready"))
     }
 
     private func ask(about model: AssistantReport.Model?) {

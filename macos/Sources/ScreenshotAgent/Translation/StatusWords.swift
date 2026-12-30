@@ -7,7 +7,7 @@ final class StatusWords: NSStackView {
     /// The whole story while the pointer is here, or nil.
     var onDescribe: ((String?) -> Void)?
     /// Leaves out the words where there is little room. They are still there for the pointer and for VoiceOver.
-    var isShort = false { didSet { label.isHidden = isShort } }
+    var isShort = false { didSet { if isShort != oldValue { name() } } }
 
     private var status = TranslationStatus.reading
     private let spinner = NSProgressIndicator()
@@ -46,26 +46,35 @@ final class StatusWords: NSStackView {
 
     private func refresh() {
         label.stringValue = status.text
-        label.isHidden = isShort
         icon.image = status.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         icon.contentTintColor = color
         icon.isHidden = status.symbol == nil
-        icon.setAccessibilityLabel(status.text)
+        name()
         spinner.isHidden = !status.isBusy
         if status.isBusy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         buttons.forEach { $0.removeFromSuperview() }
         buttons = status.actions.map { action in
-            let button = WordButton(height: 22, padding: 10, rest: 0.2) { [weak self] in self?.onAction?(action) }
+            let button = WordButton(height: 22, padding: 10, rest: 0.16) { [weak self] in self?.onAction?(action) }
             button.show(WordButton.words(action.name, size: 12))
             return button
         }
         for button in buttons { addArrangedSubview(button) }
     }
 
+    /// The symbol stands for the words where those are left out. Otherwise VoiceOver would read everything twice.
+    private func name() {
+        label.isHidden = isShort
+        for picture in [icon, spinner] as [NSView] {
+            picture.setAccessibilityElement(isShort)
+            picture.setAccessibilityLabel(status.text)
+        }
+        for view in [icon, spinner, label] as [NSView] { view.setAccessibilityHelp(status.detail) }
+    }
+
     private var color: NSColor {
         switch status {
-        case .done(let source): source == nil ? .white : .systemGreen
-        case .notice(let notice) where notice.isWarning: .systemYellow
+        case .done(let source): source == nil ? .white : .success
+        case .notice(let notice) where notice.isWarning: .warning
         default: .white
         }
     }
@@ -83,11 +92,10 @@ final class StatusWords: NSStackView {
         layer?.add(change, forKey: "change")
     }
 
-    /// Only how it has ended. Everything else would interrupt what VoiceOver is reading.
+    /// Only how it has ended. Nobody has to know every step on the way.
     private func announce() {
-        guard !status.isBusy, window?.isVisible == true else { return }
-        let words = [status.text, status.detail].compactMap(\.self).joined(separator: " ")
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: words])
+        guard !status.isBusy, window != nil else { return }
+        Announcement.say([status.text, status.detail].compactMap(\.self).joined(separator: " "), waits: true)
     }
 
     override func mouseEntered(with event: NSEvent) {

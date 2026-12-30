@@ -106,6 +106,24 @@ import Testing
         #expect(alone.apps == ["com.example.notes"] && frozen.apps == ["com.example.notes", "com.example.bank"])
     }
 
+    /// It takes a lot of memory, so nobody gets it who has no use for it.
+    @Test func onlyWhoeverAsksGetsTheLight() async throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.extendedLinearSRGB))
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+        let context = try #require(CGContext(data: nil, width: 800, height: 600, bitsPerComponent: 16, bytesPerRow: 0, space: space, bitmapInfo: info))
+        context.setFillColor(try #require(CGColor(colorSpace: space, components: [3, 3, 3, 1])))
+        context.fill(CGRect(x: 0, y: 0, width: 100, height: 600))
+        var frames = try await FakeSource().capture([FakeSource.left], options: CaptureOptions())
+        frames[0].light = context.makeImage()
+        let bright = selection(CGRect(x: 10, y: 10, width: 100, height: 50), frames: frames)
+        let light = try await loader.load(bright, withLight: true).original.light
+        #expect(light?.width == 200 && light?.height == 100)
+        let plain = try await loader.load(bright).original.light, original = try await loader.original(of: bright).light
+        #expect(plain == nil && original == nil)
+        let dark = selection(CGRect(x: 100, y: 10, width: 100, height: 50), frames: frames)
+        #expect(try await loader.load(dark, withLight: true).original.light == nil)
+    }
+
     @Test func marksAreInTheFinishedImage() async throws {
         let marks = MarkDocument()
         var style = markStyle(tool: .rectangle)
@@ -123,6 +141,27 @@ import Testing
         #expect(content.picture.color(x: 10, y: 10)! == (255, 0, 0))
         let original = try await loader.original(of: wanted)
         #expect(original.picture.color(x: original.region.x + 80, y: original.region.y + 70)! == (255, 0, 0))
+    }
+
+    /// The PNG behind a thumbnail does not have it, so whoever saves that later gets the file that was made for it.
+    @Test func theLightIsStillThereWhenAThumbnailIsSaved() async throws {
+        let folder = TemporaryFolder(), recent = RecentFiles(root: folder.url.appending(path: "recent"))
+        preferences[Key.saveFolder] = folder.url.path
+        preferences[Key.imageFormat] = .heic
+        let png = try recent.store(Data([1]), name: "Shot at 19.04.11"), bright = try recent.store(Data([2]), .heic, beside: png)
+        #expect(bright.lastPathComponent == "Shot at 19.04.11.heic")
+        let delivery = ImageDelivery(
+            preferences: preferences, encoder: ConvertingEncoder(), thumbnails: ThumbnailStack(preferences: preferences), recent: recent)
+        var thumbnail = Thumbnail(
+            image: solidPicture(8, 8, 0xFFFF_FFFF), size: CGSize(width: 4, height: 4), file: png, brightFile: bright,
+            context: FileSaver.Context(date: Date(), appName: nil, width: 8, height: 8, kind: .selection),
+            settings: ExportSettings(preferences, style: .plain), origin: .zero)
+        let first = try #require(await delivery.save(thumbnail))
+        #expect(try first.pathExtension == "heic" && Data(contentsOf: first) == Data([2]))
+        // The system empties this folder whenever it wants to.
+        thumbnail.brightFile = folder.url.appending(path: "gone")
+        let second = try #require(await delivery.save(thumbnail))
+        #expect(try Data(contentsOf: second) == Data([1, 3]))
     }
 
     @Test func savingNeverOverwrites() throws {
@@ -147,4 +186,9 @@ import Testing
         #expect(file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == folder.url.standardizedFileURL)
         #expect(file.pathExtension == "jpg")
     }
+}
+
+private struct ConvertingEncoder: ImageEncoding {
+    func encode(_ picture: Bitmap, light: BrightPicture?, job: EncodeJob) async throws -> Data { throw ExportError.encoder("none") }
+    func convert(_ image: Data, job: EncodeJob) async throws -> Data { image + [3] }
 }

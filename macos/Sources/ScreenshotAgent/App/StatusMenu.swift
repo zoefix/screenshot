@@ -65,7 +65,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func clickedWhileRecording(_ sender: NSStatusBarButton) {
         guard item.menu == nil else { return }
-        guard NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true else { return recorder.stop() }
+        // With the keyboard there is no other click, so that opens the menu, which begins with the end of the recording.
+        let event = NSApp.currentEvent, isClick = event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == false
+        guard !isClick else { return recorder.stop() }
         menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY + 6), in: sender)
     }
 
@@ -104,7 +106,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// A dot tells about an update.
     func refreshIcon() {
         let name = updates.available == nil ? "viewfinder" : "viewfinder.circle.badge.plus"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: AppIdentity.name) ?? NSImage(systemSymbolName: "viewfinder", accessibilityDescription: AppIdentity.name)
+        let label = updates.available.map { AppIdentity.name + ", " + L("menu.update", $0.version) } ?? AppIdentity.name
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: label) ?? NSImage(systemSymbolName: "viewfinder", accessibilityDescription: label)
         image?.isTemplate = true
         item.button?.image = image
     }
@@ -128,8 +131,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         add(L("menu.text"), "text.viewfinder", to: menu, #selector(captureText), preferences[Key.textShortcut])
         add(L("selection.translate"), "translate", to: menu, #selector(captureTranslation), preferences[Key.translateShortcut])
         if !recorder.isRunning { addRecording(to: menu) }
-        if pins.count > 0 {
-            menu.addItem(.separator())
+        let hasPins = pins.count > 0, hasWindows = !FloatingWindows.all.isEmpty
+        if hasPins || hasWindows { menu.addItem(.separator()) }
+        if hasWindows { add(FloatingWindows.title, "macwindow.on.rectangle", to: menu, #selector(focusWindow)) }
+        if hasPins {
             add(L(pins.hasHidden ? "menu.pins.show" : "menu.pins.hide"), pins.hasHidden ? "eye" : "eye.slash", to: menu, #selector(togglePins))
             add(L("pin.closeAll"), "xmark.square", to: menu, #selector(closePins))
         }
@@ -217,6 +222,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func captureText() { captures.start(.text) }
     @objc private func captureTranslation() { captures.start(.translation) }
     @objc private func captureDelayed(_ sender: NSMenuItem) { captures.start(.area, after: sender.tag) }
+    @objc private func focusWindow() { FloatingWindows.focusNext() }
     @objc private func togglePins() { pins.setHidden(!pins.hasHidden) }
     @objc private func closePins() { pins.closeAll() }
     @objc private func openRecent(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { StudioLink.show(.editor(id)) } }

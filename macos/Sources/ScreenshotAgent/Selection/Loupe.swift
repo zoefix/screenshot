@@ -14,7 +14,7 @@ final class Loupe: NSView {
     private let center = CAShapeLayer()
     private let swatch = CALayer()
     private let colorLabel = NSTextField.plain(size: 11.5, weight: .semibold, digits: true, color: .white)
-    private let positionLabel = NSTextField.plain(size: 10.5, digits: true, color: .white.withAlphaComponent(0.72))
+    private let positionLabel = NSTextField.plain(size: 10.5, digits: true, color: .white.withAlphaComponent(0.76))
     private weak var picture: Bitmap?
 
     override var isFlipped: Bool { true }
@@ -75,10 +75,17 @@ final class Loupe: NSView {
         positionLabel.frame = CGRect(x: 8, y: Self.side + 20, width: Self.side - 16, height: 15)
         addSubview(colorLabel)
         addSubview(positionLabel)
-        setAccessibilityElement(false)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(L("marks.tool.magnifier"))
+        setAccessibilityHelp(L("keys.copyColor") + ", " + L("access.key", "C"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    // The pixels are nothing for VoiceOver, but their color is.
+    override func accessibilityValue() -> Any? { colorLabel.stringValue + ", " + positionLabel.stringValue }
+    override func accessibilityChildren() -> [Any]? { [] }
 
     /// Shows the surroundings of a pixel and returns the text for its color.
     @discardableResult

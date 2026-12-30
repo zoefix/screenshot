@@ -9,8 +9,8 @@ public enum MovieError: Error, Equatable {
 
 /// Makes a movie, an animation or a sound file out of a movie.
 public enum MovieExporter {
-    /// `wallpaper` is for a look with that backdrop, and has to cover the result. `progress` goes from 0 to 1. When this throws,
-    /// also because its task was canceled, there is no file.
+    /// `wallpaper` is for a look with a picture as its backdrop, and has to cover the result. `progress` goes from 0 to 1. When this
+    /// throws, also because its task was canceled, there is no file.
     public static func export(
         _ movie: URL, _ job: MovieJob, wallpaper: Bitmap? = nil, to file: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {

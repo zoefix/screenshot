@@ -1,4 +1,3 @@
-import Accessibility
 import ScreenshotKit
 import SwiftUI
 
@@ -37,8 +36,17 @@ struct ShortcutField: View {
         .glides(with: isRecording)
         .onDisappear { if recorder.slot == slot { recorder.stop() } }
         .onChange(of: isRecording && recorder.isRefused) { _, isRefused in
-            if isRefused { AccessibilityNotification.Announcement(L("studio.shortcuts.refused")).post() }
+            if isRefused { Announcement.say(L("studio.shortcuts.refused")) }
         }
+        .onChange(of: isRecording) { _, isRecording in
+            if isRecording { Announcement.say(L("studio.shortcuts.press")) } else if recorder.slot == nil { Announcement.say(outcome) }
+        }
+    }
+
+    /// The keys that are set by now, and what is wrong with them.
+    private var outcome: String {
+        let keys = studio.preferences[slot.key]?.spokenText ?? L("studio.shortcuts.none")
+        return [keys, studio.preferences.shortcutConflicts.text(for: .slot(slot))].compactMap(\.self).joined(separator: ". ")
     }
 
     /// The modifiers held down, as a sign that the keyboard is being listened to.

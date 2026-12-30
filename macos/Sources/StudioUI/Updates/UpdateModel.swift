@@ -85,11 +85,16 @@ final class UpdateModel {
             for await event in events {
                 guard !Task.isCancelled else { return }
                 receive(event, installing: release)
+                if !phase.isBusy { tell() }
             }
             guard !Task.isCancelled, phase.isBusy, !phase.isRelaunching else { return }
             activity = .failed(.unknown, detail: "The updater ended without a result", release: release)
+            tell()
         }
     }
+
+    /// How it has ended. Two windows may show it, so it is said here.
+    private func tell() { Announcement.say([headline, explanation].compactMap(\.self).joined(separator: " ")) }
 
     private func receive(_ event: UpdateEvent, installing release: ReleaseInfo?) {
         switch event {

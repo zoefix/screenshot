@@ -127,8 +127,8 @@ mod tests {
             ("\\\\server\\share", "\\\\server\\share"),
             ("$HOME/bin/tool", "$HOME/bin/tool"),
             ("%APPDATA%\\Notes", "%APPDATA%\\Notes"),
-            ("/Users/zoe/文件/報告.pdf 已", "/Users/zoe/文件/報告.pdf"),
-            ("/Users/zoe/My\\ Files/a", "/Users/zoe/My\\ Files/a"),
+            ("/Users/ann/文件/報告.pdf 已", "/Users/ann/文件/報告.pdf"),
+            ("/Users/ann/My\\ Files/a", "/Users/ann/My\\ Files/a"),
             ("/app/index.js:10:15)", "/app/index.js:10:15"),
         ] {
             assert_eq!(kept_path(text), path, "{text}");

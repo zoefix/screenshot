@@ -1,7 +1,21 @@
 import CScreenshotCore
 
-/// The finished look of an image: rounded corners, a shadow and a backdrop. Lengths are points.
+/// The finished look of an image: rounded corners, a shadow, a backdrop and a stamp. Lengths are points.
 public struct Look: Sendable {
+    /// A small picture, such as a line of text. Has to stay valid as long as the look is in use.
+    public struct Stamp: Sendable {
+        public var image: PixelImage
+        /// Where it begins on the canvas, in pixels. All of it has to lie there.
+        public var left: Int
+        public var top: Int
+
+        public init(image: PixelImage, left: Int, top: Int) {
+            self.image = image
+            self.left = left
+            self.top = top
+        }
+    }
+
     /// Pixels per point.
     public var scale: Double
     /// The radius of the system's continuous curve; 0 keeps square corners.
@@ -24,12 +38,14 @@ public struct Look: Sendable {
     public var gradientAngle: Double
     /// Takes the place of the stops, scaled to cover the canvas. Has to stay valid as long as the look is in use.
     public var backdrop: PixelImage?
+    /// Lies over everything else.
+    public var stamp: Stamp?
 
     public init(
         scale: Double = 1, cornerRadius: Double = 0, contentIsShaped: Bool = false, shadowSigma: Double = 0,
         shadowOffsetY: Double = 0, shadowOpacity: Double = 0, paddingTop: Double = 0, paddingLeft: Double = 0,
         paddingBottom: Double = 0, paddingRight: Double = 0, stops: [ColorStop] = [], gradientAngle: Double = 0,
-        backdrop: PixelImage? = nil
+        backdrop: PixelImage? = nil, stamp: Stamp? = nil
     ) {
         self.scale = scale
         self.cornerRadius = cornerRadius
@@ -44,6 +60,7 @@ public struct Look: Sendable {
         self.stops = stops
         self.gradientAngle = gradientAngle
         self.backdrop = backdrop
+        self.stamp = stamp
     }
 }
 
@@ -76,7 +93,8 @@ extension Look {
                 shadow_sigma: shadowSigma, shadow_offset_y: shadowOffsetY, shadow_opacity: shadowOpacity,
                 padding_top: paddingTop, padding_left: paddingLeft, padding_bottom: paddingBottom,
                 padding_right: paddingRight, stops: colors.baseAddress, stop_count: colors.count,
-                gradient_angle: gradientAngle, backdrop: backdrop?.core ?? ScImage())
+                gradient_angle: gradientAngle, backdrop: backdrop?.core ?? ScImage(), stamp: stamp?.image.core ?? ScImage(),
+                stamp_left: stamp?.left ?? 0, stamp_top: stamp?.top ?? 0)
             return withUnsafePointer(to: look, body)
         }
     }

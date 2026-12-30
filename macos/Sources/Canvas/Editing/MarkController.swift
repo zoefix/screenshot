@@ -7,6 +7,11 @@ public final class MarkController {
     public enum Command: Equatable {
         case undo, redo, delete, duplicate, deselect
         case move(dx: Double, dy: Double)
+        case resize(dx: Double, dy: Double)
+        /// To the next mark or to the one before. Nothing happens behind the last one.
+        case walk(Int)
+        /// Puts down a mark of the chosen tool, or opens the text that is selected.
+        case place
     }
 
     public let document: MarkDocument
@@ -22,6 +27,8 @@ public final class MarkController {
     public var textLine: ((CGPoint) -> CGRect?)?
     /// How near a mark or a handle the pointer has to be, in points of the document.
     public var reach: Double = 9
+    /// The part of the document that can be seen. What is put down with the keyboard goes into the middle of it.
+    var room: () -> CGRect = { .zero }
 
     private struct Press {
         let start: CGPoint
@@ -33,7 +40,7 @@ public final class MarkController {
         var hasMoved = false
     }
 
-    private let styles: MarkStyles
+    let styles: MarkStyles
     /// The mark whose text is being typed.
     private var typing: UInt64?
     private var press: Press?
@@ -51,9 +58,11 @@ public final class MarkController {
 
     /// Choosing the same tool again puts it away.
     public func choose(_ new: MarkTool?) {
-        tool = new == tool ? nil : new
+        let before = tool
+        tool = new == before ? nil : new
         document.select(id: nil)
         changed()
+        if tool != before { Announcement.say(tool?.name ?? L("access.tool.none")) }
     }
 
     /// The tool whose options are on offer: that of the selected mark, or the chosen one.
@@ -69,6 +78,7 @@ public final class MarkController {
     public func apply(_ option: MarkOption, _ choice: String) {
         guard let style else { return }
         restyle(option.style(style, choosing: choice))
+        if let name = option.choices.first(where: { $0.id == choice })?.name { Announcement.say(name) }
     }
 
     public func apply(color: UInt32) {
@@ -197,7 +207,7 @@ public final class MarkController {
 
     // MARK: Text
 
-    private func type(_ id: UInt64) {
+    func type(_ id: UInt64) {
         press = nil
         typing = id
         document.select(id: id)
@@ -221,7 +231,7 @@ public final class MarkController {
         changed()
     }
 
-    private func measure(_ id: UInt64) {
+    func measure(_ id: UInt64) {
         guard let text = document.text(id: id), let style = document.selection()?.style else { return }
         let size = TextDrawing.measure(text, size: style.size)
         document.measure(id: id, width: size.width, height: size.height)
@@ -232,44 +242,61 @@ public final class MarkController {
     /// Returns false when there was nothing to do.
     public func perform(_ command: Command) -> Bool {
         guard press == nil else { return false }
-        if typing != nil { onInterrupt?() }
+        interruptTyping()
         let selection = document.selection()
         switch command {
-        case .undo: guard document.undo() else { return false }
-        case .redo: guard document.redo() else { return false }
+        case .undo:
+            guard document.undo() else { return false }
+            Announcement.say(L("action.undo"))
+        case .redo:
+            guard document.redo() else { return false }
+            Announcement.say(L("studio.menu.redo"))
         case .delete:
             guard let selection else { return false }
+            say("access.mark.deleted", selection.id)
             document.delete(id: selection.id)
         case .duplicate:
             guard let selection else { return false }
-            _ = document.duplicate(id: selection.id)
+            if let copy = document.duplicate(id: selection.id) { say("access.mark.placed", copy) }
         case .deselect:
             guard selection != nil || tool != nil else { return false }
             if selection != nil { document.select(id: nil) } else { tool = nil }
         case .move(let dx, let dy):
             guard selection != nil else { return false }
             document.nudge(dx: dx, dy: dy)
+        case .resize(let dx, let dy):
+            guard let selection else { return false }
+            pull(selection, dx: dx, dy: dy)
+        case .walk(let step): return walk(step, from: selection?.id)
+        case .place: return place(over: selection)
         }
         changed()
         return true
     }
 
-    private func changed() { onChange?() }
+    func interruptTyping() { if typing != nil { onInterrupt?() } }
+
+    func changed() { onChange?() }
 }
 
 extension MarkController.Command {
     /// What a key means while marks are drawn, or nil. `step` is the distance an arrow key moves a mark.
     public init?(_ event: NSEvent, step: Double) {
         let command = event.modifierFlags.contains(.command), shift = event.modifierFlags.contains(.shift)
-        let distance = shift ? step * 10 : step
+        let isPlain = event.modifierFlags.isDisjoint(with: [.command, .control, .option]), distance = shift ? step * 10 : step
+        func go(_ dx: Double, _ dy: Double) -> MarkController.Command {
+            command ? .resize(dx: dx * distance, dy: dy * distance) : .move(dx: dx * distance, dy: dy * distance)
+        }
         switch (event.keyCode, event.charactersIgnoringModifiers?.lowercased()) {
         case (_, "z") where command: self = shift ? .redo : .undo
         case (_, "d") where command: self = .duplicate
         case (51, _), (117, _): self = .delete
-        case (123, _) where !command: self = .move(dx: -distance, dy: 0)
-        case (124, _) where !command: self = .move(dx: distance, dy: 0)
-        case (125, _) where !command: self = .move(dx: 0, dy: distance)
-        case (126, _) where !command: self = .move(dx: 0, dy: -distance)
+        case (123, _): self = go(-1, 0)
+        case (124, _): self = go(1, 0)
+        case (125, _): self = go(0, 1)
+        case (126, _): self = go(0, -1)
+        case (48, _) where isPlain: self = .walk(shift ? -1 : 1)
+        case (49, _) where isPlain && !event.isARepeat: self = .place
         default: return nil
         }
     }

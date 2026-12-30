@@ -48,6 +48,8 @@ final class CaptureController {
     }
 
     var hasLastArea: Bool { lastArea != nil }
+    /// Nothing is being selected, counted down or captured.
+    var isIdle: Bool { session == nil && countdown == nil && !isBusy }
     /// For checks: the overlay in use, if any.
     var currentSession: SelectionSession? { session }
 
@@ -96,7 +98,8 @@ final class CaptureController {
             includesPointer: preferences[Key.showCursor],
             // The page to practise on during the first steps is a window of this app.
             includesOwnWindows: !preferences[Key.excludeOwnWindows] || !preferences[Key.onboardingDone],
-            includesDesktopIcons: !preferences[Key.hideDesktopIcons])
+            includesDesktopIcons: !preferences[Key.hideDesktopIcons],
+            keepsLight: Machine.capturesLight && preferences[Key.brightCaptures] && preferences[Key.imageFormat].holdsLight)
     }
 
     private func select(for purpose: SelectionSession.Purpose) async throws {

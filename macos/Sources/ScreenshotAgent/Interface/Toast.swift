@@ -1,4 +1,5 @@
 import AppKit
+import ScreenshotKit
 
 /// A short message at the bottom of the screen that goes away by itself.
 enum Toast {
@@ -7,8 +8,10 @@ enum Toast {
 
     static func show(_ message: String, symbol: String, seconds: Double = 2) {
         dismiss()
+        Announcement.say(message)
         let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
         icon.symbolConfiguration = .init(pointSize: 14, weight: .semibold)
+        icon.setAccessibilityElement(false)
         let label = NSTextField.plain(size: 13.5, weight: .medium)
         label.stringValue = message
         label.maximumNumberOfLines = 3
@@ -36,7 +39,6 @@ enum Toast {
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panel.animator().alphaValue = 1 }
         self.panel = panel
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: message])
         dismissal = Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }

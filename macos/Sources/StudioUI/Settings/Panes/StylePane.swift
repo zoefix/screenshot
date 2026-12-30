@@ -10,20 +10,23 @@ struct StylePane: View {
             Section {
                 StylePreview(look: preferences.look)
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                Picker(L("studio.style.style"), selection: preferences.binding(Key.outputStyle)) {
-                    ForEach(OutputStyle.allCases, id: \.self) { Text(L("studio.style.\($0.rawValue)")).tag($0) }
+                LabeledContent(L("studio.style.style")) {
+                    HStack(spacing: 12) {
+                        Picker(L("studio.style.style"), selection: preferences.binding(Key.outputStyle)) {
+                            ForEach(OutputStyle.allCases, id: \.self) { Text(L("studio.style.\($0.rawValue)")).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        PresetMenu(style: preferences.binding(Key.outputStyle))
+                    }
                 }
-                .pickerStyle(.segmented)
             } footer: {
                 Footnote(L("studio.style.\(style.rawValue).note"))
             }
 
-            if style != .plain {
-                Section(L("studio.style.shape")) {
-                    ShapeRows()
-                    if style == .backdrop { BackdropRows() }
-                }
-            }
+            if style != .plain { Section(L("studio.style.shape")) { ShapeRows() } }
+            if style == .backdrop { Section(L("studio.style.backdrop")) { BackdropRows() } }
 
             Section(L("studio.style.output")) { FormatRows() }
         }
@@ -59,22 +62,6 @@ struct ShapeRows: View {
         } set: {
             preferences[Key.cornerRadius] = $0.rounded()
         }
-    }
-}
-
-struct BackdropRows: View {
-    @Environment(Studio.self) private var studio
-
-    var body: some View {
-        BackdropRow()
-        ValueSlider(
-            title: L("studio.style.padding"), value: padding, range: 16...160,
-            text: L("studio.value.points", Int(padding.wrappedValue)))
-    }
-
-    private var padding: Binding<Double> {
-        let preferences = studio.preferences
-        return Binding { preferences[Key.backdropPadding] } set: { preferences[Key.backdropPadding] = $0.rounded() }
     }
 }
 

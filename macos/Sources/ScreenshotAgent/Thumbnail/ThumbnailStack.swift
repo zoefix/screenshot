@@ -11,6 +11,8 @@ final class ThumbnailStack {
     private let preferences: Preferences
     private let level: NSWindow.Level
     private var panels: [ThumbnailPanel] = []
+    /// Several areas of one capture are said as one.
+    private let arrival = LateAnnouncement(after: .milliseconds(150))
 
     init(preferences: Preferences, level: NSWindow.Level = .statusBar) {
         self.preferences = preferences
@@ -26,6 +28,7 @@ final class ThumbnailStack {
         panels.insert(panel, at: 0)
         let area = (Desktop.screen(at: CGPoint(x: thumbnail.origin.midX, y: thumbnail.origin.midY)) ?? NSScreen.screens[0]).visibleFrame
         arrange(in: area, entering: panel)
+        arrival.say { thumbnail.words }
     }
 
     func closeAll() { panels.forEach { remove($0) } }

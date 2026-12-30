@@ -13,6 +13,20 @@ extension Diagnosis {
         await checkTranslation()
         checkKeys()
         checkAssistantsProgram()
+        await checkDevices()
+    }
+
+    /// As the controls of a recording ask for them. The answers come from other threads, and what follows them has to be back in the main one: a
+    /// compiler may leave that out, and only in an app like this one.
+    private func checkDevices() async {
+        let connection = ServiceConnection.recorder()
+        defer { connection.close() }
+        for _ in 0..<2 {
+            _ = try? await connection.call { (service, answer: SingleAnswer<Data>) in service.permissions { answer.reply($0, nil) } }
+            guard pthread_main_np() != 0 else { return problem("What follows an answer is in the wrong thread.") }
+        }
+        guard let devices = await RecorderAccess.devices() else { return problem("The recorder does not tell what is there.") }
+        print("Devices: \(devices.cameras.count) cameras and \(devices.microphones.count) microphones.")
     }
 
     /// Starts it without an order, which it only complains about.

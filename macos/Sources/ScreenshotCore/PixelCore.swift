@@ -11,7 +11,7 @@ public enum PixelCore {
     }
 
     /// Draws the finished image into rows of pixels, `stride` bytes apart. They need the size that `size` returns and
-    /// must not overlap the content or the backdrop.
+    /// must not overlap the content, the backdrop or the stamp.
     public static func render(
         _ content: PixelImage, look: Look, into output: UnsafeMutableRawPointer, width: Int, height: Int, stride: Int
     ) throws {

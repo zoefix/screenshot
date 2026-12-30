@@ -6,11 +6,14 @@ import SwiftUI
 /// cropping, all of the picture is there.
 struct MovieStage: View {
     let model: MovieModel
+    /// What lies behind the movie, if that is a picture.
+    @State private var backdrop: BackdropPicture?
 
     var body: some View {
         let isCropping = model.crop != nil, look = isCropping ? nil : model.job.look
         let area = isCropping ? model.bounds : model.area, scale = CGFloat(model.job.scale)
-        let picture = CGSize(width: area.width / scale, height: area.height / scale), padding = look?.padding ?? .init()
+        let picture = CGSize(width: area.width / scale, height: area.height / scale)
+        let padding = look?.padding(around: picture, scale: model.job.scale) ?? OutputLook.Padding()
         let whole = CGSize(width: picture.width + padding.left + padding.right, height: picture.height + padding.top + padding.bottom)
         GeometryReader { space in
             let factor = min(space.size.width / whole.width, space.size.height / whole.height)
@@ -23,6 +26,7 @@ struct MovieStage: View {
                     .background { if let shadow = look?.shadow { corners.fill(.black).shadow(shadow, factor) } }
                     .frame(width: picture.width * factor, height: picture.height * factor)
                     .offset(x: padding.left * factor, y: padding.top * factor)
+                if let look { WatermarkLine(look: look, content: picture, factor: factor, picture: backdrop) }
             }
             .frame(width: whole.width * factor, height: whole.height * factor, alignment: .topLeading)
             .clipShape(.rect(cornerRadius: look?.backdrop == nil ? 0 : 12, style: .continuous))
@@ -33,6 +37,7 @@ struct MovieStage: View {
         }
         .glides(with: model.job.look)
         .glides(with: model.job.crop)
+        .task(id: model.job.look?.backdrop) { backdrop = await BackdropPicture.load(model.job.look?.backdrop) }
     }
 
     private func player(_ area: CGRect) -> some View {
@@ -40,15 +45,17 @@ struct MovieStage: View {
         let part = CGRect(x: area.minX / all.width, y: area.minY / all.height, width: area.width / all.width, height: area.height / all.height)
         return PlayerView(player: model.player, part: part)
             .onTapGesture { model.togglePlaying() }
+            .accessibilityElement()
             .accessibilityLabel(L("movie.preview"))
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.togglePlaying() }
     }
 
     @ViewBuilder private func surface(_ look: OutputLook, _ size: CGSize) -> some View {
-        switch look.backdrop {
-        case .gradient(let stops, let angle): LinearGradient(stops, angle: angle, on: size)
-        case .wallpaper: DesktopPicture()
-        case nil: Checkerboard().clipShape(.rect(cornerRadius: 12, style: .continuous))
+        if let own = look.backdrop {
+            BackdropSurface(backdrop: own, size: size, picture: backdrop)
+        } else {
+            Checkerboard().clipShape(.rect(cornerRadius: 12, style: .continuous))
         }
     }
 }
@@ -141,13 +148,14 @@ private struct MovieCropView: NSViewRepresentable {
 
         override func keyDown(with event: NSEvent) {
             let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            let change = event.modifierFlags.contains(.command) ? crop.grow : crop.nudge
             switch event.keyCode {
             case 36, 76: end(true)
             case 53: end(false)
-            case 123: crop.nudge(dx: -step, dy: 0)
-            case 124: crop.nudge(dx: step, dy: 0)
-            case 125: crop.nudge(dx: 0, dy: step)
-            case 126: crop.nudge(dx: 0, dy: -step)
+            case 123: change(-step, 0)
+            case 124: change(step, 0)
+            case 125: change(0, step)
+            case 126: change(0, -step)
             default: super.keyDown(with: event)
             }
             needsLayout = true

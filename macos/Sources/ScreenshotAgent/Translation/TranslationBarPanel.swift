@@ -105,7 +105,7 @@ final class TranslationBarPanel: NSPanel {
         caption = nil
         guard let hints, !hints.isEmpty else { return }
         let hasKeys = hints.contains { !$0.key.isEmpty }
-        let words: NSView = hasKeys ? KeyHints(hints)
+        let words: NSView = hasKeys ? KeyHints(hints, isOnGlass: true)
             : GlassNote.words(hints.map(\.label).joined(separator: "\n"), size: 11.5, width: 420, lines: 4)
         let caption = GlassNote(words, level: level), size = caption.frame.size, place = Desktop.flipped(frame)
         let distance = BarButton.barHeight / 2 + Self.gap

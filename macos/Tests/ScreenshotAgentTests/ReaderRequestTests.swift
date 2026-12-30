@@ -6,7 +6,7 @@ import Testing
 @testable import ScreenshotAgent
 
 /// Listens to a reader. Whoever waits for `heard` knows that everything on the way has taken notice.
-private nonisolated final class Ear: NSObject, TranslateObserver, Sendable {
+private nonisolated final class Witness: NSObject, TranslateObserver, Sendable {
     let heard = DispatchSemaphore(value: 0)
 
     func found(page: Data) {}
@@ -18,20 +18,20 @@ private nonisolated final class Ear: NSObject, TranslateObserver, Sendable {
 private nonisolated final class BriefReader: NSObject, NSXPCListenerDelegate, Sendable {
     private nonisolated final class Session: NSObject, ReaderProtocol, Sendable {
         private let isEnding: Bool
-        private let ear: Ear?
+        private let witness: Witness?
 
-        init(isEnding: Bool, ear: Ear?) {
+        init(isEnding: Bool, witness: Witness?) {
             self.isEnding = isEnding
-            self.ear = ear
+            self.witness = witness
         }
 
         func translate(
             _ surface: IOSurface, job: Data, questions: FileHandle?, answers: FileHandle?, reply: @escaping @Sendable (Data?, String?) -> Void
         ) {
             guard isEnding, let connection = NSXPCConnection.current() else { return reply(job, nil) }
-            if let ear {
+            if let witness {
                 (connection.remoteObjectProxy as? any TranslateObserver)?.refining()
-                _ = ear.heard.wait(timeout: .now() + 20)
+                _ = witness.heard.wait(timeout: .now() + 20)
             }
             connection.invalidate()
         }
@@ -43,13 +43,13 @@ private nonisolated final class BriefReader: NSObject, NSXPCListenerDelegate, Se
     }
 
     private let deaths: Int
-    private let ear: Ear?
+    private let witness: Witness?
     private let visits = Mutex(0)
 
-    /// With an `ear` it says something first.
-    init(deaths: Int, ear: Ear?) {
+    /// With a `witness` it says something first.
+    init(deaths: Int, witness: Witness?) {
         self.deaths = deaths
-        self.ear = ear
+        self.witness = witness
     }
 
     var visitors: Int { visits.withLock { $0 } }
@@ -60,7 +60,7 @@ private nonisolated final class BriefReader: NSObject, NSXPCListenerDelegate, Se
             return visits
         }
         connection.exportedInterface = NSXPCInterface(with: (any ReaderProtocol).self)
-        connection.exportedObject = Session(isEnding: number <= deaths, ear: ear)
+        connection.exportedObject = Session(isEnding: number <= deaths, witness: witness)
         connection.remoteObjectInterface = NSXPCInterface(with: (any TranslateObserver).self)
         connection.resume()
         return true
@@ -69,12 +69,12 @@ private nonisolated final class BriefReader: NSObject, NSXPCListenerDelegate, Se
 
 @Suite(.timeLimit(.minutes(1))) struct ReaderRequestTests {
     private nonisolated static func ask(deaths: Int, tells: Bool = false) async -> (answer: Data?, visitors: Int) {
-        let ear = Ear(), service = BriefReader(deaths: deaths, ear: tells ? ear : nil), listener = NSXPCListener.anonymous()
+        let witness = Witness(), service = BriefReader(deaths: deaths, witness: tells ? witness : nil), listener = NSXPCListener.anonymous()
         listener.delegate = service
         listener.resume()
         defer { listener.invalidate() }
         let endpoint = listener.endpoint, surface = solidPicture(2, 2, 0).surface
-        let answer = try? await ReaderRequest.send(observer: ear, connect: { NSXPCConnection(listenerEndpoint: endpoint) }) {
+        let answer = try? await ReaderRequest.send(observer: witness, connect: { NSXPCConnection(listenerEndpoint: endpoint) }) {
             (reader: any ReaderProtocol, answer: FirstAnswer<Data>) in
             reader.translate(surface, job: Data([7]), questions: nil, answers: nil, reply: answer.reply)
         }

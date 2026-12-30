@@ -173,3 +173,31 @@ func loudness(of file: URL) async throws -> [Float] {
 
 /// A virtual machine that has much to do sleeps longer than it is told to, so tests look at the clock instead.
 func seconds(since start: ContinuousClock.Instant) -> Double { (ContinuousClock.now - start) / .seconds(1) }
+
+/// When it is loud in the first sound of a movie, in seconds. Shorter breaks than a twentieth of a second do not count.
+func loudParts(of file: URL) async throws -> [ClosedRange<Double>] {
+    let asset = AVURLAsset(url: file), reader = try AVAssetReader(asset: asset)
+    guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return [] }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
+        AVLinearPCMIsNonInterleaved: false,
+    ])
+    reader.add(output)
+    reader.startReading()
+    var parts: [ClosedRange<Double>] = []
+    while let sample = output.copyNextSampleBuffer() {
+        guard let data = try sample.dataBuffer?.dataBytes(), sample.numSamples > 0 else { continue }
+        let start = sample.presentationTimeStamp.seconds, width = data.count / 4 / sample.numSamples
+        data.withUnsafeBytes { bytes in
+            for (index, value) in bytes.bindMemory(to: Float.self).enumerated() where abs(value) > 0.3 {
+                let time = start + Double(index / width) / 48_000
+                if let last = parts.last, time - last.upperBound < 0.05 {
+                    parts[parts.count - 1] = last.lowerBound...max(time, last.upperBound)
+                } else {
+                    parts.append(time...time)
+                }
+            }
+        }
+    }
+    return parts
+}

@@ -1,51 +1,85 @@
 import AppKit
 import Canvas
+import ScreenshotCore
 import ScreenshotKit
 
-/// The backdrop and the shadow around the image, drawn with the numbers that the finished image gets.
+/// The backdrop, the shadow and the line of text around the image, drawn with the numbers that the finished image gets.
 final class EditorSurround {
+    /// Where everything is in the view.
+    struct Place {
+        /// The finished image with everything around it.
+        var canvas: CGRect
+        /// The captured part of it.
+        var content: CGRect
+        var cornerRadius: CGFloat
+        /// Points of the view for each point of the finished image, and pixels of the screen.
+        var zoom: CGFloat
+        var density: CGFloat
+    }
+
     private let backdrop = CAGradientLayer()
     private let shadow = CALayer()
-    private var wallpaper: Task<Void, Never>?
-    private var hasWallpaper = false
+    private let line = CALayer()
+    /// What the line of text shows at the moment.
+    private var watermark: Watermark?
+    private var shown: (look: OutputLook, place: Place)?
+    private var picture: BackdropPicture?
+    /// What the picture is of, or is going to be of.
+    private var source: Backdrop?
+    private var loading: Task<Void, Never>?
 
     func install(in layer: CALayer) {
         backdrop.contentsGravity = .resizeAspectFill
         backdrop.masksToBounds = true
         shadow.shadowColor = .black
-        for sublayer in [backdrop, shadow] { layer.addSublayer(sublayer) }
+        for sublayer in [backdrop, shadow, line] { layer.addSublayer(sublayer) }
     }
 
-    /// `canvas` is the finished image with everything around it, `content` the captured part of it.
-    func show(_ look: OutputLook, canvas: CGRect, content: CGRect, cornerRadius: CGFloat, zoom: CGFloat) {
+    func show(_ look: OutputLook, at place: Place) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        shown = (look: look, place: place)
         backdrop.isHidden = look.backdrop == nil
-        backdrop.frame = canvas
-        switch look.backdrop {
-        case .gradient(let stops, let angle):
-            showWallpaper(false)
-            let (start, end) = Self.ends(of: angle, on: canvas.size)
+        backdrop.frame = place.canvas
+        showPicture(look.backdrop)
+        if case .gradient(let stops, let angle) = look.backdrop {
+            let (start, end) = Self.ends(of: angle, on: place.canvas.size)
             backdrop.colors = (stops.count == 1 ? stops + stops : stops).map { $0.color.cgColor }
             backdrop.locations = stops.count == 1 ? nil : stops.map { $0.position as NSNumber }
             backdrop.startPoint = start
             backdrop.endPoint = end
-        case .wallpaper: showWallpaper(true)
-        case nil: showWallpaper(false)
         }
+        showLine()
         shadow.isHidden = look.shadow == nil
         guard let cast = look.shadow else { return }
-        shadow.frame = content
-        shadow.shadowPath = RoundedPath.path(CGRect(origin: .zero, size: content.size), radius: cornerRadius)
-        shadow.shadowRadius = cast.sigma * zoom
-        shadow.shadowOffset = CGSize(width: 0, height: cast.offsetY * zoom)
+        shadow.frame = place.content
+        shadow.shadowPath = RoundedPath.path(CGRect(origin: .zero, size: place.content.size), radius: place.cornerRadius)
+        shadow.shadowRadius = cast.sigma * place.zoom
+        shadow.shadowOffset = CGSize(width: 0, height: cast.offsetY * place.zoom)
         shadow.shadowOpacity = Float(cast.opacity)
     }
 
     func release() {
-        wallpaper?.cancel()
-        backdrop.contents = nil
+        shown = nil
+        showPicture(nil)
+        line.contents = nil
+    }
+
+    private func showLine() {
+        guard let (look, place) = shown else { return }
+        let size = CGSize(width: place.content.width / place.zoom, height: place.content.height / place.zoom)
+        let new = look.line(around: size, density: place.density, on: picture)
+        line.isHidden = new == nil
+        guard let new else { return }
+        if new != watermark || line.contents == nil {
+            watermark = new
+            line.contents = new.picture()?.surface
+        }
+        let pixel = place.zoom / place.density
+        line.frame = CGRect(
+            x: place.canvas.minX + CGFloat(new.area.x) * pixel, y: place.canvas.minY + CGFloat(new.area.y) * pixel,
+            width: CGFloat(new.area.width) * pixel, height: CGFloat(new.area.height) * pixel)
     }
 
     /// The first and the last color meet corners of the image, whatever its size.
@@ -56,25 +90,30 @@ final class EditorSurround {
         return (CGPoint(x: 0.5 - offset.x, y: 0.5 - offset.y), CGPoint(x: 0.5 + offset.x, y: 0.5 + offset.y))
     }
 
-    private func showWallpaper(_ isShown: Bool) {
-        guard isShown else {
-            wallpaper?.cancel()
-            wallpaper = nil
-            hasWallpaper = false
+    /// Nil and colors take it away.
+    private func showPicture(_ wanted: Backdrop?) {
+        guard let wanted, wanted.isPicture else {
+            loading?.cancel()
+            loading = nil
+            source = nil
+            picture = nil
             backdrop.contents = nil
             backdrop.backgroundColor = nil
             return
         }
         backdrop.colors = nil
         // What the finished image gets when the picture cannot be read.
-        backdrop.backgroundColor = RGB(hex: 0x3A3D46).cgColor
-        guard !hasWallpaper else { return }
-        hasWallpaper = true
-        wallpaper = Task { [weak self] in
-            guard let screen = NSScreen.main, let file = NSWorkspace.shared.desktopImageURL(for: screen) else { return }
-            let image = await DesktopPicture.load(file)
-            guard !Task.isCancelled else { return }
-            self?.backdrop.contents = image
+        backdrop.backgroundColor = Backdrop.missing.cgColor
+        guard wanted != source else { return }
+        source = wanted
+        loading?.cancel()
+        loading = Task { [weak self] in
+            let picture = await BackdropPicture.load(wanted)
+            guard !Task.isCancelled, let self else { return }
+            self.picture = picture
+            backdrop.contents = picture?.image
+            // Only now somebody knows whether it has to be black or white.
+            showLine()
         }
     }
 }

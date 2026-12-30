@@ -85,8 +85,11 @@ final class LanguagePacks {
         for _ in 0..<200 where !Task.isCancelled {
             let found = await source.packs(into: target)
             show(found, for: target)
-            // It may be good for more than what it was ordered for.
-            if found.contains(where: { $0.id == tag && $0.state == .installed }) { return await load(into: self.target) }
+            if found.contains(where: { $0.id == tag && $0.state == .installed }) {
+                Announcement.say(TranslationLanguages.name(of: tag) + ": " + L("translation.packs.installed"), waits: true)
+                // It may be good for more than what it was ordered for.
+                return await load(into: self.target)
+            }
             try? await Task.sleep(for: pause)
         }
     }

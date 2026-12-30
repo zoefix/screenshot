@@ -36,6 +36,12 @@ final class ReplayTake {
         sounds.first { $0.sound == sound }?.writer.append(sample, at: place)
     }
 
+    /// `time` is so long ago that no sound can still be on its way.
+    func fillSilence(until time: CMTime) {
+        guard let place = place(of: time) else { return }
+        for (_, writer) in sounds { writer.fillSilence(until: place) }
+    }
+
     /// Whether everything that happened until then is on the disk.
     func isComplete(until time: CMTime) -> Bool {
         guard let place = place(of: time), let shown = pictures.shelf.end, shown >= place else { return false }

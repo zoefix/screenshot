@@ -24,6 +24,7 @@ final class ClickRings {
         let view = FlippedView()
         view.wantsLayer = true
         panel.contentView = view
+        panel.setAccessibilityElement(false)
         panel.orderFrontRegardless()
     }
 
@@ -61,7 +62,7 @@ final class ClickRings {
         grow.toValue = 1.15
         fade.values = [0, 1, 1, 0]
         fade.keyTimes = [0, 0.15, 0.5, 1]
-        both.animations = [grow, fade]
+        both.animations = AccessOptions.current.isCalm ? [fade] : [grow, fade]
         both.duration = 0.45
         both.timingFunction = CAMediaTimingFunction(name: .easeOut)
         CATransaction.begin()

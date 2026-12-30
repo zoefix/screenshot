@@ -15,6 +15,8 @@ final class SelectionChrome {
     private var message: KeyHints?
     private var sheet: KeySheet?
     private let showsHints: Bool
+    /// The tools are above the area, and everything that belongs to them is above them.
+    private var isAbove = false
 
     /// The options, and a little air above them.
     private static let extra = MarkOptionsBar.height + 6
@@ -62,6 +64,7 @@ final class SelectionChrome {
         let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
         icon.symbolConfiguration = .init(pointSize: 12.5, weight: .semibold)
         icon.contentTintColor = .white
+        icon.setAccessibilityElement(false)
         let label = NSTextField.plain(size: 12, weight: .medium, color: .white)
         label.stringValue = text
         let row = NSStackView(views: [icon, label])
@@ -93,9 +96,9 @@ final class SelectionChrome {
         let sheet = KeySheet()
         self.sheet = sheet
         view.addSubview(sheet)
+        Announcement.say(sheet.spokenText)
         let size = sheet.fittingSize, area = view.usableBounds
         sheet.frame = CGRect(origin: CGPoint(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded()), size: size)
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         sheet.alphaValue = 0
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
@@ -125,13 +128,15 @@ final class SelectionChrome {
         bar.show(marks, isPickingColor: isPickingColor)
         let size = bar.fittingSize, isNew = bar.superview !== view
         move(bar, into: view)
-        let origin = Placement.toolbar(size: size, extra: Self.extra, around: area, in: view.usableBounds)
+        let origin = Placement.toolbar(
+            size: size, extra: Self.extra, around: area, badge: badge.superview === view ? badge.frame : .null, in: view.usableBounds)
         bar.frame = CGRect(origin: origin, size: size)
+        isAbove = bar.frame.maxY <= area.minY
         showOptions(marks, isBelow: origin.y >= area.maxY, in: view)
         placeCaption(in: view)
-        guard isNew, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard isNew else { return }
         bar.alphaValue = 0
-        bar.frame.origin.y = origin.y + 6
+        if !AccessOptions.current.isCalm { bar.frame.origin.y = origin.y + 6 }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.22
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -147,11 +152,45 @@ final class SelectionChrome {
         self.message?.removeFromSuperview()
         self.message = KeyHints([(key, message)])
         if let view = bar.superview as? SelectionView { placeCaption(in: view) }
+        Announcement.say(message)
     }
 
     func dropMessage() {
         message?.removeFromSuperview()
         message = nil
+    }
+
+    // MARK: Keyboard
+
+    /// What the keyboard can go to besides the area, one bar after the other.
+    private var bars: [[GlassButton]] {
+        [options.superview == nil ? [] : options.buttons, bar.superview == nil ? [] : bar.buttons].filter { !$0.isEmpty }
+    }
+
+    private var place: (bar: Int, button: Int)? {
+        for (index, buttons) in bars.enumerated() {
+            if let button = buttons.firstIndex(where: { $0.hasKeyboard }) { return (index, button) }
+        }
+        return nil
+    }
+
+    /// The keyboard is with one of the buttons.
+    var hasKeyboard: Bool { place != nil }
+
+    /// Goes on to the next bar or back to the one before. Returns false behind the last one.
+    func walk(_ step: Int) -> Bool {
+        let bars = bars, next = place.map { $0.bar + step } ?? (step > 0 ? 0 : bars.count - 1)
+        guard bars.indices.contains(next) else { return false }
+        let buttons = bars[next].filter(\.isEnabled)
+        return (buttons.first { ($0 as? BarButton)?.isChosen == true } ?? buttons.first)?.takeKeyboard() ?? false
+    }
+
+    /// From one button to the next.
+    func move(_ step: Int) { if let place { bars[place.bar].moveKeyboard(step) } }
+
+    func press() {
+        guard let place else { return }
+        bars[place.bar][place.button].performClick(nil)
     }
 
     func contains(_ point: CGPoint, in view: SelectionView) -> Bool {
@@ -191,8 +230,9 @@ final class SelectionChrome {
         guard let line else { return }
         move(line, into: view)
         let size = line.fittingSize, tools = hasOptions ? bar.frame.union(options.frame) : bar.frame
-        let below = tools.maxY + 12
-        let y = below + size.height <= view.bounds.maxY - 6 ? below : tools.minY - 12 - size.height
+        let below = tools.maxY + 12, above = tools.minY - 12 - size.height
+        let hasRoom = isAbove ? above >= view.usableBounds.minY + 6 : below + size.height > view.bounds.maxY - 6
+        let y = hasRoom ? above : below
         let limits = view.usableBounds.insetBy(dx: Placement.margin, dy: 0)
         let x = (bar.frame.midX - size.width / 2).clamped(limits.minX, limits.maxX - size.width)
         line.frame = CGRect(x: x.rounded(), y: y, width: size.width, height: size.height)

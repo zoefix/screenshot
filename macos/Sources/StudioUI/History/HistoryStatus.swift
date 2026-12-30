@@ -18,6 +18,7 @@ struct HistoryStatus: View {
                 }
                 .modifier(StatusCapsule())
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel(L("access.progress", progress.done, progress.total))
             } else if let notice = model.notice {
                 HStack(spacing: 8) {
                     Label(notice.text, systemImage: notice.symbol).fontWeight(.medium)
@@ -28,7 +29,7 @@ struct HistoryStatus: View {
                 }
                 .modifier(StatusCapsule())
                 .task(id: notice.id) {
-                    AccessibilityNotification.Announcement(notice.text).post()
+                    Announcement.say(notice.text)
                     guard (try? await Task.sleep(for: .seconds(notice.files.isEmpty ? 1.6 : 4))) != nil else { return }
                     model.notice = nil
                 }

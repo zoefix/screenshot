@@ -94,6 +94,27 @@ import Testing
         #expect(image[0, 0] == 0xFF10_2030 && image[20 + 45, 20 + 140] == page[45, 140])
     }
 
+    /// Only the service knows how long the image is in the end.
+    @Test func theRatioAndTheLineOfTextFollowTheLengthOfTheImage() async throws {
+        try await scroll()
+        var look = ExportLook(
+            cornerRadius: 0, shadowSigma: 0, shadowOffsetY: 0, shadowOpacity: 0, paddingTop: 30, paddingLeft: 30, paddingBottom: 30,
+            paddingRight: 30, stops: [ExportLook.Stop(position: 0, color: RGB(hex: 0xF0F0F0))], gradientAngle: 0, ratio: 1)
+        let plain = try await Pixels(file: session.finish(export(look)))
+        #expect(plain.width == 400 && plain.height == 400, "210 × 400 without a ratio")
+        #expect(plain[154, 60] == 0xFFF0_F0F0 && plain[155, 60] == page[0, 0])
+        #expect(plain[244, 339] == page[89, 279] && plain[245, 339] == 0xFFF0_F0F0)
+
+        look.watermark = "Aurora"
+        let marked = try await Pixels(file: session.finish(export(look)))
+        let changed = plain.values.indices.filter { plain.values[$0] != marked.values[$0] }.map { $0 / 400 }
+        #expect(marked.height == 400 && changed.count > 50 && (changed.first ?? 0) >= 340)
+        // Half as many pixels, and still in its place.
+        let reduced = try await Pixels(file: session.finish(export(look, isReduced: true)))
+        #expect((199...201).contains(reduced.width) && reduced.height == 200)
+        #expect(reduced.rows(170..<200).values.contains { $0 != 0xFFF0_F0F0 })
+    }
+
     @Test func thePreviewFits() async throws {
         try await scroll()
         let surface = try #require(await session.preview(CGSize(width: 60, height: 70)))
