@@ -7,6 +7,7 @@ struct MovieFileWriter {
 
     let source: MovieSource
     let job: MovieJob
+    let wallpaper: Bitmap?
     let file: URL
     let progress: @Sendable (Double) -> Void
 
@@ -25,13 +26,14 @@ struct MovieFileWriter {
     /// Cutting something off at the beginning needs new pictures. Otherwise what was cut off would still be in the file, and
     /// that may be just what nobody should see.
     private var keepsPictures: Bool {
-        source.codec == job.format && source.isFromBeginning && source.crop == nil && job.speed == 1 && job.largestSize == nil
+        let isSameFormat = source.codec == job.format || source.codec == .hevc && job.format == .mov
+        return isSameFormat && source.isFromBeginning && source.crop == nil && job.look == nil && job.speed == 1 && job.largestSize == nil
             && job.framesPerSecond == nil && (job.width ?? source.width) >= source.width
     }
 
     /// Nil copies the pictures as they are.
     private func write(_ format: VideoFormat?) async throws {
-        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        let writer = try AVAssetWriter(outputURL: file, fileType: job.format.fileExtension == "mov" ? .mov : .mp4)
         writer.shouldOptimizeForNetworkUse = true
         do {
             let pictures: @Sendable () async throws -> Void
@@ -46,7 +48,7 @@ struct MovieFileWriter {
             }
             var sound: (@Sendable () async throws -> Void)?
             if !source.sounds.isEmpty {
-                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: VideoFormat.sound)
+                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: job.format == .proRes ? VideoFormat.plainSound : VideoFormat.sound)
                 let receiver = Handoff(writer.inputReceiver(for: input))
                 sound = { try await mix(into: receiver.take()) }
             }
@@ -78,26 +80,38 @@ struct MovieFileWriter {
     }
 
     private func encode(_ format: VideoFormat, into receiver: AVAssetWriterInput.PixelBufferReceiver) async throws {
-        let (reader, provider) = try source.pictures(), isResized = source.crop != nil || format.width != source.width || format.height != source.height
-        let scaler = isResized ? try PictureScaler(
-            width: format.width, height: format.height, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, crop: source.crop) : nil
+        let (reader, provider) = try source.pictures(), change = try change(format)
         var thinner = PictureThinner(framesPerSecond: Double(format.framesPerSecond))
         while let sample = try await provider.next() {
             try Task.checkCancellation()
             let time = sample.presentationTimeStamp
             guard thinner.keeps(time.seconds), let picture = CMReadySampleBuffer<CVReadOnlyPixelBuffer>(sample)?.content else { continue }
             report(time)
-            let resized = try scaler.map { scaler in
+            let changed = try change.map { change in
                 try picture.withUnsafeBuffer { buffer in
-                    // A new one every time, which the scaler does not touch any more.
-                    nonisolated(unsafe) let scaled = try scaler.scaled(buffer)
-                    return CVReadOnlyPixelBuffer(unsafeBuffer: scaled)
+                    // A new one every time, which nobody touches any more.
+                    nonisolated(unsafe) let changed = try change(buffer)
+                    return CVReadOnlyPixelBuffer(unsafeBuffer: changed)
                 }
             }
-            try await receiver.append(resized ?? picture, with: time)
+            try await receiver.append(changed ?? picture, with: time)
         }
         receiver.finish()
         withExtendedLifetime(reader) {}
+    }
+
+    /// What has to be done with every picture. Nil when it can go on as it is.
+    private func change(_ format: VideoFormat) throws -> ((CVPixelBuffer) throws -> CVPixelBuffer)? {
+        if let look = job.look {
+            let stage = try PictureStage(
+                picture: source.pictureSize, crop: source.crop, look: look, scale: job.scale, wallpaper: wallpaper, size: (format.width, format.height),
+                isOpaque: !format.hasAlpha)
+            return { try stage.staged($0) }
+        }
+        guard source.crop != nil || format.width != source.width || format.height != source.height else { return nil }
+        let scaler = try PictureScaler(
+            width: format.width, height: format.height, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, crop: source.crop)
+        return { try scaler.scaled($0) }
     }
 
     private func mix(into receiver: AVAssetWriterInput.SampleBufferReceiver) async throws {

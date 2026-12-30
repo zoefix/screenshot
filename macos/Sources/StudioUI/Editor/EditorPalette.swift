@@ -14,7 +14,7 @@ struct EditorPalette: View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
                 if let crop = model.crop {
-                    CropBar(crop: crop, model: model)
+                    CropBar(crop: crop, scale: model.scale) { model.endCropping(applying: $0) }
                 } else {
                     let options = model.controller.options
                     if !options.isEmpty { OptionsBar(options: options, model: model) }
@@ -111,55 +111,7 @@ private struct OptionPicture: View {
     }
 }
 
-private struct CropBar: View {
-    let crop: CropModel
-    let model: EditorModel
-
-    var body: some View {
-        HStack(spacing: 10) {
-            PaletteGroup {
-                ForEach(CropModel.Ratio.allCases) { ratio in
-                    let isChosen = crop.ratio == ratio
-                    Button { crop.choose(ratio) } label: {
-                        Text(name(of: ratio))
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(isChosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                            .padding(.horizontal, 10)
-                            .frame(height: 28)
-                            .background { if isChosen { Capsule().fill(.tint) } }
-                            .contentShape(.capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isChosen ? .isSelected : [])
-                }
-            }
-            Text(verbatim: "\(Int((crop.area.width * model.scale).rounded())) × \(Int((crop.area.height * model.scale).rounded()))")
-                .font(.system(size: 12.5, weight: .semibold))
-                .monospacedDigit()
-                .padding(.horizontal, 14)
-                .frame(height: 38)
-                .glassEffect(.regular, in: .capsule)
-            Button(L("editor.crop.reset")) { crop.reset() }.buttonStyle(.glass).disabled(crop.area == crop.model.bounds)
-            Button(L("action.cancel")) { model.endCropping(applying: false) }.buttonStyle(.glass)
-            Button(L("editor.crop.apply")) { model.endCropping(applying: true) }.buttonStyle(.glassProminent)
-        }
-        .controlSize(.large)
-    }
-
-    private func name(of ratio: CropModel.Ratio) -> String {
-        switch ratio {
-        case .free: L("editor.crop.free")
-        case .original: L("editor.crop.original")
-        case .square: "1:1"
-        case .fourThree: "4:3"
-        case .threeTwo: "3:2"
-        case .wide: "16:9"
-        case .tall: "9:16"
-        }
-    }
-}
-
-private struct PaletteGroup<Content: View>: View {
+struct PaletteGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {

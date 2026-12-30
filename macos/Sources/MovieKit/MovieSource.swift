@@ -26,7 +26,7 @@ struct MovieSource: @unchecked Sendable {
     let speed: Double
 
     init(_ file: URL, _ job: MovieJob) async throws {
-        guard (0.1...20).contains(job.speed) else { throw MovieError.badInput }
+        guard (0.1...20).contains(job.speed), (0.5...8).contains(job.scale) else { throw MovieError.badInput }
         asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let original = try await asset.loadTracks(withMediaType: .video).first,
               let format = try await original.load(.formatDescriptions).first else { throw MovieError.badInput }
@@ -90,6 +90,11 @@ struct MovieSource: @unchecked Sendable {
 
     /// The size of what is left of the pictures.
     var pictureSize: (width: Int, height: Int) { crop.map { (Int($0.width), Int($0.height)) } ?? (width, height) }
+
+    /// The size of the result as long as nobody wants it smaller.
+    func size(_ job: MovieJob) -> (width: Int, height: Int) {
+        job.look.map { PictureStage.size(of: pictureSize, $0, scale: job.scale) } ?? pictureSize
+    }
 
     /// Even numbers, because two pixels in each direction share their color.
     private static func crop(_ crop: CGRect?, width: Int, height: Int) throws -> CGRect? {

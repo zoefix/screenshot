@@ -11,20 +11,22 @@ struct PicturePlan: Equatable {
     private(set) var format: VideoFormat
 
     init(_ source: MovieSource, _ job: MovieJob) throws {
-        let left = source.pictureSize
+        let size = source.size(job)
         try self.init(
-            width: left.width, height: left.height, framesPerSecond: source.framesPerSecond * job.speed, bitRate: source.bitRate * job.speed,
+            width: size.width, height: size.height, framesPerSecond: source.framesPerSecond * job.speed, bitRate: source.bitRate * job.speed,
             seconds: source.duration.seconds, hasSound: !source.sounds.isEmpty, job)
     }
 
     /// Everything but the job is what is there now.
     init(width: Int, height: Int, framesPerSecond: Double, bitRate: Double, seconds: Double, hasSound: Bool, _ job: MovieJob) throws {
-        let codec: VideoCodec = job.format == .hevc ? .hevc : .h264, limits = Self.limits(codec)
+        let codec: VideoCodec = job.format == .h264 ? .h264 : .hevc, limits = Self.limits(codec)
         let long = Double(max(width, height)), short = Double(min(width, height))
         let scale = min(1, Double(max(job.width ?? width, 2)) / Double(width), limits.long / long, limits.short / short)
         let rate = min(max(framesPerSecond.rounded(), 1), Double(max(job.framesPerSecond ?? 60, 1)))
         format = VideoFormat(width: Self.even(Double(width) * scale), height: Self.even(Double(height) * scale), framesPerSecond: Int(rate), codec: codec)
-        // More bits than the source has would not make it any better.
+        format.hasAlpha = job.format.hasTransparency && job.look != nil && job.look?.backdrop == nil
+        format.isLossless = job.format == .proRes
+        // More bits than the source has would not make it any better. What is around the picture hardly needs any.
         let enough = bitRate * scale * scale * 1.5
         if enough > 0 { format.bitRate = min(format.bitRate, max(Int(enough), 300_000)) }
         guard let largest = job.largestSize else { return }

@@ -9,15 +9,21 @@ public enum MovieError: Error, Equatable {
 
 /// Makes a movie, an animation or a sound file out of a movie.
 public enum MovieExporter {
-    /// `progress` goes from 0 to 1. When this throws, also because its task was canceled, there is no file.
-    public static func export(_ movie: URL, _ job: MovieJob, to file: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+    /// `wallpaper` is for a look with that backdrop, and has to cover the result. `progress` goes from 0 to 1. When this throws,
+    /// also because its task was canceled, there is no file.
+    public static func export(
+        _ movie: URL, _ job: MovieJob, wallpaper: Bitmap? = nil, to file: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws {
         let source = try await MovieSource(movie, job)
         try? FileManager.default.removeItem(at: file)
         do {
             switch job.format {
-            case .h264, .hevc: try await MovieFileWriter(source: source, job: job, file: file, progress: progress).write()
-            case .gif, .webp, .apng: try await AnimationWriter(source: source, job: job, file: file, progress: progress).write()
-            case .m4a: try await SoundFileWriter(source: source, file: file, progress: progress).write()
+            case .h264, .hevc, .mov, .proRes:
+                try await MovieFileWriter(source: source, job: job, wallpaper: wallpaper, file: file, progress: progress).write()
+            case .gif, .webp, .apng:
+                try await AnimationWriter(source: source, job: job, wallpaper: wallpaper, file: file, progress: progress).write()
+            case .m4a, .wav:
+                try await SoundFileWriter(source: source, isCompressed: job.format == .m4a, file: file, progress: progress).write()
             }
         } catch {
             try? FileManager.default.removeItem(at: file)
@@ -27,10 +33,10 @@ public enum MovieExporter {
     }
 
     /// About how large the result will be. Goes by a few short parts of it, unless the movie is short itself.
-    public static func estimate(_ movie: URL, _ job: MovieJob) async throws -> Int64 {
+    public static func estimate(_ movie: URL, _ job: MovieJob, wallpaper: Bitmap? = nil) async throws -> Int64 {
         let source = try await MovieSource(movie, job), start = source.range.start.seconds, length = source.range.duration.seconds
         let piece = job.format.isAnimation ? 0.8 : 1.5, count = 3
-        guard length > piece * Double(count) * 1.5 else { return try await size(movie, job) }
+        guard length > piece * Double(count) * 1.5 else { return try await size(movie, job, wallpaper) }
         var bytes: Int64 = 0, part = job
         // The parts have no limit of their own. The whole has, and will not be larger.
         part.largestSize = nil
@@ -38,16 +44,21 @@ public enum MovieExporter {
             let middle = start + length * (Double(index) + 0.5) / Double(count)
             part.start = middle - piece / 2
             part.end = middle + piece / 2
-            bytes += try await size(movie, part)
+            bytes += try await size(movie, part, wallpaper)
         }
         let whole = Int64(Double(bytes) * length / (piece * Double(count)))
         return min(whole, job.largestSize ?? .max)
     }
 
-    private static func size(_ movie: URL, _ job: MovieJob) async throws -> Int64 {
+    /// How large the result is in pixels at full size, for a part of the picture with everything around it.
+    public static func size(of picture: (width: Int, height: Int), _ look: OutputLook?, scale: Double) -> (width: Int, height: Int) {
+        look.map { PictureStage.size(of: picture, $0, scale: scale) } ?? picture
+    }
+
+    private static func size(_ movie: URL, _ job: MovieJob, _ wallpaper: Bitmap?) async throws -> Int64 {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appendingPathExtension(job.format.fileExtension)
         defer { try? FileManager.default.removeItem(at: file) }
-        try await export(movie, job, to: file)
+        try await export(movie, job, wallpaper: wallpaper, to: file)
         return Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
     }
 
