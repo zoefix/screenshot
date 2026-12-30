@@ -18,6 +18,7 @@ public enum Key {
     public static let recordShortcut = PreferenceKey<HotKey?>("shortcut.record", HotKey(keyCode: 19, modifiers: [.command, .shift]))
     public static let delayedShortcut = PreferenceKey<HotKey?>("shortcut.delayed", nil)
     public static let textShortcut = PreferenceKey<HotKey?>("shortcut.text", nil)
+    public static let translateShortcut = PreferenceKey<HotKey?>("shortcut.translate", nil)
     /// ⇧⌘3 and ⇧⌘4 open this app instead of the system's screenshots.
     public static let replaceSystemShortcuts = PreferenceKey("shortcut.replaceSystem", false)
 
@@ -62,6 +63,31 @@ public enum Key {
     public static let recordPointer = PreferenceKey("record.pointer", true)
     public static let recordClicks = PreferenceKey("record.clicks", false)
     public static let copyRecording = PreferenceKey("record.copy", true)
+
+    // Translation
+    /// BCP 47, empty for the language of the app. `TranslationLanguages` knows what that comes to.
+    public static let translateTarget = PreferenceKey("translate.target", "")
+    /// For text that is in the first language already. Empty for one that suits it.
+    public static let translateSecond = PreferenceKey("translate.second", "")
+    public static let translateEngine = PreferenceKey("translate.engine", TranslationEngine.system)
+    public static let translateView = PreferenceKey("translate.view", TranslationView.translation)
+    public static let cloudService = PreferenceKey("translate.cloud", ModelService.openAI)
+    public static let localService = PreferenceKey("translate.local", ModelService.ollama)
+    /// The computers that the user allows to get pictures and texts, one on each line. This Mac needs no permission.
+    public static let modelConsent = PreferenceKey("translate.consent", "")
+    public static let glossary = PreferenceKey("translate.glossary", Glossary())
+    /// Bundle identifiers of apps whose pictures never leave this Mac, one on each line.
+    public static let modelExcludedApps = PreferenceKey("translate.excludedApps", "")
+
+    /// The address of a service, as the user sees and changes it.
+    public static func modelEndpoint(of service: ModelService) -> PreferenceKey<String> {
+        PreferenceKey("translate.\(service.rawValue).endpoint", service.usualEndpoint)
+    }
+
+    /// The model of a service, empty until one was chosen.
+    public static func modelName(of service: ModelService) -> PreferenceKey<String> {
+        PreferenceKey("translate.\(service.rawValue).model", "")
+    }
 
     // History
     public static let keepsHistory = PreferenceKey("history.enabled", true)

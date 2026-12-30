@@ -1,8 +1,8 @@
 import Foundation
 import IOSurface
 
-/// The service that finds text and codes in an image. Vision keeps well over 100 MB for as long as its process lives,
-/// so the service ends after a few idle seconds.
+/// The service that finds text and codes in an image, and translates it. Vision keeps well over 100 MB for as long as its
+/// process lives, so the service ends after a few idle seconds.
 @objc public protocol ReaderProtocol {
     /// `job` is a `ReadJob` as JSON. The reply carries a `ReadResult` as JSON or the reason there is none.
     func read(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
@@ -10,6 +10,27 @@ import IOSurface
     /// Lets the system prepare its models, which takes up to a minute the first time after an installation. One step
     /// after the other, so that a picture never waits for all of them. The reply says whether this was the last one.
     func prepare(step: Int, reply: @escaping @Sendable (Bool) -> Void)
+
+    /// `job` is a `TranslateJob` as JSON. What is ready goes to the `TranslateObserver` of the connection. The reply comes
+    /// after all of that, with a `TranslationOutcome` as JSON or the reason there is none.
+    func translate(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
+
+    /// `job` is a `LetterJob` as JSON. The reply carries an atlas and `[LetteredBlock]` as JSON, or the reason there is none.
+    func letter(_ surface: IOSurface, job: Data, reply: @escaping @Sendable (IOSurface?, Data?, String?) -> Void)
+
+    /// Tries to reach a service. `access` is a `ModelAccess` as JSON and the reply a `ModelCheck`, nil if that was none.
+    func check(_ access: Data, reply: @escaping @Sendable (Data?) -> Void)
+}
+
+/// What the service tells while it translates.
+@objc public protocol TranslateObserver {
+    /// A `TranslationPage` as JSON.
+    func found(page: Data)
+    /// `blocks` is `[LetteredBlock]` as JSON. Their pictures are in the atlas: BGRA, premultiplied, in sRGB unless the
+    /// surface says otherwise.
+    func lettered(_ atlas: IOSurface, blocks: Data)
+    /// A model has got its request.
+    func refining()
 }
 
 public struct ReadJob: Codable, Sendable, Equatable {
