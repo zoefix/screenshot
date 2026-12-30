@@ -44,11 +44,14 @@ final class SegmentWriter {
 
     var hasFailed: Bool { writer.status == .failed || shelf.hasFailed }
 
-    /// Two pictures never have the same time, and the later one always counts.
-    func append(_ picture: CVPixelBuffer, at time: CMTime) {
+    /// Two pictures never have the same time, and the later one always counts. Returns whether it is written.
+    @discardableResult
+    func append(_ picture: CVPixelBuffer, at time: CMTime) -> Bool {
         let place = time > last ? time : last + CMTime(value: 1, timescale: 1000)
-        guard writer.status == .writing, input.isReadyForMoreMediaData, pictures?.append(picture, withPresentationTime: place) == true else { return }
+        guard writer.status == .writing, input.isReadyForMoreMediaData, pictures?.append(picture, withPresentationTime: place) == true
+        else { return false }
         last = place
+        return true
     }
 
     func append(_ sample: CMSampleBuffer, at time: CMTime) {

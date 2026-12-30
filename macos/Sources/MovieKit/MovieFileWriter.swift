@@ -38,19 +38,18 @@ struct MovieFileWriter {
         do {
             let pictures: @Sendable () async throws -> Void
             if let format {
-                let input = AVAssetWriterInput(mediaType: .video, outputSettings: format.settings)
-                let receiver = Handoff(writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil))
-                pictures = { try await encode(format, into: receiver.take()) }
+                let entrance = WriterEntrance(writer, pictures: AVAssetWriterInput(mediaType: .video, outputSettings: format.settings))
+                pictures = { try await encode(format, into: entrance) }
             } else {
                 let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: source.videoFormat)
-                let receiver = Handoff(writer.inputReceiver(for: input))
-                pictures = { try await copy(into: receiver.take()) }
+                let entrance = WriterEntrance(writer, samples: input)
+                pictures = { try await copy(into: entrance) }
             }
             var sound: (@Sendable () async throws -> Void)?
             if !source.sounds.isEmpty {
                 let input = AVAssetWriterInput(mediaType: .audio, outputSettings: job.format == .proRes ? VideoFormat.plainSound : VideoFormat.sound)
-                let receiver = Handoff(writer.inputReceiver(for: input))
-                sound = { try await mix(into: receiver.take()) }
+                let entrance = WriterEntrance(writer, samples: input)
+                sound = { try await mix(into: entrance) }
             }
             try writer.start()
             writer.startSession(atSourceTime: .zero)
@@ -59,7 +58,8 @@ struct MovieFileWriter {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask(executorPreference: Self.queue("pictures"), operation: pictures)
                 if let sound { group.addTask(executorPreference: Self.queue("sound"), operation: sound) }
-                try await group.waitForAll()
+                // The writer lets one of them wait until the other has come as far. When one fails, this ends the other one, too.
+                while try await group.next() != nil {}
             }
             writer.endSession(atSourceTime: source.duration)
             await writer.finishWriting()
@@ -70,22 +70,22 @@ struct MovieFileWriter {
         }
     }
 
-    private static func queue(_ name: String) -> DispatchSerialQueue {
+    static func queue(_ name: String) -> DispatchSerialQueue {
         DispatchSerialQueue(label: AppIdentity.bundleID + ".movie." + name, qos: .userInitiated)
     }
 
-    private func copy(into receiver: AVAssetWriterInput.SampleBufferReceiver) async throws {
+    private func copy(into entrance: SampleEntrance) async throws {
         let (reader, provider) = try await source.encodedPictures()
         while let sample = try await provider.next() {
             try Task.checkCancellation()
             report(sample.presentationTimeStamp)
-            try await receiver.append(sample)
+            try await entrance.append(sample)
         }
-        receiver.finish()
+        entrance.finish()
         withExtendedLifetime(reader) {}
     }
 
-    private func encode(_ format: VideoFormat, into receiver: AVAssetWriterInput.PixelBufferReceiver) async throws {
+    private func encode(_ format: VideoFormat, into entrance: PictureEntrance) async throws {
         let (reader, provider) = try source.pictures(), change = try change(format)
         var thinner = PictureThinner(framesPerSecond: Double(format.framesPerSecond))
         while let sample = try await provider.next() {
@@ -100,9 +100,9 @@ struct MovieFileWriter {
                     return CVReadOnlyPixelBuffer(unsafeBuffer: changed)
                 }
             }
-            try await receiver.append(changed ?? picture, with: time)
+            try await entrance.append(changed ?? picture, at: time)
         }
-        receiver.finish()
+        entrance.finish()
         withExtendedLifetime(reader) {}
     }
 
@@ -122,30 +122,15 @@ struct MovieFileWriter {
         return { try scaler.scaled($0) }
     }
 
-    private func mix(into receiver: AVAssetWriterInput.SampleBufferReceiver) async throws {
-        guard let (reader, provider) = try source.sound() else { return receiver.finish() }
+    private func mix(into entrance: SampleEntrance) async throws {
+        guard let (reader, provider) = try source.sound() else { return entrance.finish() }
         while let sample = try await provider.next() {
             try Task.checkCancellation()
-            try await receiver.append(sample)
+            try await entrance.append(sample)
         }
-        receiver.finish()
+        entrance.finish()
         withExtendedLifetime(reader) {}
     }
 
     private func report(_ time: CMTime) { progress(min(max(time.seconds / source.duration.seconds, 0), 1)) }
-}
-
-/// Hands something that only one task may use over to that task.
-final class Handoff<Value>: @unchecked Sendable {
-    private var value: Value?
-
-    init(_ value: sending Value) { self.value = value }
-
-    /// May be called once, by the task that uses the value from then on.
-    func take() throws -> sending Value {
-        guard let value else { throw MovieError.failed }
-        self.value = nil
-        nonisolated(unsafe) let result = value
-        return result
-    }
 }

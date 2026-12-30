@@ -19,15 +19,20 @@ private func seconds(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, pre
         return try ReplayTake(job, in: folder.url)
     }
 
+    /// Waits for the encoder, which is slower than this on a virtual machine and would leave pictures out.
     private func show(_ times: [Double], in take: ReplayTake) async throws {
         for time in times {
-            take.show(try picture(width: 320, height: 200, brightness: UInt8(40 + time * 10)), at: start + seconds(time))
-            try await Task.sleep(for: .milliseconds(5))
+            let picture = try picture(width: 320, height: 200, brightness: UInt8(40 + time * 10))
+            var isShown = false
+            while !isShown, !take.hasFailed {
+                isShown = take.show(picture, at: start + seconds(time))
+                try await Task.sleep(for: .milliseconds(5))
+            }
         }
     }
 
     private func wait(for take: ReplayTake, until time: Double) async throws {
-        for _ in 0..<200 where !take.isComplete(until: start + seconds(time)) { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<1_000 where !take.isComplete(until: start + seconds(time)) { try await Task.sleep(for: .milliseconds(10)) }
         #expect(take.isComplete(until: start + seconds(time)))
     }
 
@@ -71,9 +76,7 @@ private func seconds(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, pre
         let take = try take(sounds: true), file = folder.url.appending(path: "movie.mp4")
         for step in 0..<400 {
             let time = Double(step) / 50
-            if step.isMultiple(of: 5) {
-                take.show(try picture(width: 320, height: 200, brightness: UInt8(40 + time * 10)), at: start + seconds(time))
-            }
+            if step.isMultiple(of: 5) { try await show([time], in: take) }
             take.hear(try tone(at: start + CMTime(value: Int64(step), timescale: 50), loudness: 0.5), of: .system)
             try await Task.sleep(for: .milliseconds(3))
         }

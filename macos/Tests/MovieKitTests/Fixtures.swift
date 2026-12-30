@@ -15,35 +15,32 @@ final class TemporaryFolder: Sendable {
     func movie(seconds: Double, rate: Int = 30, width: Int = 320, height: Int = 200, sounds: Int = 1) async throws -> URL {
         let file = url.appending(path: "\(UUID().uuidString).mp4"), writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
         let format = VideoFormat(width: width, height: height, framesPerSecond: rate, codec: .h264)
-        let video = Handoff(writer.inputPixelBufferReceiver(
-            for: AVAssetWriterInput(mediaType: .video, outputSettings: format.settings), pixelBufferAttributes: nil))
+        let video = WriterEntrance(writer, pictures: AVAssetWriterInput(mediaType: .video, outputSettings: format.settings))
         let tracks = (0..<sounds).map { _ in
-            Handoff(writer.inputReceiver(for: AVAssetWriterInput(mediaType: .audio, outputSettings: VideoFormat.sound)))
+            WriterEntrance(writer, samples: AVAssetWriterInput(mediaType: .audio, outputSettings: VideoFormat.sound))
         }
         try writer.start()
         writer.startSession(atSourceTime: .zero)
         // Each for itself: the writer lets one of them wait until the others have come as far.
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
-                let video = try video.take()
                 for index in 0..<Int(seconds * Double(rate)) {
                     let brightness = Self.brightness(at: Double(index) / Double(rate))
                     try await video.append(
                         CVReadOnlyPixelBuffer(unsafeBuffer: picture(width: width, height: height, brightness: brightness)),
-                        with: CMTime(value: Int64(index), timescale: CMTimeScale(rate)))
+                        at: CMTime(value: Int64(index), timescale: CMTimeScale(rate)))
                 }
                 video.finish()
             }
             for (number, track) in tracks.enumerated() {
                 group.addTask {
-                    let track = try track.take()
                     for index in 0..<Int(seconds * 50) {
                         try await track.append(CMReadySampleBuffer(unsafeBuffer: tone(at: Double(index) / 50, frequency: 440 * Float(number + 1))))
                     }
                     track.finish()
                 }
             }
-            try await group.waitForAll()
+            while try await group.next() != nil {}
         }
         writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600))
         await writer.finishWriting()
@@ -51,10 +48,10 @@ final class TemporaryFolder: Sendable {
         return file
     }
 
-    static func brightness(at time: Double) -> UInt8 { UInt8(40 + 40 * Int(time)) }
+    static func brightness(at time: Double) -> UInt8 { UInt8(min(40 + 40 * Int(time), 240)) }
 }
 
-private func picture(width: Int, height: Int, brightness: UInt8) throws -> sending CVPixelBuffer {
+func picture(width: Int, height: Int, brightness: UInt8) throws -> sending CVPixelBuffer {
     var buffer: CVPixelBuffer?
     let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
     CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attributes, &buffer)

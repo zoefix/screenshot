@@ -24,9 +24,11 @@ final class ReplayTake {
 
     var hasFailed: Bool { pictures.hasFailed || sounds.contains { $0.writer.hasFailed } }
 
-    func show(_ picture: CVPixelBuffer, at time: CMTime) {
+    /// Returns whether it is written. A picture for which the encoder has no time is left out.
+    @discardableResult
+    func show(_ picture: CVPixelBuffer, at time: CMTime) -> Bool {
         if start == nil { start = time }
-        if let place = place(of: time) { pictures.append(picture, at: place) }
+        return place(of: time).map { pictures.append(picture, at: $0) } ?? false
     }
 
     func hear(_ sample: CMSampleBuffer, of sound: RecordResult.Sound) {
