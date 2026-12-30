@@ -55,15 +55,14 @@ final class MovieCheck {
         try? FileManager.default.removeItem(at: file)
         let format = VideoFormat(width: Int(Self.size.width), height: Int(Self.size.height), framesPerSecond: 10, codec: .h264)
         let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: format.settings)
-        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
+        let entrance = WriterEntrance(writer, pictures: AVAssetWriterInput(mediaType: .video, outputSettings: format.settings))
         try writer.start()
         writer.startSession(atSourceTime: .zero)
         for index in 0..<30 {
             nonisolated(unsafe) let picture = try picture(Double(index) / 30)
-            try await receiver.append(CVReadOnlyPixelBuffer(unsafeBuffer: picture), with: CMTime(value: Int64(index), timescale: 10))
+            try await entrance.append(CVReadOnlyPixelBuffer(unsafeBuffer: picture), at: CMTime(value: Int64(index), timescale: 10))
         }
-        receiver.finish()
+        entrance.finish()
         writer.endSession(atSourceTime: CMTime(value: 30, timescale: 10))
         await writer.finishWriting()
     }

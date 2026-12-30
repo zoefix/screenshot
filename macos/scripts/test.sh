@@ -4,7 +4,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
     cat <<USAGE
-Usage: $(basename "$0") [options of swift test]
+Usage: $(basename "$0") [options that swift build and swift test have in common]
 
 Needs macos/scripts/build-core.sh to have run before.
 
@@ -25,23 +25,30 @@ descendants() {
     done
 }
 
-# Prints the tests that have begun and not ended.
+# Prints the tests that have begun and not ended. With several bundles, each has a file of its own until the end.
 unfinished() {
-    python3 - "$1" <<'PYTHON'
-import json, sys
+    local process files=()
+    for process in $(descendants "$1"); do
+        files+=("$(ps -ww -o command= -p "$process" | sed -n 's/.*--event-stream-output-path \([^ ]*\).*/\1/p')")
+    done
+    python3 - "$EVENTS" "${files[@]}" <<'PYTHON'
+import json, os, sys
 
 open_tests = {}
-for line in open(sys.argv[1], encoding="utf-8"):
-    try:
-        event = json.loads(line)
-        payload = event["payload"]
-        if event["kind"] == "event" and payload["kind"] in ("testStarted", "testEnded", "testSkipped"):
-            if payload["kind"] == "testStarted":
-                open_tests[payload["testID"]] = None
-            else:
-                open_tests.pop(payload["testID"], None)
-    except (KeyError, TypeError, ValueError):
+for file in dict.fromkeys(sys.argv[1:]):
+    if not os.path.isfile(file):
         continue
+    for line in open(file, encoding="utf-8"):
+        try:
+            event = json.loads(line)
+            payload = event["payload"]
+            if event["kind"] == "event" and payload["kind"] in ("testStarted", "testEnded", "testSkipped"):
+                if payload["kind"] == "testStarted":
+                    open_tests[payload["testID"]] = None
+                else:
+                    open_tests.pop(payload["testID"], None)
+        except (KeyError, TypeError, ValueError):
+            continue
 print("\n".join(open_tests) or "No test has begun, or all have ended.")
 PYTHON
 }
@@ -73,7 +80,7 @@ for ((waited = 0; waited < LIMIT; waited += 1)); do
 done
 if kill -0 "$tests" 2>/dev/null; then
     echo "::error::The tests did not finish within $LIMIT seconds. This is where they are:"
-    unfinished "$EVENTS"
+    unfinished "$tests"
     expose "$tests"
     exit 1
 fi

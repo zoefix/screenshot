@@ -8,19 +8,24 @@ struct SoundFileWriter {
     let progress: @Sendable (Double) -> Void
 
     func write() async throws {
+        // Reading blocks its thread, see MovieFileWriter.
+        try await withTaskExecutorPreference(MovieFileWriter.queue("sound")) { try await copy() }
+    }
+
+    private func copy() async throws {
         guard let (reader, provider) = try source.sound() else { throw MovieError.badInput }
         let writer = try AVAssetWriter(outputURL: file, fileType: isCompressed ? .m4a : .wav)
         let settings = isCompressed ? VideoFormat.sound : VideoFormat.plainSound
-        let receiver = writer.inputReceiver(for: AVAssetWriterInput(mediaType: .audio, outputSettings: settings))
+        let entrance = WriterEntrance(writer, samples: AVAssetWriterInput(mediaType: .audio, outputSettings: settings))
         do {
             try writer.start()
             writer.startSession(atSourceTime: .zero)
             while let sample = try await provider.next() {
                 try Task.checkCancellation()
                 progress(min(max(sample.presentationTimeStamp.seconds / source.duration.seconds, 0), 1))
-                try await receiver.append(sample)
+                try await entrance.append(sample)
             }
-            receiver.finish()
+            entrance.finish()
             await writer.finishWriting()
             guard writer.status == .completed else { throw writer.error ?? MovieError.failed }
         } catch {
