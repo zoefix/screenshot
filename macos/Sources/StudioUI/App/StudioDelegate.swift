@@ -12,6 +12,10 @@ public final class StudioDelegate: NSObject, NSApplicationDelegate {
     public override init() { super.init() }
 
     public func applicationWillFinishLaunching(_ notification: Notification) {
+        // Only the app around this one has the icon in all of its looks, which take two megabytes.
+        let icon = NSWorkspace.shared.icon(forFile: AppIdentity.appBundle.bundlePath)
+        icon.size = NSSize(width: 256, height: 256)
+        NSApp.applicationIconImage = icon
         NSApp.setActivationPolicy(StudioWindows.isWorkplace(StudioLink.launchWindow) ? .regular : .accessory)
         NSApp.mainMenu = StudioMenu.make(for: windows)
     }

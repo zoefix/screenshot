@@ -101,10 +101,12 @@ def main() -> None:
             "-Xlinker", f"@rpath/{LIBRARY}", "-o", library)
         slices[LIBRARY].append(library)
         for name, files in programs.items():
+            # Some generations of SwiftPM give the beginning of a program a name of its own, so that tests can call it.
+            begins = f"_{name}_main" in build.symbols(files, "-gU")
+            entry = ["-alias", f"_{name}_main", "_main"] if begins else []
             # Nobody looks for symbols in a program.
-            run(
-                *common, *files, "-L", folder, "-lScreenshotKit", "-Xlinker", "-exported_symbols_list", "-Xlinker", "/dev/null", "-o",
-                folder / name)
+            words = [word for flag in (*entry, "-exported_symbols_list", "/dev/null") for word in ("-Xlinker", flag)]
+            run(*common, *files, "-L", folder, "-lScreenshotKit", *words, "-o", folder / name)
             slices[name].append(folder / name)
     for name, files in slices.items():
         run("xcrun", "lipo", "-create", *files, "-output", options.output / name)
