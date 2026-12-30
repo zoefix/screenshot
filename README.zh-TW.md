@@ -131,7 +131,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | | |
 | --- | --- |
 | **現在** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖 |
-| **下一步** | 螢幕錄影（含聲音、鏡頭與修剪），輸出為 MP4、MOV、GIF、WebP、APNG 與 WebM |
+| **下一步** | 螢幕錄影（含聲音、鏡頭與修剪），輸出為 MP4、MOV、GIF、WebP 與 APNG |
 | **再之後** | 直接在截圖內翻譯，可在裝置端執行，或使用你選擇的模型 |
 | **未來** | Windows 與 Linux，共用同一個核心 |
 
