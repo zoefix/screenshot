@@ -489,6 +489,97 @@ fn a_photo_is_as_good_as_text() {
     assert!(capture.picture() == page);
 }
 
+/// What the system does to colors that the display cannot show exactly, never twice in the same way.
+fn with_noise(mut picture: Picture, dice: &mut Dice) -> Picture {
+    for channel in picture.pixels.iter_mut().flat_map(|pixel| &mut pixel[..3]) {
+        *channel = channel.saturating_add(dice.roll(3) as u8).saturating_sub(1);
+    }
+    picture
+}
+
+fn is_about(a: &Picture, b: &Picture) -> bool {
+    let channels = |picture: &Picture| picture.pixels.as_flattened().to_vec();
+    a.height == b.height && channels(a).into_iter().zip(channels(b)).all(|(a, b)| a.abs_diff(b) <= 1)
+}
+
+#[test]
+fn a_little_noise_does_no_harm() {
+    let mut dice = Dice(31);
+    // Lines of one color, as wide as the page.
+    let mut stripes = Picture::new(WIDTH, 1500, WHITE);
+    for y in (0..1500).step_by(5) {
+        let color = [dice.roll(256) as u8, dice.roll(256) as u8, dice.roll(256) as u8, 255];
+        stripes.fill([0, y, WIDTH, 5], color);
+    }
+    for (name, page) in
+        [("text", Picture::article(16, WIDTH, 1500)), ("table", Picture::table(75)), ("stripes", stripes)]
+    {
+        // From the beginning, or only from somewhere on.
+        for from in [0, 700] {
+            for is_horizontal in [false, true] {
+                let (width, height) = if is_horizontal { (HEIGHT, WIDTH) } else { (WIDTH, HEIGHT) };
+                let mut capture = Capture::new(width, height, is_horizontal, 1.0);
+                for position in downwards(&mut dice, 170, 1200) {
+                    let view = page.view(position);
+                    let view = if position >= from { with_noise(view, &mut dice) } else { view };
+                    let step = capture.add(&if is_horizontal { view.turned() } else { view });
+                    let expected = StitchStep { result: Appended, length: position + HEIGHT, position };
+                    assert_eq!(step, expected, "{name}, noise from {from}");
+                }
+                let page = if is_horizontal { page.turned() } else { page.clone() };
+                assert!(is_about(&capture.picture(), &page), "{name}, noise from {from}");
+            }
+        }
+    }
+}
+
+#[test]
+fn it_does_not_guess_because_of_noise() {
+    let mut dice = Dice(32);
+    for (name, page) in [("text", Picture::article(17, WIDTH, 2400)), ("table", Picture::table(120))] {
+        let mut capture = vertical();
+        let (mut furthest, mut lost) = (0, 0);
+        capture.add(&with_noise(page.view(0), &mut dice));
+        for _ in 0..120 {
+            // A few lines further, somewhere near, or anywhere.
+            let position = match dice.roll(3) {
+                0 => furthest + dice.roll(40),
+                1 => (furthest + dice.roll(500)).saturating_sub(250),
+                _ => dice.roll(2100),
+            };
+            let position = position.min(2100);
+            let step = capture.add(&with_noise(page.view(position), &mut dice));
+            match step.result {
+                Lost => lost += 1,
+                Appended => assert!(position > furthest && step.position == position, "{name} at {position}: {step:?}"),
+                // From one row of a table to another only the numbers change, as on a page that stands still.
+                _ if name == "table" && step.position != position => {
+                    assert!((position - step.position).is_multiple_of(20))
+                }
+                _ => assert!(position <= furthest && step.position == position, "{name} at {position}: {step:?}"),
+            }
+            if step.result == Appended {
+                furthest = position;
+            }
+        }
+        assert!(furthest > 600 && lost > 10, "{name}: it got as far as {furthest} and lost {lost}");
+        assert!(is_about(&capture.picture(), &page.rows(0..furthest + HEIGHT)), "{name}");
+    }
+}
+
+#[test]
+fn noise_alone_is_no_movement() {
+    let mut dice = Dice(33);
+    let page = Picture::article(18, WIDTH, HEIGHT);
+    let mut capture = vertical();
+    capture.add(&page);
+    for _ in 0..4 {
+        let step = capture.add(&with_noise(page.clone(), &mut dice));
+        assert_eq!(step, StitchStep { result: Unchanged, length: HEIGHT, position: 0 });
+    }
+    assert!(capture.picture() == page);
+}
+
 #[test]
 fn stops_at_the_greatest_length() {
     const LINES: usize = 1500;

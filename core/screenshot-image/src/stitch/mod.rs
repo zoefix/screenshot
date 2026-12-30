@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use crate::image::{Image, InvalidArgument};
 use long_image::LongImage;
-use marks::{Layout, Marks};
+use marks::{Layout, Mark, Marks};
 use matching::{Limits, Movement, Seam};
 
 /// The greatest length of a long image, in pixels.
@@ -126,7 +126,7 @@ impl Stitcher {
 
     /// The long image as it is now, which is complete at any time. Fails as long as there is no picture.
     pub fn image(&self) -> Result<Image<'_>, InvalidArgument> {
-        self.image.image(self.length)
+        self.image.image(0..self.length)
     }
 
     fn fit(&mut self, picture: &Image<'_>, marks: Arc<Marks>) -> StitchResult {
@@ -135,13 +135,16 @@ impl Stitcher {
             return self.arrive(marks, 0);
         };
         let seen = match matching::movement(&furthest.marks, &marks, &self.limits) {
-            Movement::By(movement) if movement > 0 => return self.append(picture, marks, movement as usize),
+            Movement::By(movement) if movement > 0 => {
+                let before = furthest.marks.clone();
+                return self.append(picture, marks.clone(), movement as usize, &before, &marks);
+            }
             Movement::By(movement) => Seen { marks, position: furthest.position + movement },
             // Without the new marks, so that movements too small to be noticed add up.
             Movement::Still => furthest.clone(),
-            Movement::Unknown => match self.find(marks) {
+            Movement::Unknown => match self.find(marks.clone()) {
                 Some(seen) => seen,
-                None => return self.give_up(),
+                None => return self.fit_roughly(picture, marks),
             },
         };
         self.last = Some(seen);
@@ -165,10 +168,46 @@ impl Stitcher {
         (position <= furthest.position).then_some(Seen { marks, position })
     }
 
-    /// Goes on where the image ends: `movement` lines after the picture that is there.
-    fn append(&mut self, picture: &Image<'_>, marks: Arc<Marks>, movement: usize) -> StitchResult {
+    /// The same for a picture that may be a little different everywhere. What the long image has at the places of the
+    /// last pictures is all that is needed to compare.
+    fn fit_roughly(&mut self, picture: &Image<'_>, marks: Arc<Marks>) -> StitchResult {
+        let (Some(furthest), Some(last)) = (self.furthest.clone(), self.last.clone()) else { return self.give_up() };
+        let now = Marks::read_roughly(picture, &self.layout);
+        for seen in [&furthest, &last] {
+            let start = seen.position.clamp(0, (self.length - self.layout.lines) as isize);
+            let Ok(part) = self.image.image(start as usize..start as usize + self.layout.lines) else { break };
+            let before = Marks::read_roughly(&part, &self.layout);
+            let position = match matching::movement(&before, &now, &self.limits) {
+                Movement::By(movement) => start + movement,
+                Movement::Still => {
+                    self.last = Some(seen.clone());
+                    return StitchResult::Unchanged;
+                }
+                Movement::Unknown => continue,
+            };
+            if position <= furthest.position {
+                self.last = Some(Seen { marks, position });
+                return StitchResult::Unchanged;
+            }
+            if start == furthest.position {
+                return self.append(picture, marks, (position - start) as usize, &before, &now);
+            }
+        }
+        self.give_up()
+    }
+
+    /// Goes on where the image ends: `movement` lines after the picture that is there. `before` and `now` are marks of
+    /// that picture and of the new one, of either kind.
+    fn append<M: Mark>(
+        &mut self,
+        picture: &Image<'_>,
+        marks: Arc<Marks>,
+        movement: usize,
+        before: &Marks<M>,
+        now: &Marks<M>,
+    ) -> StitchResult {
         let Some(furthest) = &self.furthest else { return self.give_up() };
-        let Seam { shared, moving } = Seam::new(&furthest.marks, &marks, movement, &self.limits);
+        let Seam { shared, moving } = Seam::new(before, now, movement, &self.limits);
         if shared.is_empty() {
             return self.give_up();
         }

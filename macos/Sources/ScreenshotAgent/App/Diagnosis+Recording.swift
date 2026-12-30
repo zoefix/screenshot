@@ -43,9 +43,9 @@ extension Diagnosis {
 
     /// One color after the other. Each of them changes a little all the time: a busy virtual machine may lose a picture, and the system only takes
     /// the next one when there is something new.
-    private func play(_ window: NSWindow) async throws {
-        for color in Self.colors {
-            let other = color.blended(withFraction: 0.02, of: .white) ?? color, end = ContinuousClock.now + .seconds(Self.pause)
+    private func play(_ window: NSWindow, for seconds: [Double] = [pause, pause, pause]) async throws {
+        for (color, seconds) in zip(Self.colors, seconds) {
+            let other = color.blended(withFraction: 0.02, of: .white) ?? color, end = ContinuousClock.now + .seconds(seconds)
             var isOther = false
             while ContinuousClock.now < end {
                 window.backgroundColor = isOther ? other : color
@@ -115,10 +115,7 @@ extension Diagnosis {
         let client = ReplayClient()
         defer { client.close() }
         try await client.start(ReplayJob(recording: job, seconds: 3))
-        for (color, seconds) in zip(Self.colors, [1.0, 2, 2]) {
-            window.backgroundColor = color
-            try await Task.sleep(for: .seconds(seconds))
-        }
+        try await play(window, for: Machine.isVirtual ? [1, 3.5, 3.5] : [1, 2, 2])
         for name in ["first", "second"] {
             let start = ContinuousClock.now, result = try await client.save(in: job.folder).result, delay = Self.milliseconds(since: start)
             try await MovieConverter().convert(result.file, in: job.folder, MovieJob(format: .gif, framesPerSecond: 15), to: name + ".gif")

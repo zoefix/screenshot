@@ -70,21 +70,26 @@ nonisolated final class ServiceConnection<Service> {
         connection.invalidate()
     }
 
-    /// Sends a request and waits for the answer. If the service dies or the connection is closed, this throws.
-    nonisolated(nonsending) func call<Answer: Sendable>(_ request: (Service, SingleAnswer<Answer>) -> Void) async throws -> Answer {
-        guard first.begin() else { return try await send(request) }
+    /// Sends a request and waits for the answer. If the service dies or the connection is closed, this throws. `isolation` is that of whoever asks:
+    /// Swift 6.3 does not always find the way back to it out of a function that is `nonisolated(nonsending)`.
+    func call<Answer: Sendable>(
+        isolation: isolated (any Actor)? = #isolation, _ request: (Service, SingleAnswer<Answer>) -> Void
+    ) async throws -> Answer {
+        guard first.begin() else { return try await send(isolation: isolation, request) }
         defer { first.end() }
         do {
-            return try await send(request)
+            return try await send(isolation: isolation, request)
         } catch ExportError.serviceLost where !isClosed {
             // It has probably come at the very moment when the service was about to end after its last job. The system starts a new one.
             connection.invalidate()
             connection = connect()
-            return try await send(request)
+            return try await send(isolation: isolation, request)
         }
     }
 
-    private nonisolated(nonsending) func send<Answer: Sendable>(_ request: (Service, SingleAnswer<Answer>) -> Void) async throws -> Answer {
+    private func send<Answer: Sendable>(
+        isolation: isolated (any Actor)?, _ request: (Service, SingleAnswer<Answer>) -> Void
+    ) async throws -> Answer {
         try await withCheckedThrowingContinuation { continuation in
             let answer = SingleAnswer(continuation)
             let service = connection.remoteObjectProxyWithErrorHandler { @Sendable error in

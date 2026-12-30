@@ -72,7 +72,7 @@ final class MovieWriter {
     }
 
     /// Completes the file. The last picture stays until `end`.
-    nonisolated(nonsending) func finish(at end: CMTime) async throws {
+    func finish(isolation: isolated (any Actor)? = #isolation, at end: CMTime) async throws {
         guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         video.markAsFinished()
         tracks.values.forEach { $0.input.markAsFinished() }

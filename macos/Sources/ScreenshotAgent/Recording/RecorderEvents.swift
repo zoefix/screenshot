@@ -49,18 +49,18 @@ nonisolated extension ServiceConnection where Service == any RecorderProtocol {
     }
 
     /// Sends something that has no answer.
-    nonisolated(nonsending) func tell(_ message: (Service) -> Void) async {
-        _ = try? await call { (service: Service, answer: SingleAnswer<Void>) in
+    func tell(isolation: isolated (any Actor)? = #isolation, _ message: (Service) -> Void) async {
+        _ = try? await call(isolation: isolation) { (service: Service, answer: SingleAnswer<Void>) in
             message(service)
             answer.succeed(())
         }
     }
 
     /// Asks for a movie. The answer has it in the folder that the service was given, or the reason there is none.
-    nonisolated(nonsending) func movie(
-        _ request: (Service, @escaping @Sendable (Data?, IOSurface?, String?) -> Void) -> Void
+    func movie(
+        isolation: isolated (any Actor)? = #isolation, _ request: (Service, @escaping @Sendable (Data?, IOSurface?, String?) -> Void) -> Void
     ) async throws -> Recorded {
-        try await call { (service: Service, answer: SingleAnswer<Recorded>) in
+        try await call(isolation: isolation) { (service: Service, answer: SingleAnswer<Recorded>) in
             request(service) { result, poster, reason in
                 guard let result = result.flatMap({ try? JSONDecoder().decode(RecordResult.self, from: $0) }) else {
                     return answer.fail(.encoder(reason ?? "no result"))

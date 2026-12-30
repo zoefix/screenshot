@@ -8,8 +8,8 @@ import ScreenshotKit
 extension Diagnosis {
     private static let seconds = 40, pulse = 5
     private static let small = CGSize(width: 480, height: 270), longPulse = 300
-    /// In megabytes for every hour.
-    private static let mostGrowth = 1.0
+    /// In megabytes for every hour. The writer of the system keeps the index of a movie until its end, a few bytes for every picture.
+    private static let mostGrowth = 4.0
 
     func checkLoad(minutes: Int?) async {
         guard let screen = NSScreen.screens.max(by: { Self.pixels(of: $0) < Self.pixels(of: $1) }) else { return }

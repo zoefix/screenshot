@@ -8,7 +8,7 @@
 use std::cmp::Reverse;
 use std::ops::Range;
 
-use super::marks::Marks;
+use super::marks::{Mark, Marks};
 
 /// The least that has to be explained: marks, and lines that have some. A line between two rows of a table is nothing
 /// to rely on.
@@ -44,11 +44,11 @@ pub(super) enum Movement {
 }
 
 /// How far the page has moved from one picture to the next.
-pub(super) fn movement(before: &Marks, now: &Marks, limits: &Limits) -> Movement {
+pub(super) fn movement<M: Mark>(before: &Marks<M>, now: &Marks<M>, limits: &Limits) -> Movement {
     let everything = 0..now.lines();
     let (before, now) = (before.bands(&everything), now.bands(&everything));
     let (fresh, gone) = (changes(&now, &before), changes(&before, &now));
-    if fresh.iter().chain(&gone).flatten().filter(|&&mark| mark != 0).count() < EVIDENCE as usize {
+    if fresh.iter().chain(&gone).flatten().filter(|mark| mark.is_there()).count() < EVIDENCE as usize {
         return Movement::Still;
     }
     let lines = changed_lines(&fresh, &gone);
@@ -105,7 +105,7 @@ pub(super) struct Seam {
 }
 
 impl Seam {
-    pub(super) fn new(before: &Marks, now: &Marks, movement: usize, limits: &Limits) -> Self {
+    pub(super) fn new<M: Mark>(before: &Marks<M>, now: &Marks<M>, movement: usize, limits: &Limits) -> Self {
         let lines = now.lines();
         let bands = before.bands(&(movement..lines)).into_iter().zip(now.bands(&(0..lines - movement)));
         let (side_bars, page): (Vec<_>, Vec<_>) = bands.partition(|band| contradicts(*band, limits.tile));
@@ -120,12 +120,12 @@ impl Seam {
 
 /// Whether two pictures of a band contradict each other nearly everywhere, tile by tile, when they are laid on each
 /// other after a movement. That is how a side bar looks that does not move with the page.
-fn contradicts((before, now): (&[u32], &[u32]), tile: usize) -> bool {
+fn contradicts<M: Mark>((before, now): (&[M], &[M]), tile: usize) -> bool {
     let (mut bad, mut all) = (0, 0);
     for (before, now) in before.chunks(tile).zip(now.chunks(tile)) {
         let pairs = || before.iter().zip(now);
-        let agreeing = pairs().filter(|(before, now)| before == now && **now != 0).count();
-        let contradicting = pairs().filter(|(before, now)| before != now).count();
+        let agreeing = pairs().filter(|(before, now)| before.is_like(**now) && now.is_there()).count();
+        let contradicting = pairs().filter(|(before, now)| !before.is_like(**now)).count();
         bad += usize::from(contradicting > agreeing);
         all += usize::from(contradicting + agreeing > 0);
     }
@@ -134,12 +134,12 @@ fn contradicts((before, now): (&[u32], &[u32]), tile: usize) -> bool {
 
 /// The best stretch between lines at which the two pictures contradict each other more than they agree: the one with
 /// the most marks. A header of the new picture lies before it, and a footer of the other one behind it.
-fn agreement(bands: &[(&[u32], &[u32])]) -> Range<usize> {
+fn agreement<M: Mark>(bands: &[(&[M], &[M])]) -> Range<usize> {
     let mut balance = vec![(0, 0); bands[0].1.len()];
     for (before, now) in bands {
         for ((agreeing, contradicting), (before, now)) in balance.iter_mut().zip(before.iter().zip(*now)) {
-            *agreeing += usize::from(before == now && *now != 0);
-            *contradicting += usize::from(before != now);
+            *agreeing += usize::from(before.is_like(*now) && now.is_there());
+            *contradicting += usize::from(!before.is_like(*now));
         }
     }
     let (mut best, mut most) = (0..0, 0);
@@ -158,20 +158,21 @@ fn agreement(bands: &[(&[u32], &[u32])]) -> Range<usize> {
     best
 }
 
-/// The marks of each band that are not at the same places in another picture, zero in between.
-fn changes(marks: &[&[u32]], others: &[&[u32]]) -> Vec<Vec<u32>> {
-    let compare = |(marks, others): (&&[u32], &&[u32])| {
-        marks.iter().zip(*others).map(|(mark, other)| if mark == other { 0 } else { *mark }).collect()
+/// The marks of each band that are not at the same places in another picture, none in between.
+fn changes<M: Mark>(marks: &[&[M]], others: &[&[M]]) -> Vec<Vec<M>> {
+    let compare = |(marks, others): (&&[M], &&[M])| {
+        let is_new = |(mark, other): (&M, &M)| if mark.is_like(*other) { M::default() } else { *mark };
+        marks.iter().zip(*others).map(is_new).collect()
     };
     marks.iter().zip(others).map(compare).collect()
 }
 
 /// The lines between the first and the last change. What lies beyond them does not scroll, or it is empty. A quarter of
 /// the bands may disagree, because a header may have something in it that moves. Something has to have changed.
-fn changed_lines(fresh: &[Vec<u32>], gone: &[Vec<u32>]) -> Range<usize> {
+fn changed_lines<M: Mark>(fresh: &[Vec<M>], gone: &[Vec<M>]) -> Range<usize> {
     let (mut starts, mut ends) = (Vec::new(), Vec::new());
     for (fresh, gone) in fresh.iter().zip(gone) {
-        let has_changed = |(fresh, gone): (&u32, &u32)| *fresh != 0 || *gone != 0;
+        let has_changed = |(fresh, gone): (&M, &M)| fresh.is_there() || gone.is_there();
         let changes = || fresh.iter().zip(gone);
         // The edge of the header itself changes with the line of the page next to it.
         starts.extend(changes().position(has_changed).map(|line| line + 1));
@@ -184,27 +185,27 @@ fn changed_lines(fresh: &[Vec<u32>], gone: &[Vec<u32>]) -> Range<usize> {
 }
 
 /// Whether at least half of everything is as it was, tile by tile. Empty paper does not count.
-fn is_still<'a>(bands: impl Iterator<Item = (&'a [u32], &'a [u32])>, tile: usize) -> bool {
+fn is_still<'a, M: Mark + 'a>(bands: impl Iterator<Item = (&'a [M], &'a [M])>, tile: usize) -> bool {
     let (mut same, mut all) = (0, 0);
     for (before, now) in bands {
         for (before, now) in before.chunks(tile).zip(now.chunks(tile)) {
-            if before.iter().chain(now).any(|&mark| mark != 0) {
+            if before.iter().chain(now).any(|mark| mark.is_there()) {
                 all += 1;
-                same += usize::from(before == now);
+                same += usize::from(before.iter().zip(now).all(|(before, now)| before.is_like(*now)));
             }
         }
     }
     2 * same >= all
 }
 
-/// One band of what is compared. Zero is no mark.
-struct Band<'a> {
-    picture: &'a [u32],
-    reference: &'a [u32],
+/// One band of what is compared.
+struct Band<'a, M> {
+    picture: &'a [M],
+    reference: &'a [M],
     /// Marks of the picture that call for an explanation.
-    fresh: &'a [u32],
+    fresh: &'a [M],
     /// Marks of the reference that should be somewhere else in the picture.
-    gone: &'a [u32],
+    gone: &'a [M],
 }
 
 /// Marks that a movement explains, and those at which it fails.
@@ -214,17 +215,17 @@ struct Score {
     wrong: u32,
 }
 
-impl Band<'_> {
+impl<M: Mark> Band<'_, M> {
     /// How a movement does on some lines of the picture.
     fn score(&self, lines: Range<usize>, movement: isize) -> Score {
         let others = lines.start.saturating_add_signed(movement)..lines.end.saturating_add_signed(movement);
         let mut score = Score::default();
         for (mark, other) in self.fresh[lines.clone()].iter().zip(&self.reference[others.clone()]) {
-            score.right += u32::from((*mark != 0) & (mark == other));
-            score.wrong += u32::from((*mark != 0) & (mark != other));
+            score.right += u32::from(mark.is_there() & mark.is_like(*other));
+            score.wrong += u32::from(mark.is_there() & !mark.is_like(*other));
         }
         for (mark, other) in self.gone[others].iter().zip(&self.picture[lines]) {
-            score.wrong += u32::from((*mark != 0) & (mark != other));
+            score.wrong += u32::from(mark.is_there() & !mark.is_like(*other));
         }
         score
     }
@@ -252,15 +253,15 @@ impl Verdict {
     }
 }
 
-struct Comparison<'a> {
-    bands: Vec<Band<'a>>,
+struct Comparison<'a, M> {
+    bands: Vec<Band<'a, M>>,
     /// Lines of the picture and of the reference.
     lines: usize,
     length: usize,
     limits: Limits,
 }
 
-impl Comparison<'_> {
+impl<M: Mark> Comparison<'_, M> {
     /// The only movement that explains what is new, if there is one.
     fn find(&self) -> Option<Verdict> {
         let mut verdicts: Vec<Verdict> = self.candidates().into_iter().map(|movement| self.judge(movement)).collect();
@@ -283,7 +284,7 @@ impl Comparison<'_> {
         }
         let marks = || {
             self.bands.iter().flat_map(|band| {
-                let marks = band.fresh.iter().enumerate().filter(|(_, mark)| **mark != 0);
+                let marks = band.fresh.iter().enumerate().filter(|(_, mark)| mark.is_there());
                 marks.map(move |(line, mark)| (band.reference, line, *mark))
             })
         };
@@ -294,7 +295,7 @@ impl Comparison<'_> {
         for (reference, line, mark) in marks().step_by(step) {
             let first = self.lines - line;
             for (hits, other) in hits[first..][..self.length].iter_mut().zip(reference) {
-                *hits += u32::from(*other == mark);
+                *hits += u32::from(other.is_like(mark));
             }
             changes[first] += 1;
             changes[first + self.length] -= 1;
