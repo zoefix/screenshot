@@ -209,14 +209,12 @@ screenshot/
 | 套件 | 授權 | 用途 |
 |---|---|---|
 | `uniffi` | MPL-2.0 | `screenshot-ffi` 控制介面綁定 |
-| `gif` | MIT／Apache | `screenshot-codec` GIF 編碼 |
-| `quantette` | MIT／Apache | `screenshot-codec` 色彩量化 |
 | `zlib-rs` | Zlib | `screenshot-codec` PNG 壓縮 |
 | `crc32fast` | MIT／Apache | `screenshot-codec` PNG 校驗碼 |
 | `serde`、`serde_json` | MIT／Apache | `screenshot-update` 解析發布資訊；標註與歷史的檔案 |
 | `libc` | MIT／Apache | `screenshot-ffi` 直接向系統借用記憶體；`screenshot-image` 查詢磁碟剩餘空間 |
 | `memmap2` | MIT／Apache | `screenshot-image` 長截圖的像素檔 |
-| `png` | MIT／Apache | 測試時解碼 PNG 作比對 |
+| `png`、`gif` | MIT／Apache | 只在測試時解碼 PNG 與 GIF 作比對；GIF、WebP、APNG 動圖的配色與檔案由 `screenshot-codec` 自行產生 |
 | `kurbo` | MIT／Apache | `screenshot-model` 幾何運算 |
 | `ureq` | MIT／Apache | `screenshot-translate` 雲端供應商 HTTP 連線 |
 | `libwebp`（經 `libwebp-sys`） | BSD（連結套件為 MIT） | `screenshot-codec` WebP 靜態與動圖編碼 |

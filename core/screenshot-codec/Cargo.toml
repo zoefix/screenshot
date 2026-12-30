@@ -14,10 +14,15 @@ libwebp-sys = "0.14"
 zlib-rs = { version = "0.6", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+gif = { version = "0.14", default-features = false, features = ["std"] }
 png = "0.18"
 
 [[bench]]
 name = "speed"
+harness = false
+
+[[bench]]
+name = "animation"
 harness = false
 
 [lints]

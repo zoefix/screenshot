@@ -39,6 +39,7 @@ final class Diagnosis {
             await check(screen)
         }
         await checkWindow()
+        await checkRecording()
         await measure()
     }
 

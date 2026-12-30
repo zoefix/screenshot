@@ -176,8 +176,9 @@ typedef struct ScAnimation ScAnimation;
 // Takes the next bytes of the file. Returns false when they cannot be kept, which ends the animation.
 typedef bool (*ScWrite)(void *context, const uint8_t *bytes, size_t length);
 
-// quality goes from 0 to 1 and means colors, dithering and tolerated differences for GIF, the compression for WebP, and
-// nothing for APNG, which is lossless. The animation repeats forever. NULL when the arguments are invalid.
+// quality goes from 0 to 1 and means tolerated differences for GIF and WebP, colors and dithering for GIF, the
+// compression for WebP, and nothing for APNG, which is lossless. The animation repeats forever. NULL when the arguments
+// are invalid.
 ScAnimation *sc_animation_create(int32_t format, size_t width, size_t height, double quality, ScWrite write, void *context);
 
 // Adds a picture of the given size in sRGB, which is to stay for a number of milliseconds.

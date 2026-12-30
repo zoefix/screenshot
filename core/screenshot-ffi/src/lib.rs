@@ -2,7 +2,9 @@
 //!
 //! Control calls go through UniFFI, pixels through the C ABI in `include/screenshot_core.h`.
 
+mod animation;
 mod control;
+mod history;
 mod marks;
 #[cfg(target_vendor = "apple")]
 mod memory;
