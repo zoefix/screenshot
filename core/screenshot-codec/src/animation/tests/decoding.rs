@@ -44,7 +44,7 @@ fn decode_gif(file: &[u8]) -> Vec<Shown> {
     let mut options = ::gif::DecodeOptions::new();
     options.set_color_output(::gif::ColorOutput::RGBA);
     options.check_frame_consistency(true);
-    options.check_lzw_end_code(true);
+    // Its check for end codes also complains about those in a block of their own. The tests of the compression have it.
     let mut decoder = options.read_info(file).unwrap();
     assert_eq!(decoder.repeat(), ::gif::Repeat::Infinite);
     let (width, height) = (usize::from(decoder.width()), usize::from(decoder.height()));

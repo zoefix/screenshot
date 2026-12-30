@@ -161,7 +161,8 @@ mod tests {
         assert_eq!(palette.nearest(lab([255; 3])), (0, 0));
         assert_eq!(palette.nearest(lab([190, 40, 20])).0, 2);
         assert_eq!(palette.nearest(lab([20, 10, 240])).0, 4);
-        assert_eq!(palette.distance_to_flat(lab([190, 40, 20])), distance(lab([0; 3]), lab([190, 40, 20])));
+        assert_eq!(palette.distance_to_flat(lab([190, 40, 20])), distance(lab([255; 3]), lab([190, 40, 20])));
+        assert_eq!(palette.distance_to_flat(lab([60, 0, 0])), distance(lab([0; 3]), lab([60, 0, 0])));
         assert_eq!((palette.transparent(), palette.others().len()), (5, 3));
         let tolerance = distance(lab([200, 30, 30]), lab([190, 40, 20]));
         assert_eq!(palette.most_frequent(lab([190, 40, 20]), tolerance), None);

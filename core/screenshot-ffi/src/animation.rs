@@ -24,8 +24,10 @@ const SC_ANIMATION_APNG: i32 = 2;
 /// Null in C is `None` here.
 pub type ScWrite = Option<unsafe extern "C" fn(context: *mut c_void, bytes: *const u8, length: usize) -> bool>;
 
+type Output = Box<dyn FnMut(&[u8]) -> bool>;
+
 #[derive(Debug)]
-pub struct ScAnimation(Animation<Box<dyn FnMut(&[u8]) -> bool>>);
+pub struct ScAnimation(Animation<Output>);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sc_animation_create(
@@ -45,7 +47,7 @@ pub unsafe extern "C" fn sc_animation_create(
             _ => return Err(EncodeError::InvalidArgument),
         };
         let write = write.ok_or(EncodeError::InvalidArgument)?;
-        let output: Box<dyn FnMut(&[u8]) -> bool> = Box::new(move |bytes| {
+        let output: Output = Box::new(move |bytes| {
             // SAFETY: the caller has given both to each other, for as long as the animation is there. The bytes stay
             // where they are until the function returns.
             unsafe { write(context, bytes.as_ptr(), bytes.len()) }
