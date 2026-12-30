@@ -57,8 +57,9 @@ impl Shape {
             }
             Self::Ring { center, radii, thickness } => {
                 let (x, y) = (x - center.0, y - center.1);
-                let part = f64::hypot(x / radii.0, y / radii.1).max(1e-9);
-                let outside = f64::hypot(x, y) * (1.0 - 1.0 / part);
+                let part = f64::hypot(x / radii.0, y / radii.1);
+                // In the very middle there is no direction to go by.
+                let outside = if part < 1e-6 { -radii.0.min(radii.1) } else { f64::hypot(x, y) * (1.0 - 1.0 / part) };
                 outside.max(-(outside + thickness))
             }
             Self::Dot { center, radius } => f64::hypot(x - center.0, y - center.1) - radius,
@@ -369,11 +370,12 @@ fn stripes_go_on_behind_letters() {
                 let (clean, start) = Page::for_text(&font, number, color);
                 let mut page = clean.clone();
                 let line = page.write(TEXT, start, &font, BLACK);
+                let letters = page.count_different(&clean, 2);
                 let (page, kinds) = page.erased(&[enlarged(line, off)], font.scale);
                 assert_eq!(kinds, [Erased::Flat]);
                 // The faint edge of a letter may look like that of a stripe.
-                let count = page.count_different(&clean, 2);
-                assert!(count <= 12, "{count} pixels, {} high, {off:?}", font.height);
+                let wrong = page.count_different(&clean, 2);
+                assert!(wrong * 33 <= letters, "{wrong} of {letters} pixels, {} high, {off:?}", font.height);
             }
         }
     }

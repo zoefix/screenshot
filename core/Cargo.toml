@@ -47,3 +47,10 @@ codegen-units = 1
 # rust-objcopy leaves proc-macro dylibs with a misaligned LINKEDIT that macOS 27's dyld refuses to load.
 # The apps are stripped when they are linked.
 strip = false
+
+# The tests touch every pixel many times, which takes minutes without this.
+[profile.dev.package.screenshot-image]
+opt-level = 2
+
+[profile.dev.package.screenshot-codec]
+opt-level = 2
