@@ -131,7 +131,7 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 | | |
 | --- | --- |
 | **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures |
-| **Next** | Screen recording with sound, camera and trimming, as MP4, MOV, GIF, WebP, APNG and WebM |
+| **Next** | Screen recording with sound, camera and trimming, as MP4, MOV, GIF, WebP and APNG |
 | **After that** | Translation right inside the screenshot, on the device or with a model of your choice |
 | **Later** | Windows and Linux, on the same core |
 

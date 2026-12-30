@@ -8,22 +8,23 @@ struct AnimationWriter {
 
     let source: MovieSource
     let job: MovieJob
+    let wallpaper: Bitmap?
     let file: URL
     let progress: @Sendable (Double) -> Void
 
     func write() async throws {
-        let size = Self.size(source.pictureSize, width: job.width), rate = Double(min(max(job.framesPerSecond ?? Self.usualRate, 1), Self.highestRate))
+        let size = Self.size(source.size(job), width: job.width), rate = Double(min(max(job.framesPerSecond ?? Self.usualRate, 1), Self.highestRate))
         guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw MovieError.failed }
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
         let encoder = try AnimationEncoder(job.format.animation, width: size.width, height: size.height, quality: job.quality) { bytes in
             (try? handle.write(contentsOf: Data(bytes))) != nil
         }
-        let scaler = try PictureScaler(width: size.width, height: size.height, pixelFormat: kCVPixelFormatType_32BGRA, crop: source.crop)
+        let change = try change(size)
         let (reader, provider) = try source.pictures(), length = source.duration.seconds
         var ticks = PictureTicks(rate: rate), waiting: CVReadOnlyPixelBuffer?
         func add(_ picture: CVReadOnlyPixelBuffer, for milliseconds: Int) throws {
-            try picture.withUnsafeBuffer { buffer in try Self.lend(try scaler.scaled(buffer)) { try encoder.add($0, milliseconds: milliseconds) } }
+            try picture.withUnsafeBuffer { buffer in try Self.lend(try change(buffer)) { try encoder.add($0, milliseconds: milliseconds) } }
         }
         while let sample = try await provider.next() {
             try Task.checkCancellation()
@@ -37,6 +38,17 @@ struct AnimationWriter {
         try add(waiting, for: ticks.last(until: length))
         try encoder.finish()
         withExtendedLifetime(reader) {}
+    }
+
+    private func change(_ size: (width: Int, height: Int)) throws -> (CVPixelBuffer) throws -> CVPixelBuffer {
+        guard let look = job.look else {
+            let scaler = try PictureScaler(width: size.width, height: size.height, pixelFormat: kCVPixelFormatType_32BGRA, crop: source.crop)
+            return { try scaler.scaled($0) }
+        }
+        let stage = try PictureStage(
+            picture: source.pictureSize, crop: source.crop, look: look, scale: job.scale, wallpaper: wallpaper, size: size,
+            isOpaque: !job.format.hasTransparency)
+        return { try stage.staged($0) }
     }
 
     static func size(_ source: (width: Int, height: Int), width: Int?) -> (width: Int, height: Int) {

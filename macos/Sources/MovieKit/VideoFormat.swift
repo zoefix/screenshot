@@ -12,6 +12,10 @@ public struct VideoFormat: Sendable, Equatable {
     public var codec: VideoCodec
     /// Bits per second at most. A screen on which little changes needs a small part of them.
     public var bitRate: Int
+    /// The pictures have parts that can be seen through. Not with H.264.
+    public var hasAlpha = false
+    /// ProRes instead, which takes as many bits as it needs.
+    public var isLossless = false
 
     public init(width: Int, height: Int, framesPerSecond: Int, codec: VideoCodec, bitRate: Int? = nil) {
         self.width = width
@@ -37,6 +41,12 @@ public struct VideoFormat: Sendable, Equatable {
     ]
 
     public var settings: [String: Any] {
+        guard !isLossless else {
+            return [
+                AVVideoCodecKey: hasAlpha ? AVVideoCodecType.proRes4444 : .proRes422, AVVideoWidthKey: width, AVVideoHeightKey: height,
+                AVVideoColorPropertiesKey: Self.color,
+            ]
+        }
         var compression: [String: Any] = [
             AVVideoAverageBitRateKey: bitRate, AVVideoExpectedSourceFrameRateKey: framesPerSecond,
             AVVideoMaxKeyFrameIntervalDurationKey: Self.secondsBetweenKeyFrames, AVVideoAllowFrameReorderingKey: false,
@@ -46,10 +56,16 @@ public struct VideoFormat: Sendable, Equatable {
             compression[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
         }
         return [
-            AVVideoCodecKey: codec == .h264 ? AVVideoCodecType.h264 : .hevc, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCodecKey: codec == .h264 ? AVVideoCodecType.h264 : hasAlpha ? .hevcWithAlpha : .hevc, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: Self.color, AVVideoCompressionPropertiesKey: compression,
         ]
     }
+
+    /// As it is, for editing.
+    nonisolated(unsafe) static let plainSound: [String: Any] = [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 24,
+        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+    ]
 
     public nonisolated(unsafe) static let sound: [String: Any] = [
         AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 160_000,

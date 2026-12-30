@@ -18,6 +18,11 @@ public enum AppPaths {
         URL.picturesDirectory.appending(path: "Screenshots", directoryHint: .isDirectory)
     }
 
+    /// The notices of the open source software in the app. Nil outside of a bundle.
+    public static var acknowledgements: URL? {
+        AppIdentity.appBundle.url(forResource: "Acknowledgements", withExtension: "txt")
+    }
+
     public static var studioApp: URL {
         AppIdentity.appBundle.bundleURL.appending(path: "Contents/Helpers/Screenshot Studio.app", directoryHint: .isDirectory)
     }

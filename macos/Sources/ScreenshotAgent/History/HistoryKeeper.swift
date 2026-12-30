@@ -13,7 +13,7 @@ final class HistoryKeeper {
     private var lastWrite: Task<CaptureEntry?, Never>?
     /// Captures that nobody wants to keep. Each is there for as long as its thumbnail.
     private var passing: Set<String> = []
-    private var newDay: (any NSObjectProtocol)?
+    private var newDay: DayObservation?
 
     convenience init(preferences: Preferences, store: CaptureStore, reader: any TextReading) {
         self.init(preferences: preferences, store: store, reader: HistoryReader(store: store, reader: reader))
@@ -23,10 +23,6 @@ final class HistoryKeeper {
         self.preferences = preferences
         self.store = store
         self.reader = reader
-    }
-
-    isolated deinit {
-        if let newDay { NotificationCenter.default.removeObserver(newDay) }
     }
 
     // MARK: Keeping
@@ -135,13 +131,7 @@ final class HistoryKeeper {
 
     /// Removes what is older or larger than the user wants, now and on every new day.
     func clean() {
-        if newDay == nil {
-            newDay = NotificationCenter.default.addObserver(
-                forName: .NSCalendarDayChanged, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.clean() }
-            }
-        }
+        if newDay == nil { newDay = DayObservation { [weak self] in self?.clean() } }
         let store = store, days = preferences[Key.historyDays], gigabytes = preferences[Key.historyGigabytes]
         Task.detached(priority: .utility) {
             let count = store.clean(olderThanDays: days, largerThanGigabytes: gigabytes)

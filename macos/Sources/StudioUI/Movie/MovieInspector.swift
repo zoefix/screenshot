@@ -9,21 +9,22 @@ struct MovieInspector: View {
     private static let limits: [Int64] = [10, 25, 50, 100]
 
     let model: MovieModel
+    @Environment(Studio.self) private var studio
 
     var body: some View {
         @Bindable var model = model
-        let isAnimation = model.job.format.isAnimation, hasSound = (model.summary?.sounds ?? 0) > 0
+        let kind = model.job.format, isAnimation = kind.isAnimation, hasSound = (model.summary?.sounds ?? 0) > 0
         Form {
-            Section(L("movie.format")) {
+            Section {
                 Picker(L("movie.format"), selection: format) {
-                    ForEach(MovieJob.Format.allCases.filter { $0 != .m4a || hasSound }, id: \.self) { Text($0.name).tag($0) }
+                    ForEach(MovieJob.Format.allCases.filter { !$0.isSound || hasSound }, id: \.self) { Text($0.name).tag($0) }
                 }
-                .labelsHidden()
+            } footer: {
                 Footnote(L("movie.format.\(model.job.format.rawValue)"))
             }
-            if model.job.format != .m4a {
+            if !kind.isSound {
                 Section(L("movie.picture")) {
-                    Picker(L("editor.size"), selection: scale) {
+                    Picker(L("editor.size"), selection: $model.share) {
                         ForEach(Self.scales, id: \.self) { Text(verbatim: sizeText($0)).tag($0) }
                     }
                     Picker(L("record.rate"), selection: $model.job.framesPerSecond) {
@@ -39,7 +40,19 @@ struct MovieInspector: View {
                 }
                 if hasSound, !isAnimation { sounds }
             }
-            if !isAnimation, model.job.format != .m4a {
+            if !kind.isSound {
+                Section {
+                    Picker(L("studio.style.style"), selection: $model.style) {
+                        ForEach(OutputStyle.allCases.reversed().filter { $0 != .transparent || kind.hasTransparency }, id: \.self) {
+                            Text(L("movie.style.\($0.rawValue)")).tag($0)
+                        }
+                    }
+                    if model.style == .backdrop { BackdropRow() }
+                } footer: {
+                    if model.style != .plain { Footnote(L("movie.style.note")) }
+                }
+            }
+            if !isAnimation, !kind.isSound, kind != .proRes {
                 Section {
                     Picker(L("movie.limit"), selection: $model.job.largestSize) {
                         Text(L("movie.limit.none")).tag(Int64?.none)
@@ -54,6 +67,8 @@ struct MovieInspector: View {
         .environment(\.isNarrow, true)
         .disabled(model.phase != .ready || model.progress != nil)
         .glides(with: model.job.format)
+        .glides(with: model.style)
+        .onChange(of: studio.preferences.look(for: model.style)) { model.followSettings() }
     }
 
     /// One slider for each sound that was recorded.
@@ -66,27 +81,23 @@ struct MovieInspector: View {
     }
 
     private func sizeText(_ scale: Double) -> String {
-        guard let summary = model.summary else { return "" }
-        return "\(Int(Double(summary.width) * scale)) × \(Int(Double(summary.height) * scale))"
+        guard model.summary != nil else { return "" }
+        let size = model.fullSize
+        return "\(Int((Double(size.width) * scale).rounded())) × \(Int((Double(size.height) * scale).rounded()))"
     }
 
     private var format: Binding<MovieJob.Format> {
         Binding { model.job.format } set: { new in
             var job = model.job
+            let wasAnimation = job.format.isAnimation
             job.format = new
-            job.framesPerSecond = new.isAnimation ? 15 : nil
-            if new.isAnimation, let width = model.summary?.width, width > 1200 { job.width = width / 2 } else if !new.isAnimation { job.width = nil }
-            if new.isAnimation || new == .m4a { job.largestSize = nil }
+            if new.isAnimation != wasAnimation { job.framesPerSecond = new.isAnimation ? 15 : nil }
+            if new.isAnimation || new.isSound || new == .proRes { job.largestSize = nil }
             model.job = job
+            if new.isAnimation != wasAnimation { model.share = new.isAnimation && model.fullSize.width > 1200 ? 0.5 : 1 }
+            // Round corners need something behind them where nothing can be seen through.
+            if model.style == .transparent, !new.hasTransparency, !new.isSound { model.style = .backdrop }
         }
-    }
-
-    private var scale: Binding<Double> {
-        let full = Double(model.summary?.width ?? 1)
-        return Binding {
-            let share = Double(model.job.width ?? Int(full)) / full
-            return Self.scales.min { abs($0 - share) < abs($1 - share) } ?? 1
-        } set: { model.job.width = $0 == 1 ? nil : Int((full * $0).rounded()) }
     }
 
     private var quality: Binding<Double> { Binding { (model.job.quality * 100).rounded() } set: { model.job.quality = $0 / 100 } }
@@ -108,10 +119,13 @@ extension MovieJob.Format {
         switch self {
         case .h264: "MP4 (H.264)"
         case .hevc: "MP4 (HEVC)"
+        case .mov: "MOV (HEVC)"
+        case .proRes: "MOV (ProRes)"
         case .gif: "GIF"
         case .webp: "WebP"
         case .apng: "APNG"
-        case .m4a: L("movie.format.sound")
+        case .m4a: L("movie.soundOnly", "M4A")
+        case .wav: L("movie.soundOnly", "WAV")
         }
     }
 }

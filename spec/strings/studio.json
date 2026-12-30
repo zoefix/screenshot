@@ -3,6 +3,8 @@
   "studio.about.identifier": { "zh-Hant": "識別碼", "zh-Hans": "标识符", "en": "Identifier", "ja": "識別子" },
   "studio.about.identifier.note": { "zh-Hant": "macOS 內建的截圖程式也叫 Screenshot，識別碼可以分辨兩者。", "zh-Hans": "macOS 自带的截屏 App 也叫 Screenshot，可通过标识符区分两者。", "en": "macOS has an app called Screenshot, too. The identifier tells them apart.", "ja": "macOSにも「Screenshot」という名前の標準アプリがあるため、識別子で区別できます。" },
   "studio.about.license": { "zh-Hant": "授權條款", "zh-Hans": "许可证", "en": "License", "ja": "ライセンス" },
+  "studio.about.parts": { "zh-Hant": "使用的開放原始碼", "zh-Hans": "使用的开源软件", "en": "Open source software inside", "ja": "使用しているオープンソース" },
+  "studio.about.parts.show": { "zh-Hant": "顯示", "zh-Hans": "显示", "en": "Show", "ja": "表示" },
   "studio.about.source": { "zh-Hant": "原始碼", "zh-Hans": "源代码", "en": "Source code", "ja": "ソースコード" },
   "studio.about.version": { "zh-Hant": "版本 %@", "zh-Hans": "版本 %@", "en": "Version %@", "ja": "バージョン%@" },
   "studio.backdrop.dawn": { "zh-Hant": "晨光", "zh-Hans": "晨光", "en": "Dawn", "ja": "朝焼け" },

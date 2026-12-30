@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Export
 import MovieKit
@@ -26,6 +27,12 @@ final class MovieModel {
     private(set) var progress: Double?
     /// Everything that is not about the part to keep. `start` and `end` stay empty in it.
     var job = MovieJob() { didSet { if job != oldValue { jobChanged(from: oldValue) } } }
+    /// What is around the picture. The rest of the look comes from the settings.
+    var style = OutputStyle.plain { didSet { if style != oldValue { followSettings() } } }
+    /// How wide the result is, compared with what it could be.
+    var share = 1.0 { didSet { if share != oldValue { fit() } } }
+    /// While the user chooses a part of the picture.
+    private(set) var crop: CropModel?
     private(set) var start = 0.0
     private(set) var end = 0.0
 
@@ -147,6 +154,48 @@ final class MovieModel {
         estimateLater()
     }
 
+    // MARK: The picture
+
+    /// The whole picture in pixels.
+    var bounds: CGRect { CGRect(x: 0, y: 0, width: summary?.width ?? 16, height: summary?.height ?? 9) }
+    /// What is left of it.
+    var area: CGRect { job.crop ?? bounds }
+    /// The result in pixels, as long as nobody wants it smaller.
+    var fullSize: (width: Int, height: Int) {
+        MovieExporter.size(of: (Int(area.width), Int(area.height)), job.look, scale: job.scale)
+    }
+
+    /// Takes over what the settings say about corners, shadows and backdrops.
+    func followSettings() {
+        var new = job
+        new.look = style == .plain ? nil : OutputLook(preferences: preferences, style: style)
+        // Recordings do not tell how sharp the display was. Most of them are from this one.
+        new.scale = new.look == nil ? MovieJob().scale : preferences[Key.recordScale] == .native ? NSScreen.main?.backingScaleFactor ?? 2 : 1
+        job = new
+        fit()
+    }
+
+    func beginCropping() {
+        guard phase == .ready, crop == nil else { return }
+        pause()
+        crop = CropModel(area: area, bounds: bounds, scale: 1)
+    }
+
+    func endCropping(applying: Bool) {
+        guard let crop else { return }
+        if applying { job.crop = crop.area == bounds ? nil : crop.area }
+        self.crop = nil
+        fit()
+    }
+
+    /// Keeps the share when the size of the whole has changed.
+    private func fit() { job.width = share == 1 ? nil : Int((Double(fullSize.width) * share).rounded()) }
+
+    private func wallpaper() async -> Bitmap? {
+        guard job.look?.backdrop == .wallpaper, let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return await Wallpaper.picture(for: NSScreen.main?.displayID ?? CGMainDisplayID(), covering: fullSize, colorSpace: sRGB)
+    }
+
     // MARK: The result
 
     private func jobChanged(from old: MovieJob) {
@@ -183,7 +232,7 @@ final class MovieModel {
         estimate = nil
         estimating = Task { [file, finalJob] in
             guard (try? await Task.sleep(for: .milliseconds(450))) != nil else { return }
-            let size = try? await MovieExporter.estimate(file, finalJob)
+            let size = try? await MovieExporter.estimate(file, finalJob, wallpaper: await wallpaper())
             if !Task.isCancelled { estimate = size }
         }
     }
@@ -197,8 +246,9 @@ final class MovieModel {
         let result = folder.appending(path: file.deletingPathExtension().lastPathComponent).appendingPathExtension(job.format.fileExtension)
         progress = 0
         defer { progress = nil }
+        let wallpaper = await wallpaper()
         let work = Task { [file, finalJob] in
-            try await MovieExporter.export(file, finalJob, to: result) { part in Task { @MainActor in self.report(part) } }
+            try await MovieExporter.export(file, finalJob, wallpaper: wallpaper, to: result) { part in Task { @MainActor in self.report(part) } }
             return result
         }
         working = work
@@ -220,7 +270,7 @@ final class MovieModel {
         let result = try await finish(), saver = FileSaver(preferences)
         guard result != file else { return file }
         defer { try? FileManager.default.removeItem(at: result.deletingLastPathComponent()) }
-        return try saver.take(result, context: FileSaver.Context(date: Date(), appName: nil, width: summary?.width ?? 0, height: summary?.height ?? 0, kind: .recording))
+        return try saver.take(result, context: FileSaver.Context(date: Date(), appName: nil, width: fullSize.width, height: fullSize.height, kind: .recording))
     }
 
     /// Puts the result where the original was, which goes to the Trash.

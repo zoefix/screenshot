@@ -1,12 +1,12 @@
 import Foundation
 
 /// What lies behind an image in the backdrop style.
-public enum Backdrop: Sendable, Equatable {
+public enum Backdrop: Codable, Sendable, Equatable {
     case gradient([Stop], angle: Double)
     /// The desktop picture of the screen the image was taken on.
     case wallpaper
 
-    public struct Stop: Sendable, Equatable {
+    public struct Stop: Codable, Sendable, Equatable {
         public var position: Double
         public var color: RGB
 

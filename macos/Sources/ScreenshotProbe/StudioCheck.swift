@@ -27,6 +27,8 @@ final class StudioCheck {
             try await settings(suffix)
             try await onboarding(suffix)
             try await updates(suffix)
+            let studio = Studio(preferences: preferences, service: service, captures: captures) { _ in }
+            try await MovieCheck(studio) { [self] in try await save($0, $1) }.run(suffix)
         }
     }
 

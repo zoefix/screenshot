@@ -43,16 +43,15 @@ struct MovieView: View {
             }
         case .ready:
             VStack(spacing: 16) {
-                PlayerView(player: model.player)
-                    .aspectRatio(CGFloat(model.summary?.width ?? 16) / CGFloat(model.summary?.height ?? 9), contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
-                    .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onTapGesture { model.togglePlaying() }
-                    .accessibilityLabel(L("movie.preview"))
-                controls
+                MovieStage(model: model).frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let crop = model.crop {
+                    CropBar(crop: crop, scale: 1) { model.endCropping(applying: $0) }.frame(minHeight: TrimBar.height + 38)
+                } else {
+                    controls
+                }
             }
             .padding(24)
+            .glides(with: model.crop == nil)
         }
     }
 
@@ -94,11 +93,21 @@ struct MovieView: View {
     private var subtitle: String {
         guard let summary = model.summary else { return "" }
         let size = model.estimate.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "…"
-        return "\(summary.width) × \(summary.height) · \(model.isUnchanged ? "" : L("movie.about") + " ")\(size)"
+        let full = model.fullSize, picture = summary.width > 0 ? "\(Int(Double(full.width) * model.share)) × \(Int(Double(full.height) * model.share)) · " : ""
+        return "\(model.job.format.isSound ? "" : picture)\(model.isUnchanged ? "" : L("movie.about") + " ")\(size)"
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        let isIdle = model.phase == .ready && model.progress == nil
+        let isIdle = model.phase == .ready && model.progress == nil && model.crop == nil
+        ToolbarItem {
+            Button { if model.crop == nil { model.beginCropping() } else { model.endCropping(applying: false) } } label: {
+                Label(L("editor.crop"), systemImage: "crop")
+            }
+            .help(L("editor.crop"))
+            .keyboardShortcut("k", modifiers: .command)
+            .disabled(model.phase != .ready || model.progress != nil || model.job.format.isSound)
+        }
+        ToolbarSpacer(.fixed)
         ToolbarItemGroup {
             Button(action: share) { Label(L("editor.share"), systemImage: "square.and.arrow.up") }.help(L("editor.share")).disabled(!isIdle)
             Menu {

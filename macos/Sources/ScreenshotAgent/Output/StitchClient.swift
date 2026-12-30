@@ -6,7 +6,7 @@ import ScreenshotKit
 
 /// One long capture in the encoder service. It has a connection of its own, and all of it vanishes with that.
 final class StitchClient {
-    private let connection = EncoderConnection()
+    private let connection = ServiceConnection.encoder()
     /// The same for all pictures.
     private var colorSpace: CGColorSpace?
 
