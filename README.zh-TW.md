@@ -150,6 +150,10 @@ open dist/Screenshot.app
 
 介面以 Swift 撰寫：選單列 App 使用 AppKit，設定、歷史記錄與編輯器使用 SwiftUI。所有處理像素的邏輯都放在 [`core/`](core) 的 Rust 核心中，並在 macOS、Linux 與 Windows 上測試。執行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 會畫出 App 的每個畫面，不需要任何權限。
 
+## 製作
+
+[zoefix](https://github.com/zoefix) 與 [Claude](https://claude.com)
+
 ## 授權條款
 
 [MIT](LICENSE)

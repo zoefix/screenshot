@@ -116,6 +116,10 @@ open dist/Screenshot.app
 
 界面使用 Swift 编写：菜单栏 App 采用 AppKit，设置界面采用 SwiftUI。所有涉及像素的处理都在 [`core/`](core) 的 Rust 核心中，并在 macOS、Linux 与 Windows 上测试。运行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 无需任何权限即可绘制 App 的每个界面。
 
+## 制作
+
+[zoefix](https://github.com/zoefix) 与 [Claude](https://claude.com)
+
 ## 许可证
 
 [MIT](LICENSE)
