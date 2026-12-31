@@ -60,6 +60,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "displays"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
+name = "ed25519-compact"
+version = "2.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "635a2c55660028df17abb43c09bcf7b7e04cad40f7cd4c6faf2f5edc8b0b7843"
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -260,9 +273,13 @@ dependencies = [
  "png",
  "screenshot-codec",
  "screenshot-image",
+ "screenshot-output",
+ "screenshot-settings",
  "serde_json",
  "windows",
+ "windows-collections",
  "windows-numerics",
+ "windows-reference",
  "windows-time",
 ]
 
@@ -280,7 +297,11 @@ dependencies = [
 name = "screenshot-encoder"
 version = "0.1.0"
 dependencies = [
+ "png",
  "screenshot-output",
+ "screenshot-settings",
+ "windows",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -304,7 +325,15 @@ dependencies = [
 name = "screenshot-output"
 version = "0.1.0"
 dependencies = [
+ "png",
+ "screenshot-codec",
+ "screenshot-image",
  "screenshot-settings",
+ "screenshot-store",
+ "serde",
+ "serde_json",
+ "windows",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -327,10 +356,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-store"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "screenshot-update"
+version = "0.1.0"
+dependencies = [
+ "ed25519-compact",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "screenshot-updater"
 version = "0.1.0"
 dependencies = [
+ "ed25519-compact",
  "screenshot-settings",
+ "screenshot-update",
+ "serde_json",
+ "windows",
 ]
 
 [[package]]

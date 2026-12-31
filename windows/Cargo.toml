@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["encoder", "output", "painter", "screenshot", "settings", "updater"]
+members = ["displays", "encoder", "output", "painter", "screenshot", "settings", "updater"]
 
 [workspace.package]
 version = "0.1.0"

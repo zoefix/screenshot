@@ -2,10 +2,14 @@
 
 mod checksum;
 mod release;
+#[cfg(feature = "signature")]
+mod signature;
 mod url;
 mod version;
 
 pub use checksum::checksum;
 pub use release::{Release, ReleaseError, parse_release};
+#[cfg(feature = "signature")]
+pub use signature::ReleaseKey;
 pub use url::is_trusted_download;
 pub use version::{Version, is_newer};
