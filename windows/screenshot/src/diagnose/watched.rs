@@ -2,20 +2,24 @@
 
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{self, Child, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE, WM_SETTINGCHANGE,
+    FindWindowExW, GetWindowThreadProcessId, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE,
+    WM_SETTINGCHANGE,
 };
 use windows::core::w;
 
 use super::usage::{self, Memory};
 use crate::app::CLASS;
+use crate::commands::Command;
+use crate::resident::instance;
 
 #[derive(Debug)]
 pub struct Watched {
@@ -28,11 +32,14 @@ pub struct Watched {
 }
 
 impl Watched {
-    pub fn start(is_plain: bool) -> Result<Self, String> {
+    /// Everything that the program keeps goes into `folder`.
+    pub fn start(folder: &Path, is_plain: bool, leaves_clipboard: bool) -> Result<Self, String> {
         let program = std::env::current_exe().map_err(|error| error.to_string())?;
-        let mut child = Command::new(program)
+        let mut child = process::Command::new(program)
             .arg("--watched")
+            .arg(folder)
             .args(is_plain.then_some("--plain"))
+            .args(leaves_clipboard.then_some("--without-clipboard"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -73,12 +80,15 @@ impl Watched {
 
     /// Waits until the program says something that begins like this, and returns the numbers after it.
     pub fn wait(&self, beginning: &str) -> Result<Vec<i64>, String> {
-        let numbers = |line: &str| -> Option<Vec<i64>> {
-            Some(line.strip_prefix(beginning)?.split_whitespace().filter_map(|number| number.parse().ok()).collect())
-        };
+        let rest = self.wait_for_words(beginning)?;
+        Ok(rest.split_whitespace().filter_map(|number| number.parse().ok()).collect())
+    }
+
+    /// The same with everything that comes after it.
+    pub fn wait_for_words(&self, beginning: &str) -> Result<String, String> {
         let mut heard = self.heard.borrow_mut();
-        if let Some(index) = heard.iter().position(|line| numbers(line).is_some()) {
-            return Ok(numbers(&heard.remove(index)).unwrap_or_default());
+        if let Some(index) = heard.iter().position(|line| line.starts_with(beginning)) {
+            return Ok(heard.remove(index)[beginning.len()..].trim().to_owned());
         }
         loop {
             let line = self
@@ -88,8 +98,8 @@ impl Watched {
             if line.starts_with("failed") || line.starts_with("trouble") {
                 return Err(format!("the program says: {line}"));
             }
-            match numbers(&line) {
-                Some(numbers) => return Ok(numbers),
+            match line.strip_prefix(beginning) {
+                Some(rest) => return Ok(rest.trim().to_owned()),
                 None => heard.push(line),
             }
         }
@@ -107,11 +117,35 @@ impl Watched {
         usage::work(self.process()?).ok_or_else(|| "nobody knows how much the program works".into())
     }
 
+    /// Its hidden window. Somebody may have the app open as well, so the name alone does not tell.
+    fn window(&self) -> Result<HWND, String> {
+        let (wanted, mut last) = (self.process()?, None);
+        // SAFETY: Only asks.
+        unsafe {
+            while let Ok(window) = FindWindowExW(None, last, CLASS, w!("Screenshot")) {
+                last = Some(window);
+                let mut process = 0;
+                GetWindowThreadProcessId(window, Some(&mut process));
+                if process == wanted {
+                    return Ok(window);
+                }
+            }
+        }
+        Err("the program has no window".into())
+    }
+
+    /// Asks for something, as another start of the program does.
+    pub fn ask(&self, command: Command) -> Result<(), String> {
+        let (message, number) = (instance::message(), WPARAM(command.number()));
+        // SAFETY: Only posts a message without pointers to the window of the program.
+        unsafe { PostMessageW(Some(self.window()?), message, number, LPARAM(0)).map_err(|error| error.to_string()) }
+    }
+
     /// Tells it that some setting has changed, as Windows does all the time.
     pub fn unsettle(&self) -> Result<(), String> {
         // SAFETY: Only sends a message without data to the window of the program.
         unsafe {
-            let window = FindWindowW(CLASS, w!("Screenshot")).map_err(|error| format!("no window: {error}"))?;
+            let window = self.window()?;
             let (first, second) = (WPARAM(0), LPARAM(0));
             let answer = SendMessageTimeoutW(window, WM_SETTINGCHANGE, first, second, SMTO_ABORTIFHUNG, 2000, None);
             if answer.0 == 0 { Err("the program does not answer".into()) } else { Ok(()) }
@@ -122,7 +156,7 @@ impl Watched {
     pub fn quit(&self) -> Result<(), String> {
         // SAFETY: Only posts a message to the window of the program.
         unsafe {
-            let window = FindWindowW(CLASS, w!("Screenshot")).map_err(|error| format!("no window: {error}"))?;
+            let window = self.window()?;
             PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())?;
         }
         let start = Instant::now();

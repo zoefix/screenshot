@@ -4,17 +4,18 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_LARGE_ICON, NIIF_RESPECT_QUIET_TIME, NIIF_USER,
+    NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, IMAGE_ICON, LR_DEFAULTCOLOR,
-    LoadImageW, MF_SEPARATOR, MF_STRING, PostMessageW, SM_CXSMICON, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
+    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR,
+    LoadImageW, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, SM_CXSMICON,
+    SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
 use super::system::has_light_taskbar;
+use crate::commands::Command;
 use crate::texts;
 
 const NUMBER: u32 = 1;
@@ -22,10 +23,14 @@ const NUMBER: u32 = 1;
 const ON_DARK: usize = 2;
 const ON_LIGHT: usize = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Choice {
-    Capture,
-    Quit,
+/// What the menu says besides the usual.
+#[derive(Debug, Default)]
+pub struct Menu {
+    /// The hot keys of commands, as they are written in menus.
+    pub keys: Vec<(Command, String)>,
+    pub can_repeat: bool,
+    /// The version that can be installed.
+    pub update: Option<String>,
 }
 
 #[derive(Debug)]
@@ -65,7 +70,7 @@ impl Tray {
             ..Default::default()
         };
         data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-        data.szTip.iter_mut().zip("Screenshot".encode_utf16()).for_each(|(unit, letter)| *unit = letter);
+        copy("Screenshot", &mut data.szTip);
         data
     }
 
@@ -90,31 +95,71 @@ impl Tray {
         Ok(())
     }
 
-    /// Shows the menu until something is chosen or it is dismissed.
-    pub fn ask(&self) -> Option<Choice> {
-        let capture = HSTRING::from(format!("{}\tCtrl+Shift+1", texts::CAPTURE.get()));
-        let quit = HSTRING::from(texts::QUIT.get());
-        // SAFETY: The menu lives until its choice is known.
+    /// Tells something in the corner of the screen. A click on it arrives as `NIN_BALLOONUSERCLICK`.
+    pub fn announce(&self, title: &str, body: &str) {
+        let mut data = self.data();
+        data.uFlags |= NIF_INFO;
+        data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME;
+        copy(title, &mut data.szInfoTitle);
+        copy(body, &mut data.szInfo);
+        // SAFETY: The structure is complete.
         unsafe {
-            let menu = CreatePopupMenu().ok()?;
-            let _ = AppendMenuW(menu, MF_STRING, 1, &capture);
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(menu, MF_STRING, 2, &quit);
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
+    }
+
+    /// Shows the menu until something is chosen or it is dismissed.
+    pub fn ask(&self, menu: &Menu) -> Option<Command> {
+        let usual = [
+            (Command::Capture, texts::CAPTURE),
+            (Command::Window, texts::WINDOW),
+            (Command::Screen, texts::SCREEN),
+            (Command::Repeat, texts::REPEAT),
+        ];
+        // SAFETY: The menus live until the choice is known, and the outer one takes the inner one along.
+        unsafe {
+            let list = CreatePopupMenu().ok()?;
+            let add = |list: HMENU, command: Command, text: &str| {
+                let key = menu.keys.iter().find(|(known, _)| *known == command);
+                let text = key.map_or_else(|| text.to_owned(), |(_, key)| format!("{text}\t{key}"));
+                let state = if command == Command::Repeat && !menu.can_repeat { MF_GRAYED } else { MF_ENABLED };
+                let _ = AppendMenuW(list, MF_STRING | state, command.number(), &HSTRING::from(text));
+            };
+            let divide = || {
+                let _ = AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null());
+            };
+            usual.into_iter().for_each(|(command, text)| add(list, command, text.get()));
+            let later = CreatePopupMenu().ok()?;
+            for seconds in [3, 5, 10] {
+                add(later, Command::Delayed(seconds), &texts::DELAYED_SECONDS.with(&seconds.to_string()));
+            }
+            let _ = AppendMenuW(list, MF_POPUP, later.0.expose_provenance(), &HSTRING::from(texts::DELAYED.get()));
+            divide();
+            add(list, Command::OpenFolder, texts::FOLDER.get());
+            divide();
+            if let Some(version) = &menu.update {
+                add(list, Command::Update, &texts::UPDATE.with(version));
+            }
+            add(list, Command::Settings, texts::SETTINGS.get());
+            add(list, Command::Quit, texts::QUIT.get());
+
             let mut place = POINT::default();
             let _ = GetCursorPos(&mut place);
             // Otherwise the menu would stay open when somebody clicks elsewhere.
             let _ = SetForegroundWindow(self.window);
             let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
-            let chosen = TrackPopupMenu(menu, flags, place.x, place.y, None, self.window, None);
+            let chosen = TrackPopupMenu(list, flags, place.x, place.y, None, self.window, None);
             let _ = PostMessageW(Some(self.window), WM_NULL, WPARAM(0), LPARAM(0));
-            let _ = DestroyMenu(menu);
-            match chosen.0 {
-                1 => Some(Choice::Capture),
-                2 => Some(Choice::Quit),
-                _ => None,
-            }
+            let _ = DestroyMenu(list);
+            Command::from_number(usize::try_from(chosen.0).unwrap_or(0))
         }
     }
+}
+
+/// As much of a text as there is room for, with a zero at the end.
+fn copy(text: &str, place: &mut [u16]) {
+    let room = place.len() - 1;
+    place.iter_mut().zip(text.encode_utf16().take(room)).for_each(|(unit, letter)| *unit = letter);
 }
 
 impl Drop for Tray {

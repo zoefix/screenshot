@@ -46,7 +46,14 @@ unsafe impl Send for Session {}
 
 impl Session {
     /// Takes about 50 milliseconds. Whenever a picture is there, `window` gets `message` with `index`.
-    pub fn new(gpu: &Gpu, monitor: HMONITOR, window: HWND, message: u32, index: usize) -> Result<Self> {
+    pub fn new(
+        gpu: &Gpu,
+        monitor: HMONITOR,
+        shows_cursor: bool,
+        window: HWND,
+        message: u32,
+        index: usize,
+    ) -> Result<Self> {
         // SAFETY: Every Direct3D 11 device is a DXGI device as well, and the monitor is one that the system has listed.
         let (device, item) = unsafe {
             let device: IDirect3DDevice =
@@ -63,7 +70,7 @@ impl Session {
             unsafe { PostMessageW(Some(window), message, WPARAM(index), LPARAM(0)) }
         }))?;
         let session = pool.CreateCaptureSession(&item)?;
-        session.SetIsCursorCaptureEnabled(false)?;
+        session.SetIsCursorCaptureEnabled(shows_cursor)?;
         // Has no effect if the user has not given leave for that in the settings of the system.
         session.SetIsBorderRequired(false)?;
         Ok(Self { device, size: item.Size()?, pool, session })

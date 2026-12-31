@@ -1,7 +1,5 @@
-//! Turns the selection into an image and puts it on the clipboard.
+//! Puts finished images on the clipboard.
 
 mod clipboard;
-mod image;
 
-pub use clipboard::Parcel;
-pub use image::Finished;
+pub use clipboard::{Parcel, copy_text};

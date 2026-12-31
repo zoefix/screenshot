@@ -1,14 +1,15 @@
 //! How the user has set up Windows.
 
 use windows::UI::ViewManagement::{UIColorType, UISettings};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, TRUE};
-use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+use windows::Win32::Foundation::{ERROR_SUCCESS, TRUE};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW, SetDefaultDllDirectories,
+};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
-use windows::core::{BOOL, w};
+use windows::core::{BOOL, PCSTR, w};
 
 /// Libraries that are loaded later come from the system's folder, too, and not from wherever the program is.
 pub fn limit_libraries() {
@@ -18,12 +19,19 @@ pub fn limit_libraries() {
     }
 }
 
-/// Whether another one of this program is open already. The answer stays right for as long as this process lives.
-pub fn is_second() -> bool {
-    // SAFETY: The handle is kept until the process ends, which gives the name free again.
+/// Menus follow the user's choice of light or dark. There is no documented way for a program without XAML, but this one has
+/// been the same since 2019, and without it menus are just light.
+pub fn use_dark_menus() {
+    const SET_PREFERRED_APP_MODE: usize = 135;
+    const ALLOW_DARK: i32 = 1;
+    // SAFETY: Both functions exist under this number since Windows 10 1903, which is older than what this program runs on.
     unsafe {
-        CreateMutexW(None, false, w!(r"Local\io.github.zoefix.screenshot")).is_ok()
-            && GetLastError() == ERROR_ALREADY_EXISTS
+        let Ok(library) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
+        let number = PCSTR(std::ptr::without_provenance(SET_PREFERRED_APP_MODE));
+        if let Some(function) = GetProcAddress(library, number) {
+            let set: extern "system" fn(i32) -> i32 = std::mem::transmute(function);
+            set(ALLOW_DARK);
+        }
     }
 }
 

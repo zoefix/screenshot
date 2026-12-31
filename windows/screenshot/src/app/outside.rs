@@ -1,0 +1,221 @@
+//! The other programs of the app: the one with the windows, and the one that looks for new versions.
+
+use std::path::PathBuf;
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use screenshot_output::{self as output, Failure};
+use screenshot_settings::{BackdropChoice, FromStudio, StudioWindow, ToStudio, UpdateState, key};
+use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+use windows::core::Result;
+
+use super::App;
+use super::arrivals::Arrival;
+use crate::commands::Command;
+use crate::report::now;
+use crate::studio::{self, Studio, UpdateOrder};
+use crate::texts;
+
+/// How often to look for a new version, in seconds.
+const SOMETIMES: f64 = 6.0 * 60.0 * 60.0;
+
+fn seconds_since_1970() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |time| time.as_secs_f64())
+}
+
+impl App {
+    /// What there is to say at the start.
+    pub(super) fn greet(&mut self, is_updated: bool) {
+        let thumbnails = self.home.thumbnails.clone();
+        let (settings, surroundings) = (self.settings.clone(), self.home.surroundings());
+        thread::spawn(move || {
+            crate::thumbnail::tidy(&thumbnails);
+            output::tidy_backdrops(&settings, &surroundings);
+        });
+        if self.is_check {
+            return;
+        }
+        if is_updated {
+            self.tray.announce(&texts::UPDATED.with(crate::VERSION), "");
+        }
+        if !self.settings.get(&key::GUIDE_DONE) {
+            let _ = self.show_studio(StudioWindow::Guide);
+        }
+        self.look_for_updates(false);
+    }
+
+    // MARK: Windows
+
+    pub(super) fn show_studio(&mut self, window: StudioWindow) -> Result<()> {
+        if self.studio.is_none() {
+            let mail = self.mail.0.clone();
+            match Studio::start(move |message| mail.post(Arrival::Studio(message))) {
+                Ok(studio) => {
+                    let surroundings = self.home.surroundings();
+                    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+                    studio.say(ToStudio::About {
+                        version: crate::VERSION.to_owned(),
+                        save_folder: text(surroundings.save_folder),
+                        backdrops: text(surroundings.backdrops),
+                        wallpaper: surroundings.wallpaper.map(text),
+                    });
+                    self.studio = Some(studio);
+                    self.tell_studio();
+                }
+                Err(error) => {
+                    self.report.note("no-studio", &error.kind().to_string());
+                    return Ok(());
+                }
+            }
+        }
+        if let Some(studio) = &self.studio {
+            // Otherwise its window would stay behind the one that is in front.
+            // SAFETY: Only names the process.
+            let _ = unsafe { AllowSetForegroundWindow(studio.process()) };
+            studio.say(ToStudio::Show { window, pane: None });
+            self.report.say("studio", &[now()]);
+        }
+        Ok(())
+    }
+
+    /// Everything that may have changed.
+    fn tell_studio(&self) {
+        if let Some(studio) = &self.studio {
+            studio.say(ToStudio::Settings { values: self.settings.values() });
+            studio.say(ToStudio::TakenKeys { names: self.taken.iter().map(|&name| name.to_owned()).collect() });
+            studio.say(ToStudio::Update(self.update.clone()));
+        }
+    }
+
+    /// The guide waits for it.
+    pub(super) fn tell_studio_of_capture(&self) {
+        if let Some(studio) = &self.studio {
+            studio.say(ToStudio::Tried);
+        }
+    }
+
+    pub(super) fn hear_studio(&mut self, message: Option<FromStudio>) -> Result<()> {
+        let Some(message) = message else {
+            self.studio = None;
+            self.report.say("studio-closed", &[now()]);
+            // Somebody may have been typing a new hot key.
+            self.register_keys();
+            return Ok(());
+        };
+        match message {
+            FromStudio::Change { name, value } => {
+                let result = self.settings.change(&name, value.as_ref());
+                if result.is_ok() {
+                    self.change(&name)?;
+                }
+                self.tell_studio();
+            }
+            FromStudio::PauseKeys { is_paused: true } => self.keys.release(),
+            FromStudio::PauseKeys { is_paused: false } => {
+                self.register_keys();
+                self.tell_studio();
+            }
+            FromStudio::AddBackdrop { path } => {
+                let (mail, surroundings) = (self.mail.0.clone(), self.home.surroundings());
+                thread::spawn(move || {
+                    mail.post(Arrival::Backdrop(output::add_backdrop(&PathBuf::from(path), &surroundings)));
+                });
+            }
+            FromStudio::Capture => self.perform(Command::Capture)?,
+            FromStudio::GuideDone => {
+                self.settings.set(&key::GUIDE_DONE, true);
+                self.save_settings();
+            }
+            FromStudio::CheckForUpdates => self.look_for_updates(true),
+            FromStudio::InstallUpdate => self.ask_updater(UpdateOrder::Install),
+            FromStudio::SkipVersion { version } => {
+                self.settings.set(&key::SKIPPED_VERSION, version);
+                self.save_settings();
+                self.update = UpdateState::Unknown;
+                self.tell_studio();
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn take_backdrop(&mut self, result: std::result::Result<String, Failure>) -> Result<()> {
+        match result {
+            Ok(name) => {
+                self.settings.set(&key::BACKDROP_PICTURE, name);
+                self.settings.set(&key::BACKDROP, BackdropChoice::Picture);
+                self.change(key::BACKDROP_PICTURE.name)?;
+                self.tell_studio();
+            }
+            Err(failure) => {
+                self.report.note("failure", &failure.to_string());
+                if let Some(studio) = &self.studio {
+                    studio.say(ToStudio::Problem { problem: failure.text.to_owned() });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // MARK: New versions
+
+    /// `is_wanted` stands for somebody who waits for the answer.
+    pub(super) fn look_for_updates(&mut self, is_wanted: bool) {
+        let last = self.settings.get(&key::LAST_UPDATE_CHECK);
+        let now = seconds_since_1970();
+        // A clock that was set back must not stop this for years.
+        let is_time = now - last >= SOMETIMES || last > now;
+        if is_wanted || (self.settings.get(&key::CHECK_FOR_UPDATES) && is_time && !self.is_check) {
+            self.settings.set(&key::LAST_UPDATE_CHECK, now);
+            self.save_settings();
+            if is_wanted {
+                self.update = UpdateState::Checking;
+                self.tell_studio();
+            }
+            self.ask_updater(UpdateOrder::Check);
+        }
+    }
+
+    fn ask_updater(&mut self, order: UpdateOrder) {
+        if self.is_updating {
+            return;
+        }
+        let mail = self.mail.0.clone();
+        match studio::update(order, move |state| mail.post(Arrival::Update(state))) {
+            Ok(()) => self.is_updating = true,
+            Err(error) => {
+                self.report.note("no-updater", &error.kind().to_string());
+                self.update = UpdateState::Failed { news: None, problem: "update.failed.other".to_owned() };
+                self.tell_studio();
+            }
+        }
+    }
+
+    pub(super) fn hear_updater(&mut self, state: Option<UpdateState>) {
+        let Some(state) = state else {
+            self.is_updating = false;
+            // It has ended without an answer.
+            if matches!(self.update, UpdateState::Checking | UpdateState::Loading { .. }) {
+                self.update = UpdateState::Failed { news: None, problem: "update.failed.other".to_owned() };
+                self.tell_studio();
+            }
+            return;
+        };
+        let is_asked = matches!(self.update, UpdateState::Checking);
+        if let UpdateState::Available { news } = &state {
+            // Nobody hears again about a version that they do not want, unless they ask.
+            if !is_asked && self.settings.get(&key::SKIPPED_VERSION) == news.version {
+                return;
+            }
+            let is_known =
+                matches!(&self.update, UpdateState::Available { news: known } if known.version == news.version);
+            if !is_asked && !is_known {
+                self.tray.announce(&texts::UPDATE_TITLE.with(&news.version), texts::UPDATE_BODY.get());
+            }
+        } else if !is_asked && matches!(state, UpdateState::Failed { news: None, .. }) {
+            // Without a network there is nothing to say as long as nobody has asked.
+            return;
+        }
+        self.update = state;
+        self.tell_studio();
+    }
+}

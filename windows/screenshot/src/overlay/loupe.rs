@@ -3,7 +3,6 @@
 
 use std::fmt;
 
-use screenshot_image::ColorNotation;
 use windows::UI::Composition::{
     CompositionBitmapInterpolationMode, CompositionDrawingSurface, CompositionSurfaceBrush, ContainerVisual,
     SpriteVisual,
@@ -105,7 +104,8 @@ impl Loupe {
         pixels(SIDE, self.scale) as f32 / CELLS as f32
     }
 
-    pub fn show(&mut self, easel: &Easel, at: Point, color: [u8; 3], visible: Area) -> Result<()> {
+    /// `name` says what color it is.
+    pub fn show(&mut self, easel: &Easel, at: Point, color: [u8; 3], name: &str, visible: Area) -> Result<()> {
         let size = Size { width: pixels(SIDE, self.scale), height: pixels(SIDE + LABEL, self.scale) };
         let origin = placement::loupe(size, at, visible, self.scale);
         self.visual.SetOffset(Vector3 { x: origin.x as f32, y: origin.y as f32, z: 0.0 })?;
@@ -115,13 +115,12 @@ impl Loupe {
             brush.SetOffset(vector(-((at.x - half) as f32) * cell, -((at.y - half) as f32) * cell))?;
         }
         let [red, green, blue] = color;
-        let name = ColorNotation::Hex.format(red, green, blue);
         let place = format!("{}, {}", at.x, at.y);
         let paint = |pen: &crate::canvas::Pen<'_>| {
             let part = |value: u8| f32::from(value) / 255.0;
             pen.fill([10.0, 8.0, 11.0, 11.0], 3.0, [part(red), part(green), part(blue), 1.0])?;
             pen.outline([10.0, 8.0, 11.0, 11.0], 3.0, 0.75, white(0.6))?;
-            pen.write(&name, Font::Words(12.0, Weight::Strong), 27.0, 13.0, white(1.0))?;
+            pen.write(name, Font::Words(12.0, Weight::Strong), 27.0, 13.0, white(1.0))?;
             pen.write(&place, Font::Words(11.0, Weight::Regular), 10.0, 29.0, white(0.76)).map(|_| ())
         };
         match &self.label_surface {

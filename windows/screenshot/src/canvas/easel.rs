@@ -163,9 +163,17 @@ impl Easel {
         Ok(surface)
     }
 
-    /// The same for pixels in memory: BGRA, premultiplied, without gaps between the rows.
+    /// The same for pixels in memory: BGRA, without gaps between the rows. Nothing of it is transparent.
     pub fn upload(&self, pixels: &[u8], size: Size) -> Result<CompositionDrawingSurface> {
-        let surface = self.surface(size, DirectXAlphaMode::Ignore)?;
+        self.fill(self.surface(size, DirectXAlphaMode::Ignore)?, pixels, size)
+    }
+
+    /// With transparent parts, premultiplied.
+    pub fn upload_transparent(&self, pixels: &[u8], size: Size) -> Result<CompositionDrawingSurface> {
+        self.fill(self.surface(size, DirectXAlphaMode::Premultiplied)?, pixels, size)
+    }
+
+    fn fill(&self, surface: CompositionDrawingSurface, pixels: &[u8], size: Size) -> Result<CompositionDrawingSurface> {
         let inner: ICompositionDrawingSurfaceInterop = surface.cast()?;
         let row = size.width as usize * 4;
         assert!(pixels.len() >= row * size.height as usize, "as many pixels as the size says");

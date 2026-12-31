@@ -182,6 +182,15 @@ impl<'a> Pen<'a> {
         Ok(width)
     }
 
+    /// Writes in as many lines as it takes, from the top left corner on.
+    pub fn write_block(&self, text: &str, font: Font, [left, top, width]: [f32; 3], paint: Paint) -> Result<()> {
+        let (layout, ..) = self.letters.lay_out_within(text, font, width)?;
+        let origin = Vector2 { x: left, y: top };
+        // SAFETY: As above.
+        unsafe { self.context.DrawTextLayout(origin, &layout, &self.brush(paint)?, D2D1_DRAW_TEXT_OPTIONS_NONE) };
+        Ok(())
+    }
+
     /// Writes with the middle of the words at a point.
     pub fn write_centered(&self, text: &str, font: Font, x: f32, y: f32, paint: Paint) -> Result<()> {
         let (_, width, _) = self.letters.lay_out(text, font)?;

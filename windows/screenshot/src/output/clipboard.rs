@@ -5,10 +5,8 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows::Win32::System::Ole::CF_DIB;
+use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
 use windows::core::{Result, w};
-
-use super::Finished;
 
 /// Memory that the clipboard can take over.
 #[derive(Debug)]
@@ -58,8 +56,9 @@ pub struct Parcel {
 unsafe impl Send for Parcel {}
 
 impl Parcel {
-    pub fn new(image: &Finished) -> Result<Self> {
-        Ok(Self { png: Block::new(&image.png)?, bitmap: Block::new(&image.bitmap)? })
+    /// `bitmap` is a device independent one, for programs that do not know PNG.
+    pub fn new(png: &[u8], bitmap: &[u8]) -> Result<Self> {
+        Ok(Self { png: Block::new(png)?, bitmap: Block::new(bitmap)? })
     }
 
     /// Replaces what is on the clipboard. `window` has to belong to this thread. Another program may just be reading the
@@ -78,5 +77,19 @@ impl Parcel {
             let closed = CloseClipboard();
             Ok(result.and(closed))
         }
+    }
+}
+
+/// Replaces what is on the clipboard by a few words. Whether that has worked: another program may just be using it.
+pub fn copy_text(window: HWND, text: &str) -> bool {
+    let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let Ok(block) = Block::new(&bytes) else { return false };
+    // SAFETY: The clipboard is closed again whatever happens.
+    unsafe {
+        if OpenClipboard(Some(window)).is_err() {
+            return false;
+        }
+        let result = EmptyClipboard().and_then(|()| block.give(CF_UNICODETEXT.0.into()));
+        CloseClipboard().and(result).is_ok()
     }
 }

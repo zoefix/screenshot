@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, WS_EX_TRANSPARENT,
+    IsWindowVisible, SetCursorPos, WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -143,6 +143,11 @@ pub fn pointer() -> Point {
     Point::new(position.x, position.y)
 }
 
+pub fn set_pointer(at: Point) {
+    // SAFETY: Moves the pointer and nothing else.
+    let _ = unsafe { SetCursorPos(at.x, at.y) };
+}
+
 /// What kind of window it is, in the words of the program that it belongs to.
 pub fn class(window: HWND) -> String {
     let mut name = [0; 64];
@@ -151,9 +156,17 @@ pub fn class(window: HWND) -> String {
     String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)])
 }
 
-/// The places of all windows that can be seen, on the desktop, the one in front first.
-pub fn windows() -> Vec<Area> {
-    let mut windows: Vec<Area> = Vec::new();
+/// A window that can be seen.
+#[derive(Debug, Clone, Copy)]
+pub struct Window {
+    pub handle: HWND,
+    /// On the desktop, without the invisible border that is only there to be grabbed.
+    pub place: Area,
+}
+
+/// All windows that can be seen, the one in front first.
+pub fn windows() -> Vec<Window> {
+    let mut windows: Vec<Window> = Vec::new();
     // SAFETY: As with the monitors.
     unsafe {
         let _ = EnumWindows(Some(note_window), LPARAM((&raw mut windows).expose_provenance() as isize));
@@ -169,21 +182,24 @@ unsafe extern "system" fn note_window(window: HWND, list: LPARAM) -> BOOL {
         let mut cloaked = 0_u32;
         let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32);
         let is_click_through = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0;
+        // The desktop is a window, too, as large as all monitors together.
+        let is_desktop = matches!(class(window).as_str(), "Progman" | "WorkerW");
         if process == GetCurrentProcessId()
             || cloaked != 0
+            || is_desktop
             || is_click_through
             || !IsWindowVisible(window).as_bool()
             || IsIconic(window).as_bool()
         {
             return BOOL(1);
         }
-        // Without the invisible border that is only there to be grabbed.
         let mut frame = RECT::default();
         let size = size_of::<RECT>() as u32;
         if DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut frame).cast(), size).is_ok() {
             let place = area(frame);
             if place.width() > 1 && place.height() > 1 {
-                (*std::ptr::with_exposed_provenance_mut::<Vec<Area>>(list.0 as usize)).push(place);
+                let window = Window { handle: window, place };
+                (*std::ptr::with_exposed_provenance_mut::<Vec<Window>>(list.0 as usize)).push(window);
             }
         }
         BOOL(1)

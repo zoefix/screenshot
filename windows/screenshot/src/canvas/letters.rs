@@ -62,6 +62,11 @@ impl Letters {
 
     /// Words in a font, and how much room they take.
     pub fn lay_out(&self, text: &str, font: Font) -> Result<(IDWriteTextLayout, f32, f32)> {
+        self.lay_out_within(text, font, 4096.0)
+    }
+
+    /// The same in as many lines as it takes.
+    pub fn lay_out_within(&self, text: &str, font: Font, width: f32) -> Result<(IDWriteTextLayout, f32, f32)> {
         let units: Vec<u16> = text.encode_utf16().collect();
         let (family, size, weight) = match font {
             Font::Words(size, Weight::Regular) => (self.words, size, DWRITE_FONT_WEIGHT_NORMAL),
@@ -72,7 +77,7 @@ impl Letters {
         // SAFETY: All pointers are valid during the calls.
         unsafe {
             let format = self.writing.CreateTextFormat(family, None, weight, style, stretch, size, w!(""))?;
-            let layout = self.writing.CreateTextLayout(&units, &format, 4096.0, 256.0)?;
+            let layout = self.writing.CreateTextLayout(&units, &format, width, 256.0)?;
             if matches!(font, Font::Words(..)) {
                 let typography = self.writing.CreateTypography()?;
                 typography.AddFontFeature(DWRITE_FONT_FEATURE {

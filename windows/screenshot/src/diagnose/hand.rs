@@ -22,7 +22,7 @@ fn stroke(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
 }
 
 /// All keys go down in this order and up in the other one.
-fn chord(keys: &[VIRTUAL_KEY]) {
+pub fn chord(keys: &[VIRTUAL_KEY]) {
     let down = keys.iter().map(|&key| stroke(key, KEYBD_EVENT_FLAGS(0)));
     let up = keys.iter().rev().map(|&key| stroke(key, KEYEVENTF_KEYUP));
     send(&down.chain(up).collect::<Vec<_>>());
@@ -46,6 +46,13 @@ pub fn move_to(place: Point) {
 fn button(flags: MOUSE_EVENT_FLAGS) {
     let input = MOUSEINPUT { dwFlags: flags, ..Default::default() };
     send(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: input } }]);
+}
+
+/// Where the pointer is.
+pub fn click() {
+    button(MOUSEEVENTF_LEFTDOWN);
+    sleep(Duration::from_millis(30));
+    button(MOUSEEVENTF_LEFTUP);
 }
 
 /// Calls `meanwhile` before the button goes up.

@@ -1,7 +1,6 @@
 //! Writes a compiled resource file (.res), which the linker takes as it is. This needs no tool of the Windows SDK, so the
 //! program can be built on any system.
 
-use std::env;
 use std::fs;
 
 const NEUTRAL: u16 = 0;
@@ -68,7 +67,7 @@ fn icon(file: &mut Vec<u8>, number: u16, bytes: &[u8], next: &mut u16) {
 
 /// What the Explorer shows in the properties of the file.
 fn version() -> Vec<u8> {
-    let version = env::var("CARGO_PKG_VERSION").expect("Cargo knows the version");
+    let version = std::fs::read_to_string("../../VERSION").expect("the file VERSION is there").trim().to_owned();
     let mut parts = version.split('.').map(|part| part.parse::<u32>().expect("a number"));
     let mut part = || parts.next().unwrap_or(0);
     let (high, low) = (part() << 16 | part(), part() << 16);

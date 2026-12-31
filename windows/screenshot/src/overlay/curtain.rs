@@ -2,22 +2,27 @@
 
 use std::fmt;
 
+use screenshot_image::ColorNotation;
 use windows::UI::Composition::{CompositionDrawingSurface, SpriteVisual};
-use windows::Win32::Foundation::{HWND, TRUE};
+use windows::Win32::Foundation::{HWND, LPARAM, TRUE, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SW_HIDE, SW_SHOWNA, SetForegroundWindow, ShowWindow, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo, PostMessageW,
+    SW_HIDE, SW_SHOWNA, SetForegroundWindow, ShowWindow, WM_CANCELMODE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
 use super::badge::Badge;
 use super::bar::{Bar, Button};
+use super::hints::{Hints, Sheet};
 use super::loupe::Loupe;
 use super::shade::Shade;
 use crate::canvas::{Easel, Mist, STEP, Target, vector};
+use crate::freeze::Gpu;
 use crate::geometry::{Area, Point};
 use crate::monitors::Monitor;
 use crate::selection::{Place, Selection};
@@ -25,6 +30,16 @@ use crate::texts;
 
 /// How far from a handle it can still be grabbed, in points.
 const REACH: f32 = 12.0;
+
+/// What is written next to the selection.
+#[derive(Debug, Clone, Copy)]
+pub struct Words<'a> {
+    /// The look that the image will have.
+    pub style: &'static str,
+    /// The size that somebody is typing.
+    pub typed: Option<&'a str>,
+    pub notation: ColorNotation,
+}
 
 pub struct Curtain {
     pub window: HWND,
@@ -34,6 +49,7 @@ pub struct Curtain {
     badge: Badge,
     bar: Bar,
     loupe: Loupe,
+    hints: Hints,
     frozen: Option<Frozen>,
     is_calm: bool,
     // Goes after everything on it, and before the window.
@@ -76,6 +92,8 @@ impl Curtain {
             let yes = TRUE;
             let size = size_of_val(&yes) as u32;
             let _ = DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, (&raw const yes).cast(), size);
+            // Letters are commands here. An input method would keep them to write Chinese or Japanese.
+            ImmAssociateContext(window, HIMC::default());
             window
         };
         let target = easel.target(window)?;
@@ -86,7 +104,9 @@ impl Curtain {
         let badge = Badge::new(easel, root, scale)?;
         let bar = Bar::new(easel, root, scale, accent)?;
         let loupe = Loupe::new(easel, root, scale)?;
-        Ok(Self { window, monitor, picture, shade, badge, bar, loupe, frozen: None, is_calm, _target: target })
+        let hints = Hints::new(easel, root, scale)?;
+        let frozen = None;
+        Ok(Self { window, monitor, picture, shade, badge, bar, loupe, hints, frozen, is_calm, _target: target })
     }
 
     pub fn is_shown(&self) -> bool {
@@ -107,10 +127,15 @@ impl Curtain {
         Ok(())
     }
 
-    /// Returns whether the system has allowed it. That is so while this program is the one that got the last input.
+    /// Returns whether the system has allowed it. That is so while this program is the one that got the last input, and no
+    /// menu is open.
     pub fn take_keyboard(&self) -> bool {
         // SAFETY: The window belongs to this thread.
-        unsafe { SetForegroundWindow(self.window).as_bool() }
+        let is_taken = unsafe { SetForegroundWindow(self.window).as_bool() };
+        if !is_taken {
+            close_menu();
+        }
+        is_taken
     }
 
     /// Makes the glass look like glass. That takes some milliseconds, for which the picture does not have to wait.
@@ -128,11 +153,23 @@ impl Curtain {
             Ok(brush)
         };
         self.badge.lie_on(Some(&brush()?))?;
-        self.bar.lie_on([brush()?, brush()?])
+        self.hints.lie_on(Some(&brush()?))?;
+        self.bar.lie_on([brush()?, brush()?, brush()?, brush()?])
+    }
+
+    /// Tells about the keys, or takes that away.
+    pub fn explain(&mut self, easel: &Easel, sheet: Option<Sheet>) -> Result<()> {
+        self.hints.show(easel, sheet, self.monitor.work)
     }
 
     /// Shows what is selected. `pointer` is where the pointer is, if it is on this monitor.
-    pub fn update(&mut self, easel: &Easel, selection: &Selection, pointer: Option<Point>) -> Result<()> {
+    pub fn update(
+        &mut self,
+        easel: &Easel,
+        selection: &Selection,
+        pointer: Option<Point>,
+        words: Words<'_>,
+    ) -> Result<()> {
         let is_chosen = selection.is_chosen();
         match selection.area().filter(|area| !area.is_empty()) {
             None => {
@@ -142,7 +179,8 @@ impl Curtain {
             }
             Some(area) => {
                 self.shade.frame(easel, area, is_chosen)?;
-                self.badge.show(easel, area, is_chosen, self.monitor.bounds())?;
+                let style = is_chosen.then_some(words.style);
+                self.badge.show(easel, area, style, words.typed, self.monitor.bounds())?;
                 if is_chosen {
                     self.bar.show(easel, area, self.badge.place, self.monitor.work, self.is_calm)?;
                 } else {
@@ -152,7 +190,10 @@ impl Curtain {
         }
         match pointer {
             Some(at) if !is_chosen && !selection.is_moving() => match self.color(easel, at) {
-                Some(color) => self.loupe.show(easel, at, color, self.monitor.bounds()),
+                Some([red, green, blue]) => {
+                    let name = words.notation.format(red, green, blue);
+                    self.loupe.show(easel, at, [red, green, blue], &name, self.monitor.bounds())
+                }
                 None => self.loupe.hide(),
             },
             _ => self.loupe.hide(),
@@ -166,18 +207,9 @@ impl Curtain {
         easel.gpu.read(texture, pixel, |_, bytes| [bytes[2], bytes[1], bytes[0]]).ok()
     }
 
-    /// The pixels of an area, without gaps between the rows.
-    pub fn pixels(&self, easel: &Easel, area: Area) -> Option<Vec<u8>> {
-        let row = area.width() as usize * 4;
-        let texture = &self.frozen.as_ref()?.texture;
-        let copy = |stride: usize, rows: &[u8]| {
-            let mut pixels = Vec::with_capacity(row * area.height() as usize);
-            rows.chunks(stride).for_each(|line| pixels.extend_from_slice(&line[..row]));
-            // A screen has no holes, whatever the system says.
-            pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);
-            pixels
-        };
-        easel.gpu.read(texture, area, copy).ok()
+    /// The picture that is shown, as long as there is one.
+    pub fn frozen(&self) -> Option<&ID3D11Texture2D> {
+        self.frozen.as_ref().map(|frozen| &frozen.texture)
     }
 
     pub fn place(&self, selection: &Selection, at: Point) -> Place {
@@ -208,8 +240,35 @@ impl Curtain {
         self.loupe.clear()?;
         self.badge.clear()?;
         self.bar.clear()?;
+        self.hints.clear()?;
         self.shade.clear()
     }
+}
+
+/// Asks the program in front to close its menu, if it has one open. The frozen picture shows it already, and until it is closed
+/// the system gives the keyboard to nobody. Return would choose something in a menu that nobody can see.
+fn close_menu() {
+    let mut about = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: The structure has the size it says. The message has no data, and nobody waits for the answer.
+    unsafe {
+        let is_known = GetGUIThreadInfo(0, &mut about).is_ok();
+        if is_known && (about.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0 {
+            let _ = PostMessageW(Some(about.hwndMenuOwner), WM_CANCELMODE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// The pixels of an area in a picture of a monitor, without gaps between the rows.
+pub fn pixels(gpu: &Gpu, picture: &ID3D11Texture2D, area: Area) -> Option<Vec<u8>> {
+    let row = area.width() as usize * 4;
+    let copy = |stride: usize, rows: &[u8]| {
+        let mut pixels = Vec::with_capacity(row * area.height() as usize);
+        rows.chunks(stride).for_each(|line| pixels.extend_from_slice(&line[..row]));
+        // A screen has no holes, whatever the system says.
+        pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);
+        pixels
+    };
+    gpu.read(picture, area, copy).ok()
 }
 
 impl Drop for Curtain {

@@ -110,6 +110,32 @@ impl Handle {
     }
 }
 
+/// What somebody types for the size: `1280x720`, or `16:9` for the shape.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Typed {
+    Size(i32, i32),
+    /// Width divided by height.
+    Shape(f64),
+}
+
+impl Typed {
+    /// The most that anybody has to type.
+    pub const LONGEST: usize = 11;
+
+    pub fn is_part(letter: char) -> bool {
+        letter.is_ascii_digit() || "xX*:".contains(letter) || letter == '×' || letter == ' '
+    }
+
+    pub fn read(text: &str) -> Option<Self> {
+        let number = |text: &str| text.trim().parse::<i32>().ok().filter(|number| *number > 0);
+        let both = |(first, second)| number(first).zip(number(second));
+        if let Some((width, height)) = text.split_once(':').and_then(both) {
+            return Some(Self::Shape(f64::from(width) / f64::from(height)));
+        }
+        text.split_once(['x', 'X', '*', '×']).and_then(both).map(|(width, height)| Self::Size(width, height))
+    }
+}
+
 impl Selection {
     pub fn new(bounds: Area, threshold: i32) -> Self {
         Self { bounds, threshold, state: State::Aiming { candidate: None } }
@@ -210,6 +236,21 @@ impl Selection {
     pub fn select(&mut self, area: Area) {
         if let Some(area) = area.shared_with(self.bounds) {
             self.state = State::Chosen { area };
+        }
+    }
+
+    /// Gives a finished area another size, as far as the monitor allows. Its top left corner stays if it can.
+    pub fn resize(&mut self, wanted: Typed) {
+        if let State::Chosen { area } = &mut self.state {
+            let (width, height) = match wanted {
+                Typed::Size(width, height) => (width.min(self.bounds.width()), height.min(self.bounds.height())),
+                Typed::Shape(shape) => {
+                    let (most_wide, most_high) = (f64::from(self.bounds.width()), f64::from(self.bounds.height()));
+                    let width = f64::from(area.width()).min(most_high * shape).min(most_wide);
+                    ((width.round() as i32).max(1), ((width / shape).round() as i32).max(1))
+                }
+            };
+            *area = Area { right: area.left + width, bottom: area.top + height, ..*area }.kept_within(self.bounds);
         }
     }
 

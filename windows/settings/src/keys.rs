@@ -127,6 +127,10 @@ keys! {
 
     // What has happened so far
     own GUIDE_DONE: bool = "state.onboardingDone", false;
+    // What Windows did with Print Screen before this app took it, -1 for nothing. None as long as it has not.
+    own PRINT_SCREEN_BEFORE: Option<i64> = "state.printScreenBefore", None;
+    // How often there was a hint about the keys.
+    own HINTS_SHOWN: u32 = "state.hintsShown", 0;
     // The last area, to capture it again: left, top, width and height on the desktop in pixels.
     own LAST_AREA: Option<[i32; 4]> = "state.lastArea", None;
 }

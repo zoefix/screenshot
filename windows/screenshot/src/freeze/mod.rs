@@ -6,7 +6,9 @@
 mod device;
 mod plain;
 mod session;
+mod window;
 
 pub use device::Gpu;
 pub use plain::{look_at, photograph};
 pub use session::{Session, is_discreet};
+pub use window::photograph_window;

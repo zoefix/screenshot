@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread::{self, JoinHandle, sleep};
 use std::time::Duration;
 
@@ -24,11 +24,14 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::CF_DIB;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GWLP_USERDATA, GetClientRect,
-    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, MSG, PostThreadMessageW,
-    RegisterClassW, SW_SHOWNOACTIVATE, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WM_ERASEBKGND, WM_PAINT,
-    WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
+    FindWindowExW, FindWindowW, GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
+    GetWindowThreadProcessId, MF_STRING, MSG, PostMessageW, PostThreadMessageW, RegisterClassW, SMTO_ABORTIFHUNG,
+    SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TPM_RETURNCMD,
+    TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
+    WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -37,9 +40,13 @@ use crate::monitors::{self, Monitor};
 use crate::report::now;
 
 const CLASS: PCWSTR = w!("ScreenshotStage");
+const OPEN_MENU: u32 = WM_APP + 1;
+/// The last file that was dropped on it.
+static DROPPED: Mutex<Option<String>> = Mutex::new(None);
 
 /// Red, green and blue of the middle of the page.
 const PAPER: [u8; 3] = [250, 251, 253];
+pub const CARD: [u8; 3] = [236, 240, 250];
 
 #[derive(Debug)]
 pub struct Stage {
@@ -85,6 +92,8 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
+        // A thread with an open menu does not hear anything else.
+        close_menu();
         // SAFETY: Only asks the thread to end.
         unsafe {
             let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0));
@@ -121,13 +130,53 @@ pub fn wait_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
     Err("the program does not take the keyboard back".into())
 }
 
+/// Opens a menu, as programs have them, and leaves it open. It closes by itself when somebody clicks elsewhere.
+pub fn open_menu(at: Point) -> std::result::Result<(), String> {
+    // SAFETY: Only posts a message to the page, which has to open its menu itself.
+    unsafe {
+        let mut page = None;
+        while let Ok(window) = FindWindowExW(None, page, CLASS, None) {
+            page = Some(window);
+            // Pages have a negative scale.
+            if GetWindowLongPtrW(window, GWLP_USERDATA) < 0 {
+                let place = LPARAM((at.y << 16 | at.x & 0xFFFF) as isize);
+                return PostMessageW(Some(window), OPEN_MENU, WPARAM(0), place).map_err(|error| error.to_string());
+            }
+        }
+    }
+    Err("there is no page".into())
+}
+
+/// Waits for a file that is dropped on the page.
+pub fn wait_for_file() -> std::result::Result<String, String> {
+    for _ in 0..300 {
+        if let Some(file) = DROPPED.lock().ok().and_then(|mut dropped| dropped.take()) {
+            return Ok(file);
+        }
+        sleep(Duration::from_millis(10));
+    }
+    Err("nothing was dropped".into())
+}
+
+pub fn close_menu() {
+    // SAFETY: Only sends a message without data, and does not wait for long.
+    unsafe {
+        let mut last = None;
+        while let Ok(window) = FindWindowExW(None, last, CLASS, None) {
+            last = Some(window);
+            SendMessageTimeoutW(window, WM_CANCELMODE, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None);
+        }
+    }
+    sleep(Duration::from_millis(50));
+}
+
 pub fn class_in_front() -> String {
     // SAFETY: Only asks.
     monitors::class(unsafe { GetForegroundWindow() })
 }
 
 /// Where the window lies on a monitor.
-fn page(monitor: Area) -> Area {
+pub fn page(monitor: Area) -> Area {
     let part = |x: f32, y: f32| {
         Point::new(
             monitor.left + (monitor.width() as f32 * x) as i32,
@@ -149,7 +198,7 @@ fn open(place: Area, scale: f32, is_page: bool) -> Result<HWND> {
             ..Default::default()
         });
         let window = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_ACCEPTFILES,
             CLASS,
             w!("Stage"),
             WS_POPUP,
@@ -178,6 +227,28 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
     unsafe {
         match message {
             WM_ERASEBKGND => LRESULT(1),
+            WM_DROPFILES => {
+                let drop = HDROP(std::ptr::with_exposed_provenance_mut(first.0));
+                let mut name = [0; 1024];
+                let length = DragQueryFileW(drop, 0, Some(&mut name)) as usize;
+                DragFinish(drop);
+                if let Ok(mut dropped) = DROPPED.lock() {
+                    *dropped = Some(String::from_utf16_lossy(&name[..length]));
+                }
+                LRESULT(0)
+            }
+            OPEN_MENU => {
+                if let Ok(menu) = CreatePopupMenu() {
+                    for (number, text) in [w!("Open"), w!("Rename"), w!("Delete")].into_iter().enumerate() {
+                        let _ = AppendMenuW(menu, MF_STRING, number + 1, text);
+                    }
+                    let (x, y) = (i32::from(second.0 as i16), i32::from((second.0 >> 16) as i16));
+                    let _ = SetForegroundWindow(window);
+                    let _ = TrackPopupMenu(menu, TPM_RETURNCMD, x, y, None, window, None);
+                    let _ = DestroyMenu(menu);
+                }
+                LRESULT(0)
+            }
             WM_PAINT => {
                 let mut picture = PAINTSTRUCT::default();
                 let context = BeginPaint(window, &mut picture);
@@ -197,6 +268,14 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
 
 fn color([red, green, blue]: [u8; 3]) -> COLORREF {
     COLORREF(u32::from(blue) << 16 | u32::from(green) << 8 | u32::from(red))
+}
+
+/// Something on the page that can be told apart from the rest: its place on a page of this size.
+pub fn card(page: Area) -> Area {
+    let part = |x: f32, y: f32| {
+        Point::new(page.left + (page.width() as f32 * x) as i32, page.top + (page.height() as f32 * y) as i32)
+    };
+    Area::between(part(0.5, 0.66), part(0.92, 0.94))
 }
 
 /// The colors of dawn.
@@ -228,6 +307,10 @@ unsafe fn paint_page(context: HDC, area: RECT, scale: f32) {
     unsafe {
         fill(context, area, PAPER);
         fill(context, RECT { bottom: pixels(36.0), ..area }, [232, 235, 241]);
+        let place = card(Area { left: 0, top: 0, right: area.right, bottom: area.bottom });
+        let rect = |place: Area| RECT { left: place.left, top: place.top, right: place.right, bottom: place.bottom };
+        fill(context, rect(place), [196, 202, 216]);
+        fill(context, rect(place.grown(-pixels(1.0).max(1))), CARD);
         SetBkMode(context, TRANSPARENT);
         let write = |text: &str, (left, top): (i32, i32), points: f32, weight: i32, ink: [u8; 3]| {
             let font = CreateFontW(
@@ -342,10 +425,14 @@ fn paste(format: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// The room for the shadow, as the app comes: above, on both sides and below, in points.
+pub const ROOM: [f32; 3] = [19.0, 28.0, 37.0];
+
 /// The selection was `size`; around it there is room for the shadow.
 pub fn check_clipboard(size: Size, scale: f32, folder: Option<&Path>) -> std::result::Result<(), String> {
     let pixels = |points: f32| (points * scale).round() as i32;
-    let wanted = Size { width: size.width + 2 * pixels(56.0), height: size.height + pixels(38.0) + pixels(74.0) };
+    let [top, side, bottom] = ROOM.map(pixels);
+    let wanted = Size { width: size.width + 2 * side, height: size.height + top + bottom };
     // SAFETY: Only asks for a number.
     let png = paste(unsafe { RegisterClipboardFormatW(w!("PNG")) }).ok_or("there is no PNG on the clipboard")?;
     let number = |bytes: &[u8]| i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -368,7 +455,7 @@ pub fn check_clipboard(size: Size, scale: f32, folder: Option<&Path>) -> std::re
         return Err(format!("the corner of the bitmap is {:?} instead of white", at(0, 0)));
     }
     // To the right of the words there is nothing but paper.
-    let paper = at(width - pixels(56.0) - pixels(30.0), height / 2);
+    let paper = at(width - side - pixels(30.0), height / 2);
     if paper.iter().zip(PAPER).any(|(&a, b)| a.abs_diff(b) > 2) {
         return Err(format!("the page is {paper:?} instead of {PAPER:?}"));
     }

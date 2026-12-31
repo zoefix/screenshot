@@ -1,23 +1,44 @@
 //! The texts of the program in the language of the user. They come from `spec/strings`, like those of the other platforms.
 
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use screenshot_settings::Language;
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows::core::PWSTR;
 
 include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 
 /// Traditional Chinese, Simplified Chinese, English and Japanese.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Text([&'static str; 4]);
 
 const ENGLISH: usize = 2;
+/// Which of them is shown.
+static CURRENT: AtomicUsize = AtomicUsize::new(ENGLISH);
+
+pub fn use_language(language: Language) {
+    let index = match language {
+        Language::System => preferred().iter().find_map(|name| index(name)).unwrap_or(ENGLISH),
+        chosen => index(chosen.text()).unwrap_or(ENGLISH),
+    };
+    CURRENT.store(index, Ordering::Relaxed);
+}
 
 impl Text {
     pub fn get(self) -> &'static str {
-        static LANGUAGE: LazyLock<usize> =
-            LazyLock::new(|| preferred().iter().find_map(|name| index(name)).unwrap_or(ENGLISH));
-        self.0[*LANGUAGE]
+        self.0[CURRENT.load(Ordering::Relaxed)]
+    }
+
+    /// Puts something in the place of the first `%@` or `%d`.
+    pub fn with(self, part: &str) -> String {
+        let text = self.get();
+        let place = [text.find("%@"), text.find("%d")].into_iter().flatten().min();
+        place.map_or_else(|| text.to_owned(), |at| format!("{}{part}{}", &text[..at], &text[at + 2..]))
+    }
+
+    /// The one with this key, for what other programs report.
+    pub fn by_key(key: &str) -> Option<Self> {
+        BY_KEY.iter().find(|(known, _)| *known == key).map(|(_, text)| *text)
     }
 }
 
@@ -67,5 +88,7 @@ mod tests {
             assert_eq!(index(name), expected, "{name}");
         }
         assert_eq!(COPY.0[ENGLISH], "Copy");
+        assert_eq!(Text::by_key("action.copy"), Some(COPY));
+        assert_eq!(COLOR_COPIED.with("#FFFFFF"), "Copied #FFFFFF");
     }
 }

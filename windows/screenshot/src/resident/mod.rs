@@ -1,7 +1,13 @@
-//! What is there while nothing is captured: an icon in the notification area and the hot key.
+//! What is there while nothing is captured: an icon in the notification area and the hot keys.
 
+pub mod autostart;
+pub mod hot_keys;
+pub mod instance;
+mod print_screen;
 mod system;
 mod tray;
 
-pub use system::{accent, is_calm, is_second, limit_libraries};
-pub use tray::{Choice, Tray};
+pub use hot_keys::HotKeys;
+pub use print_screen::give_back as give_back_print_screen;
+pub use system::{accent, is_calm, limit_libraries, use_dark_menus};
+pub use tray::{Menu, Tray};

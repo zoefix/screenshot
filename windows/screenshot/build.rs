@@ -13,6 +13,9 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=build");
     println!("cargo::rerun-if-changed=resources");
+    println!("cargo::rerun-if-changed=../../VERSION");
+    let version = fs::read_to_string("../../VERSION").expect("the file VERSION is there");
+    println!("cargo::rustc-env=SCREENSHOT_VERSION={}", version.trim());
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "windows") {
         let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo names a folder"));
         fs::write(output.join("texts.rs"), texts::generate()).expect("the texts can be written");

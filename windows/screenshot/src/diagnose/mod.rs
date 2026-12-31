@@ -1,12 +1,16 @@
 //! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
 //! clipboard and in memory.
 //!
-//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--plain]`
+//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain]
+//! [--folder <place for temporary files>]`
 //!
-//! With `--plain` the program captures as it does on Windows 10.
+//! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
+//! every monitor. With `--plain` the program captures as it does on Windows 10.
 
 mod hand;
+mod picture;
 mod stage;
+mod tour;
 mod usage;
 mod watched;
 
@@ -16,7 +20,7 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 use self::hand::{drag, move_to, press, press_hot_key};
 use self::stage::Stage;
@@ -36,10 +40,12 @@ struct Wishes {
     pictures: Option<PathBuf>,
     copies: bool,
     is_plain: bool,
+    tours: bool,
+    folder: Option<PathBuf>,
 }
 
 fn wishes(arguments: &[&str]) -> Wishes {
-    let mut wishes = Wishes { rounds: 5, pictures: None, copies: true, is_plain: false };
+    let mut wishes = Wishes { rounds: 5, pictures: None, copies: true, is_plain: false, tours: true, folder: None };
     let mut words = arguments.iter();
     while let Some(&word) = words.next() {
         match word {
@@ -47,6 +53,8 @@ fn wishes(arguments: &[&str]) -> Wishes {
             "--pictures" => wishes.pictures = words.next().map(PathBuf::from),
             "--without-copying" => wishes.copies = false,
             "--plain" => wishes.is_plain = true,
+            "--without-tour" => wishes.tours = false,
+            "--folder" => wishes.folder = words.next().map(PathBuf::from),
             _ => {}
         }
     }
@@ -66,7 +74,13 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     }
     let home = monitors::pointer();
     let stage = Stage::new(&monitors).map_err(|error| format!("no stage: {error}"))?;
-    let app = Watched::start(wishes.is_plain)?;
+    let folder = format!("screenshot-check-{}", std::process::id());
+    let folder = wishes.folder.clone().unwrap_or_else(std::env::temp_dir).join(folder);
+    // Its own thumbnails have to be seen by what looks at the screen here, and there is nobody to read hints.
+    let settings = r#"{ "capture.excludeOwnWindows": false, "state.hintsShown": 3 }"#;
+    let prepared = fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("settings.json"), settings));
+    prepared.map_err(|error| format!("cannot prepare the settings: {error}"))?;
+    let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
     let result = check(&wishes, &monitors, &app).map_err(|problem| {
         // What somebody would see who stood there now.
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
@@ -76,6 +90,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         format!("{problem}. Then the program has said: \"{}\", and the window in front was a {front}", app.last_words())
     });
     drop(app);
+    let _ = fs::remove_dir_all(&folder);
     drop(stage);
     move_to(home);
     result
@@ -99,6 +114,11 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
         let wait = visit(wishes, index, monitor, app, is_close);
         waits.push(wait.map_err(|problem| format!("time {}: {problem}", round + 1))?);
     }
+    if wishes.tours {
+        let pictures = wishes.pictures.as_deref();
+        monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures))?;
+    }
+
     let (seen, shown): (Vec<f64>, Vec<f64>) = waits.into_iter().unzip();
     println!("until the screen gets dark: {}", Times::new(seen));
     let shown = Times::new(shown);
@@ -190,13 +210,9 @@ fn visit(
     }
     // Somebody may have taken it just now, and the program needs a moment to notice.
     stage::wait_for_keyboard(CLASS)?;
-    if wishes.copies {
-        press(VK_RETURN);
-        app.wait("copied")?;
-    } else {
-        press(VK_ESCAPE);
-        app.wait("hidden")?;
-    }
+    press(VK_RETURN);
+    app.wait("copied")?;
+    app.wait("card ")?;
     if is_close && wishes.copies {
         let Size { width, height } = Area::between(from, to).size();
         let size = Size { width: width - smaller.0, height: height - smaller.1 };
