@@ -315,7 +315,7 @@ pub fn check_clipboard(size: Size, scale: f32, folder: Option<&Path>) -> std::re
         return Err(format!("the image is {found:?} instead of {wanted:?}"));
     }
     if let Some(folder) = folder {
-        fs::write(folder.join("4 copied.png"), &png).map_err(|error| error.to_string())?;
+        fs::write(folder.join("copied.png"), &png).map_err(|error| error.to_string())?;
     }
     let bitmap = paste(CF_DIB.0.into()).ok_or("there is no bitmap on the clipboard")?;
     let number = |at: usize| i32::from_le_bytes([bitmap[at], bitmap[at + 1], bitmap[at + 2], bitmap[at + 3]]);

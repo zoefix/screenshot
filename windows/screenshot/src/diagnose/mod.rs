@@ -76,12 +76,14 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     let idle = app.memory()?;
     println!("memory while it waits: {idle}");
 
-    let monitor = monitors.first().ok_or("there is no monitor")?;
+    let first = monitors.first().ok_or("there is no monitor")?;
+    // Once on every monitor with a close look, and then as often as asked for on the first one.
+    let close = monitors.iter().enumerate().map(|(index, monitor)| (monitor, Some(index + 1)));
     let mut waits = Vec::new();
-    for round in 0..wishes.rounds {
+    for (round, (monitor, number)) in close.chain((1..wishes.rounds).map(|_| (first, None))).enumerate() {
         // Not at the same distance from the last picture of the monitor each time.
         sleep(Duration::from_millis(350 + (round as u64 * 37) % 90));
-        waits.push(visit(wishes, monitor, app, round == 0)?);
+        waits.push(visit(wishes, monitor, app, number)?);
     }
     let (seen, shown): (Vec<f64>, Vec<f64>) = waits.into_iter().unzip();
     println!("until the screen gets dark: {}", Times::new(seen));
@@ -105,7 +107,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
 
 /// From the hot key to the image on the clipboard. Returns the milliseconds until the screen got dark and until the
 /// program had done everything for the first monitor.
-fn visit(wishes: &Wishes, monitor: &Monitor, app: &Watched, is_first: bool) -> Result<(f64, f64), String> {
+fn visit(wishes: &Wishes, monitor: &Monitor, app: &Watched, number: Option<usize>) -> Result<(f64, f64), String> {
     let (place, scale) = (monitor.place, monitor.scale);
     let at = |x: f32, y: f32| {
         let Size { width, height } = monitor.size();
@@ -113,10 +115,10 @@ fn visit(wishes: &Wishes, monitor: &Monitor, app: &Watched, is_first: bool) -> R
     };
     let keep = |name: &str| -> Result<(), String> {
         match &wishes.pictures {
-            Some(folder) if is_first => {
+            Some(folder) if number.is_some() => {
                 // The desktop window manager needs a moment, and so do animations.
                 sleep(Duration::from_millis(400));
-                stage::photograph(place, &folder.join(format!("{name}.png")))
+                stage::photograph(place, &folder.join(format!("{} {name}.png", number.unwrap_or(0))))
             }
             _ => Ok(()),
         }
@@ -130,9 +132,9 @@ fn visit(wishes: &Wishes, monitor: &Monitor, app: &Watched, is_first: bool) -> R
     let seen = stage::wait_for_dark(at(0.03, 0.5), before)?;
     let numbers = app.wait("shown")?;
     let [_, heard, frozen, shown] = numbers[..] else { return Err("the program said something else".into()) };
-    if is_first {
+    if let Some(number) = number {
         println!(
-            "first time: heard the key after {:.1} ms, had the picture after {:.1}, showed it after {:.1}, dark after {:.1}",
+            "monitor {number}: heard the key after {:.1} ms, had the picture after {:.1}, showed it after {:.1}, dark after {:.1}",
             milliseconds(pressed, heard),
             milliseconds(pressed, frozen),
             milliseconds(pressed, shown),
@@ -140,13 +142,13 @@ fn visit(wishes: &Wishes, monitor: &Monitor, app: &Watched, is_first: bool) -> R
         );
     }
     move_to(at(0.4, 0.4));
-    keep("1 aiming")?;
+    keep("aiming")?;
 
     let (from, to) = (at(0.3, 0.25), at(0.7, 0.7));
-    drag(from, to, || keep("2 drawing"))?;
+    drag(from, to, || keep("drawing"))?;
     sleep(Duration::from_millis(30));
-    keep("3 selected")?;
-    if is_first {
+    keep("selected")?;
+    if number.is_some() {
         // Another handle, another shape.
         let corner = to;
         drag(corner, corner.moved(-pixels(60.0, scale), -pixels(40.0, scale)), || Ok(()))?;
