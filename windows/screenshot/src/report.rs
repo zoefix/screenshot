@@ -16,8 +16,13 @@ impl Report {
     }
 
     pub fn say(self, word: &str, numbers: &[i64]) {
+        let numbers: Vec<String> = numbers.iter().map(i64::to_string).collect();
+        self.note(word, &numbers.join(" "));
+    }
+
+    pub fn note(self, word: &str, rest: &str) {
         if self.is_wanted {
-            let line = numbers.iter().fold(word.to_owned(), |line, number| format!("{line} {number}"));
+            let line = format!("{word} {rest}");
             let mut out = stdout().lock();
             let _ = writeln!(out, "{line}");
             let _ = out.flush();

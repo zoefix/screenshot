@@ -1,9 +1,10 @@
 //! How the user has set up Windows.
 
 use windows::UI::ViewManagement::{UIColorType, UISettings};
-use windows::Win32::Foundation::{ERROR_SUCCESS, TRUE};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, TRUE};
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
@@ -14,6 +15,15 @@ pub fn limit_libraries() {
     // SAFETY: Only sets where to look.
     unsafe {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+}
+
+/// Whether another one of this program is open already. The answer stays right for as long as this process lives.
+pub fn is_second() -> bool {
+    // SAFETY: The handle is kept until the process ends, which gives the name free again.
+    unsafe {
+        CreateMutexW(None, false, w!(r"Local\io.github.zoefix.screenshot")).is_ok()
+            && GetLastError() == ERROR_ALREADY_EXISTS
     }
 }
 

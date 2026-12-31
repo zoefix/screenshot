@@ -14,11 +14,9 @@ use windows::Win32::Graphics::Dwm::{
     DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmFlush, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_LEFT,
-    DT_SINGLELINE, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GdiFlush, GetDC, GetStockObject,
-    HDC, NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT, UpdateWindow,
+    BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_LEFT,
+    DT_SINGLELINE, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject, HDC, NULL_PEN,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, UpdateWindow,
 };
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -238,36 +236,12 @@ unsafe fn paint_page(context: HDC, area: RECT, scale: f32) {
 
 /// What can be seen in a part of the desktop, as BGRA without gaps.
 fn look_at(area: Area) -> Option<Vec<u8>> {
-    let Size { width, height } = area.size();
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    // SAFETY: The bitmap has the size that is copied into it, and lives until its bytes were copied.
-    unsafe {
-        let screen = GetDC(None);
-        let context = CreateCompatibleDC(Some(screen));
-        let mut bits = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        let old = SelectObject(context, bitmap.into());
-        let copied = BitBlt(context, 0, 0, width, height, Some(screen), area.left, area.top, SRCCOPY);
-        let _ = GdiFlush();
-        let mut pixels = std::slice::from_raw_parts(bits.cast::<u8>(), (width * height * 4) as usize).to_vec();
-        SelectObject(context, old);
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(context);
-        ReleaseDC(None, screen);
+    let copy = |pixels: &[u8]| {
+        let mut pixels = pixels.to_vec();
         pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);
-        copied.ok().map(|()| pixels)
-    }
+        pixels
+    };
+    crate::freeze::look_at(area, copy).ok()
 }
 
 pub fn photograph(area: Area, file: &Path) -> std::result::Result<(), String> {

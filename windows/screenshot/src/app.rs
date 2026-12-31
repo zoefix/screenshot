@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, ReleaseCapture, SetCapture, VIRTUAL_KEY,
@@ -21,16 +22,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_SETCURSOR,
     WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{Error, PCWSTR, Result, w};
 
 use crate::canvas::Easel;
-use crate::freeze::{Gpu, Session};
+use crate::freeze::{Gpu, Session, photograph};
 use crate::geometry::{Area, Point};
 use crate::monitors;
 use crate::output::{Finished, Parcel};
 use crate::overlay::{Button, Curtain};
 use crate::report::{Report, now};
-use crate::resident::{Choice, Tray, accent, is_calm};
+use crate::resident::{Choice, Tray, accent, is_calm, is_second};
 use crate::selection::{Handle, Keys, Place, Selection};
 
 pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot");
@@ -52,6 +53,9 @@ const SETTLE: u32 = 400;
 /// A while after a visit, when the desktop window manager has let go of its pictures.
 const REST_TIMER: usize = 2;
 const REST: u32 = 1200;
+/// Longer than any picture takes, unless the capture service of the system hangs.
+const LATE_TIMER: usize = 3;
+const LATE: u32 = 350;
 /// The click of the tray icon in the lower half of the second parameter.
 const TRAY_CLICK: u32 = 0x0202;
 
@@ -107,6 +111,10 @@ impl<T> Sendable<T> {
 }
 
 pub fn run(report: Report) -> Result<()> {
+    if is_second() {
+        report.note("second", "");
+        return Ok(());
+    }
     let mut app = App::new(report)?;
     app.report.say("ready", &[now()]);
     let mut message = MSG::default();
@@ -114,8 +122,11 @@ pub fn run(report: Report) -> Result<()> {
     unsafe {
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&message);
-            if !app.handle(&message)? {
-                break;
+            match app.handle(&message) {
+                Ok(true) => {}
+                Ok(false) => break,
+                // Nothing that goes wrong once ends a program that people rely on.
+                Err(error) => app.give_up(&error),
             }
             DispatchMessageW(&message);
         }
@@ -151,7 +162,11 @@ impl App {
                 Some(instance.into()),
                 None,
             )?;
-            RegisterHotKey(Some(window), HOT_KEY, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'1'))?;
+            let modifiers = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
+            if let Err(error) = RegisterHotKey(Some(window), HOT_KEY, modifiers, u32::from(b'1')) {
+                // Another program has it. The menu still works.
+                report.note("trouble", &error.to_string());
+            }
             (window, RegisterWindowMessageW(w!("TaskbarCreated")))
         };
         let tray = Tray::new(window, TRAY)?;
@@ -160,6 +175,14 @@ impl App {
         let mut app = Self { window, tray, easel, slots: Vec::new(), visit: None, mail, report, taskbar_restarted };
         app.set_up()?;
         Ok(app)
+    }
+
+    /// Something went wrong: nothing stays on the screen, and the next capture may work again.
+    fn give_up(&mut self, error: &Error) {
+        self.report.note("trouble", &error.to_string());
+        if let Err(error) = self.end() {
+            self.report.note("trouble", &error.to_string());
+        }
     }
 
     /// One curtain for each monitor, with a session that waits.
@@ -223,6 +246,11 @@ impl App {
                 self.tray.refresh()?;
                 self.set_up()?;
             }
+            WM_TIMER if first == LATE_TIMER => {
+                // SAFETY: As above.
+                let _ = unsafe { KillTimer(Some(self.window), LATE_TIMER) };
+                self.make_do()?;
+            }
             WM_TIMER if first == REST_TIMER => {
                 // SAFETY: As above.
                 let _ = unsafe { KillTimer(Some(self.window), REST_TIMER) };
@@ -251,10 +279,13 @@ impl App {
             let slot = &mut self.slots[index];
             if slot.session.is_none() {
                 let (gpu, monitor) = (&self.easel.gpu, slot.curtain.monitor.handle);
-                slot.session = Some(Session::new(gpu, monitor, self.window, PICTURE, index)?);
+                slot.session = Session::new(gpu, monitor, self.window, PICTURE, index).ok();
             }
-            slot.session.as_ref().map_or(Ok(()), Session::start)?;
+            // One that does not start is late, and `make_do` takes care of it.
+            slot.session = slot.session.take().filter(|session| session.start().is_ok());
         }
+        // SAFETY: A timer of this window.
+        unsafe { SetTimer(Some(self.window), LATE_TIMER, LATE, None) };
         // SAFETY: Only asks.
         let before = unsafe { GetForegroundWindow() };
         let windows = monitors::windows();
@@ -262,18 +293,36 @@ impl App {
         Ok(())
     }
 
+    /// The system has a picture of a monitor.
     fn reveal(&mut self, index: usize) -> Result<()> {
+        let picture = self.slots.get(index).and_then(|slot| slot.session.as_ref()).and_then(Session::picture);
+        picture.map_or(Ok(()), |picture| self.show(index, picture))
+    }
+
+    /// Takes the pictures that have not come in time in another way.
+    fn make_do(&mut self) -> Result<()> {
+        for index in 0..self.slots.len() {
+            let curtain = &self.slots[index].curtain;
+            if self.visit.is_some() && !curtain.is_shown() {
+                let picture = photograph(&self.easel.gpu, curtain.monitor.place)?;
+                self.report.say("late", &[index as i64]);
+                self.show(index, picture)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn show(&mut self, index: usize, picture: ID3D11Texture2D) -> Result<()> {
         let Some(visit) = &mut self.visit else { return Ok(()) };
-        let Some(slot) = self.slots.get_mut(index) else { return Ok(()) };
-        let Some(picture) = slot.session.as_ref().and_then(Session::picture) else { return Ok(()) };
+        let slot = &mut self.slots[index];
         if slot.curtain.is_shown() {
             return Ok(());
         }
+        slot.session = None;
         let frozen = now();
         let takes_keyboard = index == visit.active && !visit.has_keyboard;
         slot.curtain.reveal(&self.easel, picture, takes_keyboard)?;
         visit.has_keyboard |= takes_keyboard;
-        slot.session = None;
         self.report.say("shown", &[index as i64, visit.pressed, frozen, now()]);
         self.aim(monitors::pointer())?;
         if self.slots.iter().all(|slot| slot.curtain.is_shown()) {

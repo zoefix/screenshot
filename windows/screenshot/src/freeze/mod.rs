@@ -4,7 +4,9 @@
 //! stays open for weeks: that costs tens of megabytes that never come back, and the first picture is no faster.
 
 mod device;
+mod plain;
 mod session;
 
 pub use device::Gpu;
+pub use plain::{look_at, photograph};
 pub use session::Session;

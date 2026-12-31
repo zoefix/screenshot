@@ -3,5 +3,5 @@
 mod system;
 mod tray;
 
-pub use system::{accent, is_calm, limit_libraries};
+pub use system::{accent, is_calm, is_second, limit_libraries};
 pub use tray::{Choice, Tray};
