@@ -21,8 +21,7 @@ final class MovieWindow: NSWindow {
         representedURL = model.file
         toolbarStyle = .unified
         behaveAsWorkplace()
-        setContentSize(MovieView.size)
-        if !setFrameUsingName(Self.frameName) { center() }
+        takePlace(MovieView.size, orThatOf: Self.frameName)
         if let other { cascadeTopLeft(from: other.cascadeTopLeft(from: .zero)) }
     }
 
