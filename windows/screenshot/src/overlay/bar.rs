@@ -5,7 +5,7 @@ use windows::core::Result;
 
 use super::glass::Glass;
 use super::placement::{self, pixels};
-use crate::canvas::{Easel, Font, Paint, Weight, lay_out, white};
+use crate::canvas::{Easel, Font, Paint, Weight, white};
 use crate::geometry::{Area, Point, Size};
 use crate::texts;
 
@@ -39,7 +39,7 @@ pub struct Bar {
 impl Bar {
     pub fn new(easel: &Easel, parent: &ContainerVisual, scale: f32, accent: [u8; 3]) -> Result<Self> {
         let (tools, copy) = (Glass::new(easel, parent, scale)?, Glass::new(easel, parent, scale)?);
-        let copy_width = 48.0 + lay_out(&easel.writing, texts::COPY.get(), WORDS)?.1;
+        let copy_width = 48.0 + easel.letters.lay_out(texts::COPY.get(), WORDS)?.1;
         let place = Area::default();
         Ok(Self { tools, copy, accent, copy_width, scale, is_shown: false, hovered: None, place })
     }

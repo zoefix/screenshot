@@ -5,7 +5,7 @@ use windows::core::Result;
 
 use super::glass::Glass;
 use super::placement::{self, pixels};
-use crate::canvas::{Easel, Font, Weight, lay_out, white};
+use crate::canvas::{Easel, Font, Weight, white};
 use crate::geometry::{Area, Size};
 use crate::texts;
 
@@ -34,9 +34,9 @@ impl Badge {
     /// The style only matters once the area is finished.
     pub fn show(&mut self, easel: &Easel, area: Area, is_finished: bool, visible: Area) -> Result<()> {
         let text = format!("{} × {}", area.width(), area.height());
-        let (_, numbers, _) = lay_out(&easel.writing, &text, NUMBERS)?;
+        let (_, numbers, _) = easel.letters.lay_out(&text, NUMBERS)?;
         let style = texts::TRANSPARENT.get();
-        let words = if is_finished { 8.0 + lay_out(&easel.writing, style, STYLE)?.1 } else { 0.0 };
+        let words = if is_finished { 8.0 + easel.letters.lay_out(style, STYLE)?.1 } else { 0.0 };
         let size = Size { width: pixels(22.0 + numbers + words, self.scale), height: pixels(HEIGHT, self.scale) };
         if self.shown != Some((area.size(), is_finished)) {
             self.glass.draw(easel, size, HEIGHT / 2.0, |pen| {

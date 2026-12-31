@@ -21,8 +21,6 @@ const CELL: f32 = 8.0;
 const SIDE: f32 = CELLS as f32 * CELL;
 const LABEL: f32 = 40.0;
 const RADIUS: f32 = 8.0;
-/// Room for the shadow.
-const MARGIN: f32 = 20.0;
 
 pub struct Loupe {
     visual: ContainerVisual,
@@ -46,22 +44,21 @@ impl Loupe {
         visual.SetIsVisible(false)?;
         let side = pixels(SIDE, scale) as f32;
 
-        // The panel, with its shadow, is drawn once and for all.
+        // The panel is drawn once and for all, and casts a shadow.
+        let whole = Size { width: pixels(SIDE, scale), height: pixels(SIDE + LABEL, scale) };
+        let extent = vector(whole.width as f32, whole.height as f32);
         let panel = easel.sprite(&visual)?;
-        let room =
-            Size { width: pixels(SIDE + 2.0 * MARGIN, scale), height: pixels(SIDE + LABEL + 2.0 * MARGIN, scale) };
-        let picture = easel.draw(room, scale, |pen| {
-            for step in 0..10 {
-                let grow = step as f32 * 1.6;
-                let shape = [MARGIN - grow, MARGIN + 5.0 - grow, SIDE + 2.0 * grow, SIDE + LABEL + 2.0 * grow];
-                pen.fill(shape, RADIUS + grow, [0.0, 0.0, 0.0, 0.045])?;
-            }
-            pen.fill([MARGIN, MARGIN, SIDE, SIDE + LABEL], RADIUS, [0.11, 0.11, 0.12, 0.96])
-        })?;
-        panel.SetBrush(&easel.brush(&picture)?)?;
-        panel.SetSize(vector(room.width as f32, room.height as f32))?;
-        let margin = -pixels(MARGIN, scale) as f32;
-        panel.SetOffset(Vector3 { x: margin, y: margin, z: 0.0 })?;
+        let picture = easel
+            .draw(whole, scale, |pen| pen.fill([0.0, 0.0, SIDE, SIDE + LABEL], RADIUS, [0.11, 0.11, 0.12, 1.0]))?;
+        let brush = easel.brush(&picture)?;
+        panel.SetBrush(&brush)?;
+        panel.SetSize(extent)?;
+        let shadow = easel.compositor.CreateDropShadow()?;
+        shadow.SetMask(&brush)?;
+        shadow.SetBlurRadius(18.0 * scale)?;
+        shadow.SetOffset(Vector3 { x: 0.0, y: 5.0 * scale, z: 0.0 })?;
+        shadow.SetOpacity(0.42)?;
+        panel.SetShadow(&shadow)?;
 
         let lens = easel.sprite(&visual)?;
         lens.SetSize(vector(side, side))?;
@@ -72,7 +69,6 @@ impl Loupe {
         lens.SetClip(&easel.compositor.CreateGeometricClipWithGeometry(&shape)?)?;
 
         let lines = easel.sprite(&visual)?;
-        let whole = Size { width: pixels(SIDE, scale), height: pixels(SIDE + LABEL, scale) };
         let picture = easel.draw(whole, scale, |pen| {
             for index in 1..CELLS {
                 let at = index as f32 * CELL;
@@ -86,7 +82,7 @@ impl Loupe {
             pen.outline([0.0, 0.0, SIDE, SIDE + LABEL], RADIUS, 1.0, white(0.42))
         })?;
         lines.SetBrush(&easel.brush(&picture)?)?;
-        lines.SetSize(vector(whole.width as f32, whole.height as f32))?;
+        lines.SetSize(extent)?;
 
         let label = easel.sprite(&visual)?;
         label.SetOffset(Vector3 { x: 0.0, y: side, z: 0.0 })?;

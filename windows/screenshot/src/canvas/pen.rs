@@ -12,15 +12,12 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_ELLIPSE, D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT,
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
-use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_METRICS,
-    DWRITE_TEXT_RANGE, IDWriteFactory, IDWriteTextLayout,
-};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGISurface;
-use windows::core::{Result, w};
+use windows::core::Result;
 use windows_numerics::{Matrix3x2, Vector2};
+
+use super::{Font, Letters};
 
 /// The system's corner of macOS, which the finished image gets as well: cubics from one edge to the other, as distances
 /// from the corner along both edges, for a radius of 1.
@@ -44,23 +41,9 @@ pub fn white(opacity: f32) -> Paint {
     [1.0, 1.0, 1.0, opacity]
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Weight {
-    Regular,
-    Strong,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Font {
-    /// The font of the system's interface, with digits that all have the same width.
-    Words(f32, Weight),
-    /// The symbols of the system.
-    Symbols(f32),
-}
-
 pub struct Pen<'a> {
     context: &'a ID2D1DeviceContext,
-    writing: &'a IDWriteFactory,
+    letters: &'a Letters,
 }
 
 impl fmt::Debug for Pen<'_> {
@@ -69,45 +52,11 @@ impl fmt::Debug for Pen<'_> {
     }
 }
 
-/// Words in a font, and how much room they take.
-pub fn lay_out(writing: &IDWriteFactory, text: &str, font: Font) -> Result<(IDWriteTextLayout, f32, f32)> {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    // SAFETY: All pointers are valid during the calls.
-    unsafe {
-        let (family, size, weight) = match font {
-            Font::Words(size, Weight::Regular) => (w!("Segoe UI Variable Text"), size, DWRITE_FONT_WEIGHT_NORMAL),
-            Font::Words(size, Weight::Strong) => (w!("Segoe UI Variable Text"), size, DWRITE_FONT_WEIGHT_SEMI_BOLD),
-            Font::Symbols(size) => (w!("Segoe Fluent Icons"), size, DWRITE_FONT_WEIGHT(400)),
-        };
-        let format = writing.CreateTextFormat(
-            family,
-            None,
-            weight,
-            DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL,
-            size,
-            w!(""),
-        )?;
-        let layout = writing.CreateTextLayout(&units, &format, 4096.0, 256.0)?;
-        if matches!(font, Font::Words(..)) {
-            let typography = writing.CreateTypography()?;
-            typography.AddFontFeature(DWRITE_FONT_FEATURE {
-                nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-                parameter: 1,
-            })?;
-            layout.SetTypography(&typography, DWRITE_TEXT_RANGE { startPosition: 0, length: units.len() as u32 })?;
-        }
-        let mut metrics = DWRITE_TEXT_METRICS::default();
-        layout.GetMetrics(&mut metrics)?;
-        Ok((layout, metrics.widthIncludingTrailingWhitespace, metrics.height))
-    }
-}
-
 impl<'a> Pen<'a> {
     /// Draws on a surface of the compositor, which begins at `offset` in its texture.
     pub fn use_on(
         context: &'a ID2D1DeviceContext,
-        writing: &'a IDWriteFactory,
+        letters: &'a Letters,
         surface: &IDXGISurface,
         offset: POINT,
         scale: f32,
@@ -138,7 +87,7 @@ impl<'a> Pen<'a> {
             });
             context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             context.Clear(None);
-            let result = paint(&Self { context, writing });
+            let result = paint(&Self { context, letters });
             let ended = context.EndDraw(None, None);
             context.SetTarget(None);
             result.and(ended)
@@ -226,7 +175,7 @@ impl<'a> Pen<'a> {
 
     /// Writes from `left` on, with the middle of the line at `middle`. Returns how wide the words are.
     pub fn write(&self, text: &str, font: Font, left: f32, middle: f32, paint: Paint) -> Result<f32> {
-        let (layout, width, height) = lay_out(self.writing, text, font)?;
+        let (layout, width, height) = self.letters.lay_out(text, font)?;
         let origin = Vector2 { x: left, y: middle - height / 2.0 };
         // SAFETY: As above.
         unsafe { self.context.DrawTextLayout(origin, &layout, &self.brush(paint)?, D2D1_DRAW_TEXT_OPTIONS_NONE) };
@@ -235,7 +184,7 @@ impl<'a> Pen<'a> {
 
     /// Writes with the middle of the words at a point.
     pub fn write_centered(&self, text: &str, font: Font, x: f32, y: f32, paint: Paint) -> Result<()> {
-        let (_, width, _) = lay_out(self.writing, text, font)?;
+        let (_, width, _) = self.letters.lay_out(text, font)?;
         self.write(text, font, x - width / 2.0, y, paint).map(|_| ())
     }
 }

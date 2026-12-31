@@ -37,6 +37,11 @@ impl Watched {
         Ok(Self { child: Mutex::new(child), lines })
     }
 
+    /// What it has said since somebody last listened, for when it did not do what it should.
+    pub fn last_words(&self) -> String {
+        self.lines.try_iter().collect::<Vec<_>>().join("; ")
+    }
+
     /// Waits until the program says a word, and returns the numbers after it.
     pub fn wait(&self, word: &str) -> Result<Vec<i64>, String> {
         loop {

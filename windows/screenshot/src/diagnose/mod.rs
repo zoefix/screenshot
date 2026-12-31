@@ -62,7 +62,8 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     let home = monitors::pointer();
     let stage = Stage::new(&monitors).map_err(|error| format!("no stage: {error}"))?;
     let app = Watched::start()?;
-    let result = check(&wishes, &monitors, &app);
+    let result = check(&wishes, &monitors, &app)
+        .map_err(|problem| format!("{problem}. The program has said: \"{}\"", app.last_words()));
     drop(app);
     drop(stage);
     move_to(home);

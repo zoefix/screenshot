@@ -17,7 +17,6 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1DeviceContext, ID2D1Factory1,
 };
 use windows::Win32::Graphics::Direct3D11::{D3D11_BOX, D3D11_TEXTURE2D_DESC, ID3D11Texture2D};
-use windows::Win32::Graphics::DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIDevice3, IDXGISurface};
 use windows::Win32::System::WinRT::Composition::{
     ICompositionDrawingSurfaceInterop, ICompositorDesktopInterop, ICompositorInterop,
@@ -28,7 +27,7 @@ use windows::Win32::System::WinRT::{
 use windows::core::{Interface, Result};
 use windows_numerics::Vector2;
 
-use super::Pen;
+use super::{Letters, Pen};
 use crate::freeze::Gpu;
 use crate::geometry::{Area, Size};
 
@@ -38,7 +37,7 @@ pub struct Easel {
     graphics: CompositionGraphicsDevice,
     device: ID2D1Device,
     context: ID2D1DeviceContext,
-    pub writing: IDWriteFactory,
+    pub letters: Letters,
     /// The compositor needs it on its thread.
     _queue: DispatcherQueueController,
 }
@@ -81,8 +80,8 @@ impl Easel {
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let device = factory.CreateDevice(&gpu.device.cast::<IDXGIDevice>()?)?;
             let context = device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
-            let writing = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            Ok(Self { gpu, compositor, graphics, device, context, writing, _queue: queue })
+            let letters = Letters::new()?;
+            Ok(Self { gpu, compositor, graphics, device, context, letters, _queue: queue })
         }
     }
 
@@ -212,7 +211,7 @@ impl Easel {
         // SAFETY: The surface is given back whatever happens in between.
         unsafe {
             let target: IDXGISurface = inner.BeginDraw(None, &mut offset)?;
-            let result = Pen::use_on(&self.context, &self.writing, &target, offset, scale, paint);
+            let result = Pen::use_on(&self.context, &self.letters, &target, offset, scale, paint);
             inner.EndDraw()?;
             result
         }

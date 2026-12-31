@@ -1,4 +1,5 @@
-//! Something to capture: windows over all monitors with a page on them. Nothing else gets into any picture.
+//! Something to capture: a window with a page on every monitor, and a backdrop that hides everything else. So nothing of
+//! the person who sits there gets into any picture.
 
 use std::fs;
 use std::path::Path;
@@ -9,12 +10,14 @@ use std::time::Duration;
 use screenshot_codec::{PngOptions, encode_png};
 use screenshot_image::Image;
 use windows::Win32::Foundation::{COLORREF, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Dwm::{
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmFlush, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
     CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_LEFT,
-    DT_SINGLELINE, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GdiFlush, GetDC, GetStockObject, HDC,
-    NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, RoundRect, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
+    DT_SINGLELINE, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GdiFlush, GetDC, GetStockObject,
+    HDC, NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
     TRANSPARENT, UpdateWindow,
 };
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW};
@@ -47,7 +50,11 @@ impl Stage {
         let places: Vec<(Area, f32)> = monitors.iter().map(|monitor| (monitor.place, monitor.scale)).collect();
         let (ready, is_ready) = mpsc::channel();
         let worker = thread::spawn(move || {
-            let windows: Vec<HWND> = places.iter().filter_map(|&(place, scale)| open(place, scale).ok()).collect();
+            let windows: Vec<HWND> = places
+                .iter()
+                .flat_map(|&(place, scale)| [open(place, scale, false), open(page(place), scale, true)])
+                .filter_map(Result::ok)
+                .collect();
             // SAFETY: The windows belong to this thread, which takes their messages until it is told to end.
             unsafe {
                 // Two frames later everything is on the screen for sure.
@@ -80,7 +87,19 @@ impl Drop for Stage {
     }
 }
 
-fn open(place: Area, scale: f32) -> Result<HWND> {
+/// Where the window lies on a monitor.
+fn page(monitor: Area) -> Area {
+    let part = |x: f32, y: f32| {
+        Point::new(
+            monitor.left + (monitor.width() as f32 * x) as i32,
+            monitor.top + (monitor.height() as f32 * y) as i32,
+        )
+    };
+    Area::between(part(0.2, 0.12), part(0.8, 0.86))
+}
+
+/// The scale is kept with the window; that of a page is negative.
+fn open(place: Area, scale: f32, is_page: bool) -> Result<HWND> {
     // SAFETY: The window belongs to this thread.
     unsafe {
         let instance = GetModuleHandleW(None)?;
@@ -104,7 +123,12 @@ fn open(place: Area, scale: f32) -> Result<HWND> {
             Some(instance.into()),
             None,
         )?;
-        SetWindowLongPtrW(window, GWLP_USERDATA, (scale * 100.0) as isize);
+        SetWindowLongPtrW(window, GWLP_USERDATA, (if is_page { -scale } else { scale } * 100.0) as isize);
+        if is_page {
+            let (round, size) = (DWMWCP_ROUND, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);
+            // Before Windows 11 it has square corners like all others.
+            let _ = DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size);
+        }
         let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
         let _ = UpdateWindow(window);
         Ok(window)
@@ -121,7 +145,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
                 let context = BeginPaint(window, &mut picture);
                 let mut area = RECT::default();
                 let _ = GetClientRect(window, &mut area);
-                paint(context, area, GetWindowLongPtrW(window, GWLP_USERDATA) as f32 / 100.0);
+                match GetWindowLongPtrW(window, GWLP_USERDATA) as f32 / 100.0 {
+                    scale if scale < 0.0 => paint_page(context, area, -scale),
+                    _ => paint_backdrop(context, area),
+                }
                 let _ = EndPaint(window, &picture);
                 LRESULT(0)
             }
@@ -134,37 +161,39 @@ fn color([red, green, blue]: [u8; 3]) -> COLORREF {
     COLORREF(u32::from(blue) << 16 | u32::from(green) << 8 | u32::from(red))
 }
 
-/// Dawn, and a page in the middle.
-unsafe fn paint(context: HDC, area: RECT, scale: f32) {
-    let (width, height) = (area.right, area.bottom);
-    // SAFETY: Every object made here is given back here.
+/// The colors of dawn.
+unsafe fn paint_backdrop(context: HDC, area: RECT) {
+    const BANDS: i32 = 256;
+    for band in 0..BANDS {
+        let share = band as f32 / BANDS as f32;
+        let mix = |from: f32, to: f32| (from + (to - from) * share) as u8;
+        let (left, right) = (area.right * band / BANDS, area.right * (band + 1) / BANDS);
+        let strip = RECT { left, right, ..area };
+        // SAFETY: Paints into the window that asked for it.
+        unsafe { fill(context, strip, [mix(36.0, 214.0), mix(52.0, 120.0), mix(104.0, 132.0)]) };
+    }
+}
+
+unsafe fn fill(context: HDC, area: RECT, paint: [u8; 3]) {
+    // SAFETY: The brush is given back after it was used.
     unsafe {
-        const BANDS: i32 = 96;
-        for band in 0..BANDS {
-            let share = band as f32 / BANDS as f32;
-            let mix = |from: f32, to: f32| (from + (to - from) * share) as u8;
-            let brush = CreateSolidBrush(color([mix(36.0, 214.0), mix(52.0, 120.0), mix(104.0, 132.0)]));
-            let (left, right) = (width * band / BANDS, width * (band + 1) / BANDS);
-            FillRect(context, &RECT { left, top: 0, right, bottom: height }, brush);
-            let _ = DeleteObject(brush.into());
-        }
-        let part = |x: f32, y: f32| ((width as f32 * x) as i32, (height as f32 * y) as i32);
-        let panel = |from: (i32, i32), to: (i32, i32), radius: f32, fill: [u8; 3]| {
-            let brush = CreateSolidBrush(color(fill));
-            let (old_brush, old_pen) =
-                (SelectObject(context, brush.into()), SelectObject(context, GetStockObject(NULL_PEN)));
-            let round = (radius * 2.0 * scale) as i32;
-            let _ = RoundRect(context, from.0, from.1, to.0, to.1, round, round);
-            SelectObject(context, old_pen);
-            SelectObject(context, old_brush);
-            let _ = DeleteObject(brush.into());
-        };
-        panel(part(0.2, 0.12), part(0.8, 0.86), 8.0, [232, 235, 241]);
-        panel(part(0.2, 0.17), part(0.8, 0.86), 8.0, PAPER);
+        let brush = CreateSolidBrush(color(paint));
+        FillRect(context, &area, brush);
+        let _ = DeleteObject(brush.into());
+    }
+}
+
+unsafe fn paint_page(context: HDC, area: RECT, scale: f32) {
+    let pixels = |points: f32| (points * scale) as i32;
+    let part = |x: f32, y: f32| ((area.right as f32 * x) as i32, (area.bottom as f32 * y) as i32);
+    // SAFETY: Paints into the window that asked for it, and every object made here is given back here.
+    unsafe {
+        fill(context, area, PAPER);
+        fill(context, RECT { bottom: pixels(36.0), ..area }, [232, 235, 241]);
         SetBkMode(context, TRANSPARENT);
-        let write = |text: &str, x: f32, y: f32, points: f32, weight: i32, ink: [u8; 3]| {
+        let write = |text: &str, (left, top): (i32, i32), points: f32, weight: i32, ink: [u8; 3]| {
             let font = CreateFontW(
-                -((points * scale) as i32),
+                -pixels(points),
                 0,
                 0,
                 0,
@@ -181,23 +210,28 @@ unsafe fn paint(context: HDC, area: RECT, scale: f32) {
             );
             let old = SelectObject(context, font.into());
             SetTextColor(context, color(ink));
-            let (left, top) = part(x, y);
             let mut words: Vec<u16> = text.encode_utf16().collect();
-            let mut place = RECT { left, top, right: width, bottom: height };
+            let mut place = RECT { left, top, ..area };
             DrawTextW(context, &mut words, &mut place, DT_LEFT | DT_SINGLELINE);
             SelectObject(context, old);
             let _ = DeleteObject(font.into());
         };
-        write("Getting started with Aurora", 0.24, 0.24, 26.0, 700, [28, 30, 38]);
-        write("Set up your workspace in three steps. No account required.", 0.24, 0.31, 14.0, 400, [96, 100, 112]);
+        write("Getting started with Aurora", part(0.08, 0.16), 26.0, 700, [28, 30, 38]);
+        let second = "Set up your workspace in three steps. No account required.";
+        write(second, part(0.08, 0.26), 14.0, 400, [96, 100, 112]);
         for (index, line) in
             ["Install the command line tools", "Connect a project", "Share a preview"].iter().enumerate()
         {
-            let y = 0.4 + index as f32 * 0.1;
-            let (left, top) = part(0.24, y);
-            let side = (24.0 * scale) as i32;
-            panel((left, top), (left + side, top + side), 12.0, [222, 229, 250]);
-            write(line, 0.28, y + 0.005, 15.0, 600, [28, 30, 38]);
+            let (left, top) = part(0.08, 0.4 + index as f32 * 0.14);
+            let side = pixels(26.0);
+            let brush = CreateSolidBrush(color([222, 229, 250]));
+            let old = [SelectObject(context, brush.into()), SelectObject(context, GetStockObject(NULL_PEN))];
+            let _ = Ellipse(context, left, top, left + side, top + side);
+            old.into_iter().for_each(|object| {
+                SelectObject(context, object);
+            });
+            let _ = DeleteObject(brush.into());
+            write(line, (left + side + pixels(14.0), top + pixels(2.0)), 15.0, 600, [28, 30, 38]);
         }
     }
 }

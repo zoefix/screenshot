@@ -418,6 +418,8 @@ impl App {
         visit.is_dragging = false;
         // SAFETY: Only gives up what `press` has taken.
         let _ = unsafe { ReleaseCapture() };
+        // Who is quick has moved on since the last message about the pointer.
+        slot.selection.drag(at, held_keys());
         slot.selection.release();
         set_cursor(Some(slot.curtain.place(&slot.selection, at)));
         slot.curtain.update(&self.easel, &slot.selection, Some(at))

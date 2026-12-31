@@ -1,0 +1,27 @@
+[package]
+name = "screenshot-painter"
+description = "Paints marks into an image with Direct2D, so that they look like those of the other platforms."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+screenshot-image = { path = "../../core/screenshot-image" }
+screenshot-model = { path = "../../core/screenshot-model" }
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+] }
+windows-numerics = "0.101"
+
+[target.'cfg(windows)'.dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true
