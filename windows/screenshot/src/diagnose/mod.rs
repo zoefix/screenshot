@@ -4,8 +4,8 @@
 //! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying]`
 
 mod hand;
-mod memory;
 mod stage;
+mod usage;
 mod watched;
 
 use std::fmt;
@@ -73,8 +73,10 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
 fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
     app.wait("prepared")?;
     sleep(Duration::from_secs(2));
-    let idle = app.memory()?;
-    println!("memory while it waits: {idle}");
+    println!("memory while it waits: {}", app.memory()?);
+    let before = app.work()?;
+    sleep(Duration::from_secs(4));
+    println!("work in 4 seconds of waiting: {:.1} ms", (app.work()? - before).as_secs_f64() * 1000.0);
 
     let first = monitors.first().ok_or("there is no monitor")?;
     // Once on every monitor with a close look, and then as often as asked for on the first one.

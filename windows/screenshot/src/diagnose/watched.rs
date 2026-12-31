@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
 use windows::core::w;
 
-use super::memory::{self, Memory};
+use super::usage::{self, Memory};
 use crate::app::CLASS;
 
 #[derive(Debug)]
@@ -60,9 +60,16 @@ impl Watched {
         }
     }
 
+    fn process(&self) -> Result<u32, String> {
+        self.child.lock().map(|child| child.id()).map_err(|error| error.to_string())
+    }
+
     pub fn memory(&self) -> Result<Memory, String> {
-        let process = self.child.lock().map_err(|error| error.to_string())?.id();
-        memory::of(process).ok_or_else(|| "the memory of the program is unknown".into())
+        usage::memory(self.process()?).ok_or_else(|| "the memory of the program is unknown".into())
+    }
+
+    pub fn work(&self) -> Result<Duration, String> {
+        usage::work(self.process()?).ok_or_else(|| "nobody knows how much the program works".into())
     }
 
     /// Asks it to end, as Windows does before it shuts down.
