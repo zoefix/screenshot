@@ -6,6 +6,8 @@ public struct StyleSettings: Codable, Sendable, Equatable {
     public var followsSystemCorners: Bool
     public var cornerRadius: Double
     public var shadow: ShadowChoice
+    /// Of a transparent image, on the left and on the right. Nil where nobody could choose yet: as much as the shadow takes by itself.
+    public var shadowRoom: Double?
     public var backdrop: BackdropChoice
     /// `#RRGGBB`, only for a backdrop of a single color.
     public var color: String?
@@ -20,6 +22,7 @@ public struct StyleSettings: Codable, Sendable, Equatable {
         followsSystemCorners = preferences[Key.followSystemCorners]
         cornerRadius = preferences[Key.cornerRadius]
         shadow = preferences[Key.shadow]
+        shadowRoom = preferences[Key.shadowRoom]
         backdrop = preferences[Key.backdrop]
         color = backdrop == .solid ? preferences[Key.backdropColor] : nil
         picture = backdrop == .picture ? preferences[Key.backdropPicture] : nil
@@ -28,11 +31,12 @@ public struct StyleSettings: Codable, Sendable, Equatable {
         watermark = preferences[Key.watermark]
     }
 
-    /// The color and the picture that the user has chosen stay where they are if these settings have none.
+    /// What the user has chosen stays as it is where these settings have nothing.
     public func store(in preferences: Preferences) {
         preferences[Key.followSystemCorners] = followsSystemCorners
         preferences[Key.cornerRadius] = cornerRadius
         preferences[Key.shadow] = shadow
+        if let shadowRoom { preferences[Key.shadowRoom] = shadowRoom }
         if let color { preferences[Key.backdropColor] = color }
         if let picture { preferences[Key.backdropPicture] = picture }
         preferences[Key.backdrop] = backdrop

@@ -3,6 +3,8 @@ import SwiftUI
 /// A slider with its value next to it.
 struct ValueSlider: View {
     let title: String
+    /// What the value does, where there is room to say it.
+    var note: String?
     @Binding var value: Double
     let range: ClosedRange<Double>
     /// The value as the user reads it.
@@ -16,11 +18,14 @@ struct ValueSlider: View {
                 slider
             }
         } else {
-            LabeledContent(title) {
+            LabeledContent {
                 HStack {
                     slider.frame(width: 190)
                     number.frame(width: 48, alignment: .trailing)
                 }
+            } label: {
+                Text(title)
+                if let note { Text(note) }
             }
         }
     }

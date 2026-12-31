@@ -62,6 +62,23 @@ import Testing
         #expect(image.color(x: 280, y: 179)!.green > 200 && image.color(x: 280, y: 380)!.green > 200, "in the middle")
     }
 
+    /// However little room there is, the shadow has faded away where the file ends.
+    @Test(arguments: [(0.0, 400, 200), (2, 408, 208), (14, 456, 256), (28, 512, 312), (56, 624, 424)])
+    func nothingCutsTheShadowOff(points: Double, width: Int, height: Int) async throws {
+        room.preferences[Key.shadowRoom] = points
+        let look = OutputLook(preferences: room.preferences, style: .transparent), image = try decoded(try await exporter(look).png(content))
+        #expect(image.width == width && image.height == height)
+        guard points > 0 else { return }
+        let edge = image.read { image -> [UInt8] in
+            func opacity(_ x: Int, _ y: Int) -> UInt8 { image.data.load(fromByteOffset: y * image.stride + x * 4 + 3, as: UInt8.self) }
+            return (0..<width).flatMap { [opacity($0, 0), opacity($0, height - 1)] } + (0..<height).flatMap { [opacity(0, $0), opacity(width - 1, $0)] }
+        }
+        #expect(edge.allSatisfy { $0 <= 2 })
+        let below = height - Int((look.padding.bottom * 2).rounded())
+        let strongest = image.read { $0.data.load(fromByteOffset: below * $0.stride + width / 2 * 4 + 3, as: UInt8.self) }
+        #expect((60...160).contains(strongest), "right below the image")
+    }
+
     @Test func theLineOfTextIsInEveryFile() async throws {
         var look = paper
         look.watermark = "Aurora"

@@ -47,6 +47,8 @@ public enum Key {
     public static let followSystemCorners = PreferenceKey("style.followSystemCorners", true)
     public static let cornerRadius = PreferenceKey("style.cornerRadius", 16.0)
     public static let shadow = PreferenceKey("style.shadow", ShadowChoice.system)
+    /// Of a transparent image, within `OutputLook.shadowRoom`. Half of what a system window has.
+    public static let shadowRoom = PreferenceKey("style.shadowRoom", 28.0)
     public static let backdrop = PreferenceKey("style.backdrop", BackdropChoice.dawn)
     public static let backdropColor = PreferenceKey("style.backdropColor", "#E8ECF4")
     /// The identifier of a picture in `BackdropPictures`, empty as long as there is none. Only the resident app adds one.

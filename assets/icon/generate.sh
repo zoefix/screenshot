@@ -9,6 +9,7 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 xcrun actool "$ICON_DIR/Screenshot.icon" --compile "$WORK_DIR" --app-icon Screenshot --platform macosx \
     --minimum-deployment-target 26.0 --output-partial-info-plist "$WORK_DIR/partial.plist" --output-format human-readable-text >/dev/null
 
+"$ICON_DIR/pack-icns.py" "$WORK_DIR/Screenshot.icns"
 install -m 644 "$WORK_DIR/Assets.car" "$WORK_DIR/Screenshot.icns" "$ICON_DIR/"
 
 COMPOSER="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"

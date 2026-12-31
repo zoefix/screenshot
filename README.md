@@ -117,7 +117,7 @@ Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd>, or <kbd>R</kbd> in a selection. 
 | --- | --- |
 | <img src="docs/images/output-transparent.webp" alt="Rounded corners and a soft shadow on a transparent background"> | <img src="docs/images/output-backdrop.webp" alt="The same image on a gradient"> |
 
-- **The system's own look.** Corners and shadow were measured on real macOS windows: the same continuous curve, the same blur, offset and darkness. Nothing to adjust, though you can.
+- **The system's own look.** Corners and shadow were measured on real macOS windows: the same continuous curve, and a shadow of the same shape. It comes at half the size, so that little empty space is left around the image, and one slider takes it from nothing up to the full size.
 - **Backdrops** for apps that turn images into JPEG and lose the transparency: gradients, your wallpaper, a picture of your own, or any color. Pick the proportions, such as 16:9 for slides, put your name below the image, and keep the whole look as a preset.
 - **HDR.** On a display that can show it, HEIC and JPEG files keep what is brighter than white in videos and photos. Everywhere else they look as usual.
 - **PNG, JPEG, HEIC, AVIF, WebP, TIFF and PDF**, at the full or the standard resolution, in sRGB or the full color of your display.

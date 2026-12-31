@@ -45,13 +45,13 @@ import Testing
         let content = try await loader.original(of: selection(CGRect(x: 0, y: 0, width: 300, height: 200)))
         let exporter = ImageExporter(settings: ExportSettings(preferences, style: .transparent), encoder: FailingEncoder())
         let image = try decoded(try await exporter.png(content))
-        #expect(image.width == 600 + 2 * 112 && image.height == 400 + 76 + 148)
+        #expect(image.width == 600 + 2 * 56 && image.height == 400 + 38 + 74)
         #expect(pixel(image, 0, 0)[3] == 0)
         // The corner is cut away, the middle of the edge is not.
-        #expect(pixel(image, 112, 76)[0] == 0)
-        #expect(pixel(image, 112 + 300, 76 + 200) == [255, 0, 0, 255])
+        #expect(pixel(image, 56, 38)[0] == 0)
+        #expect(pixel(image, 56 + 300, 38 + 200) == [255, 0, 0, 255])
         // Below the image lies the darkest part of the shadow.
-        #expect((130...170).contains(pixel(image, 412, 76 + 400 + 4)[3]))
+        #expect((85...120).contains(pixel(image, 356, 38 + 400 + 4)[3]))
     }
 
     @Test func anAreaOverTwoDisplaysIsJoinedAtTheSharperScale() async throws {
