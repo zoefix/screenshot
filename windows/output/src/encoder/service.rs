@@ -1,0 +1,105 @@
+//! What `screenshot-encoder.exe` does with a job.
+
+use std::io::{self, BufRead, ErrorKind, Write};
+
+use screenshot_settings::{ImageFormat, read_message};
+
+use super::message::{Answer, Job, receive_part, send};
+use super::{Problem, System};
+use crate::picture::Picture;
+use crate::{Shot, backdrops, finishing, limits};
+
+/// Does the one job that comes in, and answers. There is no answer to something that is no job.
+pub fn serve(input: &mut impl BufRead, output: &mut impl Write, system: &dyn System) -> io::Result<()> {
+    let failed = |problem: Problem| Answer::Failed { problem };
+    let job: Job = read_message(input)?.ok_or(ErrorKind::UnexpectedEof)?;
+    match job {
+        Job::Finish { width, height, scale, is_shaped, look, wants, picture } => {
+            let length = limits::length(width, height).ok_or(ErrorKind::InvalidData)?;
+            let shot = Shot { pixels: receive_part(input, length as u64)?, width, height, scale, is_shaped };
+            let picture = receive_file(input, picture)?;
+            let picture = Some(picture.as_slice()).filter(|picture| !picture.is_empty());
+            let made = match finishing::make(&shot, &look, &wants, picture, system) {
+                Ok(made) => made,
+                Err(problem) => return send(output, &failed(problem), &[]),
+            };
+            let small = made.thumbnail.unwrap_or_default();
+            let answer = Answer::Finished {
+                width: made.size.0,
+                height: made.size.1,
+                png: made.png.len() as u64,
+                bitmap: made.bitmap.len() as u64,
+                thumbnail: wants.thumbnail.map(|_| (small.width, small.height)),
+                file: made.file.len() as u64,
+            };
+            send(output, &answer, &[&made.png, &made.bitmap, &small.pixels, &made.file])
+        }
+        Job::Backdrop { picture } => match backdrops::convert(&receive_file(input, picture)?, system) {
+            Ok(file) => send(output, &Answer::Backdrop { file: file.len() as u64 }, &[&file]),
+            Err(problem) => send(output, &failed(problem), &[]),
+        },
+        Job::Formats => send(output, &Answer::Formats { formats: formats(system) }, &[]),
+    }
+}
+
+fn receive_file(input: &mut impl BufRead, length: u64) -> io::Result<Vec<u8>> {
+    if length > limits::LARGEST_FILE { Err(ErrorKind::FileTooLarge.into()) } else { receive_part(input, length) }
+}
+
+/// Encoders say that they can do something and then do not, so each has to show it.
+fn formats(system: &dyn System) -> Vec<ImageFormat> {
+    // Some of those for video refuse anything smaller. Half of this lets something shine through.
+    const SIDE: u32 = 256;
+    let pixels = (0..SIDE * SIDE).flat_map(|index| if index % SIDE < SIDE / 2 { [40, 90, 200, 255] } else { [0; 4] });
+    let Some(sample) = Picture::new(SIDE, SIDE, pixels.collect()) else { return Vec::new() };
+    let works = |format: &ImageFormat| match format {
+        ImageFormat::Png | ImageFormat::Webp | ImageFormat::Pdf => true,
+        _ => system.write(&sample, *format, 0.9, 1.0).is_ok(),
+    };
+    ImageFormat::ALL.iter().copied().filter(works).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::encoder::{NoSystem, Wants};
+    use crate::look::OutputLook;
+
+    fn job(width: u32, picture: u64) -> String {
+        let (look, wants) = (OutputLook::default(), Wants::default());
+        let job = json!({
+            "type": "finish", "width": width, "height": 1, "scale": 1.0, "isShaped": false,
+            "look": look, "wants": wants, "picture": picture,
+        });
+        job.to_string() + "\n"
+    }
+
+    #[test]
+    fn there_is_no_answer_to_something_that_is_no_job() {
+        let strange = [
+            String::new(),
+            "hello\n".to_owned(),
+            job(40_000, 0),
+            // Too few pixels, and a file that is larger than any.
+            job(2, 0) + "1234567",
+            job(1, u64::MAX) + "1234",
+        ];
+        for strange in strange {
+            let mut output = Vec::new();
+            assert!(serve(&mut strange.as_bytes(), &mut output, &NoSystem).is_err(), "{strange}");
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
+    fn whoever_wants_nothing_learns_the_size() {
+        let mut output = Vec::new();
+        serve(&mut (job(1, 0) + "1234").as_bytes(), &mut output, &NoSystem).unwrap();
+        let answer: Answer = read_message(&mut output.as_slice()).unwrap().unwrap();
+        let expected = Answer::Finished { width: 1, height: 1, png: 0, bitmap: 0, thumbnail: None, file: 0 };
+        assert_eq!(answer, expected);
+        assert_eq!(output.iter().filter(|&&byte| byte == b'\n').count(), 1, "and nothing is behind it");
+    }
+}

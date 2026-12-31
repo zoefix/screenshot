@@ -12,7 +12,7 @@ mod visit;
 use std::fmt;
 use std::sync::mpsc::Receiver;
 
-use screenshot_settings::{Settings, UpdateState, key};
+use screenshot_settings::{Settings, ToStudio, UpdateState, key};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
@@ -433,9 +433,14 @@ impl App {
                 Arrival::Session { index, session, .. } => self.take_session(index, session),
                 Arrival::Picture { visit, index, picture } => self.take_picture(visit, index, picture)?,
                 Arrival::Elements { visit, index, map } => self.take_elements(visit, index, map)?,
-                Arrival::Image(delivery, image) => self.take_image(*delivery, image)?,
+                Arrival::Image(delivery, image) => self.take_image(*delivery, image.map(|image| *image))?,
                 Arrival::Saved(delivery, result) => self.take_file(&delivery, result)?,
                 Arrival::Studio(message) => self.hear_studio(message)?,
+                Arrival::Formats(names) => {
+                    if let Some(studio) = &self.studio {
+                        studio.say(ToStudio::Formats { names });
+                    }
+                }
                 Arrival::Update(state) => self.hear_updater(state),
                 Arrival::Backdrop(result) => self.take_backdrop(result)?,
             }

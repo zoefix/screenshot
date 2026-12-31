@@ -63,7 +63,7 @@ impl Work {
         let image = self.finish();
         let is_there = image.is_ok();
         let (delivery, wish) = (Box::new(self.delivery.clone()), self.delivery.wish);
-        mail.post(Arrival::Image(delivery.clone(), image));
+        mail.post(Arrival::Image(delivery.clone(), image.map(Box::new)));
         // The file comes last: whatever goes wrong with it, the image is on the clipboard and in the thumbnail.
         if is_there && wish == Wish::Save {
             let order = output::destination(&self.settings, &self.surroundings, &self.source, size).map(|file| Order {
@@ -253,7 +253,7 @@ impl App {
                         let parcel = Parcel::new(&finished.png, &finished.bitmap).map_err(failed)?;
                         Ok(Image { parcel, finished, kept: None })
                     });
-                    mail.post(Arrival::Image(delivery, image));
+                    mail.post(Arrival::Image(delivery, image.map(Box::new)));
                 }
             }
         });

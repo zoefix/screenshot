@@ -47,6 +47,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("SAVE", "action.save"),
     ("SAVED", "thumbnail.saved"),
     ("SAVE_FAILED", "error.save.other"),
+    ("SAVE_FORMAT", "error.save.format"),
     ("SAVE_FORBIDDEN", "error.save.permission"),
     ("SAVE_NO_SPACE", "error.save.space"),
     ("SCREEN", "menu.screen"),

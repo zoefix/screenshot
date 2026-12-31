@@ -7,6 +7,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::ImageFormat;
+
 /// No message is longer. What is comes from somewhere else.
 const LONGEST: u64 = 8 << 20;
 
@@ -100,6 +102,10 @@ pub enum ToStudio {
         names: Vec<String>,
     },
     Update(UpdateState),
+    /// The formats that this computer can write. Comes a moment after the start, and until then all of them count.
+    Formats {
+        names: Vec<ImageFormat>,
+    },
     /// Something that the user has asked for did not work. `problem` is the key of a text.
     Problem {
         problem: String,

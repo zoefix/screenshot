@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use screenshot_image::ElementMap;
 use screenshot_output::{Failure, Finished};
-use screenshot_settings::{FromStudio, UpdateState};
+use screenshot_settings::{FromStudio, ImageFormat, UpdateState};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
@@ -24,11 +24,13 @@ pub enum Arrival {
     /// What can be told apart on a frozen monitor.
     Elements { visit: u32, index: usize, map: ElementMap },
     /// An image is finished.
-    Image(Box<Delivery>, std::result::Result<Image, Failure>),
+    Image(Box<Delivery>, std::result::Result<Box<Image>, Failure>),
     /// The file that somebody wanted is written.
     Saved(Box<Delivery>, std::result::Result<Finished, Failure>),
     /// None when the program with the windows has ended.
     Studio(Option<FromStudio>),
+    /// What the encoder can write here.
+    Formats(Vec<ImageFormat>),
     /// None when the updater has ended.
     Update(Option<UpdateState>),
     /// The name of a new backdrop.

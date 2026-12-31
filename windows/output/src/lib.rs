@@ -3,10 +3,33 @@
 //! Most images are finished right here. A format, a picture or a text that needs a library of the system is left to
 //! `screenshot-encoder.exe`, because such libraries never give their memory back.
 
+mod backdrops;
+mod bitmap;
+pub mod encoder;
+mod files;
+mod finishing;
+mod limits;
+mod look;
+mod native;
+mod pdf;
+mod picture;
+mod profile;
+mod shrink;
+mod style;
+#[cfg(test)]
+mod testing;
+mod watermark;
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use screenshot_settings::{ImageFormat, OutputStyle, Settings};
+use screenshot_settings::ImageFormat;
+
+pub use crate::backdrops::{EXTENSION as BACKDROP_EXTENSION, tidy as tidy_backdrops};
+pub use crate::files::{destination, file_name};
+pub use crate::style::Style;
+
+use crate::encoder::Program;
 
 /// What was on the screen: BGRA, the first row first, without gaps between the rows.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,12 +41,6 @@ pub struct Shot {
     pub scale: f64,
     /// The pixels are premultiplied, and the corners of a window are transparent already.
     pub is_shaped: bool,
-}
-
-/// How an image is meant to look. Read from the settings once, so that a change halfway through cannot mix two looks.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Style {
-    pub(crate) style: OutputStyle,
 }
 
 /// The folders and texts that depend on the user.
@@ -83,6 +100,7 @@ pub struct Finished {
     /// A device independent bitmap on white: BITMAPINFOHEADER and the rows, the last one first.
     pub bitmap: Vec<u8>,
     pub thumbnail: Option<Thumbnail>,
+    /// Where the file is. Another one may have taken the name that was ordered, and then this one has a number.
     pub file: Option<PathBuf>,
 }
 
@@ -103,38 +121,18 @@ impl fmt::Display for Failure {
 
 impl std::error::Error for Failure {}
 
-impl Style {
-    /// The style of the settings, or the one that the user has picked for a single image.
-    pub fn new(settings: &Settings, surroundings: &Surroundings, picked: Option<OutputStyle>) -> Self {
-        let _ = surroundings;
-        Self { style: picked.unwrap_or_else(|| settings.get(&screenshot_settings::key::STYLE)) }
-    }
-}
-
 /// Finishes an image, here or in a process of its own. Takes its time, so nobody should wait for it.
 pub fn finish(shot: Shot, order: &Order) -> Result<Finished, Failure> {
-    let _ = (shot, order);
-    Err(Failure { text: "error.capture.failed", detail: "not written yet".into() })
-}
-
-/// Where the next image goes: a name that no other file has, in a folder that is there afterwards.
-pub fn destination(
-    settings: &Settings,
-    surroundings: &Surroundings,
-    source: &Source,
-    size: (u32, u32),
-) -> Result<FileOrder, Failure> {
-    let _ = (settings, surroundings, source, size);
-    Err(Failure { text: "error.save.failed", detail: "not written yet".into() })
+    Program::default().finish(shot, order)
 }
 
 /// Makes a file of the user a backdrop. Returns what goes into the setting `style.backdropPicture`.
 pub fn add_backdrop(file: &Path, surroundings: &Surroundings) -> Result<String, Failure> {
-    let _ = (file, surroundings);
-    Err(Failure { text: "backdrop.failed", detail: "not written yet".into() })
+    Program::default().add_backdrop(file, surroundings)
 }
 
-/// Deletes the backdrops that neither the settings nor a kept look use any more.
-pub fn tidy_backdrops(settings: &Settings, surroundings: &Surroundings) {
-    let _ = (settings, surroundings);
+/// The formats that this computer can write. Not every Windows has an encoder for HEIC and AVIF, and the only way to
+/// know is to try, which takes a moment.
+pub fn available_formats() -> Result<Vec<ImageFormat>, Failure> {
+    Program::default().available_formats()
 }

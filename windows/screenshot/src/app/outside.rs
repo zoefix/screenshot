@@ -61,6 +61,9 @@ impl App {
                     });
                     self.studio = Some(studio);
                     self.tell_studio();
+                    let mail = self.mail.0.clone();
+                    // Only the system knows, and it has to try.
+                    thread::spawn(move || output::available_formats().map(|names| mail.post(Arrival::Formats(names))));
                 }
                 Err(error) => {
                     self.report.note("no-studio", &error.kind().to_string());

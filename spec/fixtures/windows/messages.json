@@ -88,6 +88,14 @@
       "problem": "update.failed.network"
     },
     {
+      "type": "formats",
+      "names": [
+        "png",
+        "jpeg",
+        "webp"
+      ]
+    },
+    {
       "type": "problem",
       "problem": "backdrop.failed"
     },
