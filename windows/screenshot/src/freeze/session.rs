@@ -68,7 +68,8 @@ impl Session {
         self.session.StartCapture()
     }
 
-    /// The picture, once there is one of the right size.
+    /// The picture, once there is one of the right size. The session ends with it: otherwise the system would soon put the
+    /// next picture into the same memory, and by then this program is on the screen itself.
     pub fn picture(&self) -> Option<ID3D11Texture2D> {
         let frame = self.pool.TryGetNextFrame().ok()?;
         let surface = frame.Surface().ok()?;
@@ -78,8 +79,14 @@ impl Session {
         let mut description = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: Only fills in the description.
         unsafe { picture.GetDesc(&mut description) };
-        (description.Width as i32 == self.size.Width && description.Height as i32 == self.size.Height)
-            .then_some(picture)
+        let is_whole = description.Width as i32 == self.size.Width && description.Height as i32 == self.size.Height;
+        if is_whole {
+            // The memory belongs to the frame until it is closed, so that comes last.
+            let _ = self.session.Close();
+            let _ = self.pool.Close();
+        }
+        let _ = frame.Close();
+        is_whole.then_some(picture)
     }
 }
 
