@@ -14,17 +14,20 @@ use crate::commands::Command;
 const KEYS: [&Key<Option<HotKey>>; 5] =
     [&key::CAPTURE_KEY, &key::WINDOW_KEY, &key::SCREEN_KEY, &key::REPEAT_KEY, &key::DELAYED_KEY];
 const PRINT_SCREEN: i32 = KEYS.len() as i32 + 1;
+const PRINT_SCREEN_KEY: HotKey = HotKey::new(Modifiers(0), VK_SNAPSHOT.0);
 
 /// Those of a window, which gets `WM_HOTKEY` with the number.
 #[derive(Debug)]
 pub struct HotKeys {
     window: HWND,
     registered: Vec<i32>,
+    /// Print Screen belonged to Windows a moment ago.
+    pub is_too_early: bool,
 }
 
 impl HotKeys {
     pub fn new(window: HWND) -> Self {
-        Self { window, registered: Vec::new() }
+        Self { window, registered: Vec::new(), is_too_early: false }
     }
 
     /// Returns the names of the settings whose keys another program has already.
@@ -39,14 +42,25 @@ impl HotKeys {
             }
         }
         if settings.get(&key::REPLACE_SYSTEM_KEYS) {
-            print_screen::claim(settings);
-            if !self.take(PRINT_SCREEN, HotKey::new(Modifiers::default(), VK_SNAPSHOT.0)) {
+            self.is_too_early = print_screen::claim(settings);
+            if !self.take(PRINT_SCREEN, PRINT_SCREEN_KEY) {
                 taken.push(key::REPLACE_SYSTEM_KEYS.name);
             }
         } else {
             print_screen::give_back(settings);
         }
         taken
+    }
+
+    /// Whoever registers Print Screen before Windows has let go of it never gets it, so it needs another try.
+    pub fn renew_print_screen(&mut self) {
+        self.is_too_early = false;
+        if let Some(index) = self.registered.iter().position(|&number| number == PRINT_SCREEN) {
+            self.registered.swap_remove(index);
+            // SAFETY: Only what `take` has registered.
+            let _ = unsafe { UnregisterHotKey(Some(self.window), PRINT_SCREEN) };
+            self.take(PRINT_SCREEN, PRINT_SCREEN_KEY);
+        }
     }
 
     fn take(&mut self, number: i32, hot_key: HotKey) -> bool {

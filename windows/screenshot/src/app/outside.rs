@@ -12,12 +12,14 @@ use windows::core::Result;
 use super::arrivals::Arrival;
 use super::{App, Setup};
 use crate::commands::Command;
-use crate::report::now;
+use crate::report::{milliseconds, now};
 use crate::studio::{self, Studio, UpdateOrder};
 use crate::texts;
 
 /// How often to look for a new version, in seconds.
 const SOMETIMES: f64 = 6.0 * 60.0 * 60.0;
+/// The program with the windows stays for a longer time than this after it has shown one, in milliseconds.
+const SOONEST_END: f64 = 1000.0;
 
 fn seconds_since_1970() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |time| time.as_secs_f64())
@@ -56,6 +58,7 @@ impl App {
     // MARK: Windows
 
     pub(super) fn show_studio(&mut self, window: StudioWindow) -> Result<()> {
+        self.asked = self.studio.is_some().then(|| (window, now()));
         if self.studio.is_none() {
             let mail = self.mail.0.clone();
             match Studio::start(move |message| mail.post(Arrival::Studio(message))) {
@@ -112,7 +115,11 @@ impl App {
             self.report.say("studio-closed", &[now()]);
             // Somebody may have been typing a new hot key.
             self.register_keys();
-            return Ok(());
+            // It was about to end when it was asked for another window, and has never heard of it.
+            return match self.asked.take() {
+                Some((window, time)) if milliseconds(time, now()) < SOONEST_END => self.show_studio(window),
+                _ => Ok(()),
+            };
         };
         match message {
             FromStudio::Change { name, value } => {

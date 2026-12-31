@@ -83,7 +83,8 @@ impl Work {
         let (pixels, size) = photograph_window(&self.gpu, window).ok()?;
         let (width, height) = (u32::try_from(size.width).ok()?, u32::try_from(size.height).ok()?);
         let is_same = width.abs_diff(self.shot.width) <= 2 && height.abs_diff(self.shot.height) <= 2;
-        is_same.then_some(Shot { pixels, width, height, scale: self.shot.scale, is_shaped: true })
+        let is_shaped = has_transparent_corner(&pixels, width as usize);
+        is_same.then_some(Shot { pixels, width, height, scale: self.shot.scale, is_shaped })
     }
 
     fn finish(&self) -> std::result::Result<Image, Failure> {
@@ -110,6 +111,13 @@ impl Work {
         let failed = |error: Error| Failure { text: "error.capture", detail: error.to_string() };
         Ok(Image { parcel: Parcel::new(&finished.png, &finished.bitmap).map_err(failed)?, finished, kept })
     }
+}
+
+/// Even Windows 11 gives a window square corners when it fills the screen, and all of them when there is no graphics card.
+fn has_transparent_corner(pixels: &[u8], width: usize) -> bool {
+    let last = (pixels.len() / 4).saturating_sub(1);
+    let corners = [0, width.saturating_sub(1), last.saturating_sub(width.saturating_sub(1)), last];
+    corners.iter().any(|corner| pixels.get(corner * 4 + 3).is_some_and(|&alpha| alpha < 128))
 }
 
 impl App {

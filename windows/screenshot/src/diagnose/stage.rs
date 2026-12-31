@@ -388,9 +388,13 @@ fn look_at(area: Area) -> Option<Vec<u8>> {
 }
 
 pub fn photograph(area: Area, file: &Path) -> std::result::Result<(), String> {
-    let pixels = look_at(area).ok_or("the desktop cannot be seen")?;
-    let (width, height) = (area.width() as usize, area.height() as usize);
-    let image = Image::new(&pixels, width, height, width * 4).map_err(|error| error.to_string())?;
+    keep(&look_at(area).ok_or("the desktop cannot be seen")?, area.size(), file)
+}
+
+/// Writes pixels as BGRA into a file.
+pub fn keep(pixels: &[u8], size: Size, file: &Path) -> std::result::Result<(), String> {
+    let (width, height) = (size.width as usize, size.height as usize);
+    let image = Image::new(pixels, width, height, width * 4).map_err(|error| error.to_string())?;
     let options = PngOptions { color_profile: None, pixels_per_point: 0.0, effort: 4 };
     let png = encode_png(&image, None, &options).map_err(|error| format!("{error:?}"))?;
     fs::write(file, png).map_err(|error| format!("{}: {error}", file.display()))

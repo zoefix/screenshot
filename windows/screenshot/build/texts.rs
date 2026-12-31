@@ -70,7 +70,8 @@ const TEXTS: &[(&str, &str)] = &[
 const LANGUAGES: [&str; 4] = ["zh-Hant", "zh-Hans", "en", "ja"];
 
 pub fn generate() -> String {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/strings");
+    // Cargo runs this in the folder of the package.
+    let folder = Path::new("../../spec/strings").to_owned();
     println!("cargo::rerun-if-changed={}", folder.display());
     let mut known: BTreeMap<String, serde_json::Value> = BTreeMap::new();
     for folder in [folder.clone(), folder.join("windows")] {

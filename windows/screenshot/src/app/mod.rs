@@ -12,7 +12,7 @@ mod visit;
 use std::fmt;
 use std::sync::mpsc::Receiver;
 
-use screenshot_settings::{Settings, ToStudio, UpdateState, key};
+use screenshot_settings::{Settings, StudioWindow, ToStudio, UpdateState, key};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
@@ -55,9 +55,11 @@ const FROST: u32 = WM_APP + 5;
 /// Changes come in bunches, so wait until it has been quiet for a while.
 const SETTLE_TIMER: usize = 1;
 const SETTLE: u32 = 400;
-/// A while after a visit, when the desktop window manager has let go of its pictures.
+/// A while after a visit, when the desktop window manager has let go of its pictures. Nobody knows when it does, and with
+/// several monitors it can take seconds, so this happens more than once.
 const REST_TIMER: usize = 2;
 const REST: u32 = 1200;
+const RESTS: u32 = 3;
 /// Longer than any picture takes, unless the capture service of the system hangs.
 const LATE_TIMER: usize = 3;
 const LATE: u32 = 350;
@@ -76,6 +78,9 @@ const NOTICE_TIMER: usize = 6;
 const COUNT_TIMER: usize = 7;
 /// Whether it is time to look for a new version.
 const UPDATE_TIMER: usize = 8;
+/// Windows lets go of Print Screen within 200 milliseconds after its setting has changed.
+const PRINT_SCREEN_TIMER: usize = 9;
+const LETTING_GO: u32 = 1000;
 const HOUR: u32 = 60 * 60 * 1000;
 
 /// What the tray icon reports in the lower half of the second parameter: a click, and one on what it has announced.
@@ -136,6 +141,8 @@ pub struct App {
     visit: Option<Visit>,
     /// How many there have been.
     visits: u32,
+    /// How often the pictures of the last one still have to be given back.
+    rests: u32,
     /// The seconds until a delayed capture, and where they are shown.
     countdown: Option<(u32, Notice)>,
     notice: Option<Notice>,
@@ -143,6 +150,8 @@ pub struct App {
     /// An image on its way to the clipboard, and how often that was tried.
     parcel: Option<(Parcel, u32)>,
     studio: Option<Studio>,
+    /// What it was asked to show last, and when, if it was there already.
+    asked: Option<(StudioWindow, i64)>,
     update: UpdateState,
     is_updating: bool,
     mail: (Mailbox, Receiver<Arrival>),
@@ -248,11 +257,13 @@ impl App {
             is_outdated: true,
             visit: None,
             visits: 0,
+            rests: 0,
             countdown: None,
             notice: None,
             thumbnails: Stack::default(),
             parcel: None,
             studio: None,
+            asked: None,
             update: UpdateState::Unknown,
             is_updating: false,
             mail: Mailbox::new(window),
@@ -290,6 +301,10 @@ impl App {
         }
         for name in &self.taken {
             self.report.note("taken", name);
+        }
+        if self.keys.is_too_early {
+            // SAFETY: A timer of this window.
+            unsafe { SetTimer(Some(self.window), PRINT_SCREEN_TIMER, LETTING_GO, None) };
         }
     }
 
@@ -330,8 +345,8 @@ impl App {
                 thumbnail::open(&folder);
                 Ok(())
             }
-            Command::Settings => self.show_studio(screenshot_settings::StudioWindow::Settings),
-            Command::Update => self.show_studio(screenshot_settings::StudioWindow::Update),
+            Command::Settings => self.show_studio(StudioWindow::Settings),
+            Command::Update => self.show_studio(StudioWindow::Update),
             // SAFETY: Posting to the window of this thread.
             Command::Quit => unsafe { PostMessageW(Some(self.window), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         }
@@ -407,12 +422,23 @@ impl App {
             }
             AGAIN_TIMER => self.put_on_clipboard(),
             KEYBOARD_TIMER => self.watch_keyboard(),
-            REST_TIMER if self.visit.is_none() => self.easel.rest(),
+            REST_TIMER if self.visit.is_none() => {
+                self.rests = self.rests.saturating_sub(1);
+                if self.rests > 0 {
+                    // SAFETY: A timer of this window.
+                    unsafe { SetTimer(Some(self.window), REST_TIMER, REST, None) };
+                }
+                self.easel.rest()
+            }
             NOTICE_TIMER => {
                 self.notice = None;
                 Ok(())
             }
             COUNT_TIMER => self.count(),
+            PRINT_SCREEN_TIMER => {
+                self.keys.renew_print_screen();
+                Ok(())
+            }
             UPDATE_TIMER => {
                 self.look_for_updates(false);
                 Ok(())

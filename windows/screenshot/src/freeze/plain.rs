@@ -1,12 +1,8 @@
 //! The way that has always worked: for Windows 10, and for when the capture service of the system does not answer or
 //! refuses. It is slower, and what is brighter than white becomes white.
 
-use std::thread;
-
 use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_TEXTURE2D_DESC, ID3D11Texture2D,
-};
+use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
@@ -28,12 +24,7 @@ pub fn look_at<T>(place: Area, see: impl FnOnce(&[u8]) -> T) -> Result<T> {
 }
 
 /// The cursor, and where its top left corner is on the desktop.
-#[derive(Clone, Copy)]
 struct Cursor(HICON, Point);
-// SAFETY: The system shares its cursors with all threads.
-unsafe impl Send for Cursor {}
-// SAFETY: As above.
-unsafe impl Sync for Cursor {}
 
 impl Cursor {
     /// None while it is hidden.
@@ -90,11 +81,13 @@ fn look_with_cursor<T>(place: Area, cursor: Option<Cursor>, see: impl FnOnce(&[u
     }
 }
 
-/// Reading the desktop is slow, but several threads can do it side by side.
-const PARTS: i32 = 4;
-
-/// A picture of a monitor. Belongs on a thread of its own.
+/// A picture of a monitor. Belongs on a thread of its own, which ends afterwards.
+///
+/// All of it in one go: the system hands out the desktop to one reader after the other, so parts only wait for each other.
 pub fn photograph(gpu: &Gpu, place: Area, shows_cursor: bool) -> Result<ID3D11Texture2D> {
+    // Somebody is waiting for this, whatever else the computer has to do.
+    // SAFETY: Only for this thread.
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     let cursor = if shows_cursor { Cursor::current() } else { None };
     let description = D3D11_TEXTURE2D_DESC {
         Width: place.width() as u32,
@@ -110,32 +103,11 @@ pub fn photograph(gpu: &Gpu, place: Area, shows_cursor: bool) -> Result<ID3D11Te
     // SAFETY: The place for the result is valid during the call.
     unsafe { gpu.device.CreateTexture2D(&description, None, Some(&mut texture))? };
     let texture = texture.ok_or_else(|| Error::from(E_FAIL))?;
-    let edge = |part: i32| place.height() * part / PARTS;
-    let take = |part: i32| {
-        // Somebody is waiting for this, whatever else the computer has to do.
-        // SAFETY: Only for this thread, which ends afterwards.
-        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
-        let (top, bottom) = (edge(part), edge(part + 1));
-        let strip = Area { top: place.top + top, bottom: place.top + bottom, ..place };
-        let target = D3D11_BOX {
-            top: top as u32,
-            bottom: bottom as u32,
-            right: description.Width,
-            back: 1,
-            ..Default::default()
-        };
-        look_with_cursor(strip, cursor, |pixels| {
-            // SAFETY: There are as many pixels as the box is large, and it lies within the texture.
-            unsafe {
-                let row = description.Width * 4;
-                gpu.context.UpdateSubresource(&texture, 0, Some(&target), pixels.as_ptr().cast(), row, 0);
-            }
-        })
-    };
-    thread::scope(|scope| {
-        let others: Vec<_> = (1..PARTS).map(|part| scope.spawn(move || take(part))).collect();
-        let first = take(0);
-        others.into_iter().fold(first, |result, part| result.and(part.join().unwrap_or_else(|_| Err(E_FAIL.into()))))
+    look_with_cursor(place, cursor, |pixels| {
+        // SAFETY: There are as many pixels as the texture is large.
+        unsafe {
+            gpu.context.UpdateSubresource(&texture, 0, None, pixels.as_ptr().cast(), description.Width * 4, 0);
+        }
     })?;
     Ok(texture)
 }

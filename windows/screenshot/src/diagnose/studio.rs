@@ -1,0 +1,193 @@
+//! Opens the settings, which are a program of their own, and looks at how long that takes and at what is left of it.
+
+use std::collections::HashSet;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{
+    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+    SelectObject,
+};
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    QueryFullProcessImageNameW, WaitForSingleObject,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PW_RENDERFULLCONTENT, PostMessageW, WM_CLOSE,
+};
+use windows::core::{BOOL, PWSTR};
+
+use super::stage::keep;
+use super::usage;
+use super::watched::Watched;
+use crate::commands::Command;
+use crate::geometry::Size;
+use crate::report::{milliseconds, now};
+
+/// As long as people get to wait for a window, in milliseconds.
+const LONGEST_WAIT: f64 = 1000.0;
+/// Nothing that is only a background and a title has so many.
+const FEWEST_COLORS: usize = 40;
+
+/// Where the program is, if there is one next to this one.
+pub fn program() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?.parent()?.join(r"Studio\Screenshot Studio.exe");
+    program.is_file().then_some(program)
+}
+
+/// Twice, because Windows has to read it from the disk only once.
+pub fn check(program: &Path, app: &Watched, pictures: Option<&Path>) -> Result<(), String> {
+    for time in ["for the first time", "once more"] {
+        app.forget();
+        let start = now();
+        app.ask(Command::Settings)?;
+        let (window, process) = wait_for(|| window_of(program)).ok_or("the settings do not open")?;
+        let visible = milliseconds(start, now());
+        let picture = wait_for(|| photograph(window).filter(|(pixels, _)| is_drawn(pixels)));
+        let drawn = milliseconds(start, now());
+        let (pixels, size) = picture.ok_or("the settings stay empty")?;
+        if let Some(folder) = pictures {
+            keep(&pixels, size, &folder.join("settings.png"))?;
+        }
+        sleep(Duration::from_secs(1));
+        let memory = usage::memory(process.id).ok_or("the settings have ended by themselves")?;
+        println!("the settings {time}: there after {visible:.0} ms, drawn after {drawn:.0} ms, {memory}");
+        if drawn > LONGEST_WAIT {
+            println!("that is more than the {LONGEST_WAIT} ms that people get to wait at most");
+        }
+
+        // SAFETY: Only asks it to close, as its user does.
+        unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())? };
+        app.wait("studio-closed")?;
+        wait_for(|| process.has_ended().then_some(())).ok_or("something is left of the settings")?;
+    }
+    println!("nothing is left of the settings");
+    Ok(())
+}
+
+struct Process {
+    id: u32,
+    handle: OwnedHandle,
+}
+
+impl Process {
+    fn has_ended(&self) -> bool {
+        // SAFETY: The handle is open.
+        unsafe { WaitForSingleObject(HANDLE(self.handle.as_raw_handle()), 0) == WAIT_OBJECT_0 }
+    }
+}
+
+fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(found) = look() {
+            return Some(found);
+        }
+        if Instant::now() > deadline {
+            return None;
+        }
+        sleep(Duration::from_millis(5));
+    }
+}
+
+/// The window of this program that people can see.
+fn window_of(program: &Path) -> Option<(HWND, Process)> {
+    unsafe extern "system" fn note(window: HWND, all: LPARAM) -> BOOL {
+        // SAFETY: The list lives as long as the search, which is the only one to call this.
+        unsafe { (*std::ptr::with_exposed_provenance_mut::<Vec<HWND>>(all.0 as usize)).push(window) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    // SAFETY: The callback only runs during the call.
+    unsafe {
+        let _ = EnumWindows(Some(note), LPARAM((&raw mut all).expose_provenance() as isize));
+    }
+    all.into_iter().filter(|&window| is_shown(window)).find_map(|window| {
+        let process = process_of(window)?;
+        let path = path_of(&process)?;
+        path.eq_ignore_ascii_case(&program.to_string_lossy()).then_some((window, process))
+    })
+}
+
+fn is_shown(window: HWND) -> bool {
+    let mut cloaked = 0_u32;
+    // SAFETY: The place has the size that is given.
+    unsafe {
+        let place = (&raw mut cloaked).cast();
+        let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, place, size_of::<u32>() as u32);
+        IsWindowVisible(window).as_bool() && cloaked == 0
+    }
+}
+
+fn process_of(window: HWND) -> Option<Process> {
+    let mut id = 0;
+    // SAFETY: The handle belongs to nobody else.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut id));
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, id).ok()?;
+        Some(Process { id, handle: OwnedHandle::from_raw_handle(handle.0) })
+    }
+}
+
+fn path_of(process: &Process) -> Option<String> {
+    let mut path = [0_u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: The length is that of the buffer.
+    unsafe {
+        let handle = HANDLE(process.handle.as_raw_handle());
+        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length).ok()?;
+    }
+    Some(String::from_utf16_lossy(&path[..length as usize]))
+}
+
+/// What the window itself has drawn, as BGRA. It lies behind the stage, where nobody else can see it.
+fn photograph(window: HWND) -> Option<(Vec<u8>, Size)> {
+    let mut place = RECT::default();
+    // SAFETY: The bitmap belongs to this function, has room for the whole window, and is gone at the end.
+    unsafe {
+        GetWindowRect(window, &mut place).ok()?;
+        let size = Size { width: place.right - place.left, height: place.bottom - place.top };
+        if size.width <= 0 || size.height <= 0 {
+            return None;
+        }
+        let about = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size.width,
+                biHeight: -size.height,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let canvas = CreateCompatibleDC(None);
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(Some(canvas), &about, DIB_RGB_COLORS, &mut bits, None, 0);
+        let pixels = bitmap.ok().and_then(|bitmap| {
+            let before = SelectObject(canvas, bitmap.into());
+            let is_done = PrintWindow(window, canvas, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+            let length = size.width as usize * size.height as usize * 4;
+            let mut pixels = is_done.then(|| std::slice::from_raw_parts(bits.cast::<u8>(), length).to_vec());
+            // It does not say how transparent they are.
+            pixels.iter_mut().flat_map(|pixels| pixels.chunks_exact_mut(4)).for_each(|pixel| pixel[3] = 255);
+            SelectObject(canvas, before);
+            let _ = DeleteObject(bitmap.into());
+            pixels
+        });
+        let _ = DeleteDC(canvas);
+        pixels.map(|pixels| (pixels, size))
+    }
+}
+
+/// Whether there is more than an empty window.
+fn is_drawn(pixels: &[u8]) -> bool {
+    let colors: HashSet<[u8; 3]> =
+        pixels.chunks_exact(4).step_by(3).map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+    colors.len() >= FEWEST_COLORS
+}

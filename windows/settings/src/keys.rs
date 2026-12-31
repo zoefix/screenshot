@@ -122,8 +122,6 @@ keys! {
     // Seconds since 1970.
     own LAST_UPDATE_CHECK: f64 = "updates.lastCheck", 0.0;
     own SKIPPED_VERSION: String = "updates.skipped", String::new(), short;
-    // The version to announce once after an update.
-    own INSTALLED_UPDATE: String = "updates.installed", String::new(), short;
 
     // What has happened so far
     own GUIDE_DONE: bool = "state.onboardingDone", false;

@@ -17,7 +17,8 @@ use windows::core::Result;
 use super::arrivals::Arrival;
 use super::delivery::{Delivery, Wish};
 use super::{
-    App, COUNT_TIMER, FROST, KEYBOARD_TIMER, LATE, LATE_TIMER, LOOK, MOST_LOSSES, PICTURE, REST, REST_TIMER, Sendable,
+    App, COUNT_TIMER, FROST, KEYBOARD_TIMER, LATE, LATE_TIMER, LOOK, MOST_LOSSES, PICTURE, REST, REST_TIMER, RESTS,
+    Sendable,
 };
 use crate::candidates::Candidate;
 use crate::commands::Command;
@@ -274,7 +275,7 @@ impl App {
             purpose,
             pressed,
             active,
-            windows: monitors::windows(),
+            windows: Vec::new(),
             before,
             is_dragging: false,
             is_drawn_by_keys: false,
@@ -292,6 +293,10 @@ impl App {
         // Nothing else will bring pictures of the monitors without a session.
         order.retain(|&index| self.slots[index].session.is_none());
         order.into_iter().for_each(|index| self.make_do(index));
+        // Takes a while when many are open, and by now somebody else is at work already.
+        if let Some(visit) = &mut self.visit {
+            visit.windows = monitors::windows();
+        }
         Ok(())
     }
 
@@ -470,6 +475,7 @@ impl App {
             let _ = SetForegroundWindow(visit.before);
             SetTimer(Some(self.window), REST_TIMER, REST, None);
         }
+        self.rests = RESTS;
         for slot in &mut self.slots {
             slot.curtain.hide()?;
             slot.session = None;

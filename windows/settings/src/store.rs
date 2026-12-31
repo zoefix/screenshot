@@ -136,8 +136,12 @@ mod tests {
         assert_eq!(settings.change("state.onboardingDone", Some(&json!(true))), Err(Refused::Private));
         settings.change("style.cornerRadius", Some(&json!(900))).unwrap();
         assert_eq!(settings.get(&key::CORNER_RADIUS), 64.0);
-        // Would swallow normal typing.
+        // Would swallow normal typing. The settings send the second one for a hot key that was cleared.
         settings.change("shortcut.capture", Some(&json!("shift+65"))).unwrap();
+        assert_eq!(settings.get(&key::CAPTURE_KEY), None);
+        settings.change("shortcut.capture", None).unwrap();
+        assert!(settings.get(&key::CAPTURE_KEY).is_some());
+        settings.change("shortcut.capture", Some(&json!("1"))).unwrap();
         assert_eq!(settings.get(&key::CAPTURE_KEY), None::<HotKey>);
         settings.change("style", None).unwrap();
         assert_eq!(settings.get(&key::STYLE), OutputStyle::Transparent);

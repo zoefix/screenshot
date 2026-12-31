@@ -37,15 +37,17 @@ fn write(value: i64) {
     }
 }
 
-pub fn claim(settings: &mut Settings) {
+/// Returns whether Windows had the key until now. It only lets go of it a moment later.
+pub fn claim(settings: &mut Settings) -> bool {
     let current = read();
     if current == 0 {
-        return;
+        return false;
     }
     if settings.get(&key::PRINT_SCREEN_BEFORE).is_none() {
         settings.set(&key::PRINT_SCREEN_BEFORE, Some(current));
     }
     write(0);
+    true
 }
 
 pub fn give_back(settings: &mut Settings) {

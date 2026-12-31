@@ -5,11 +5,12 @@
 //! [--with-share-panel] [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
-//! every monitor. With `--plain` the program captures as it does on Windows 10.
+//! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
 
 mod hand;
 mod picture;
 mod stage;
+mod studio;
 mod tour;
 mod usage;
 mod watched;
@@ -141,11 +142,17 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
         sleep(Duration::from_millis(350 + (round as u64 * 37) % 90));
         let wait = visit(wishes, index, monitor, app, is_close);
         waits.push(wait.map_err(|problem| format!("time {}: {problem}", round + 1))?);
+        if (round + 1) % 100 == 0 {
+            // Until it has let go of everything that only the capture has needed.
+            sleep(Duration::from_secs(3));
+            println!("memory after {} times: {}", round + 1, app.memory()?);
+        }
     }
     if wishes.changes_windows {
         app.forget();
         press(VK_SNAPSHOT);
-        app.wait("shown 0 ").map_err(|problem| format!("Print Screen: {problem}"))?;
+        let taken = app.incidents("taken").join(", ");
+        app.wait("shown 0 ").map_err(|problem| format!("Print Screen: {problem}. Hot keys of others: {taken}"))?;
         press(VK_ESCAPE);
         app.wait("hidden")?;
         app.wait("prepared")?;
@@ -161,6 +168,10 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     if wishes.tours {
         let pictures = wishes.pictures.as_deref();
         monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures))?;
+        match studio::program() {
+            Some(program) => studio::check(&program, app, pictures)?,
+            None => println!("there are no settings to open next to this program"),
+        }
     }
 
     let part = |which: fn(&Waits) -> f64| Times::new(waits.iter().map(which).collect());
