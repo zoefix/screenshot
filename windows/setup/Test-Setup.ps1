@@ -7,7 +7,7 @@ Only for a machine that is thrown away afterwards. The parts build on each other
 minute, and the first one some more:
 
   Build    makes two versions that differ in little more than their number
-  Install  installs the older one, and opens it
+  Install  installs the older one, and opens it for the first time
   Refuse   offers it updates that somebody has tampered with
   Fail     updates it while a file is in use, and while the app does not answer
   Update   updates it while it is open
@@ -244,8 +244,36 @@ function Write-Settings {
     Set-Content "$settings\settings.json" '{ "state.onboardingDone": true, "updates.automatic": false }'
 }
 
+function Get-Studio {
+    Get-Process -Name 'Screenshot Studio' -ErrorAction Ignore |
+        Where-Object Path -EQ "$app\Studio\Screenshot Studio.exe" | Select-Object -First 1
+}
+
+# What somebody sees who has never had the app.
+function Test-FirstStart {
+    Open-App
+    Confirm-That 'it opens' { Get-Resident }
+    Confirm-That 'the guide opens with it' {
+        Wait-For { ($guide = Get-Studio) -and $guide.MainWindowHandle -ne [IntPtr]::Zero }
+    }
+    $null = (Get-Studio).CloseMainWindow()
+    Confirm-That '  and ends when somebody closes it' { Wait-For { -not (Get-Studio) } }
+    Confirm-That '  and the app stays' { Get-Resident }
+    Confirm-That '  and remembers that the guide was there' {
+        Wait-For {
+            (Test-Path "$settings\settings.json") -and
+            (Get-Content "$settings\settings.json" -Raw | ConvertFrom-Json -AsHashtable)['state.onboardingDone']
+        }
+    }
+    Start-Process "$app\Screenshot.exe" '--quit'
+    Confirm-That 'it ends when somebody wants it to' { Wait-For { -not (Get-Resident) } }
+    Open-App
+    Confirm-That 'the guide does not come again' { -not (Get-Studio) }
+    Start-Process "$app\Screenshot.exe" '--quit'
+    $null = Wait-For { -not (Get-Resident) }
+}
+
 function Test-Install {
-    Write-Settings
     Confirm-That 'the setup succeeds' { (Install-Version $old 'install') -eq 0 }
     Test-Installed $old
     Confirm-That 'nothing opens by itself' { -not (Get-Resident) }
@@ -254,8 +282,8 @@ function Test-Install {
         -not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Screenshot.lnk'))
     }
     Confirm-That 'it does not start with Windows' { $null -eq [Microsoft.Win32.Registry]::GetValue($atLogin, 'Screenshot', $null) }
-    Open-App
-    Confirm-That 'it opens' { Get-Resident }
+    Test-FirstStart
+    Write-Settings
 }
 
 function Test-Refusal([string] $what, [string] $problem, [scriptblock] $change) {
@@ -473,7 +501,8 @@ function Test-Look {
             $process = Start-Process (Join-Path $Work "$new\$setup") -ArgumentList "/LANG=$language" -PassThru
             $null = $process.Handle
             Confirm-That "the setup opens, $language, $look" { Wait-For { (Find-Wizard) -ne [IntPtr]::Zero } }
-            Start-Sleep 1
+            # The first time it takes a while until everything is drawn.
+            Start-Sleep 3
             Save-Picture "$language-$look-1"
             if ($language -ne 'zhHant') {
                 Send-Key '{ESC}'
@@ -517,3 +546,5 @@ if ($script:failures) {
     Write-Host "`n$($script:failures) checks have failed"
     exit 1
 }
+# Otherwise the updater would decide, which is supposed to refuse most of this.
+exit 0

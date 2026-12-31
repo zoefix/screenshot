@@ -273,8 +273,9 @@ begin
   if UninstallSilent then
     DeletesSettings := ExpandConstant('{param:DeleteSettings|0}') = '1'
   else if FileExists(ExpandConstant('{userappdata}\Screenshot\settings.json')) then
-    case TaskDialogMsgBox(CustomMessage('Settings'), CustomMessage('SettingsText'), mbConfirmation, MB_YESNOCANCEL,
-      [CustomMessage('KeepSettings'), CustomMessage('DeleteSettings')], 0) of
+    // No line may begin with a bracket, which would begin a section.
+    case TaskDialogMsgBox(CustomMessage('Settings'), CustomMessage('SettingsText'), mbConfirmation,
+      MB_YESNOCANCEL, [CustomMessage('KeepSettings'), CustomMessage('DeleteSettings')], 0) of
       IDYES: DeletesSettings := False;
       IDNO: DeletesSettings := True;
     else

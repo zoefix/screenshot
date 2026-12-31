@@ -143,3 +143,129 @@ jobs:
           path: windows/pictures
           if-no-files-found: ignore
           retention-days: 7
+
+  # What people download, and all that it does on their computers.
+  installer:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Installer (x64)
+            architecture: x64
+            platform: x64
+            runner: windows-2025
+          - name: Installer (ARM64)
+            architecture: arm64
+            platform: ARM64
+            runner: windows-11-arm
+            # Takes much longer there, and only the system is another one.
+            pictures: --only normal-light
+          - name: Installer (x64) on Windows Server 2022
+            architecture: x64
+            platform: x64
+            runner: windows-2022
+            pictures: --only normal-light-zh-Hant,normal-light-en
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/studio/global.json
+      - name: Bring back what was built before
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.nuget/packages
+            core/target
+            windows/target
+          key: installer-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('core/Cargo.lock', 'windows/Cargo.lock', 'windows/studio/**/*.csproj') }}
+          restore-keys: installer-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Build the programs
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-updater
+      - name: Build the core for the settings
+        working-directory: core
+        run: cargo build --locked --release --package screenshot-ffi
+      - name: Test the settings
+        working-directory: windows/studio
+        run: dotnet run --project Tests --configuration Release
+      - name: Build the settings
+        working-directory: windows/studio
+        run: dotnet publish App --configuration Release --runtime win-${{ matrix.architecture }} -p:Platform=${{ matrix.platform }} --output out\program
+      - name: Clear the desktop
+        if: runner.arch == 'ARM64'
+        run: scripts\Clear-Desktop.ps1
+      # Every page in every language, light and dark. Also finds texts that are cut off.
+      - name: Take pictures of the settings
+        timeout-minutes: 10
+        working-directory: windows/studio
+        run: |
+          & 'out\program\Screenshot Studio.exe' --pictures out\pictures ${{ matrix.pictures }} | Out-String -Stream
+          exit $LASTEXITCODE
+      - name: Let the program check itself and its settings
+        timeout-minutes: 5
+        run: |
+          Copy-Item studio\out\program target\release\Studio -Recurse
+          target\release\Screenshot.exe --diagnose --rounds 1 --pictures pictures | Out-String -Stream
+          $result = $LASTEXITCODE
+          Remove-Item target\release\Studio -Recurse
+          exit $result
+      - name: Collect the licenses
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          python scripts\licenses.py --nuget $HOME\.nuget\packages --output out\Licenses.txt
+      - name: Build two versions of the installer
+        run: setup\Test-Setup.ps1 -Part Build -Studio studio\out\program -Licenses out\Licenses.txt
+      - name: Install it
+        timeout-minutes: 5
+        run: setup\Test-Setup.ps1 -Part Install
+      - name: Refuse what somebody has tampered with
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Refuse
+      - name: Go back when an update fails
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Fail
+      - name: Update it
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Update
+      - name: Remove it
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Remove
+      - name: Take pictures of the setup
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Look
+      - name: Build the installer
+        run: setup\Build-Setup.ps1 -Architecture ${{ matrix.architecture }} -Programs target\release -Studio studio\out\program -Licenses out\Licenses.txt -Output out
+      - name: Keep the pictures and the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.runner }}
+          path: |
+            windows/pictures
+            windows/studio/out/pictures
+            ${{ runner.temp }}/setup/*.log
+            ${{ runner.temp }}/setup/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+      # Without a key, this one never updates itself.
+      - name: Hand on the installer
+        if: matrix.runner != 'windows-2022'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Screenshot-Windows-${{ matrix.architecture }}
+          path: windows/out/Screenshot-Windows-${{ matrix.architecture }}.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

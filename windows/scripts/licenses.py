@@ -24,13 +24,18 @@ PARTS = (
     (ROOT / "windows", ("screenshot", "screenshot-encoder", "screenshot-updater")),
     (ROOT / "core", ("screenshot-ffi",)),
 )
-# What is copied or compiled into the settings window, by the beginning of the name of its package: title, license, page and
-# the files with the terms and the notices.
+MICROSOFT = "Microsoft Software License Terms"
+# What is copied or compiled into the settings window, by the beginning and the end of the name of its package: title, license,
+# page, what the package does not say itself, and its files with the terms and the notices.
 PACKAGES = (
     ("runtime.win-", ".microsoft.dotnet.ilcompiler", ".NET", "MIT", "https://github.com/dotnet/runtime",
-     ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT")),
-    ("microsoft.windowsappsdk.winui", "", "Windows App SDK", "Microsoft Software License Terms",
-     "https://github.com/microsoft/WindowsAppSDK", ("license.txt",)),
+     f"Copyright (c) .NET Foundation and Contributors\n\n{common.MIT}", ("THIRD-PARTY-NOTICES.TXT",)),
+    ("microsoft.windowsappsdk.base", "", "Windows App SDK", MICROSOFT, "https://github.com/microsoft/WindowsAppSDK",
+     "", ("license.txt", "NOTICE.txt")),
+    ("microsoft.windowsappsdk.winui", "", "WinUI", MICROSOFT, "https://github.com/microsoft/microsoft-ui-xaml",
+     "", ("license.txt", "NOTICE.txt")),
+    ("microsoft.web.webview2", "", "WebView2", "BSD-3-Clause", "https://developer.microsoft.com/microsoft-edge/webview2",
+     "", ("LICENSE.txt", "NOTICE.txt")),
 )
 
 
@@ -50,7 +55,7 @@ def file(folder: Path, name: str) -> Path | None:
 
 def nuget(folder: Path) -> list[tuple[str, str, str, str]]:
     parts = []
-    for start, end, title, license_name, page, names in PACKAGES:
+    for start, end, title, license_name, page, own, names in PACKAGES:
         packages = [path for path in folder.iterdir() if path.name.startswith(start) and path.name.endswith(end)]
         versions = sorted(path for package in packages for path in package.iterdir() if path.is_dir())
         if not versions:
@@ -58,7 +63,8 @@ def nuget(folder: Path) -> list[tuple[str, str, str, str]]:
         files = [file(versions[-1], name) for name in names]
         if None in files:
             raise common.Missing(f"{versions[-1]} has no {names[files.index(None)]}")
-        notice = "\n\n".join(path.read_text(encoding="utf-8-sig", errors="replace").strip() for path in files)
+        texts = [own, *(path.read_text(encoding="utf-8-sig", errors="replace").strip() for path in files)]
+        notice = "\n\n".join(text for text in texts if text)
         parts.append((f"{title} {versions[-1].name}", license_name, page, notice.replace("\r\n", "\n")))
     return parts
 
@@ -92,7 +98,7 @@ def main() -> int:
         return 1
     if options.output:
         # Windows programs expect these ends of lines.
-        options.output.write_text(text, encoding="utf-8", newline="\r\n")
+        options.output.write_bytes(text.replace("\n", "\r\n").encode())
     print(f"{text.count('=' * 80) // 2 - 1} parts by other people, {len(text.encode()) // 1000} KB of notices")
     return 0
 
