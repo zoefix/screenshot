@@ -1,0 +1,328 @@
+//! Something to capture: windows over all monitors with a page on them. Nothing else gets into any picture.
+
+use std::fs;
+use std::path::Path;
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle, sleep};
+use std::time::Duration;
+
+use screenshot_codec::{PngOptions, encode_png};
+use screenshot_image::Image;
+use windows::Win32::Foundation::{COLORREF, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_LEFT,
+    DT_SINGLELINE, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GdiFlush, GetDC, GetStockObject, HDC,
+    NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, RoundRect, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT, UpdateWindow,
+};
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Ole::CF_DIB;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW,
+    GetWindowLongPtrW, MSG, PostThreadMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow,
+    WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+use windows::core::{Error, Result, w};
+
+use crate::geometry::{Area, Point, Size};
+use crate::monitors::Monitor;
+use crate::report::now;
+
+/// Red, green and blue of the middle of the page.
+const PAPER: [u8; 3] = [250, 251, 253];
+
+#[derive(Debug)]
+pub struct Stage {
+    thread: u32,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Stage {
+    pub fn new(monitors: &[Monitor]) -> Result<Self> {
+        let places: Vec<(Area, f32)> = monitors.iter().map(|monitor| (monitor.place, monitor.scale)).collect();
+        let (ready, is_ready) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let windows: Vec<HWND> = places.iter().filter_map(|&(place, scale)| open(place, scale).ok()).collect();
+            // SAFETY: The windows belong to this thread, which takes their messages until it is told to end.
+            unsafe {
+                // Two frames later everything is on the screen for sure.
+                let _ = DwmFlush();
+                let _ = DwmFlush();
+                let _ = ready.send(GetCurrentThreadId());
+                let mut message = MSG::default();
+                while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                    DispatchMessageW(&message);
+                }
+                for window in windows {
+                    let _ = DestroyWindow(window);
+                }
+            }
+        });
+        let thread = is_ready.recv().map_err(|_| Error::from_thread())?;
+        Ok(Self { thread, worker: Some(worker) })
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        // SAFETY: Only asks the thread to end.
+        unsafe {
+            let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn open(place: Area, scale: f32) -> Result<HWND> {
+    // SAFETY: The window belongs to this thread.
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(procedure),
+            hInstance: instance.into(),
+            lpszClassName: w!("ScreenshotStage"),
+            ..Default::default()
+        });
+        let window = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("ScreenshotStage"),
+            w!("Stage"),
+            WS_POPUP,
+            place.left,
+            place.top,
+            place.width(),
+            place.height(),
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+        SetWindowLongPtrW(window, GWLP_USERDATA, (scale * 100.0) as isize);
+        let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+        let _ = UpdateWindow(window);
+        Ok(window)
+    }
+}
+
+unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    // SAFETY: The system calls this with a window of this class, on its own thread.
+    unsafe {
+        match message {
+            WM_ERASEBKGND => LRESULT(1),
+            WM_PAINT => {
+                let mut picture = PAINTSTRUCT::default();
+                let context = BeginPaint(window, &mut picture);
+                let mut area = RECT::default();
+                let _ = GetClientRect(window, &mut area);
+                paint(context, area, GetWindowLongPtrW(window, GWLP_USERDATA) as f32 / 100.0);
+                let _ = EndPaint(window, &picture);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(window, message, first, second),
+        }
+    }
+}
+
+fn color([red, green, blue]: [u8; 3]) -> COLORREF {
+    COLORREF(u32::from(blue) << 16 | u32::from(green) << 8 | u32::from(red))
+}
+
+/// Dawn, and a page in the middle.
+unsafe fn paint(context: HDC, area: RECT, scale: f32) {
+    let (width, height) = (area.right, area.bottom);
+    // SAFETY: Every object made here is given back here.
+    unsafe {
+        const BANDS: i32 = 96;
+        for band in 0..BANDS {
+            let share = band as f32 / BANDS as f32;
+            let mix = |from: f32, to: f32| (from + (to - from) * share) as u8;
+            let brush = CreateSolidBrush(color([mix(36.0, 214.0), mix(52.0, 120.0), mix(104.0, 132.0)]));
+            let (left, right) = (width * band / BANDS, width * (band + 1) / BANDS);
+            FillRect(context, &RECT { left, top: 0, right, bottom: height }, brush);
+            let _ = DeleteObject(brush.into());
+        }
+        let part = |x: f32, y: f32| ((width as f32 * x) as i32, (height as f32 * y) as i32);
+        let panel = |from: (i32, i32), to: (i32, i32), radius: f32, fill: [u8; 3]| {
+            let brush = CreateSolidBrush(color(fill));
+            let (old_brush, old_pen) =
+                (SelectObject(context, brush.into()), SelectObject(context, GetStockObject(NULL_PEN)));
+            let round = (radius * 2.0 * scale) as i32;
+            let _ = RoundRect(context, from.0, from.1, to.0, to.1, round, round);
+            SelectObject(context, old_pen);
+            SelectObject(context, old_brush);
+            let _ = DeleteObject(brush.into());
+        };
+        panel(part(0.2, 0.12), part(0.8, 0.86), 8.0, [232, 235, 241]);
+        panel(part(0.2, 0.17), part(0.8, 0.86), 8.0, PAPER);
+        SetBkMode(context, TRANSPARENT);
+        let write = |text: &str, x: f32, y: f32, points: f32, weight: i32, ink: [u8; 3]| {
+            let font = CreateFontW(
+                -((points * scale) as i32),
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                0,
+                w!("Segoe UI"),
+            );
+            let old = SelectObject(context, font.into());
+            SetTextColor(context, color(ink));
+            let (left, top) = part(x, y);
+            let mut words: Vec<u16> = text.encode_utf16().collect();
+            let mut place = RECT { left, top, right: width, bottom: height };
+            DrawTextW(context, &mut words, &mut place, DT_LEFT | DT_SINGLELINE);
+            SelectObject(context, old);
+            let _ = DeleteObject(font.into());
+        };
+        write("Getting started with Aurora", 0.24, 0.24, 26.0, 700, [28, 30, 38]);
+        write("Set up your workspace in three steps. No account required.", 0.24, 0.31, 14.0, 400, [96, 100, 112]);
+        for (index, line) in
+            ["Install the command line tools", "Connect a project", "Share a preview"].iter().enumerate()
+        {
+            let y = 0.4 + index as f32 * 0.1;
+            let (left, top) = part(0.24, y);
+            let side = (24.0 * scale) as i32;
+            panel((left, top), (left + side, top + side), 12.0, [222, 229, 250]);
+            write(line, 0.28, y + 0.005, 15.0, 600, [28, 30, 38]);
+        }
+    }
+}
+
+/// What can be seen in a part of the desktop, as BGRA without gaps.
+fn look_at(area: Area) -> Option<Vec<u8>> {
+    let Size { width, height } = area.size();
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: The bitmap has the size that is copied into it, and lives until its bytes were copied.
+    unsafe {
+        let screen = GetDC(None);
+        let context = CreateCompatibleDC(Some(screen));
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        let old = SelectObject(context, bitmap.into());
+        let copied = BitBlt(context, 0, 0, width, height, Some(screen), area.left, area.top, SRCCOPY);
+        let _ = GdiFlush();
+        let mut pixels = std::slice::from_raw_parts(bits.cast::<u8>(), (width * height * 4) as usize).to_vec();
+        SelectObject(context, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(context);
+        ReleaseDC(None, screen);
+        pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);
+        copied.ok().map(|()| pixels)
+    }
+}
+
+pub fn photograph(area: Area, file: &Path) -> std::result::Result<(), String> {
+    let pixels = look_at(area).ok_or("the desktop cannot be seen")?;
+    let (width, height) = (area.width() as usize, area.height() as usize);
+    let image = Image::new(&pixels, width, height, width * 4).map_err(|error| error.to_string())?;
+    let options = PngOptions { color_profile: None, pixels_per_point: 0.0, effort: 4 };
+    let png = encode_png(&image, None, &options).map_err(|error| format!("{error:?}"))?;
+    fs::write(file, png).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+/// The brightness of a pixel once it has stayed the same for a while.
+pub fn wait_until_calm(at: Point) -> std::result::Result<u32, String> {
+    let (mut last, mut times) = (brightness(at), 0);
+    for _ in 0..200 {
+        sleep(Duration::from_millis(15));
+        let current = brightness(at);
+        times = if current == last { times + 1 } else { 0 };
+        last = current;
+        if times == 8 {
+            return Ok(last);
+        }
+    }
+    Err("the screen does not come to rest".into())
+}
+
+/// The sum of all channels of a pixel.
+fn brightness(at: Point) -> u32 {
+    let pixel = Area::new(at, Size { width: 1, height: 1 });
+    look_at(pixel).map_or(0, |bytes| bytes[..3].iter().map(|&byte| u32::from(byte)).sum())
+}
+
+/// Until a pixel is darker than it was, which is a frame after the frozen picture has appeared.
+pub fn wait_for_dark(at: Point, before: u32) -> std::result::Result<i64, String> {
+    for _ in 0..400 {
+        if brightness(at) * 100 < before * 98 {
+            return Ok(now());
+        }
+        sleep(Duration::from_millis(1));
+    }
+    Err(format!("the screen never got dark; its brightness was {before} and is {}", brightness(at)))
+}
+
+/// Copies one format from the clipboard.
+fn paste(format: u32) -> Option<Vec<u8>> {
+    // SAFETY: The memory is read while it is locked and the clipboard is open, and only as far as it reaches.
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let bytes = GetClipboardData(format).ok().and_then(|handle| {
+            let memory = HGLOBAL(handle.0);
+            let start = GlobalLock(memory).cast::<u8>();
+            let bytes = (!start.is_null()).then(|| std::slice::from_raw_parts(start, GlobalSize(memory)).to_vec());
+            let _ = GlobalUnlock(memory);
+            bytes
+        });
+        let _ = CloseClipboard();
+        bytes
+    }
+}
+
+/// The selection was `size`; around it there is room for the shadow.
+pub fn check_clipboard(size: Size, scale: f32, folder: Option<&Path>) -> std::result::Result<(), String> {
+    let pixels = |points: f32| (points * scale).round() as i32;
+    let wanted = Size { width: size.width + 2 * pixels(56.0), height: size.height + pixels(38.0) + pixels(74.0) };
+    // SAFETY: Only asks for a number.
+    let png = paste(unsafe { RegisterClipboardFormatW(w!("PNG")) }).ok_or("there is no PNG on the clipboard")?;
+    let number = |bytes: &[u8]| i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let found = Size { width: number(&png[16..]), height: number(&png[20..]) };
+    let is_near = |a: Size, b: Size| (a.width - b.width).abs() <= 2 && (a.height - b.height).abs() <= 2;
+    if !is_near(found, wanted) {
+        return Err(format!("the image is {found:?} instead of {wanted:?}"));
+    }
+    if let Some(folder) = folder {
+        fs::write(folder.join("4 copied.png"), &png).map_err(|error| error.to_string())?;
+    }
+    let bitmap = paste(CF_DIB.0.into()).ok_or("there is no bitmap on the clipboard")?;
+    let number = |at: usize| i32::from_le_bytes([bitmap[at], bitmap[at + 1], bitmap[at + 2], bitmap[at + 3]]);
+    let (width, height) = (number(4), number(8));
+    let at = |x: i32, y: i32| {
+        let start = 40 + (((height - 1 - y) * width + x) * 4) as usize;
+        [bitmap[start + 2], bitmap[start + 1], bitmap[start]]
+    };
+    if at(0, 0) != [255; 3] {
+        return Err(format!("the corner of the bitmap is {:?} instead of white", at(0, 0)));
+    }
+    // To the right of the words there is nothing but paper.
+    let paper = at(width - pixels(56.0) - pixels(30.0), height / 2);
+    if paper.iter().zip(PAPER).any(|(&a, b)| a.abs_diff(b) > 2) {
+        return Err(format!("the page is {paper:?} instead of {PAPER:?}"));
+    }
+    Ok(())
+}

@@ -1,0 +1,204 @@
+//! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
+//! clipboard and in memory.
+//!
+//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying]`
+
+mod hand;
+mod memory;
+mod stage;
+mod watched;
+
+use std::fmt;
+use std::fs;
+use std::path::PathBuf;
+use std::thread::sleep;
+use std::time::Duration;
+
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
+
+use self::hand::{drag, move_to, press, press_hot_key};
+use self::stage::Stage;
+use self::watched::Watched;
+use crate::geometry::{Area, Point, Size};
+use crate::monitors::{self, Monitor};
+use crate::report::{milliseconds, now};
+
+/// What the specification asks for.
+const LONGEST_WAIT: f64 = 100.0;
+const LARGEST_IDLE: f64 = 25.0;
+
+#[derive(Debug)]
+struct Wishes {
+    rounds: usize,
+    pictures: Option<PathBuf>,
+    copies: bool,
+}
+
+fn wishes(arguments: &[&str]) -> Wishes {
+    let mut wishes = Wishes { rounds: 5, pictures: None, copies: true };
+    let mut words = arguments.iter();
+    while let Some(&word) = words.next() {
+        match word {
+            "--rounds" => wishes.rounds = words.next().and_then(|count| count.parse().ok()).unwrap_or(wishes.rounds),
+            "--pictures" => wishes.pictures = words.next().map(PathBuf::from),
+            "--without-copying" => wishes.copies = false,
+            _ => {}
+        }
+    }
+    wishes
+}
+
+pub fn run(arguments: &[&str]) -> Result<(), String> {
+    let wishes = wishes(arguments);
+    let monitors = monitors::all();
+    for monitor in &monitors {
+        let Area { left, top, .. } = monitor.place;
+        let Size { width, height } = monitor.size();
+        println!("monitor: {width} x {height} at {left}, {top}, scale {}, HDR {}", monitor.scale, monitor.shows_hdr);
+    }
+    if let Some(folder) = &wishes.pictures {
+        fs::create_dir_all(folder).map_err(|error| format!("cannot make the folder: {error}"))?;
+    }
+    let home = monitors::pointer();
+    let stage = Stage::new(&monitors).map_err(|error| format!("no stage: {error}"))?;
+    let app = Watched::start()?;
+    let result = check(&wishes, &monitors, &app);
+    drop(app);
+    drop(stage);
+    move_to(home);
+    result
+}
+
+fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
+    app.wait("prepared")?;
+    sleep(Duration::from_secs(2));
+    let idle = app.memory()?;
+    println!("memory while it waits: {idle}");
+
+    let monitor = monitors.first().ok_or("there is no monitor")?;
+    let mut waits = Vec::new();
+    for round in 0..wishes.rounds {
+        // Not at the same distance from the last picture of the monitor each time.
+        sleep(Duration::from_millis(350 + (round as u64 * 37) % 90));
+        waits.push(visit(wishes, monitor, app, round == 0)?);
+    }
+    let (seen, shown): (Vec<f64>, Vec<f64>) = waits.into_iter().unzip();
+    println!("until the screen gets dark: {}", Times::new(seen));
+    let shown = Times::new(shown);
+    println!("until the window with the frozen picture has the keyboard: {shown}");
+    sleep(Duration::from_secs(3));
+    let after = app.memory()?;
+    println!("memory afterwards: {after}");
+    app.quit()?;
+    println!("the program has ended by itself");
+
+    let mut problems = Vec::new();
+    if shown.most > LONGEST_WAIT {
+        problems.push(format!("the picture took longer than {LONGEST_WAIT} ms"));
+    }
+    if after.private > LARGEST_IDLE {
+        problems.push(format!("more than {LARGEST_IDLE} MB of memory"));
+    }
+    // Virtual machines without a graphics card are slower than any computer that people sit at.
+    println!(
+        "{}",
+        if problems.is_empty() { "all goals are met".into() } else { format!("missed: {}", problems.join(", ")) }
+    );
+    Ok(())
+}
+
+/// From the hot key to the image on the clipboard. Returns the milliseconds until the screen got dark and until the
+/// program had done everything for the first monitor.
+fn visit(wishes: &Wishes, monitor: &Monitor, app: &Watched, is_first: bool) -> Result<(f64, f64), String> {
+    let (place, scale) = (monitor.place, monitor.scale);
+    let at = |x: f32, y: f32| {
+        let Size { width, height } = monitor.size();
+        Point::new(place.left + (width as f32 * x) as i32, place.top + (height as f32 * y) as i32)
+    };
+    let keep = |name: &str| -> Result<(), String> {
+        match &wishes.pictures {
+            Some(folder) if is_first => {
+                // The desktop window manager needs a moment, and so do animations.
+                sleep(Duration::from_millis(400));
+                stage::photograph(place, &folder.join(format!("{name}.png")))
+            }
+            _ => Ok(()),
+        }
+    };
+    move_to(at(0.22, 0.62));
+    sleep(Duration::from_millis(60));
+    // Nothing but the stage, which does not change.
+    let before = stage::wait_until_calm(at(0.03, 0.5))?;
+    let pressed = now();
+    press_hot_key();
+    let seen = stage::wait_for_dark(at(0.03, 0.5), before)?;
+    let numbers = app.wait("shown")?;
+    let [_, heard, frozen, shown] = numbers[..] else { return Err("the program said something else".into()) };
+    if is_first {
+        println!(
+            "first time: heard the key after {:.1} ms, had the picture after {:.1}, showed it after {:.1}, dark after {:.1}",
+            milliseconds(pressed, heard),
+            milliseconds(pressed, frozen),
+            milliseconds(pressed, shown),
+            milliseconds(pressed, seen)
+        );
+    }
+    move_to(at(0.4, 0.4));
+    keep("1 aiming")?;
+
+    let (from, to) = (at(0.3, 0.25), at(0.7, 0.7));
+    drag(from, to, || keep("2 drawing"))?;
+    sleep(Duration::from_millis(30));
+    keep("3 selected")?;
+    if is_first {
+        // Another handle, another shape.
+        let corner = to;
+        drag(corner, corner.moved(-pixels(60.0, scale), -pixels(40.0, scale)), || Ok(()))?;
+        press(VK_RETURN);
+        if wishes.copies {
+            app.wait("copied")?;
+            let size = Area::between(from, to).size();
+            let size = Size { width: size.width - pixels(60.0, scale), height: size.height - pixels(40.0, scale) };
+            stage::check_clipboard(size, scale, wishes.pictures.as_deref())?;
+            println!("the image on the clipboard is right");
+        }
+    } else if wishes.copies {
+        press(VK_RETURN);
+        app.wait("copied")?;
+    } else {
+        press(VK_ESCAPE);
+        app.wait("hidden")?;
+    }
+    app.wait("prepared")?;
+    Ok((milliseconds(pressed, seen), milliseconds(pressed, shown)))
+}
+
+/// In milliseconds.
+#[derive(Debug)]
+struct Times {
+    middle: f64,
+    /// 95% are no longer than this.
+    most: f64,
+    longest: f64,
+    count: usize,
+}
+
+impl Times {
+    fn new(mut times: Vec<f64>) -> Self {
+        times.sort_by(f64::total_cmp);
+        let count = times.len();
+        let share = |share: f64| times[((count as f64 * share).ceil() as usize).clamp(1, count) - 1];
+        Self { middle: share(0.5), most: share(0.95), longest: share(1.0), count }
+    }
+}
+
+impl fmt::Display for Times {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { middle, most, longest, count } = self;
+        write!(formatter, "median {middle:.1} ms, 95% within {most:.1} ms, longest {longest:.1} ms ({count} times)")
+    }
+}
+
+fn pixels(points: f32, scale: f32) -> i32 {
+    (points * scale).round() as i32
+}

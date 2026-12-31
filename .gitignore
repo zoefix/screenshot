@@ -1,6 +1,7 @@
 .DS_Store
 /dist/
 /core/target/
+/windows/target/
 /macos/.build/
 /macos/.core/
 /macos/Sources/ScreenshotCore/Generated/

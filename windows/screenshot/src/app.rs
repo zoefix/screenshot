@@ -1,0 +1,553 @@
+//! The program: it waits for the hot key, freezes the monitors, lets the user select, and copies.
+//!
+//! Everything happens on one thread, in reaction to messages. Only preparing the next capture and encoding the image are
+//! done elsewhere, because both take tens of milliseconds.
+
+use std::fmt;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, ReleaseCapture, SetCapture, VIRTUAL_KEY,
+    VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_UP,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetMessageW,
+    HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, KillTimer,
+    LoadCursorW, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer,
+    TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+};
+use windows::core::{PCWSTR, Result, w};
+
+use crate::canvas::Easel;
+use crate::freeze::{Gpu, Session};
+use crate::geometry::{Area, Point};
+use crate::monitors;
+use crate::output::{Finished, Parcel};
+use crate::overlay::{Button, Curtain};
+use crate::report::{Report, now};
+use crate::resident::{Choice, Tray, accent, is_calm};
+use crate::selection::{Handle, Keys, Place, Selection};
+
+pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot");
+const HOT_KEY: i32 = 1;
+
+/// A monitor has a new picture; its number is in the first parameter.
+const PICTURE: u32 = WM_APP + 1;
+/// Something has arrived from another thread.
+const ARRIVED: u32 = WM_APP + 2;
+const TRAY: u32 = WM_APP + 3;
+/// The monitors or the settings of the system have changed.
+const CHANGED: u32 = WM_APP + 4;
+/// The first pictures are on the screen, so now there is time for the glass.
+const FROST: u32 = WM_APP + 5;
+
+/// Changes come in bunches, so wait until it has been quiet for a while.
+const SETTLE_TIMER: usize = 1;
+const SETTLE: u32 = 400;
+/// A while after a visit, when the desktop window manager has let go of its pictures.
+const REST_TIMER: usize = 2;
+const REST: u32 = 1200;
+/// The click of the tray icon in the lower half of the second parameter.
+const TRAY_CLICK: u32 = 0x0202;
+
+enum Arrival {
+    Session(usize, Result<Session>),
+    Parcel(Result<Parcel>),
+}
+
+struct Slot {
+    curtain: Curtain,
+    session: Option<Session>,
+    selection: Selection,
+}
+
+/// What is going on between the hot key and the end of the selection.
+struct Visit {
+    pressed: i64,
+    /// The monitor that is worked on.
+    active: usize,
+    /// The windows on the desktop, the one in front first.
+    windows: Vec<Area>,
+    /// The window that gets the keyboard back.
+    before: HWND,
+    is_dragging: bool,
+    has_keyboard: bool,
+}
+
+pub struct App {
+    window: HWND,
+    tray: Tray,
+    easel: Easel,
+    slots: Vec<Slot>,
+    visit: Option<Visit>,
+    mail: (Sender<Arrival>, Receiver<Arrival>),
+    report: Report,
+    taskbar_restarted: u32,
+}
+
+impl fmt::Debug for App {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("App").field("monitors", &self.slots.len()).finish_non_exhaustive()
+    }
+}
+
+struct Sendable<T>(T);
+// SAFETY: Used only for handles of windows and monitors, which are numbers that any thread may use.
+unsafe impl<T> Send for Sendable<T> {}
+
+impl<T> Sendable<T> {
+    fn get(self) -> T {
+        self.0
+    }
+}
+
+pub fn run(report: Report) -> Result<()> {
+    let mut app = App::new(report)?;
+    app.report.say("ready", &[now()]);
+    let mut message = MSG::default();
+    // SAFETY: Takes the messages of this thread only.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&message);
+            if !app.handle(&message)? {
+                break;
+            }
+            DispatchMessageW(&message);
+        }
+    }
+    Ok(())
+}
+
+impl App {
+    fn new(report: Report) -> Result<Self> {
+        // SAFETY: The class and the window belong to this thread.
+        let (window, taskbar_restarted) = unsafe {
+            let instance = GetModuleHandleW(None)?;
+            let class = WNDCLASSW {
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(procedure),
+                hInstance: instance.into(),
+                lpszClassName: CLASS,
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+            // Hidden, but no message-only window, which would not hear when the monitors change.
+            let window = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                CLASS,
+                w!("Screenshot"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )?;
+            RegisterHotKey(Some(window), HOT_KEY, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'1'))?;
+            (window, RegisterWindowMessageW(w!("TaskbarCreated")))
+        };
+        let tray = Tray::new(window, TRAY)?;
+        let easel = Easel::new(Gpu::new()?)?;
+        let mail = mpsc::channel();
+        let mut app = Self { window, tray, easel, slots: Vec::new(), visit: None, mail, report, taskbar_restarted };
+        app.set_up()?;
+        Ok(app)
+    }
+
+    /// One curtain for each monitor, with a session that waits.
+    fn set_up(&mut self) -> Result<()> {
+        self.slots.clear();
+        let (accent, is_calm) = (accent(), is_calm());
+        for monitor in monitors::all() {
+            let selection = Selection::new(monitor.bounds(), (3.0 * monitor.scale) as i32);
+            let curtain = Curtain::new(&self.easel, monitor, CLASS, accent, is_calm)?;
+            self.slots.push(Slot { curtain, session: None, selection });
+        }
+        (0..self.slots.len()).for_each(|index| self.prepare(index));
+        Ok(())
+    }
+
+    /// Makes the session for the next picture of a monitor.
+    fn prepare(&self, index: usize) {
+        let gpu = self.easel.gpu.clone();
+        let place = Sendable((self.window, self.slots[index].curtain.monitor.handle));
+        let sender = self.mail.0.clone();
+        thread::spawn(move || {
+            let (window, monitor) = place.get();
+            let session = windows::core::init_mta().and_then(|()| Session::new(&gpu, monitor, window, PICTURE, index));
+            post(&sender, window, Arrival::Session(index, session));
+        });
+    }
+
+    /// Returns false when the program ends.
+    fn handle(&mut self, message: &MSG) -> Result<bool> {
+        let (first, second) = (message.wParam.0, message.lParam.0);
+        if message.hwnd != self.window {
+            if let Some(index) = self.slots.iter().position(|slot| slot.curtain.window == message.hwnd) {
+                self.input(index, message)?;
+            }
+            return Ok(true);
+        }
+        match message.message {
+            WM_HOTKEY => self.begin(now())?,
+            PICTURE => self.reveal(first)?,
+            FROST => {
+                for slot in &mut self.slots {
+                    slot.curtain.frost(&self.easel)?;
+                }
+            }
+            ARRIVED => self.receive()?,
+            TRAY if matches!(second as u32 & 0xFFFF, TRAY_CLICK | WM_CONTEXTMENU) && self.visit.is_none() => {
+                match self.tray.ask() {
+                    Some(Choice::Capture) => self.begin(now())?,
+                    Some(Choice::Quit) => return Ok(false),
+                    None => {}
+                }
+            }
+            // SAFETY: Timers of this window.
+            CHANGED => unsafe {
+                SetTimer(Some(self.window), SETTLE_TIMER, SETTLE, None);
+            },
+            WM_TIMER if first == SETTLE_TIMER => {
+                // SAFETY: As above.
+                let _ = unsafe { KillTimer(Some(self.window), SETTLE_TIMER) };
+                self.end()?;
+                self.tray.refresh()?;
+                self.set_up()?;
+            }
+            WM_TIMER if first == REST_TIMER => {
+                // SAFETY: As above.
+                let _ = unsafe { KillTimer(Some(self.window), REST_TIMER) };
+                if self.visit.is_none() {
+                    self.easel.rest()?;
+                }
+            }
+            WM_CLOSE => return Ok(false),
+            other if other == self.taskbar_restarted => self.tray.add(),
+            _ => {}
+        }
+        Ok(true)
+    }
+
+    // MARK: From the hot key to the picture
+
+    fn begin(&mut self, pressed: i64) -> Result<()> {
+        if self.visit.is_some() {
+            return self.end();
+        }
+        let pointer = monitors::pointer();
+        let active = self.slots.iter().position(|slot| slot.curtain.monitor.place.contains(pointer)).unwrap_or(0);
+        // The monitor with the pointer comes first.
+        let others = (0..self.slots.len()).filter(|&index| index != active);
+        for index in [active].into_iter().chain(others) {
+            let slot = &mut self.slots[index];
+            if slot.session.is_none() {
+                let (gpu, monitor) = (&self.easel.gpu, slot.curtain.monitor.handle);
+                slot.session = Some(Session::new(gpu, monitor, self.window, PICTURE, index)?);
+            }
+            slot.session.as_ref().map_or(Ok(()), Session::start)?;
+        }
+        // SAFETY: Only asks.
+        let before = unsafe { GetForegroundWindow() };
+        let windows = monitors::windows();
+        self.visit = Some(Visit { pressed, active, windows, before, is_dragging: false, has_keyboard: false });
+        Ok(())
+    }
+
+    fn reveal(&mut self, index: usize) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        let Some(slot) = self.slots.get_mut(index) else { return Ok(()) };
+        let Some(picture) = slot.session.as_ref().and_then(Session::picture) else { return Ok(()) };
+        if slot.curtain.is_shown() {
+            return Ok(());
+        }
+        let frozen = now();
+        let takes_keyboard = index == visit.active && !visit.has_keyboard;
+        slot.curtain.reveal(&self.easel, picture, takes_keyboard)?;
+        visit.has_keyboard |= takes_keyboard;
+        slot.session = None;
+        self.report.say("shown", &[index as i64, visit.pressed, frozen, now()]);
+        self.aim(monitors::pointer())?;
+        if self.slots.iter().all(|slot| slot.curtain.is_shown()) {
+            // SAFETY: Posting to the window of this thread.
+            unsafe { PostMessageW(Some(self.window), FROST, WPARAM(0), LPARAM(0))? };
+        }
+        Ok(())
+    }
+
+    /// Everything as it was before the hot key. The next capture is prepared right away.
+    fn end(&mut self) -> Result<()> {
+        let Some(visit) = self.visit.take() else { return Ok(()) };
+        // SAFETY: The window may be gone by now, and then nothing happens.
+        unsafe {
+            let _ = ReleaseCapture();
+            let _ = SetForegroundWindow(visit.before);
+            SetTimer(Some(self.window), REST_TIMER, REST, None);
+        }
+        for index in 0..self.slots.len() {
+            let slot = &mut self.slots[index];
+            slot.curtain.hide()?;
+            slot.session = None;
+            slot.selection = Selection::new(slot.curtain.monitor.bounds(), (3.0 * slot.curtain.monitor.scale) as i32);
+            self.prepare(index);
+        }
+        self.report.say("hidden", &[now()]);
+        Ok(())
+    }
+
+    fn receive(&mut self) -> Result<()> {
+        while let Ok(arrival) = self.mail.1.try_recv() {
+            match arrival {
+                Arrival::Session(index, session) => {
+                    let is_free = self.visit.is_none();
+                    if let Some(slot) = self.slots.get_mut(index).filter(|slot| is_free && slot.session.is_none()) {
+                        // Without one the next capture takes a little longer, or says what is wrong.
+                        slot.session = session.ok();
+                    }
+                    if self.slots.iter().all(|slot| slot.session.is_some()) {
+                        self.report.say("prepared", &[now()]);
+                    }
+                }
+                Arrival::Parcel(parcel) => {
+                    parcel?.deliver(self.window)?;
+                    self.report.say("copied", &[now()]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // MARK: Selecting
+
+    fn input(&mut self, index: usize, message: &MSG) -> Result<()> {
+        if self.visit.is_none() {
+            return Ok(());
+        }
+        let position = message.lParam.0;
+        let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
+        match message.message {
+            WM_MOUSEMOVE => self.point(index, at),
+            WM_LBUTTONDOWN => self.press(index, at),
+            WM_LBUTTONUP => self.release(index, at),
+            WM_LBUTTONDBLCLK if self.slots[index].selection.is_chosen() => self.copy(),
+            WM_LBUTTONDBLCLK => self.press(index, at),
+            WM_RBUTTONUP => self.end(),
+            WM_KEYDOWN | WM_SYSKEYDOWN => self.key(VIRTUAL_KEY(message.wParam.0 as u16)),
+            // The keys that change how an area is drawn work at once, without waiting for the pointer.
+            WM_KEYUP | WM_SYSKEYUP => self.repeat_drag(),
+            _ => Ok(()),
+        }
+    }
+
+    /// Nothing is pressed: shows what a click would take.
+    fn aim(&mut self, pointer: Point) -> Result<()> {
+        let Some(visit) = &self.visit else { return Ok(()) };
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            let place = slot.curtain.monitor.place;
+            let is_here = place.contains(pointer) && index == visit.active;
+            let below = visit.windows.iter().find(|window| window.contains(pointer)).filter(|_| is_here);
+            slot.selection.aim(below.map(|window| window.moved(-place.left, -place.top)));
+            let at = is_here.then(|| pointer.moved(-place.left, -place.top));
+            slot.curtain.update(&self.easel, &slot.selection, at)?;
+        }
+        Ok(())
+    }
+
+    fn point(&mut self, index: usize, at: Point) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        if visit.is_dragging {
+            let slot = &mut self.slots[visit.active];
+            slot.selection.drag(at, held_keys());
+            return slot.curtain.update(&self.easel, &slot.selection, Some(at.within(slot.curtain.monitor.bounds())));
+        }
+        if !self.slots.iter().any(|slot| slot.selection.is_chosen()) {
+            visit.active = index;
+        }
+        let slot = &mut self.slots[index];
+        let place = if slot.curtain.is_on_bar(at) { None } else { Some(slot.curtain.place(&slot.selection, at)) };
+        set_cursor(place);
+        slot.curtain.hover(&self.easel, slot.curtain.button_at(at))?;
+        if slot.selection.is_chosen() {
+            return Ok(());
+        }
+        let place = slot.curtain.monitor.place;
+        self.aim(at.moved(place.left, place.top))
+    }
+
+    fn press(&mut self, index: usize, at: Point) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        if self.slots[index].curtain.is_on_bar(at) {
+            return Ok(());
+        }
+        // There is one selection, wherever it is.
+        for (other, slot) in self.slots.iter_mut().enumerate() {
+            if other != index && slot.selection.is_chosen() {
+                let monitor = &slot.curtain.monitor;
+                slot.selection = Selection::new(monitor.bounds(), (3.0 * monitor.scale) as i32);
+                slot.curtain.update(&self.easel, &slot.selection, None)?;
+            }
+        }
+        visit.active = index;
+        visit.is_dragging = true;
+        let slot = &mut self.slots[index];
+        let place = slot.curtain.place(&slot.selection, at);
+        slot.selection.press(at, place);
+        // SAFETY: The window belongs to this thread.
+        unsafe { SetCapture(slot.curtain.window) };
+        slot.curtain.update(&self.easel, &slot.selection, Some(at))
+    }
+
+    fn release(&mut self, index: usize, at: Point) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        let slot = &mut self.slots[index];
+        if !visit.is_dragging {
+            return match slot.curtain.button_at(at) {
+                Some(Button::Copy) => self.copy(),
+                Some(Button::Cancel) => self.end(),
+                None => Ok(()),
+            };
+        }
+        visit.is_dragging = false;
+        // SAFETY: Only gives up what `press` has taken.
+        let _ = unsafe { ReleaseCapture() };
+        slot.selection.release();
+        set_cursor(Some(slot.curtain.place(&slot.selection, at)));
+        slot.curtain.update(&self.easel, &slot.selection, Some(at))
+    }
+
+    fn repeat_drag(&mut self) -> Result<()> {
+        let Some(visit) = self.visit.as_ref().filter(|visit| visit.is_dragging) else { return Ok(()) };
+        let place = self.slots[visit.active].curtain.monitor.place;
+        self.point(visit.active, monitors::pointer().moved(-place.left, -place.top))
+    }
+
+    fn key(&mut self, key: VIRTUAL_KEY) -> Result<()> {
+        let Some(visit) = &self.visit else { return Ok(()) };
+        let index = visit.active;
+        let slot = &mut self.slots[index];
+        let step = if is_down(VK_SHIFT) { 10 } else { 1 };
+        let arrow = match key {
+            VK_LEFT => Some((-step, 0)),
+            VK_RIGHT => Some((step, 0)),
+            VK_UP => Some((0, -step)),
+            VK_DOWN => Some((0, step)),
+            _ => None,
+        };
+        match key {
+            VK_ESCAPE => self.end(),
+            VK_RETURN if slot.selection.is_chosen() => self.copy(),
+            VK_RETURN if !visit.is_dragging => {
+                slot.selection.select(slot.curtain.monitor.bounds());
+                slot.curtain.update(&self.easel, &slot.selection, None)
+            }
+            VK_SHIFT | VK_MENU | VK_SPACE => self.repeat_drag(),
+            _ => {
+                let Some((dx, dy)) = arrow.filter(|_| slot.selection.is_chosen()) else { return Ok(()) };
+                if is_down(VK_CONTROL) {
+                    slot.selection.stretch(dx, dy);
+                } else {
+                    slot.selection.nudge(dx, dy);
+                }
+                slot.curtain.update(&self.easel, &slot.selection, None)
+            }
+        }
+    }
+
+    // MARK: The result
+
+    fn copy(&mut self) -> Result<()> {
+        let chosen = self.slots.iter().find(|slot| slot.selection.is_chosen());
+        let Some((slot, area)) = chosen.and_then(|slot| slot.selection.area().map(|area| (slot, area))) else {
+            return Ok(());
+        };
+        let pixels = slot.curtain.pixels(&self.easel, area);
+        let scale = slot.curtain.monitor.scale;
+        self.report.say("confirmed", &[now()]);
+        self.end()?;
+        let Some(pixels) = pixels else { return Ok(()) };
+        let (sender, window) = (self.mail.0.clone(), Sendable(self.window));
+        thread::spawn(move || {
+            let window = window.get();
+            let parcel = Finished::new(&pixels, area.size(), scale)
+                .map_err(|error| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, format!("{error:?}")))
+                .and_then(|image| Parcel::new(&image));
+            post(&sender, window, Arrival::Parcel(parcel));
+        });
+        Ok(())
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.slots.clear();
+        // SAFETY: The window belongs to this thread.
+        unsafe {
+            let _ = DestroyWindow(self.window);
+        }
+    }
+}
+
+fn post(sender: &Sender<Arrival>, window: HWND, arrival: Arrival) {
+    if sender.send(arrival).is_ok() {
+        // SAFETY: Posting to a window that is gone fails and does nothing else.
+        unsafe {
+            let _ = PostMessageW(Some(window), ARRIVED, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    // SAFETY: Only asks.
+    unsafe { GetKeyState(key.0.into()) < 0 }
+}
+
+fn held_keys() -> Keys {
+    Keys { is_square: is_down(VK_SHIFT), is_centered: is_down(VK_MENU), is_moving: is_down(VK_SPACE) }
+}
+
+/// None stands for a button.
+fn set_cursor(place: Option<Place>) {
+    let name = match place {
+        None => IDC_ARROW,
+        Some(Place::Outside) => IDC_CROSS,
+        Some(Place::Inside) => IDC_SIZEALL,
+        Some(Place::Handle(Handle { across: 0, .. })) => IDC_SIZENS,
+        Some(Place::Handle(Handle { down: 0, .. })) => IDC_SIZEWE,
+        Some(Place::Handle(Handle { across, down })) if across == down => IDC_SIZENWSE,
+        Some(Place::Handle(_)) => IDC_SIZENESW,
+    };
+    // SAFETY: These cursors belong to the system.
+    unsafe {
+        SetCursor(LoadCursorW(None, name).ok());
+    }
+}
+
+/// Only for messages that the system sends directly. All others are handled where they are taken from the queue.
+unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    // SAFETY: Posts to the window that has got the message, or passes on what the system has given.
+    unsafe {
+        match message {
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                let _ = PostMessageW(Some(window), CHANGED, WPARAM(0), LPARAM(0));
+            }
+            WM_ENDSESSION if first.0 != 0 => {
+                let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            // The cursor is set whenever the pointer moves.
+            WM_SETCURSOR if second.0 as u32 & 0xFFFF == HTCLIENT => return LRESULT(1),
+            // Alt must not open a menu that is not there.
+            WM_SYSKEYDOWN | WM_SYSKEYUP => return LRESULT(0),
+            WM_CLOSE => return LRESULT(0),
+            _ => {}
+        }
+        DefWindowProcW(window, message, first, second)
+    }
+}
