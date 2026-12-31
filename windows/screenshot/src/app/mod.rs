@@ -94,8 +94,24 @@ pub struct Start {
     /// Only says that something was copied.
     pub leaves_clipboard: bool,
     pub first: Option<Command>,
-    /// The program was updated a moment ago.
-    pub is_updated: bool,
+    pub setup: Option<Setup>,
+}
+
+/// What the installer did just before it opened the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setup {
+    Updated,
+    Failed,
+}
+
+impl Setup {
+    pub fn from_arguments(arguments: &[&str]) -> Option<Self> {
+        arguments.iter().find_map(|argument| match *argument {
+            "--updated" => Some(Self::Updated),
+            "--update-failed" => Some(Self::Failed),
+            _ => None,
+        })
+    }
 }
 
 pub struct App {
@@ -142,8 +158,8 @@ impl fmt::Debug for App {
 }
 
 struct Sendable<T>(T);
-// SAFETY: Used only for handles of windows and monitors, which are numbers that any thread may use, and for textures of a
-// device that locks itself.
+// SAFETY: Used only for handles of windows and monitors, which are numbers that any thread may use, for textures of a device
+// that locks itself, and for files of the Windows Runtime, which are agile.
 unsafe impl<T> Send for Sendable<T> {}
 
 impl<T> Sendable<T> {
@@ -180,7 +196,7 @@ pub fn run(start: Start) -> Result<()> {
 
 impl App {
     fn new(start: Start) -> Result<Self> {
-        let Start { report, home, is_plain, is_check, leaves_clipboard, is_updated, .. } = start;
+        let Start { report, home, is_plain, is_check, leaves_clipboard, setup, .. } = start;
         let settings = home.load();
         texts::use_language(settings.get(&key::LANGUAGE));
         use_dark_menus();
@@ -247,7 +263,7 @@ impl App {
         app.follow_settings();
         app.register_keys();
         app.set_up()?;
-        app.greet(is_updated);
+        app.greet(setup);
         Ok(app)
     }
 
@@ -435,6 +451,13 @@ impl App {
                 Arrival::Elements { visit, index, map } => self.take_elements(visit, index, map)?,
                 Arrival::Image(delivery, image) => self.take_image(*delivery, image.map(|image| *image))?,
                 Arrival::Saved(delivery, result) => self.take_file(&delivery, result)?,
+                Arrival::Shareable(window, file) => {
+                    let window = window.get();
+                    if self.thumbnails.owns(window) {
+                        thumbnail::share(window, &file?.get())?;
+                        self.report.say("sharing", &[now()]);
+                    }
+                }
                 Arrival::Studio(message) => self.hear_studio(message)?,
                 Arrival::Formats(names) => {
                     if let Some(studio) = &self.studio {

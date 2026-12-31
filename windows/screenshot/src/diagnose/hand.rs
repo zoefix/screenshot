@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_1, VK_CONTROL, VK_SHIFT,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
+    VIRTUAL_KEY, VK_1, VK_CONTROL, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
 
@@ -53,6 +54,12 @@ pub fn click() {
     button(MOUSEEVENTF_LEFTDOWN);
     sleep(Duration::from_millis(30));
     button(MOUSEEVENTF_LEFTUP);
+}
+
+pub fn right_click() {
+    button(MOUSEEVENTF_RIGHTDOWN);
+    sleep(Duration::from_millis(30));
+    button(MOUSEEVENTF_RIGHTUP);
 }
 
 /// Calls `meanwhile` before the button goes up.

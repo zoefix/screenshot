@@ -25,6 +25,7 @@ use crate::texts;
 pub enum Action {
     Copy,
     Save,
+    Share,
     Open,
     Reveal,
     Close,

@@ -18,7 +18,7 @@ use crate::output::Parcel;
 use crate::report::now;
 use crate::source;
 use crate::texts::{self, Text};
-use crate::thumbnail::{Action, Card, Kept, fitted, open, reveal};
+use crate::thumbnail::{Action, Card, Kept, largest, open, reveal, shareable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
@@ -50,6 +50,7 @@ struct Work {
     settings: Settings,
     surroundings: Surroundings,
     source: Source,
+    look: OutputStyle,
     style: Style,
     thumbnails: std::path::PathBuf,
 }
@@ -87,21 +88,24 @@ impl Work {
 
     fn finish(&self) -> std::result::Result<Image, Failure> {
         let size = (self.shot.width, self.shot.height);
-        let small = fitted(Size { width: size.0 as i32, height: size.1 as i32 }, self.scale);
-        let order = Order {
-            style: self.style.clone(),
-            for_clipboard: true,
-            file: None,
-            thumbnail: Some((small.width as u32, small.height as u32)),
-        };
         let wants_thumbnail = self.delivery.thumbnail.is_none() && self.settings.get(&key::SHOW_THUMBNAIL);
+        let room = wants_thumbnail.then(|| largest(self.scale));
+        // The card of a thumbnail has round corners and a shadow itself. A second shadow in it would look like a frame.
+        let is_bare = self.look == OutputStyle::Transparent;
+        let order =
+            Order { style: self.style.clone(), for_clipboard: true, file: None, thumbnail: room.filter(|_| !is_bare) };
         let kept = if wants_thumbnail {
             let name = output::file_name(&self.settings, &self.surroundings, &self.source, size);
             Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.source.clone()).ok()
         } else {
             None
         };
-        let finished = output::finish(self.shot.clone(), &order)?;
+        let mut finished = output::finish(self.shot.clone(), &order)?;
+        if let Some(room) = room.filter(|_| is_bare) {
+            let style = Style::new(&self.settings, &self.surroundings, Some(OutputStyle::Plain));
+            let order = Order { style, for_clipboard: false, file: None, thumbnail: Some(room) };
+            finished.thumbnail = output::finish(self.shot.clone(), &order)?.thumbnail;
+        }
         let kept = kept.filter(|kept| kept.finish(&finished.png).is_ok());
         let failed = |error: Error| Failure { text: "error.capture", detail: error.to_string() };
         Ok(Image { parcel: Parcel::new(&finished.png, &finished.bitmap).map_err(failed)?, finished, kept })
@@ -135,6 +139,7 @@ impl App {
             window: window.map(Sendable),
             gpu: self.easel.gpu.clone(),
             scale,
+            look: style.unwrap_or_else(|| self.settings.get(&key::STYLE)),
             style: Style::new(&self.settings, &surroundings, style),
             settings: self.settings.clone(),
             surroundings,
@@ -229,6 +234,11 @@ impl App {
             Action::Reveal => {
                 reveal(kept.file());
                 return self.close_thumbnail(window);
+            }
+            Action::Share => {
+                let (mail, window) = (self.mail.0.clone(), Sendable(window));
+                thread::spawn(move || mail.post(Arrival::Shareable(window, shareable(kept.file()).map(Sendable))));
+                return Ok(());
             }
             Action::Close => return self.close_thumbnail(window),
         };

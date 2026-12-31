@@ -1,8 +1,8 @@
 //! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
 //! clipboard and in memory.
 //!
-//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain] [--with-print-screen]
-//! [--folder <place for temporary files>]`
+//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain] [--with-system]
+//! [--with-share-panel] [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
 //! every monitor. With `--plain` the program captures as it does on Windows 10.
@@ -28,6 +28,7 @@ use self::hand::{drag, move_to, press, press_hot_key};
 use self::stage::Stage;
 use self::watched::Watched;
 use crate::app::CLASS;
+use crate::desktop_icons::HiddenIcons;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::report::{milliseconds, now};
@@ -44,8 +45,11 @@ struct Wishes {
     copies: bool,
     is_plain: bool,
     tours: bool,
-    /// Lets the app have the key, for which it has to change a setting of Windows. Only for computers that nobody uses.
-    takes_print_screen: bool,
+    /// Also tries what reaches into Windows itself: takes over Print Screen, for which a setting has to change, and the icons
+    /// on the desktop. Only for computers that nobody uses.
+    changes_windows: bool,
+    /// Opens the panel of the system, which only such computers should show.
+    shares: bool,
     folder: Option<PathBuf>,
 }
 
@@ -56,7 +60,8 @@ fn wishes(arguments: &[&str]) -> Wishes {
         copies: true,
         is_plain: false,
         tours: true,
-        takes_print_screen: false,
+        changes_windows: false,
+        shares: false,
         folder: None,
     };
     let mut words = arguments.iter();
@@ -67,7 +72,8 @@ fn wishes(arguments: &[&str]) -> Wishes {
             "--without-copying" => wishes.copies = false,
             "--plain" => wishes.is_plain = true,
             "--without-tour" => wishes.tours = false,
-            "--with-print-screen" => wishes.takes_print_screen = true,
+            "--with-system" => wishes.changes_windows = true,
+            "--with-share-panel" => wishes.shares = true,
             "--folder" => wishes.folder = words.next().map(PathBuf::from),
             _ => {}
         }
@@ -94,7 +100,8 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     // Its own thumbnails have to be seen by what looks at the screen here, and there is nobody to read hints.
     settings.set(&key::EXCLUDE_OWN_WINDOWS, false);
     settings.set(&key::HINTS_SHOWN, 3);
-    settings.set(&key::REPLACE_SYSTEM_KEYS, wishes.takes_print_screen);
+    settings.set(&key::REPLACE_SYSTEM_KEYS, wishes.changes_windows);
+    settings.set(&key::HIDE_DESKTOP_ICONS, wishes.changes_windows);
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
     let print_screen = print_screen_setting();
     let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
@@ -135,7 +142,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
         let wait = visit(wishes, index, monitor, app, is_close);
         waits.push(wait.map_err(|problem| format!("time {}: {problem}", round + 1))?);
     }
-    if wishes.takes_print_screen {
+    if wishes.changes_windows {
         app.forget();
         press(VK_SNAPSHOT);
         app.wait("shown 0 ").map_err(|problem| format!("Print Screen: {problem}"))?;
@@ -143,6 +150,13 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
         app.wait("hidden")?;
         app.wait("prepared")?;
         println!("Print Screen is right");
+        if HiddenIcons::are_hidden() {
+            return Err("the icons on the desktop are still hidden".into());
+        }
+        println!("the icons on the desktop are back");
+    }
+    if wishes.shares {
+        tour::share(first, app, wishes.pictures.as_deref())?;
     }
     if wishes.tours {
         let pictures = wishes.pictures.as_deref();

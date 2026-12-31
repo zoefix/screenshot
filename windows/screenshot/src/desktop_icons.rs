@@ -14,11 +14,10 @@ pub struct HiddenIcons(HWND);
 impl HiddenIcons {
     /// None if there are none to be seen.
     pub fn new() -> Option<Self> {
-        let mut list = HWND::default();
-        // SAFETY: The callback only runs during the call, while the place for the result is there.
+        let list = find()?;
+        // SAFETY: Only hides the window that has the icons.
         unsafe {
-            let _ = EnumWindows(Some(look_into), LPARAM((&raw mut list).expose_provenance() as isize));
-            if list.is_invalid() || !IsWindowVisible(list).as_bool() {
+            if !IsWindowVisible(list).as_bool() {
                 return None;
             }
             let _ = ShowWindow(list, SW_HIDE);
@@ -28,6 +27,22 @@ impl HiddenIcons {
         }
         Some(Self(list))
     }
+
+    /// For the check, which has to know that nothing stays the way it should not.
+    pub fn are_hidden() -> bool {
+        // SAFETY: Only asks.
+        find().is_some_and(|list| unsafe { !IsWindowVisible(list).as_bool() })
+    }
+}
+
+/// The window with the icons.
+fn find() -> Option<HWND> {
+    let mut list = HWND::default();
+    // SAFETY: The callback only runs during the call, while the place for the result is there.
+    unsafe {
+        let _ = EnumWindows(Some(look_into), LPARAM((&raw mut list).expose_provenance() as isize));
+    }
+    Some(list).filter(|list| !list.is_invalid())
 }
 
 impl Drop for HiddenIcons {

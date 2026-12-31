@@ -13,11 +13,9 @@ const MOST: usize = 4;
 /// Room for the shadow around one.
 pub const SHADOW: f32 = 40.0;
 
-/// The size of a picture that is shown completely.
-pub fn fitted(content: Size, scale: f32) -> Size {
-    let (width, height) = (content.width.max(1) as f32, content.height.max(1) as f32);
-    let factor = (LARGEST.0 * scale / width).min(LARGEST.1 * scale / height).min(1.0);
-    Size { width: ((width * factor).round() as i32).max(1), height: ((height * factor).round() as i32).max(1) }
+/// How many pixels a picture may have, across and down.
+pub fn largest(scale: f32) -> (u32, u32) {
+    (pixels(LARGEST.0, scale) as u32, pixels(LARGEST.1, scale) as u32)
 }
 
 /// The card that the picture lies on.
@@ -55,10 +53,9 @@ mod tests {
     const VISIBLE: Area = Area { left: 0, top: 0, right: 1920, bottom: 1040 };
 
     #[test]
-    fn pictures_shrink_but_never_grow() {
-        assert_eq!(fitted(Size { width: 2600, height: 900 }, 1.0), Size { width: 260, height: 90 });
-        assert_eq!(fitted(Size { width: 100, height: 3600 }, 1.0), Size { width: 5, height: 180 });
-        assert_eq!(fitted(Size { width: 60, height: 40 }, 2.0), Size { width: 60, height: 40 });
+    fn small_pictures_lie_on_a_larger_card() {
+        assert_eq!(largest(1.5), (390, 270));
+        assert_eq!(card(Size { width: 520, height: 300 }, 2.0), Size { width: 520, height: 300 });
         assert_eq!(card(Size { width: 60, height: 40 }, 2.0), Size { width: 240, height: 168 });
     }
 

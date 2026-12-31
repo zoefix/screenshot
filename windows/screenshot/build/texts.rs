@@ -60,6 +60,8 @@ const TEXTS: &[(&str, &str)] = &[
     ("TRANSPARENT", "style.transparent"),
     ("UPDATE", "menu.update"),
     ("UPDATED", "update.done"),
+    ("UPDATE_FAILED", "studio.updates.installFailed"),
+    ("UPDATE_FAILED_BODY", "update.failed.unknown"),
     ("UPDATE_BODY", "update.available.body"),
     ("UPDATE_TITLE", "update.available.title"),
     ("WINDOW", "menu.window"),

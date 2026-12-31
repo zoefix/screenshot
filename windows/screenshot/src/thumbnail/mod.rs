@@ -17,9 +17,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
-pub use self::files::{open, reveal};
+pub use self::files::{open, reveal, share, shareable};
 pub use self::kept::{Kept, tidy};
-pub use self::layout::fitted;
+pub use self::layout::largest;
 pub use self::panel::{Action, Card, Panel};
 use crate::canvas::Easel;
 use crate::floating::Floating;
@@ -242,9 +242,10 @@ impl Stack {
 
 /// Everything that can be done with one.
 fn menu(window: HWND) -> Option<Action> {
-    const ACTIONS: [Option<(Action, texts::Text)>; 7] = [
+    const ACTIONS: [Option<(Action, texts::Text)>; 8] = [
         Some((Action::Copy, texts::COPY)),
         Some((Action::Save, texts::SAVE)),
+        Some((Action::Share, texts::SHARE)),
         None,
         Some((Action::Open, texts::OPEN)),
         Some((Action::Reveal, texts::REVEAL)),

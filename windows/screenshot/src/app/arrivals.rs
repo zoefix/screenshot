@@ -5,13 +5,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use screenshot_image::ElementMap;
 use screenshot_output::{Failure, Finished};
 use screenshot_settings::{FromStudio, ImageFormat, UpdateState};
+use windows::Storage::StorageFile;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::Result;
 
-use super::ARRIVED;
 use super::delivery::Delivery;
+use super::{ARRIVED, Sendable};
 use crate::freeze::Session;
 use crate::output::Parcel;
 use crate::thumbnail::Kept;
@@ -27,6 +28,8 @@ pub enum Arrival {
     Image(Box<Delivery>, std::result::Result<Box<Image>, Failure>),
     /// The file that somebody wanted is written.
     Saved(Box<Delivery>, std::result::Result<Finished, Failure>),
+    /// The file that the thumbnail in this window stands for, for the share panel.
+    Shareable(Sendable<HWND>, Result<Sendable<StorageFile>>),
     /// None when the program with the windows has ended.
     Studio(Option<FromStudio>),
     /// What the encoder can write here.

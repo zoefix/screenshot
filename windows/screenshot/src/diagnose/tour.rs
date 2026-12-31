@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB,
+};
 
-use super::hand::{chord, click, drag, move_to, press, press_hot_key};
+use super::hand::{chord, click, drag, move_to, press, press_hot_key, right_click};
 use super::picture::Picture;
 use super::stage::{self, CARD, ROOM};
 use super::watched::Watched;
@@ -25,6 +27,8 @@ struct Tour<'a> {
 }
 
 type Step<'a> = fn(&Tour<'a>) -> Done;
+/// The class of the window with the share panel.
+const PANEL: &str = "ApplicationFrameWindow";
 
 /// `index` is the number of the monitor.
 pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>) -> Done {
@@ -43,15 +47,25 @@ pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: 
         ("an open menu", Tour::menu),
         ("a few seconds later", Tour::later),
     ];
-    for (name, step) in steps {
+    steps.into_iter().try_for_each(|(name, step)| tour.go(name, step))
+}
+
+/// The panel of the system that shares a file. It belongs to Windows and shows the contacts of the user, so this is only for
+/// computers that nobody uses. Servers have none.
+pub fn share<'a>(monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>) -> Done {
+    Tour { index: 0, monitor, app, pictures }.go("the share panel", Tour::share)
+}
+
+impl<'a> Tour<'a> {
+    fn go(&self, name: &str, step: Step<'a>) -> Done {
         // Until the last picture has reached its corner. Usually nobody can capture it on its way, but here it is seen.
         sleep(Duration::from_millis(450));
-        app.forget();
-        step(&tour).map_err(|problem| format!("{name}: {problem}"))?;
-        app.wait("prepared")?;
-        println!("monitor {}: {name} is right", index + 1);
+        self.app.forget();
+        step(self).map_err(|problem| format!("{name}: {problem}"))?;
+        self.app.wait("prepared")?;
+        println!("monitor {}: {name} is right", self.index + 1);
+        Ok(())
     }
-    Ok(())
 }
 
 impl Tour<'_> {
@@ -186,6 +200,23 @@ impl Tour<'_> {
         let [left, top, right, bottom] = place[..] else { return Err("no place".into()) };
         sleep(Duration::from_millis(500));
         Ok(Area { left: left as i32, top: top as i32, right: right as i32, bottom: bottom as i32 })
+    }
+
+    /// The system opens its own panel, which another program shows. Servers have none.
+    fn share(&self) -> Done {
+        let card = self.card()?;
+        move_to(Point::new(card.left + card.width() / 2, card.top + card.height() / 2));
+        right_click();
+        sleep(Duration::from_millis(400));
+        self.keep("thumbnail menu")?;
+        // The third entry of the menu.
+        [VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN].into_iter().for_each(press);
+        self.app.wait("sharing")?;
+        sleep(Duration::from_millis(1500));
+        self.keep("share panel")?;
+        stage::close_window_in_front(PANEL)?;
+        self.app.ask(Command::Repeat)?;
+        self.app.wait("frozen ").map(|_| ())
     }
 
     /// Whoever it is dropped on gets the image as a file.

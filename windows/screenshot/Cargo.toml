@@ -20,10 +20,12 @@ screenshot-settings = { path = "../settings" }
 [target.'cfg(windows)'.dependencies]
 screenshot-codec = { path = "../../core/screenshot-codec" }
 windows = { version = "0.101", features = [
+    "ApplicationModel_DataTransfer",
     "Foundation_Metadata",
     "Foundation_Numerics",
     "Graphics_Capture",
     "Graphics_DirectX_Direct3D11",
+    "Storage_Streams",
     "System",
     "UI_Composition_Desktop",
     "UI_ViewManagement",
@@ -58,6 +60,7 @@ windows = { version = "0.101", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-collections = "0.101"
 windows-numerics = "0.101"
 windows-reference = "0.101"
 windows-time = "0.101"

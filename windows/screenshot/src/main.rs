@@ -91,7 +91,7 @@ fn open(arguments: &[&str]) -> Result<(), String> {
         is_check: false,
         leaves_clipboard: false,
         first: command,
-        is_updated: arguments.contains(&"--updated"),
+        setup: app::Setup::from_arguments(arguments),
     })
     .map_err(|error| error.to_string())
 }
@@ -106,7 +106,7 @@ fn watched(folder: &str, wishes: &[&str]) -> Result<(), String> {
         is_check: true,
         leaves_clipboard: wishes.contains(&"--without-clipboard"),
         first: None,
-        is_updated: false,
+        setup: None,
     })
     .map_err(|error| error.to_string())
 }

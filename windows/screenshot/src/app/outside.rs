@@ -9,8 +9,8 @@ use screenshot_settings::{BackdropChoice, FromStudio, StudioWindow, ToStudio, Up
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::Result;
 
-use super::App;
 use super::arrivals::Arrival;
+use super::{App, Setup};
 use crate::commands::Command;
 use crate::report::now;
 use crate::studio::{self, Studio, UpdateOrder};
@@ -23,9 +23,13 @@ fn seconds_since_1970() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |time| time.as_secs_f64())
 }
 
+fn unknown_failure() -> UpdateState {
+    UpdateState::Failed { news: None, problem: "update.failed.unknown".to_owned() }
+}
+
 impl App {
     /// What there is to say at the start.
-    pub(super) fn greet(&mut self, is_updated: bool) {
+    pub(super) fn greet(&mut self, setup: Option<Setup>) {
         let thumbnails = self.home.thumbnails.clone();
         let (settings, surroundings) = (self.settings.clone(), self.home.surroundings());
         thread::spawn(move || {
@@ -35,8 +39,13 @@ impl App {
         if self.is_check {
             return;
         }
-        if is_updated {
-            self.tray.announce(&texts::UPDATED.with(crate::VERSION), "");
+        match setup {
+            Some(Setup::Updated) => self.tray.announce(&texts::UPDATED.with(crate::VERSION), ""),
+            Some(Setup::Failed) => {
+                self.update = unknown_failure();
+                self.tray.announce(texts::UPDATE_FAILED.get(), texts::UPDATE_FAILED_BODY.get());
+            }
+            None => {}
         }
         if !self.settings.get(&key::GUIDE_DONE) {
             let _ = self.show_studio(StudioWindow::Guide);
@@ -187,7 +196,7 @@ impl App {
             Ok(()) => self.is_updating = true,
             Err(error) => {
                 self.report.note("no-updater", &error.kind().to_string());
-                self.update = UpdateState::Failed { news: None, problem: "update.failed.unknown".to_owned() };
+                self.update = unknown_failure();
                 self.tell_studio();
             }
         }
@@ -198,7 +207,7 @@ impl App {
             self.is_updating = false;
             // It has ended without an answer.
             if matches!(self.update, UpdateState::Checking | UpdateState::Loading { .. }) {
-                self.update = UpdateState::Failed { news: None, problem: "update.failed.unknown".to_owned() };
+                self.update = unknown_failure();
                 self.tell_studio();
             }
             return;

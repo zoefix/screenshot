@@ -33,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
     WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, WM_CLOSE};
 use windows::core::{Error, PCWSTR, Result, w};
 
 use crate::geometry::{Area, Point, Size};
@@ -156,6 +157,25 @@ pub fn wait_for_file() -> std::result::Result<String, String> {
         sleep(Duration::from_millis(10));
     }
     Err("nothing was dropped".into())
+}
+
+/// Closes the window that has the keyboard, if it is of this class, and makes sure that it is gone.
+pub fn close_window_in_front(class: &str) -> std::result::Result<(), String> {
+    if class_in_front() != class {
+        return Err(format!("the window in front is a {}", class_in_front()));
+    }
+    // SAFETY: Only asks it to close.
+    unsafe {
+        let window = GetForegroundWindow();
+        PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())?;
+        for _ in 0..200 {
+            if !IsWindowVisible(window).as_bool() || class_in_front() != class {
+                return Ok(());
+            }
+            sleep(Duration::from_millis(10));
+        }
+    }
+    Err("the window does not close".into())
 }
 
 pub fn close_menu() {

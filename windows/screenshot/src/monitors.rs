@@ -14,8 +14,8 @@ use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, H
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SetCursorPos, WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowDisplayAffinity, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, WDA_EXCLUDEFROMCAPTURE, WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -174,6 +174,14 @@ pub fn windows() -> Vec<Window> {
     windows
 }
 
+/// Whether no capture shows a window.
+fn is_secret(window: HWND) -> bool {
+    let mut affinity = 0;
+    // SAFETY: Only fills in the number.
+    let is_known = unsafe { GetWindowDisplayAffinity(window, &mut affinity).is_ok() };
+    is_known && affinity == WDA_EXCLUDEFROMCAPTURE.0
+}
+
 unsafe extern "system" fn note_window(window: HWND, list: LPARAM) -> BOOL {
     // SAFETY: `windows` passes a list that nobody else uses during the call, and the buffers have the sizes given.
     unsafe {
@@ -187,6 +195,8 @@ unsafe extern "system" fn note_window(window: HWND, list: LPARAM) -> BOOL {
         if process == GetCurrentProcessId()
             || cloaked != 0
             || is_desktop
+            // Nobody finds it in the picture, such as the settings of this app.
+            || is_secret(window)
             || is_click_through
             || !IsWindowVisible(window).as_bool()
             || IsIconic(window).as_bool()
