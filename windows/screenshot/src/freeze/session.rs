@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use windows::Foundation::Metadata::ApiInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
@@ -14,12 +15,18 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-use windows::core::{Interface, Result, factory};
+use windows::core::{Interface, Result, factory, h};
 
 use super::Gpu;
 
 /// The pictures of a waiting session take up memory, so they are tiny until it starts.
 const WAITING: SizeInt32 = SizeInt32 { Width: 8, Height: 8 };
+
+/// Whether sessions can do without the yellow frame around what they capture. On Windows 10 nobody can switch it off.
+pub fn is_discreet() -> bool {
+    let session = h!("Windows.Graphics.Capture.GraphicsCaptureSession");
+    ApiInformation::IsPropertyPresent(session, h!("IsBorderRequired")).unwrap_or(false)
+}
 
 pub struct Session {
     device: IDirect3DDevice,
@@ -57,8 +64,8 @@ impl Session {
         }))?;
         let session = pool.CreateCaptureSession(&item)?;
         session.SetIsCursorCaptureEnabled(false)?;
-        // Windows 10 always draws its yellow frame.
-        let _ = session.SetIsBorderRequired(false);
+        // Has no effect if the user has not given leave for that in the settings of the system.
+        session.SetIsBorderRequired(false)?;
         Ok(Self { device, size: item.Size()?, pool, session })
     }
 

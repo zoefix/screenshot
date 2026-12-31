@@ -1,5 +1,6 @@
 //! The program under test, and what it says.
 
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -18,13 +19,16 @@ use crate::app::CLASS;
 pub struct Watched {
     child: Mutex<Child>,
     lines: Receiver<String>,
+    /// What it has said while somebody was waiting for something else.
+    heard: RefCell<Vec<String>>,
 }
 
 impl Watched {
-    pub fn start() -> Result<Self, String> {
+    pub fn start(is_plain: bool) -> Result<Self, String> {
         let program = std::env::current_exe().map_err(|error| error.to_string())?;
         let mut child = Command::new(program)
             .arg("--watched")
+            .args(is_plain.then_some("--plain"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -34,29 +38,41 @@ impl Watched {
         thread::spawn(move || {
             BufReader::new(output).lines().map_while(Result::ok).all(|line| sender.send(line).is_ok())
         });
-        Ok(Self { child: Mutex::new(child), lines })
+        Ok(Self { child: Mutex::new(child), lines, heard: RefCell::default() })
     }
 
-    /// What it has said since somebody last listened, for when it did not do what it should.
+    /// What it has said that nobody has waited for, for when it did not do what it should.
     pub fn last_words(&self) -> String {
-        self.lines.try_iter().collect::<Vec<_>>().join("; ")
+        self.heard.borrow().iter().cloned().chain(self.lines.try_iter()).collect::<Vec<_>>().join("; ")
     }
 
-    /// Waits until the program says a word, and returns the numbers after it.
-    pub fn wait(&self, word: &str) -> Result<Vec<i64>, String> {
-        let mut heard = Vec::new();
+    /// Only what the program says from now on counts.
+    pub fn forget(&self) {
+        self.heard.borrow_mut().clear();
+        self.lines.try_iter().for_each(drop);
+    }
+
+    /// Waits until the program says something that begins like this, and returns the numbers after it.
+    pub fn wait(&self, beginning: &str) -> Result<Vec<i64>, String> {
+        let numbers = |line: &str| -> Option<Vec<i64>> {
+            Some(line.strip_prefix(beginning)?.split_whitespace().filter_map(|number| number.parse().ok()).collect())
+        };
+        let mut heard = self.heard.borrow_mut();
+        if let Some(index) = heard.iter().position(|line| numbers(line).is_some()) {
+            return Ok(numbers(&heard.remove(index)).unwrap_or_default());
+        }
         loop {
             let line = self
                 .lines
                 .recv_timeout(Duration::from_secs(10))
-                .map_err(|_| format!("the program never said \"{word}\", but {heard:?}"))?;
+                .map_err(|_| format!("the program never said \"{beginning}\""))?;
             if line.starts_with("failed") || line.starts_with("trouble") {
                 return Err(format!("the program says: {line}"));
             }
-            if let Some(rest) = line.strip_prefix(word) {
-                return Ok(rest.split_whitespace().filter_map(|number| number.parse().ok()).collect());
+            match numbers(&line) {
+                Some(numbers) => return Ok(numbers),
+                None => heard.push(line),
             }
-            heard.push(line);
         }
     }
 

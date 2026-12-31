@@ -1,9 +1,11 @@
-//! The way that has always worked, for when the capture service of the system does not answer. It is slower, and what is
-//! brighter than white becomes white.
+//! The way that has always worked: for Windows 10, and for when the capture service of the system does not answer or
+//! refuses. It is slower, and what is brighter than white becomes white.
+
+use std::thread;
 
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, ID3D11Texture2D,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_TEXTURE2D_DESC, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Gdi::{
@@ -52,27 +54,48 @@ pub fn look_at<T>(place: Area, see: impl FnOnce(&[u8]) -> T) -> Result<T> {
     }
 }
 
+/// Reading the desktop is slow, but several threads can do it side by side.
+const PARTS: i32 = 4;
+
 /// A picture of a monitor.
 pub fn photograph(gpu: &Gpu, place: Area) -> Result<ID3D11Texture2D> {
-    look_at(place, |pixels| {
-        let description = D3D11_TEXTURE2D_DESC {
-            Width: place.width() as u32,
-            Height: place.height() as u32,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+    let description = D3D11_TEXTURE2D_DESC {
+        Width: place.width() as u32,
+        Height: place.height() as u32,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        ..Default::default()
+    };
+    let mut texture = None;
+    // SAFETY: The place for the result is valid during the call.
+    unsafe { gpu.device.CreateTexture2D(&description, None, Some(&mut texture))? };
+    let texture = texture.ok_or_else(|| Error::from(E_FAIL))?;
+    let edge = |part: i32| place.height() * part / PARTS;
+    let take = |part: i32| {
+        let (top, bottom) = (edge(part), edge(part + 1));
+        let strip = Area { top: place.top + top, bottom: place.top + bottom, ..place };
+        let target = D3D11_BOX {
+            top: top as u32,
+            bottom: bottom as u32,
+            right: description.Width,
+            back: 1,
             ..Default::default()
         };
-        let data = D3D11_SUBRESOURCE_DATA {
-            pSysMem: pixels.as_ptr().cast(),
-            SysMemPitch: description.Width * 4,
-            ..Default::default()
-        };
-        let mut texture = None;
-        // SAFETY: There are as many pixels as the description says.
-        unsafe { gpu.device.CreateTexture2D(&description, Some(&data), Some(&mut texture))? };
-        texture.ok_or_else(|| Error::from(E_FAIL))
-    })?
+        look_at(strip, |pixels| {
+            // SAFETY: There are as many pixels as the box is large, and it lies within the texture.
+            unsafe {
+                let row = description.Width * 4;
+                gpu.context.UpdateSubresource(&texture, 0, Some(&target), pixels.as_ptr().cast(), row, 0);
+            }
+        })
+    };
+    thread::scope(|scope| {
+        let others: Vec<_> = (1..PARTS).map(|part| scope.spawn(move || take(part))).collect();
+        let first = take(0);
+        others.into_iter().fold(first, |result, part| result.and(part.join().unwrap_or_else(|_| Err(E_FAIL.into()))))
+    })?;
+    Ok(texture)
 }

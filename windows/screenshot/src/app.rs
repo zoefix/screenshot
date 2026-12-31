@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Error, PCWSTR, Result, w};
 
 use crate::canvas::Easel;
-use crate::freeze::{Gpu, Session, photograph};
+use crate::freeze::{Gpu, Session, is_discreet, photograph};
 use crate::geometry::{Area, Point};
 use crate::monitors;
 use crate::output::{Finished, Parcel};
@@ -71,6 +71,8 @@ enum Arrival {
 struct Slot {
     curtain: Curtain,
     session: Option<Session>,
+    /// The capture service will not give one.
+    is_refused: bool,
     selection: Selection,
 }
 
@@ -91,6 +93,8 @@ pub struct App {
     window: HWND,
     tray: Tray,
     easel: Easel,
+    /// Otherwise the pictures come from GDI.
+    uses_sessions: bool,
     slots: Vec<Slot>,
     visit: Option<Visit>,
     /// An image on its way to the clipboard, and how often that was tried.
@@ -116,12 +120,13 @@ impl<T> Sendable<T> {
     }
 }
 
-pub fn run(report: Report) -> Result<()> {
+/// `is_plain` stands for doing without the capture service, as on Windows 10.
+pub fn run(report: Report, is_plain: bool) -> Result<()> {
     if is_second() {
         report.note("second", "");
         return Ok(());
     }
-    let mut app = App::new(report)?;
+    let mut app = App::new(report, !is_plain && is_discreet())?;
     app.report.say("ready", &[now()]);
     let mut message = MSG::default();
     // SAFETY: Takes the messages of this thread only.
@@ -141,7 +146,7 @@ pub fn run(report: Report) -> Result<()> {
 }
 
 impl App {
-    fn new(report: Report) -> Result<Self> {
+    fn new(report: Report, uses_sessions: bool) -> Result<Self> {
         // SAFETY: The class and the window belong to this thread.
         let (window, taskbar_restarted) = unsafe {
             let instance = GetModuleHandleW(None)?;
@@ -178,8 +183,18 @@ impl App {
         let tray = Tray::new(window, TRAY)?;
         let easel = Easel::new(Gpu::new()?)?;
         let mail = mpsc::channel();
-        let mut app =
-            Self { window, tray, easel, slots: Vec::new(), visit: None, parcel: None, mail, report, taskbar_restarted };
+        let mut app = Self {
+            window,
+            tray,
+            easel,
+            uses_sessions,
+            slots: Vec::new(),
+            visit: None,
+            parcel: None,
+            mail,
+            report,
+            taskbar_restarted,
+        };
         app.set_up()?;
         Ok(app)
     }
@@ -199,22 +214,33 @@ impl App {
         for monitor in monitors::all() {
             let selection = Selection::new(monitor.bounds(), (3.0 * monitor.scale) as i32);
             let curtain = Curtain::new(&self.easel, monitor, CLASS, accent, is_calm)?;
-            self.slots.push(Slot { curtain, session: None, selection });
+            self.slots.push(Slot { curtain, session: None, is_refused: !self.uses_sessions, selection });
         }
-        (0..self.slots.len()).for_each(|index| self.prepare(index));
+        self.prepare();
         Ok(())
     }
 
-    /// Makes the session for the next picture of a monitor.
-    fn prepare(&self, index: usize) {
-        let gpu = self.easel.gpu.clone();
-        let place = Sendable((self.window, self.slots[index].curtain.monitor.handle));
-        let sender = self.mail.0.clone();
-        thread::spawn(move || {
-            let (window, monitor) = place.get();
-            let session = windows::core::init_mta().and_then(|()| Session::new(&gpu, monitor, window, PICTURE, index));
-            post(&sender, window, Arrival::Session(index, session));
-        });
+    /// Asks for the sessions of the next capture.
+    fn prepare(&mut self) {
+        for (index, slot) in self.slots.iter_mut().enumerate().filter(|_| self.uses_sessions) {
+            slot.is_refused = false;
+            let gpu = self.easel.gpu.clone();
+            let place = Sendable((self.window, slot.curtain.monitor.handle));
+            let sender = self.mail.0.clone();
+            thread::spawn(move || {
+                let (window, monitor) = place.get();
+                let session =
+                    windows::core::init_mta().and_then(|()| Session::new(&gpu, monitor, window, PICTURE, index));
+                post(&sender, window, Arrival::Session(index, session));
+            });
+        }
+        self.say_when_prepared();
+    }
+
+    fn say_when_prepared(&self) {
+        if self.slots.iter().all(|slot| slot.session.is_some() || slot.is_refused) {
+            self.report.say("prepared", &[now()]);
+        }
     }
 
     /// Returns false when the program ends.
@@ -256,7 +282,7 @@ impl App {
             WM_TIMER if first == LATE_TIMER => {
                 // SAFETY: As above.
                 let _ = unsafe { KillTimer(Some(self.window), LATE_TIMER) };
-                self.make_do()?;
+                (0..self.slots.len()).try_for_each(|index| self.make_do(index))?;
             }
             WM_TIMER if first == AGAIN_TIMER => {
                 // SAFETY: As above.
@@ -286,14 +312,14 @@ impl App {
         let pointer = monitors::pointer();
         let active = self.slots.iter().position(|slot| slot.curtain.monitor.place.contains(pointer)).unwrap_or(0);
         // The monitor with the pointer comes first.
-        let others = (0..self.slots.len()).filter(|&index| index != active);
-        for index in [active].into_iter().chain(others) {
+        let mut order: Vec<usize> = (0..self.slots.len()).collect();
+        order.sort_by_key(|&index| index != active);
+        for &index in &order {
             let slot = &mut self.slots[index];
-            if slot.session.is_none() {
+            if slot.session.is_none() && !slot.is_refused {
                 let (gpu, monitor) = (&self.easel.gpu, slot.curtain.monitor.handle);
                 slot.session = Session::new(gpu, monitor, self.window, PICTURE, index).ok();
             }
-            // One that does not start is late, and `make_do` takes care of it.
             slot.session = slot.session.take().filter(|session| session.start().is_ok());
         }
         // SAFETY: A timer of this window.
@@ -302,7 +328,9 @@ impl App {
         let before = unsafe { GetForegroundWindow() };
         let windows = monitors::windows();
         self.visit = Some(Visit { pressed, active, windows, before, is_dragging: false, has_keyboard: false });
-        Ok(())
+        // Nothing else will bring pictures of the monitors without a session.
+        order.retain(|&index| self.slots[index].session.is_none());
+        order.into_iter().try_for_each(|index| self.make_do(index))
     }
 
     /// The system has a picture of a monitor.
@@ -311,17 +339,15 @@ impl App {
         picture.map_or(Ok(()), |picture| self.show(index, picture))
     }
 
-    /// Takes the pictures that have not come in time in another way.
-    fn make_do(&mut self) -> Result<()> {
-        for index in 0..self.slots.len() {
-            let curtain = &self.slots[index].curtain;
-            if self.visit.is_some() && !curtain.is_shown() {
-                let picture = photograph(&self.easel.gpu, curtain.monitor.place)?;
-                self.report.say("late", &[index as i64]);
-                self.show(index, picture)?;
-            }
+    /// Takes the picture of a monitor without the capture service, unless it is there already.
+    fn make_do(&mut self, index: usize) -> Result<()> {
+        let curtain = &self.slots[index].curtain;
+        if self.visit.is_none() || curtain.is_shown() {
+            return Ok(());
         }
-        Ok(())
+        let picture = photograph(&self.easel.gpu, curtain.monitor.place)?;
+        self.report.say("plain", &[index as i64]);
+        self.show(index, picture)
     }
 
     fn show(&mut self, index: usize, picture: ID3D11Texture2D) -> Result<()> {
@@ -353,14 +379,13 @@ impl App {
             let _ = SetForegroundWindow(visit.before);
             SetTimer(Some(self.window), REST_TIMER, REST, None);
         }
-        for index in 0..self.slots.len() {
-            let slot = &mut self.slots[index];
+        for slot in &mut self.slots {
             slot.curtain.hide()?;
             slot.session = None;
             slot.selection = Selection::new(slot.curtain.monitor.bounds(), (3.0 * slot.curtain.monitor.scale) as i32);
-            self.prepare(index);
         }
         self.report.say("hidden", &[now()]);
+        self.prepare();
         Ok(())
     }
 
@@ -370,12 +395,10 @@ impl App {
                 Arrival::Session(index, session) => {
                     let is_free = self.visit.is_none();
                     if let Some(slot) = self.slots.get_mut(index).filter(|slot| is_free && slot.session.is_none()) {
-                        // Without one the next capture takes a little longer, or says what is wrong.
+                        slot.is_refused = session.is_err();
                         slot.session = session.ok();
                     }
-                    if self.slots.iter().all(|slot| slot.session.is_some()) {
-                        self.report.say("prepared", &[now()]);
-                    }
+                    self.say_when_prepared();
                 }
                 Arrival::Parcel(parcel) => {
                     // A newer image takes the place of one that is still waiting.

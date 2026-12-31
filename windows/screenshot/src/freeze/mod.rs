@@ -9,4 +9,4 @@ mod session;
 
 pub use device::Gpu;
 pub use plain::{look_at, photograph};
-pub use session::Session;
+pub use session::{Session, is_discreet};

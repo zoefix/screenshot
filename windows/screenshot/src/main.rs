@@ -34,8 +34,10 @@ fn main() -> std::process::ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let result = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--diagnose", ref wishes @ ..] => diagnose::run(wishes),
-        ["--watched"] => app::run(report::Report::new(true)).map_err(|error| error.to_string()),
-        _ => app::run(report::Report::new(false)).map_err(|error| error.to_string()),
+        ["--watched", ref wishes @ ..] => {
+            app::run(report::Report::new(true), wishes.contains(&"--plain")).map_err(|error| error.to_string())
+        }
+        _ => app::run(report::Report::new(false), false).map_err(|error| error.to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -143,6 +143,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # As old as Windows 10, which there is no runner for.
+          - name: Windows Server 2022 (x64)
+            runner: windows-2022
           - name: Windows Server 2025 (x64)
             runner: windows-2025
           - name: Windows 11 (ARM)
@@ -166,8 +169,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             windows/target
-          key: windows-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
-          restore-keys: windows-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
+          key: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Check the format
         run: cargo fmt --all --check
       - name: Check for warnings
@@ -188,11 +191,16 @@ jobs:
         run: |
           target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures | Out-String -Stream
           exit $LASTEXITCODE
+      - name: Let it check itself again, with the way of Windows 10
+        timeout-minutes: 5
+        run: |
+          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures\plain --plain | Out-String -Stream
+          exit $LASTEXITCODE
       - name: Keep the pictures of what went wrong
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: pictures-${{ runner.arch }}
+          name: pictures-${{ matrix.runner }}
           path: windows/pictures
           if-no-files-found: ignore
           retention-days: 7
