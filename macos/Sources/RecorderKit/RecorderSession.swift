@@ -39,6 +39,8 @@ final class RecorderSession: NSObject, RecorderProtocol, Sendable {
         recording.withLock { $0 = nil }
     }
 
+    func ping(reply: @escaping @Sendable () -> Void) { reply() }
+
     // MARK: What the user allows
 
     func requestMicrophone(reply: @escaping @Sendable (Bool) -> Void) {

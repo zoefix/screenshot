@@ -6,6 +6,9 @@ import IOSurface
 /// connection has one recording, one camera and one replay at a time. Whatever it has begun ends with it, and the service
 /// ends with the last one and takes its buffers along.
 @objc public protocol RecorderProtocol {
+    /// Replies at once, whatever the service is doing.
+    func ping(reply: @escaping @Sendable () -> Void)
+
     // What the user allows. All of it belongs to the app, not to the service.
 
     /// Asks the user for the microphone unless that has happened before. The reply says whether it may be used.

@@ -84,7 +84,7 @@ private nonisolated final class EchoService: NSObject, NSXPCListenerDelegate, Se
 
 @Suite(.timeLimit(.minutes(1))) struct ServiceConnectionTests {
     private func ask(
-        _ words: [String], deaths: Int = 0, hangs: Int = 0, isSlow: Bool = false
+        _ words: [String], deaths: Int = 0, hangs: Int = 0, isSlow: Bool = false, limit: Double? = nil
     ) async -> (answers: [String?], asked: Int, losses: Int) {
         let service = EchoService(deaths: deaths, hangs: hangs, isSlow: isSlow), listener = NSXPCListener.anonymous(), losses = Mutex(0)
         listener.delegate = service
@@ -99,7 +99,9 @@ private nonisolated final class EchoService: NSObject, NSXPCListenerDelegate, Se
         defer { connection.close() }
         var answers: [String?] = []
         for word in words {
-            answers.append(try? await connection.call { (echo: any Echo, answer: SingleAnswer<String>) in echo.echo(word) { answer.succeed($0) } })
+            answers.append(try? await connection.call(within: limit) { (echo: any Echo, answer: SingleAnswer<String>) in
+                echo.echo(word) { answer.succeed($0) }
+            })
         }
         return (answers, service.asked, losses.withLock { $0 })
     }
@@ -124,6 +126,11 @@ private nonisolated final class EchoService: NSObject, NSXPCListenerDelegate, Se
     @Test func oneThatOnlyTakesItsTimeIsLeftAlone() async {
         let (answers, asked, _) = await ask(["one", "two"], isSlow: true)
         #expect(answers == ["one", "two"] && asked == 2)
+    }
+
+    @Test func whoeverIsThereMayBeStuckAllTheSame() async {
+        let (answers, asked, _) = await ask(["one"], isSlow: true, limit: 0.3)
+        #expect(answers == [nil] && asked == 2)
     }
 
     @Test func usuallyOnceIsEnough() async {
