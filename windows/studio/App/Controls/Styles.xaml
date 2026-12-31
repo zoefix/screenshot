@@ -1,0 +1,526 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Screenshot.Studio.Controls">
+
+    <!-- Only what the system has no brush for. With a contrast theme everything uses its colors. -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="ChosenBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+            <SolidColorBrush x:Key="TintBrush" Opacity="0.16" Color="{ThemeResource SystemAccentColorLight2}" />
+            <SolidColorBrush x:Key="WellBrush" Color="#26000000" />
+            <SolidColorBrush x:Key="SampleOutlineBrush" Color="#33FFFFFF" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="ChosenBrush" Color="{ThemeResource SystemAccentColorDark1}" />
+            <SolidColorBrush x:Key="TintBrush" Opacity="0.1" Color="{ThemeResource SystemAccentColorDark1}" />
+            <SolidColorBrush x:Key="WellBrush" Color="#0A000000" />
+            <SolidColorBrush x:Key="SampleOutlineBrush" Color="#26000000" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="ChosenBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="TintBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="WellBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="SampleOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- Windows -->
+
+    <!-- Windows 10 has no Mica, and there the window needs a color of its own. -->
+    <Style x:Key="PlainWindowStyle" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+    </Style>
+
+    <Style x:Key="FooterStyle" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="Padding" Value="24,16" />
+        <Setter Property="ColumnSpacing" Value="16" />
+    </Style>
+
+    <!-- Texts -->
+
+    <Style x:Key="HeadingStyle" BasedOn="{StaticResource TitleTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+    </Style>
+
+    <Style x:Key="SectionStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+        <Setter Property="Margin" Value="1,26,0,4" />
+    </Style>
+
+    <Style x:Key="SubtitleStyle" BasedOn="{StaticResource SubtitleTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
+    </Style>
+
+    <Style x:Key="NameStyle" BasedOn="{StaticResource BodyTextBlockStyle}" TargetType="TextBlock" />
+
+    <Style x:Key="StrongStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock" />
+
+    <Style x:Key="ReadingStyle" BasedOn="{StaticResource BodyTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Digits of the same width, so that nothing moves while a number changes. -->
+    <Style x:Key="NumberStyle" BasedOn="{StaticResource ReadingStyle}" TargetType="TextBlock">
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        <Setter Property="TextAlignment" Value="Right" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+
+    <Style x:Key="NoteStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="CautionStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock" />
+
+    <!-- Signs -->
+
+    <Style x:Key="SignStyle" TargetType="FontIcon">
+        <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+        <Setter Property="FontSize" Value="20" />
+    </Style>
+
+    <Style x:Key="SmallSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style x:Key="CautionSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+        <Setter Property="Glyph" Value="&#xE7BA;" />
+    </Style>
+
+    <Style x:Key="GoodSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+        <Setter Property="Glyph" Value="&#xE930;" />
+    </Style>
+
+    <Style x:Key="NewsSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+        <Setter Property="Glyph" Value="&#xE896;" />
+    </Style>
+
+    <Style x:Key="TintedSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+        <Setter Property="FontSize" Value="24" />
+    </Style>
+
+    <Style x:Key="SignTileStyle" TargetType="Border">
+        <Setter Property="Width" Value="48" />
+        <Setter Property="Height" Value="48" />
+        <Setter Property="Background" Value="{ThemeResource TintBrush}" />
+        <Setter Property="CornerRadius" Value="12" />
+    </Style>
+
+    <!-- How many steps there are, and which of them are done. -->
+    <Style x:Key="PassedDotStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource ChosenBrush}" />
+    </Style>
+
+    <Style x:Key="ComingDotStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource TextFillColorDisabledBrush}" />
+    </Style>
+
+    <!-- Keys -->
+
+    <Style x:Key="KeyCapStyle" TargetType="Border">
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlElevationBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style x:Key="LargeKeyCapStyle" BasedOn="{StaticResource KeyCapStyle}" TargetType="Border">
+        <Setter Property="MinWidth" Value="48" />
+        <Setter Property="Height" Value="48" />
+        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+
+    <Style x:Key="KeyNameStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+
+    <Style x:Key="LargeKeyNameStyle" BasedOn="{StaticResource KeyNameStyle}" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="18" />
+    </Style>
+
+    <!-- Cards -->
+
+    <Style x:Key="TileStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <!-- What lies in it stands out, as on a table. -->
+    <Style x:Key="WellStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource WellBrush}" />
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style x:Key="SampleOutlineStyle" TargetType="Border">
+        <Setter Property="Width" Value="36" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SampleOutlineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="5" />
+    </Style>
+
+    <Style x:Key="CardStyle" TargetType="controls:SettingCard">
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="GlyphBrush" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="MinHeight" Value="68" />
+        <Setter Property="Padding" Value="16,12" />
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="controls:SettingCard">
+                    <Grid
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Sign.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                        <Setter Target="HeaderText.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                        <Setter Target="DescriptionText.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <controls:CardPanel Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                            <FontIcon
+                                x:Name="Sign"
+                                Margin="2,0,18,0"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="20"
+                                Foreground="{TemplateBinding GlyphBrush}"
+                                Glyph="{TemplateBinding Glyph}"
+                                Visibility="{TemplateBinding GlyphVisibility}" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="HeaderText" Style="{StaticResource NameStyle}" Text="{TemplateBinding Header}" />
+                                <TextBlock
+                                    x:Name="DescriptionText"
+                                    Style="{StaticResource NoteStyle}"
+                                    Text="{TemplateBinding Description}"
+                                    Visibility="{TemplateBinding DescriptionVisibility}" />
+                                <Grid Margin="0,6,0,0" ColumnSpacing="8" Visibility="{TemplateBinding CautionVisibility}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Margin="0,1,0,0" VerticalAlignment="Top" Style="{StaticResource CautionSignStyle}" />
+                                    <TextBlock Grid.Column="1" Style="{StaticResource CautionStyle}" Text="{TemplateBinding Caution}" />
+                                </Grid>
+                            </StackPanel>
+                            <ContentPresenter VerticalAlignment="Center" Content="{TemplateBinding Content}" />
+                        </controls:CardPanel>
+                        <!-- Shows where something is that somebody has looked for. -->
+                        <Border
+                            x:Name="Ring"
+                            BorderBrush="{ThemeResource ChosenBrush}"
+                            BorderThickness="2"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style BasedOn="{StaticResource CardStyle}" TargetType="controls:SettingCard" />
+
+    <!-- For cards whose sign says how things are. -->
+    <Style x:Key="GoodCardStyle" BasedOn="{StaticResource CardStyle}" TargetType="controls:SettingCard">
+        <Setter Property="GlyphBrush" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+    </Style>
+
+    <Style x:Key="NewsCardStyle" BasedOn="{StaticResource CardStyle}" TargetType="controls:SettingCard">
+        <Setter Property="GlyphBrush" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="CautionCardStyle" BasedOn="{StaticResource CardStyle}" TargetType="controls:SettingCard">
+        <Setter Property="GlyphBrush" Value="{ThemeResource SystemFillColorCautionBrush}" />
+    </Style>
+
+    <!-- At the top of a group, which has a face of its own. -->
+    <Style x:Key="GroupHeaderStyle" BasedOn="{StaticResource CardStyle}" TargetType="controls:SettingCard">
+        <Setter Property="MinHeight" Value="66" />
+        <Setter Property="Padding" Value="0,12" />
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorTransparentBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <!-- In a group. The words begin below those of the header, and a line keeps it apart from the one above. -->
+    <Style x:Key="GroupRowStyle" BasedOn="{StaticResource CardStyle}" TargetType="controls:SettingCard">
+        <Setter Property="MinHeight" Value="56" />
+        <Setter Property="Padding" Value="56,12,16,12" />
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorTransparentBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="CornerRadius" Value="0" />
+    </Style>
+
+    <Style x:Key="GroupStyle" TargetType="Expander">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <!-- Choices next to each other, one of which lies on top -->
+
+    <Style x:Key="SegmentTrackStyle" TargetType="controls:ChoiceRow">
+        <Setter Property="Background" Value="{ThemeResource WellBrush}" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="ColumnSpacing" Value="2" />
+    </Style>
+
+    <Style x:Key="SegmentStyle" TargetType="RadioButton">
+        <Setter Property="MinWidth" Value="80" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="16,4,16,5" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorTransparentBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualMargin" Value="-2" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                        <Grid.BackgroundTransition>
+                            <BrushTransition Duration="0:0:0.083" />
+                        </Grid.BackgroundTransition>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                        <Setter Target="Words.Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Words.Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="CheckStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                                </VisualStateGroup.Transitions>
+                                <VisualState x:Name="Checked">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                        <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                    </Storyboard>
+                                </VisualState>
+                                <VisualState x:Name="Unchecked" />
+                                <VisualState x:Name="Indeterminate" />
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border
+                            x:Name="Face"
+                            Background="{ThemeResource ControlFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource ControlElevationBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Opacity="0" />
+                        <ContentPresenter
+                            x:Name="Words"
+                            Margin="{TemplateBinding Padding}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Content="{TemplateBinding Content}"
+                            Foreground="{TemplateBinding Foreground}" />
+                        <Border
+                            x:Name="Mark"
+                            Width="16"
+                            Height="3"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Bottom"
+                            Background="{ThemeResource ChosenBrush}"
+                            CornerRadius="1.5"
+                            Opacity="0" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SwatchStyle" TargetType="RadioButton">
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="38" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualMargin" Value="-3" />
+        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid x:Name="Root" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                                </VisualStateGroup.Transitions>
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Hint" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                    </Storyboard>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Sample.Opacity" Value="0.8" />
+                                    </VisualState.Setters>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Hint" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                    </Storyboard>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Sample.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="CheckStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                                </VisualStateGroup.Transitions>
+                                <VisualState x:Name="Checked">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Ring" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                    </Storyboard>
+                                </VisualState>
+                                <VisualState x:Name="Unchecked" />
+                                <VisualState x:Name="Indeterminate" />
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border
+                            x:Name="Hint"
+                            BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Opacity="0" />
+                        <Border
+                            x:Name="Ring"
+                            BorderBrush="{ThemeResource ChosenBrush}"
+                            BorderThickness="2"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Opacity="0" />
+                        <ContentPresenter
+                            x:Name="Sample"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Content="{TemplateBinding Content}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A whole card to choose, with the usual sign at its beginning. -->
+    <Style x:Key="ChoiceCardStyle" TargetType="RadioButton">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="16" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualMargin" Value="-3" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid
+                        x:Name="Root"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{TemplateBinding CornerRadius}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled" />
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="CheckStates">
+                                <VisualStateGroup.Transitions>
+                                    <VisualTransition GeneratedDuration="0:0:0.12" />
+                                </VisualStateGroup.Transitions>
+                                <VisualState x:Name="Checked">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Ring" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                        <DoubleAnimation Storyboard.TargetName="Dot" Storyboard.TargetProperty="Opacity" To="1" Duration="0" />
+                                    </Storyboard>
+                                </VisualState>
+                                <VisualState x:Name="Unchecked" />
+                                <VisualState x:Name="Indeterminate" />
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Grid Width="20" Height="20" Margin="16,18,0,0" VerticalAlignment="Top">
+                            <Border BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" />
+                            <Border x:Name="Dot" BorderBrush="{ThemeResource ChosenBrush}" BorderThickness="5.5" CornerRadius="10" Opacity="0" />
+                        </Grid>
+                        <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" Content="{TemplateBinding Content}" />
+                        <Border
+                            x:Name="Ring"
+                            Grid.ColumnSpan="2"
+                            BorderBrush="{ThemeResource ChosenBrush}"
+                            BorderThickness="2"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

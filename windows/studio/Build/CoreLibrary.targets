@@ -1,0 +1,18 @@
+<Project>
+
+  <!-- The core that all platforms share. It draws the preview. Cargo builds it in the folder core, from the package screenshot-ffi and
+       as a release. If it is somewhere else, -p:CoreLibrary= tells. A path that is not complete begins in windows/studio. -->
+  <PropertyGroup>
+    <CoreLibrary Condition="'$(CoreLibrary)' == ''">$(RepositoryFolder)core\target\release\screenshot_core.dll</CoreLibrary>
+    <CoreLibraryFile>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..', '$(CoreLibrary)'))</CoreLibraryFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(CoreLibraryFile)" Link="screenshot_core.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="RequireCore" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(CoreLibraryFile)')" Text="There is no $(CoreLibraryFile). Build screenshot-ffi first, or say where it is with -p:CoreLibrary=." />
+  </Target>
+
+</Project>
