@@ -61,8 +61,21 @@ public enum StudioLink {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.arguments = arguments(for: window)
         configuration.addsToRecentItems = false
-        NSWorkspace.shared.openApplication(at: AppPaths.studioApp, configuration: configuration) { @Sendable _, error in
+        NSWorkspace.shared.openApplication(at: AppPaths.studioApp, configuration: configuration) { @Sendable app, error in
             if let error { Log.studio.error("Studio did not open: \(error.localizedDescription, privacy: .public)") }
+            guard let process = app?.processIdentifier else { return }
+            Task { @MainActor in await bringToFront(process) }
+        }
+    }
+
+    /// Studio has no icon in the Dock when it starts, so the system leaves it behind the app that is in front. It does not listen to Studio, only to
+    /// the program that the user has just asked for it.
+    @MainActor
+    private static func bringToFront(_ process: pid_t) async {
+        guard let app = NSRunningApplication(processIdentifier: process) else { return }
+        for _ in 0..<10 where !app.isActive && !app.isTerminated {
+            app.activate()
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
