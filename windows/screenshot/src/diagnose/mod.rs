@@ -1,7 +1,7 @@
 //! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
 //! clipboard and in memory.
 //!
-//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain]
+//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain] [--with-print-screen]
 //! [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
@@ -20,7 +20,9 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+use screenshot_settings::{Settings, key};
+
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SNAPSHOT};
 
 use self::hand::{drag, move_to, press, press_hot_key};
 use self::stage::Stage;
@@ -29,6 +31,7 @@ use crate::app::CLASS;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::report::{milliseconds, now};
+use crate::resident::print_screen_setting;
 
 /// What the specification asks for.
 const LONGEST_WAIT: f64 = 100.0;
@@ -41,11 +44,21 @@ struct Wishes {
     copies: bool,
     is_plain: bool,
     tours: bool,
+    /// Lets the app have the key, for which it has to change a setting of Windows. Only for computers that nobody uses.
+    takes_print_screen: bool,
     folder: Option<PathBuf>,
 }
 
 fn wishes(arguments: &[&str]) -> Wishes {
-    let mut wishes = Wishes { rounds: 5, pictures: None, copies: true, is_plain: false, tours: true, folder: None };
+    let mut wishes = Wishes {
+        rounds: 5,
+        pictures: None,
+        copies: true,
+        is_plain: false,
+        tours: true,
+        takes_print_screen: false,
+        folder: None,
+    };
     let mut words = arguments.iter();
     while let Some(&word) = words.next() {
         match word {
@@ -54,6 +67,7 @@ fn wishes(arguments: &[&str]) -> Wishes {
             "--without-copying" => wishes.copies = false,
             "--plain" => wishes.is_plain = true,
             "--without-tour" => wishes.tours = false,
+            "--with-print-screen" => wishes.takes_print_screen = true,
             "--folder" => wishes.folder = words.next().map(PathBuf::from),
             _ => {}
         }
@@ -76,10 +90,13 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     let stage = Stage::new(&monitors).map_err(|error| format!("no stage: {error}"))?;
     let folder = format!("screenshot-check-{}", std::process::id());
     let folder = wishes.folder.clone().unwrap_or_else(std::env::temp_dir).join(folder);
+    let mut settings = Settings::default();
     // Its own thumbnails have to be seen by what looks at the screen here, and there is nobody to read hints.
-    let settings = r#"{ "capture.excludeOwnWindows": false, "state.hintsShown": 3 }"#;
-    let prepared = fs::create_dir_all(&folder).and_then(|()| fs::write(folder.join("settings.json"), settings));
-    prepared.map_err(|error| format!("cannot prepare the settings: {error}"))?;
+    settings.set(&key::EXCLUDE_OWN_WINDOWS, false);
+    settings.set(&key::HINTS_SHOWN, 3);
+    settings.set(&key::REPLACE_SYSTEM_KEYS, wishes.takes_print_screen);
+    settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
+    let print_screen = print_screen_setting();
     let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
     let result = check(&wishes, &monitors, &app).map_err(|problem| {
         // What somebody would see who stood there now.
@@ -90,6 +107,10 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         format!("{problem}. Then the program has said: \"{}\", and the window in front was a {front}", app.last_words())
     });
     drop(app);
+    let result = result.and_then(|()| {
+        let now = print_screen_setting();
+        if now == print_screen { Ok(()) } else { Err(format!("Print Screen was {print_screen}, and now it is {now}")) }
+    });
     let _ = fs::remove_dir_all(&folder);
     drop(stage);
     move_to(home);
@@ -114,14 +135,24 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
         let wait = visit(wishes, index, monitor, app, is_close);
         waits.push(wait.map_err(|problem| format!("time {}: {problem}", round + 1))?);
     }
+    if wishes.takes_print_screen {
+        app.forget();
+        press(VK_SNAPSHOT);
+        app.wait("shown 0 ").map_err(|problem| format!("Print Screen: {problem}"))?;
+        press(VK_ESCAPE);
+        app.wait("hidden")?;
+        app.wait("prepared")?;
+        println!("Print Screen is right");
+    }
     if wishes.tours {
         let pictures = wishes.pictures.as_deref();
         monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures))?;
     }
 
-    let (seen, shown): (Vec<f64>, Vec<f64>) = waits.into_iter().unzip();
-    println!("until the screen gets dark: {}", Times::new(seen));
-    let shown = Times::new(shown);
+    let part = |which: fn(&Waits) -> f64| Times::new(waits.iter().map(which).collect());
+    println!("until there is a picture: {}", part(|waits| waits.frozen));
+    println!("until the screen gets dark: {}", part(|waits| waits.dark));
+    let shown = part(|waits| waits.shown);
     println!("until the window with the frozen picture has the keyboard: {shown}");
     let (changes, own) = (app.incidents("postponed").len(), monitors.len());
     println!("changes in the system during a selection: {changes}, {own} of them from this check");
@@ -142,15 +173,8 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     Ok(())
 }
 
-/// From the hot key to the image on the clipboard. Returns the milliseconds until the screen got dark and until the
-/// program had done everything for the first monitor.
-fn visit(
-    wishes: &Wishes,
-    index: usize,
-    monitor: &Monitor,
-    app: &Watched,
-    is_close: bool,
-) -> Result<(f64, f64), String> {
+/// From the hot key to the image on the clipboard.
+fn visit(wishes: &Wishes, index: usize, monitor: &Monitor, app: &Watched, is_close: bool) -> Result<Waits, String> {
     let (place, scale) = (monitor.place, monitor.scale);
     let at = |x: f32, y: f32| {
         let Size { width, height } = monitor.size();
@@ -220,7 +244,16 @@ fn visit(
         println!("the image on the clipboard is right");
     }
     app.wait("prepared")?;
-    Ok((milliseconds(pressed, seen), milliseconds(pressed, shown)))
+    let since = |time: i64| milliseconds(pressed, time);
+    Ok(Waits { frozen: since(frozen), dark: since(seen), shown: since(shown) })
+}
+
+/// How many milliseconds after the hot key something has happened.
+#[derive(Debug, Clone, Copy)]
+struct Waits {
+    frozen: f64,
+    dark: f64,
+    shown: f64,
 }
 
 /// In milliseconds.

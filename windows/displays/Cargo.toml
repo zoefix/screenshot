@@ -1,0 +1,15 @@
+[package]
+name = "displays"
+description = "Arranges the monitors of a test machine, for checks with several of them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = ["Win32_Devices_Display", "Win32_Graphics_Gdi"] }
+
+[lints]
+workspace = true

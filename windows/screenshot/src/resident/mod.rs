@@ -8,6 +8,6 @@ mod system;
 mod tray;
 
 pub use hot_keys::HotKeys;
-pub use print_screen::give_back as give_back_print_screen;
+pub use print_screen::{give_back as give_back_print_screen, read as print_screen_setting};
 pub use system::{accent, is_calm, limit_libraries, use_dark_menus};
 pub use tray::{Menu, Tray};

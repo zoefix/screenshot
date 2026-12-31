@@ -13,7 +13,8 @@ const NAME: PCWSTR = w!("PrintScreenKeyForSnippingEnabled");
 /// Windows 10 and the first Windows 11 do not know it.
 const NOTHING: i64 = -1;
 
-fn read() -> i64 {
+/// What Windows does with the key: nothing for 0, and -1 where it does not know this setting.
+pub fn read() -> i64 {
     let (mut value, mut size) = (0_u32, size_of::<u32>() as u32);
     // SAFETY: The size is that of the value.
     let result = unsafe {

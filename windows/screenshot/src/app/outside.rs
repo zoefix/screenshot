@@ -184,7 +184,7 @@ impl App {
             Ok(()) => self.is_updating = true,
             Err(error) => {
                 self.report.note("no-updater", &error.kind().to_string());
-                self.update = UpdateState::Failed { news: None, problem: "update.failed.other".to_owned() };
+                self.update = UpdateState::Failed { news: None, problem: "update.failed.unknown".to_owned() };
                 self.tell_studio();
             }
         }
@@ -195,7 +195,7 @@ impl App {
             self.is_updating = false;
             // It has ended without an answer.
             if matches!(self.update, UpdateState::Checking | UpdateState::Loading { .. }) {
-                self.update = UpdateState::Failed { news: None, problem: "update.failed.other".to_owned() };
+                self.update = UpdateState::Failed { news: None, problem: "update.failed.unknown".to_owned() };
                 self.tell_studio();
             }
             return;
