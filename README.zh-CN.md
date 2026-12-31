@@ -117,7 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | --- | --- |
 | <img src="docs/images/output-transparent.webp" alt="透明背景上的圆角与柔和阴影"> | <img src="docs/images/output-backdrop.webp" alt="同一张图放在渐变背景上"> |
 
-- **与系统窗口一致的外观**。圆角与阴影均基于真实 macOS 窗口实测：相同的连续曲线，相同的模糊、偏移与浓度。无需调整，但你也可以调整。
+- **像系统窗口一样的外观**。圆角与阴影均基于真实 macOS 窗口实测：相同的连续曲线，相同形状的阴影。阴影默认缩小一半，四周不会留下太多空白；用一个滑块就能从没有留白调到和系统窗口一样大。
 - **带背景**，适合会把图片转成 JPEG 而丢失透明效果的 App：渐变、你的墙纸、自己的图片，或任意颜色。可以指定比例，例如幻灯片用的 16:9；在图片下方放上你的名字；再把整套样式存为预设。
 - **HDR**。在能显示 HDR 的屏幕上，HEIC 与 JPEG 文件会保留视频和照片中比白色更亮的部分。在其他地方看起来与平常一样。
 - **PNG、JPEG、HEIC、AVIF、WebP、TIFF 与 PDF**，可选与屏幕相同或标准分辨率，支持 sRGB 或保留屏幕完整色彩。

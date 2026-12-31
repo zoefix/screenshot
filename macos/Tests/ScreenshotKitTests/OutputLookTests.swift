@@ -51,6 +51,48 @@ import Testing
         #expect(look.padding(around: CGSize(width: 100, height: 100), scale: 1) == look.padding)
     }
 
+    /// The numbers in spec/UI.md 3.
+    @Test func atFirstTheShadowHasHalfTheRoomOfASystemWindow() {
+        let look = OutputLook(preferences: preferences, style: .transparent), padding = look.padding
+        #expect(look.shadow == OutputLook.Shadow(sigma: 10, offsetY: 9, opacity: 0.715 * 0.75))
+        #expect((padding.top, padding.left, padding.bottom, padding.right) == (19, 28, 37, 28))
+        preferences[Key.shadowRoom] = OutputLook.shadowRoom.upperBound
+        let system = OutputLook(preferences: preferences, style: .transparent), most = system.padding
+        #expect(OutputLook.shadowRoom == 0...56 && system.shadow == .system)
+        #expect((most.top, most.left, most.bottom, most.right) == (38, 56, 74, 56))
+    }
+
+    @Test(arguments: [ShadowChoice.system, .soft], [1.0, 13, 28, 56]) func theShadowFillsItsRoom(shadow: ShadowChoice, room: Double) throws {
+        preferences[Key.shadow] = shadow
+        preferences[Key.shadowRoom] = room
+        let look = OutputLook(preferences: preferences, style: .transparent), cast = try #require(look.shadow), own = try #require(OutputLook.Shadow(shadow))
+        #expect(abs(cast.reach - room) < 1e-9 && look.padding.left == look.padding.right && abs(look.padding.left - room) < 1e-9)
+        #expect(abs(cast.offsetY / cast.sigma - own.offsetY / own.sigma) < 1e-9, "it keeps its shape")
+        #expect(cast.reach < own.reach - 1e-9 ? cast.opacity < own.opacity && cast.opacity > own.opacity / 2 : cast.opacity == own.opacity)
+        #expect(abs(look.padding.bottom - look.padding.top - 2 * cast.offsetY) < 1e-9 && look.padding.top > 0)
+    }
+
+    @Test func withoutRoomThereIsNoShadowAndWithoutAShadowNoRoom() {
+        preferences[Key.shadowRoom] = 0
+        let tight = OutputLook(preferences: preferences, style: .transparent)
+        #expect(tight == OutputLook(cornerRadius: OutputLook.systemCornerRadius))
+        preferences[Key.shadowRoom] = 56
+        preferences[Key.shadow] = ShadowChoice.none
+        #expect(OutputLook(preferences: preferences, style: .transparent) == tight)
+    }
+
+    @Test(arguments: [(-5.0, 0.0), (900, 56)]) func thereIsALimitToTheRoom(stored: Double, room: Double) {
+        preferences[Key.shadowRoom] = stored
+        #expect(OutputLook(preferences: preferences, style: .transparent).padding.left == room)
+    }
+
+    @Test func theRoomBelongsToTransparentImages() {
+        let before = OutputLook(preferences: preferences, style: .backdrop)
+        preferences[Key.shadowRoom] = 5
+        #expect(OutputLook(preferences: preferences, style: .backdrop) == before && before.shadow == .system)
+        #expect(OutputLook(preferences: preferences, style: .plain) == OutputLook())
+    }
+
     @Test func ratioAndWatermarkBelongToTheBackdrop() {
         preferences[Key.outputRatio] = .square
         preferences[Key.watermark] = "  Aurora \n"

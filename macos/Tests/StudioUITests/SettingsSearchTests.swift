@@ -21,7 +21,7 @@ import Testing
     }
 
     @Test func findsSettingsInsideThePanes() {
-        #expect(panes(for: "陰影") == [.style])
+        #expect(panes(for: "陰影") == [.style] && panes(for: "留白") == [.style] && panes(for: "padding", in: "en") == [.style])
         // Some agents want that as well.
         #expect(panes(for: "登入").first == .general)
         #expect(panes(for: "檔名") == [.capture])
@@ -48,7 +48,7 @@ import Testing
 
     @Test func saysWhichSettingsMatched() {
         let style = matches(for: "shadow", in: "en").first { $0.pane == .style }
-        #expect(style?.settings == ["Shadow"])
+        #expect(style?.settings == ["Shadow", "Padding"])
     }
 
     @Test func findsNothingForNonsense() {

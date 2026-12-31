@@ -22,7 +22,7 @@ struct EditorInspector: View {
             }
             if model.entry.style != .plain {
                 Section {
-                    ShapeRows()
+                    ShapeRows(style: model.entry.style)
                 } header: {
                     Text(L("studio.style.shape"))
                 } footer: {

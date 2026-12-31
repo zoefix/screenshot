@@ -11,8 +11,16 @@ public struct OutputLook: Codable, Sendable, Equatable {
         public static let system = Shadow(sigma: 20, offsetY: 18, opacity: 0.715)
         public static let soft = Shadow(sigma: 14, offsetY: 8, opacity: 0.3)
 
-        /// How far the shadow reaches before it is invisible.
+        /// How far the shadow reaches to the left and to the right before it is invisible.
         var reach: Double { sigma * 2.8 }
+
+        /// The same shadow, larger or smaller as a whole, so that it reaches this far and nothing cuts it off. A smaller one is lighter as
+        /// well, or it would look like a border. Nil when nothing is left.
+        func reaching(_ distance: Double) -> Shadow? {
+            guard distance > 0, reach > 0 else { return nil }
+            let factor = distance / reach
+            return Shadow(sigma: sigma * factor, offsetY: offsetY * factor, opacity: opacity * (1 + min(factor, 1)) / 2)
+        }
     }
 
     public struct Padding: Codable, Sendable, Equatable {
@@ -58,6 +66,8 @@ public struct OutputLook: Codable, Sendable, Equatable {
 
     /// The corners of a system window, as a continuous curve.
     public static let systemCornerRadius = 16.0
+    /// How much room the shadow of a transparent image may have on the left and on the right. The most is what a system window has.
+    public static let shadowRoom = 0...Shadow.system.reach
     /// Nothing gets longer than this for its ratio. With two pixels for each point it is as much as WebP and HEIC can hold.
     public static let longestSide = 8191.0
 
@@ -79,17 +89,14 @@ public struct OutputLook: Codable, Sendable, Equatable {
     }
 
     public init(_ settings: StyleSettings, style: OutputStyle) {
-        let shadow: Shadow? = switch settings.shadow {
-        case .system: .system
-        case .soft: .soft
-        case .none: nil
-        }
+        let shadow = Shadow(settings.shadow)
         let radius = settings.followsSystemCorners ? Self.systemCornerRadius : settings.cornerRadius.clamped(to: 0...64)
         switch style {
         case .plain:
             self.init()
         case .transparent:
-            self.init(cornerRadius: radius, shadow: shadow, padding: shadow.map(Padding.init(for:)) ?? Padding())
+            let fitted = shadow.flatMap { $0.reaching((settings.shadowRoom ?? $0.reach).clamped(to: Self.shadowRoom)) }
+            self.init(cornerRadius: radius, shadow: fitted, padding: fitted.map(Padding.init(for:)) ?? Padding())
         case .backdrop:
             self.init(
                 cornerRadius: radius, shadow: shadow,
@@ -105,6 +112,17 @@ public struct OutputLook: Codable, Sendable, Equatable {
     /// Small images get smaller corners, or they would turn into pills.
     public func cornerRadius(forContent size: CGSize) -> Double {
         min(cornerRadius, min(size.width, size.height) * 0.13)
+    }
+}
+
+extension OutputLook.Shadow {
+    /// Nil for none.
+    init?(_ choice: ShadowChoice) {
+        switch choice {
+        case .system: self = .system
+        case .soft: self = .soft
+        case .none: return nil
+        }
     }
 }
 
