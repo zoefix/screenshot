@@ -3,7 +3,9 @@
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, TRUE};
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::SystemServices::HEAP_OPTIMIZE_RESOURCES_INFORMATION;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -15,6 +17,17 @@ pub fn limit_libraries() {
     // SAFETY: Only sets where to look.
     unsafe {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+}
+
+/// Gives back the memory that is only kept in case it is needed again soon. That is what the system offers to programs
+/// that wait for most of the day.
+pub fn save_memory() {
+    let wish = HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: 1, Flags: 0 };
+    let size = size_of_val(&wish);
+    // SAFETY: Without a heap it goes for all of them, and the structure has the size that is given.
+    unsafe {
+        let _ = HeapSetInformation(None, HeapOptimizeResources, Some((&raw const wish).cast()), size);
     }
 }
 

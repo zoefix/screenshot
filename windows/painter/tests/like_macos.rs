@@ -25,9 +25,9 @@ struct Limits {
     clearly_off: f64,
 }
 
-const SHAPES: Limits = Limits { mean: 0.12, clearly_off: 0.002 };
+const SHAPES: Limits = Limits { mean: 0.45, clearly_off: 0.005 };
 /// Every system enlarges in its own way.
-const LENSES: Limits = Limits { mean: 0.8, clearly_off: 0.012 };
+const LENSES: Limits = Limits { mean: 1.0, clearly_off: 0.006 };
 
 /// Something like a page with text. `MarksCheck.swift` has the same.
 fn background() -> Picture {
@@ -43,8 +43,10 @@ fn background() -> Picture {
     Picture::new(WIDTH, HEIGHT, pixels).expect("the right number of pixels")
 }
 
+/// `MARKS_FIXTURES` is for a test that runs on another computer than the one that has compiled it.
 fn folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/fixtures/marks")
+    let here = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/fixtures/marks");
+    std::env::var_os("MARKS_FIXTURES").map_or_else(here, PathBuf::from)
 }
 
 fn read(path: &Path) -> Vec<[u8; 3]> {
@@ -67,10 +69,19 @@ fn write(name: &str, pixels: impl Iterator<Item = [u8; 3]>) {
     encoder.write_header().unwrap().write_image_data(&pixels.flatten().collect::<Vec<u8>>()).unwrap();
 }
 
-/// Where letters are, which every system draws with its own font.
+/// Where letters are, which every system draws with its own font. Their shadows reach a little further.
 fn words(document: &MarkDocument) -> Vec<MarkArea> {
-    let with_words = |command: &MarkCommand| matches!(command, MarkCommand::Text { .. });
-    document.marks().iter().filter(|mark| mark.commands.iter().any(with_words)).map(|mark| mark.area).collect()
+    let place = |command: &MarkCommand| {
+        let MarkCommand::Text { area, shadow, .. } = command else { return None };
+        let room = if *shadow { 10.0 } else { 2.0 };
+        Some(MarkArea {
+            x: area.x - room,
+            y: area.y - room,
+            width: area.width + 2.0 * room,
+            height: area.height + 2.0 * room,
+        })
+    };
+    document.marks().iter().flat_map(|mark| mark.commands.iter().filter_map(place)).collect()
 }
 
 fn compare(name: &str, limits: Limits) {

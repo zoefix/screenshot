@@ -31,7 +31,7 @@ use crate::monitors;
 use crate::output::{Finished, Parcel};
 use crate::overlay::{Button, Curtain};
 use crate::report::{Report, now};
-use crate::resident::{Choice, Tray, accent, is_calm, is_second};
+use crate::resident::{Choice, Tray, accent, is_calm, is_second, save_memory};
 use crate::selection::{Handle, Keys, Place, Selection};
 
 pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot");
@@ -256,6 +256,7 @@ impl App {
                 let _ = unsafe { KillTimer(Some(self.window), REST_TIMER) };
                 if self.visit.is_none() {
                     self.easel.rest()?;
+                    save_memory();
                 }
             }
             WM_CLOSE => return Ok(false),
