@@ -62,8 +62,13 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     let home = monitors::pointer();
     let stage = Stage::new(&monitors).map_err(|error| format!("no stage: {error}"))?;
     let app = Watched::start()?;
-    let result = check(&wishes, &monitors, &app)
-        .map_err(|problem| format!("{problem}. The program has said: \"{}\"", app.last_words()));
+    let result = check(&wishes, &monitors, &app).map_err(|problem| {
+        // What somebody would see who stood there now.
+        if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
+            let _ = stage::photograph(monitor.place, &folder.join("problem.png"));
+        }
+        format!("{problem}. Then the program has said: \"{}\"", app.last_words())
+    });
     drop(app);
     drop(stage);
     move_to(home);
@@ -85,7 +90,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     for (round, (monitor, number)) in close.chain((1..wishes.rounds).map(|_| (first, None))).enumerate() {
         // Not at the same distance from the last picture of the monitor each time.
         sleep(Duration::from_millis(350 + (round as u64 * 37) % 90));
-        waits.push(visit(wishes, monitor, app, number)?);
+        waits.push(visit(wishes, monitor, app, number).map_err(|problem| format!("time {}: {problem}", round + 1))?);
     }
     let (seen, shown): (Vec<f64>, Vec<f64>) = waits.into_iter().unzip();
     println!("until the screen gets dark: {}", Times::new(seen));
