@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -56,6 +56,10 @@ const REST: u32 = 1200;
 /// Longer than any picture takes, unless the capture service of the system hangs.
 const LATE_TIMER: usize = 3;
 const LATE: u32 = 350;
+/// Another program has the clipboard. Some of the system's own look at everything that is copied, which takes a while.
+const AGAIN_TIMER: usize = 4;
+const AGAIN: u32 = 30;
+const MOST_TRIES: u32 = 100;
 /// The click of the tray icon in the lower half of the second parameter.
 const TRAY_CLICK: u32 = 0x0202;
 
@@ -89,6 +93,8 @@ pub struct App {
     easel: Easel,
     slots: Vec<Slot>,
     visit: Option<Visit>,
+    /// An image on its way to the clipboard, and how often that was tried.
+    parcel: Option<(Parcel, u32)>,
     mail: (Sender<Arrival>, Receiver<Arrival>),
     report: Report,
     taskbar_restarted: u32,
@@ -172,7 +178,8 @@ impl App {
         let tray = Tray::new(window, TRAY)?;
         let easel = Easel::new(Gpu::new()?)?;
         let mail = mpsc::channel();
-        let mut app = Self { window, tray, easel, slots: Vec::new(), visit: None, mail, report, taskbar_restarted };
+        let mut app =
+            Self { window, tray, easel, slots: Vec::new(), visit: None, parcel: None, mail, report, taskbar_restarted };
         app.set_up()?;
         Ok(app)
     }
@@ -250,6 +257,11 @@ impl App {
                 // SAFETY: As above.
                 let _ = unsafe { KillTimer(Some(self.window), LATE_TIMER) };
                 self.make_do()?;
+            }
+            WM_TIMER if first == AGAIN_TIMER => {
+                // SAFETY: As above.
+                let _ = unsafe { KillTimer(Some(self.window), AGAIN_TIMER) };
+                self.deliver()?;
             }
             WM_TIMER if first == REST_TIMER => {
                 // SAFETY: As above.
@@ -366,9 +378,28 @@ impl App {
                     }
                 }
                 Arrival::Parcel(parcel) => {
-                    parcel?.deliver(self.window)?;
-                    self.report.say("copied", &[now()]);
+                    // A newer image takes the place of one that is still waiting.
+                    self.parcel = Some((parcel?, 0));
+                    self.deliver()?;
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the image on the clipboard, or tries again in a moment.
+    fn deliver(&mut self) -> Result<()> {
+        let Some((parcel, tries)) = self.parcel.take() else { return Ok(()) };
+        match parcel.deliver(self.window) {
+            Ok(result) => {
+                result?;
+                self.report.say("copied", &[now(), i64::from(tries)]);
+            }
+            Err(_) if tries == MOST_TRIES => return Err(Error::new(E_FAIL, "nobody gives the clipboard free")),
+            Err(parcel) => {
+                self.parcel = Some((parcel, tries + 1));
+                // SAFETY: A timer of this window.
+                unsafe { SetTimer(Some(self.window), AGAIN_TIMER, AGAIN, None) };
             }
         }
         Ok(())
@@ -528,7 +559,7 @@ impl App {
         thread::spawn(move || {
             let window = window.get();
             let parcel = Finished::new(&pixels, area.size(), scale)
-                .map_err(|error| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, format!("{error:?}")))
+                .map_err(|error| Error::new(E_FAIL, format!("{error:?}")))
                 .and_then(|image| Parcel::new(&image));
             post(&sender, window, Arrival::Parcel(parcel));
         });

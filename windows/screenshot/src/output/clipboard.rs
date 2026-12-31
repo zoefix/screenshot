@@ -1,8 +1,5 @@
 //! The clipboard of the system.
 
-use std::thread::sleep;
-use std::time::Duration;
-
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -65,31 +62,21 @@ impl Parcel {
         Ok(Self { png: Block::new(&image.png)?, bitmap: Block::new(&image.bitmap)? })
     }
 
-    /// Replaces what is on the clipboard. `window` has to belong to this thread.
-    pub fn deliver(self, window: HWND) -> Result<()> {
+    /// Replaces what is on the clipboard. `window` has to belong to this thread. Another program may just be reading the
+    /// clipboard, and then the parcel comes back.
+    pub fn deliver(self, window: HWND) -> std::result::Result<Result<()>, Self> {
         // SAFETY: The clipboard is closed again whatever happens.
         unsafe {
-            open(window)?;
+            if OpenClipboard(Some(window)).is_err() {
+                return Err(self);
+            }
             let result = EmptyClipboard().and_then(|()| {
                 // Programs take the first format that they know, and this one can be transparent.
                 self.png.give(RegisterClipboardFormatW(w!("PNG")))?;
                 self.bitmap.give(CF_DIB.0.into())
             });
             let closed = CloseClipboard();
-            result.and(closed)
+            Ok(result.and(closed))
         }
-    }
-}
-
-/// Another program may just be reading the clipboard.
-fn open(window: HWND) -> Result<()> {
-    let mut tries = 0;
-    loop {
-        // SAFETY: Only asks for the clipboard.
-        match unsafe { OpenClipboard(Some(window)) } {
-            Err(_) if tries < 20 => sleep(Duration::from_millis(15)),
-            result => return result,
-        }
-        tries += 1;
     }
 }

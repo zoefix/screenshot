@@ -44,17 +44,19 @@ impl Watched {
 
     /// Waits until the program says a word, and returns the numbers after it.
     pub fn wait(&self, word: &str) -> Result<Vec<i64>, String> {
+        let mut heard = Vec::new();
         loop {
             let line = self
                 .lines
                 .recv_timeout(Duration::from_secs(10))
-                .map_err(|_| format!("the program never said \"{word}\""))?;
-            if line.starts_with("failed") {
-                return Err(format!("the program has {line}"));
+                .map_err(|_| format!("the program never said \"{word}\", but {heard:?}"))?;
+            if line.starts_with("failed") || line.starts_with("trouble") {
+                return Err(format!("the program says: {line}"));
             }
             if let Some(rest) = line.strip_prefix(word) {
                 return Ok(rest.split_whitespace().filter_map(|number| number.parse().ok()).collect());
             }
+            heard.push(line);
         }
     }
 
