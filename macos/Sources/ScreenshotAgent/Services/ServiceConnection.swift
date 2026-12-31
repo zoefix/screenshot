@@ -85,20 +85,21 @@ nonisolated final class ServiceConnection<Service> {
     }
 
     /// Sends a request and waits for the answer. If the service dies or the connection is closed, this throws. `isolation` is that of whoever asks:
-    /// Swift 6.3 does not always find the way back to it out of a function that is `nonisolated(nonsending)`.
+    /// Swift 6.3 does not always find the way back to it out of a function that is `nonisolated(nonsending)`. A service that takes longer than
+    /// `limit`, in seconds, hangs as well.
     func call<Answer: Sendable>(
-        isolation: isolated (any Actor)? = #isolation, _ request: (Service, SingleAnswer<Answer>) -> Void
+        isolation: isolated (any Actor)? = #isolation, within limit: Double? = nil, _ request: (Service, SingleAnswer<Answer>) -> Void
     ) async throws -> Answer {
-        guard first.begin() else { return try await send(isolation: isolation, request) }
+        guard first.begin() else { return try await send(isolation: isolation, within: limit, request) }
         defer { first.end() }
         var losses = 0, hangs = 0
         while true {
             do {
-                return try await send(isolation: isolation, request)
+                return try await send(isolation: isolation, within: limit, request)
             } catch ExportError.serviceLost where !isClosed && losses < 1 {
                 // It has probably come at the very moment when the service was about to end after its last job. The system starts a new one.
                 losses += 1
-            } catch ExportError.serviceHangs where !isClosed && hangs < 3 {
+            } catch ExportError.serviceHangs where !isClosed && hangs < (limit == nil ? 3 : 1) {
                 // Whatever the system was waiting for takes up to half a minute.
                 hangs += 1
             }
@@ -108,7 +109,7 @@ nonisolated final class ServiceConnection<Service> {
     }
 
     private func send<Answer: Sendable>(
-        isolation: isolated (any Actor)?, _ request: (Service, SingleAnswer<Answer>) -> Void
+        isolation: isolated (any Actor)?, within limit: Double?, _ request: (Service, SingleAnswer<Answer>) -> Void
     ) async throws -> Answer {
         var pulse: ServicePulse?
         defer { pulse?.stop() }
@@ -123,7 +124,7 @@ nonisolated final class ServiceConnection<Service> {
             // What becomes of these questions must not decide about the request.
             guard let ping, let quiet = connection.remoteObjectProxy as? Service else { return }
             nonisolated(unsafe) let (peer, connection) = (quiet, connection)
-            pulse = ServicePulse(every: self.pulse) { ping(peer, $0) } onSilence: {
+            pulse = ServicePulse(every: self.pulse, limit: limit) { ping(peer, $0) } onSilence: {
                 Log.output.error("A service hangs, and is ended: \(connection.serviceName ?? "?", privacy: .public) \(connection.processIdentifier)")
                 // It would not even notice that nobody is connected any more.
                 if connection.processIdentifier > 0, connection.processIdentifier != getpid() { kill(connection.processIdentifier, SIGKILL) }

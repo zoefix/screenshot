@@ -9,6 +9,9 @@ public enum SingleRead {
     /// Returns when the program was started as a service.
     public static func runIfAsked(_ arguments: [String] = CommandLine.arguments) {
         guard arguments.count == 3, arguments[1] == ReadOrder.argument else { return }
+        // Libraries of the system print something now and then, which must not get into the result.
+        let output = FileHandle(fileDescriptor: dup(STDOUT_FILENO), closeOnDealloc: false)
+        dup2(STDERR_FILENO, STDOUT_FILENO)
         // Nobody is left to get the result when the one who asked has quit.
         let parent = DispatchSource.makeProcessSource(identifier: getppid(), eventMask: .exit, queue: .global())
         parent.setEventHandler { exit(EXIT_FAILURE) }
@@ -17,7 +20,7 @@ public enum SingleRead {
             do {
                 let order = try order(from: arguments[2])
                 let result = try await ImageReader.read(picture(of: order).surface, job: order.job)
-                try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(result))
+                try output.write(contentsOf: JSONEncoder().encode(result))
                 exit(EXIT_SUCCESS)
             } catch {
                 try? FileHandle.standardError.write(contentsOf: Data(ReaderError.reason(for: error).utf8))

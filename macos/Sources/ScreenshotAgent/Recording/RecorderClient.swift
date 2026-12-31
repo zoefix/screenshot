@@ -20,6 +20,9 @@ final class RecorderClient {
     private var isRunning = false
     private var isClosed = false
 
+    /// How long it may take to get ready or to begin, in seconds. On a slow Mac it is three, but the system may have to ask the user something.
+    private static let patience = 30.0
+
     /// The process that records, once it does.
     var process: pid_t? { connection?.process }
 
@@ -39,7 +42,9 @@ final class RecorderClient {
                     }
                     ready = nil
                     let description = try JSONEncoder().encode(job)
-                    try await connect().call { (service, answer: SingleAnswer<Void>) in service.prepare(description, reply: answer.done) }
+                    try await connect().call(within: Self.patience) { (service, answer: SingleAnswer<Void>) in
+                        service.prepare(description, reply: answer.done)
+                    }
                     ready = job
                 }
             } catch {
@@ -53,17 +58,28 @@ final class RecorderClient {
     /// The movie begins with what is on the screen now. Returns when its first picture is written.
     func start(_ job: RecordJob) async throws {
         do {
-            if !job.isServed(by: ready) || preparation != nil {
-                onFailure = nil
-                prepare(job)
-                try await preparation?.value
+            do {
+                try await begin(job)
+            } catch ExportError.serviceHangs where ready != nil {
+                // Another one will probably do.
+                connection?.close()
+                (connection, ready) = (nil, nil)
+                try await begin(job)
             }
-            try await connect().call { (service, answer: SingleAnswer<Void>) in service.start(reply: answer.done) }
             isRunning = true
         } catch {
             close()
             throw Self.meaning(of: error)
         }
+    }
+
+    private func begin(_ job: RecordJob) async throws {
+        if !job.isServed(by: ready) || preparation != nil {
+            onFailure = nil
+            prepare(job)
+            try await preparation?.value
+        }
+        try await connect().call(within: Self.patience) { (service, answer: SingleAnswer<Void>) in service.start(reply: answer.done) }
     }
 
     /// The windows of this app that belong into the movie from now on. They may come and go at any time.

@@ -45,7 +45,8 @@ nonisolated extension ServiceConnection where Service == any RecorderProtocol {
     static func recorder(_ handle: (@Sendable (RecorderEvent) -> Void)? = nil, onLost: (@Sendable () -> Void)? = nil) -> ServiceConnection {
         var observer: (Protocol, NSObject)?
         if let handle { observer = ((any RecorderObserver).self, RecorderEvents(handle)) }
-        return ServiceConnection(AppIdentity.recorderBundleID, (any RecorderProtocol).self, observer: observer, onLost: onLost)
+        return ServiceConnection(
+            AppIdentity.recorderBundleID, (any RecorderProtocol).self, observer: observer, ping: { $0.ping(reply: $1) }, onLost: onLost)
     }
 
     /// Sends something that has no answer.

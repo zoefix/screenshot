@@ -22,8 +22,7 @@ final class EditorWindow: NSWindow {
         title = model.entry.appName ?? L("editor.title")
         toolbarStyle = .unified
         behaveAsWorkplace()
-        setContentSize(EditorView.size)
-        if !setFrameUsingName(Self.frameName) { center() }
+        takePlace(EditorView.size, orThatOf: Self.frameName)
         if let other { cascadeTopLeft(from: other.cascadeTopLeft(from: .zero)) }
     }
 

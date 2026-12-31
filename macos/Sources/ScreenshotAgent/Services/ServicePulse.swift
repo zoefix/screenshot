@@ -8,22 +8,27 @@ nonisolated final class ServicePulse: Sendable {
     private static let patience = 3
 
     private struct State {
-        var open = 1
+        var open = 1, seconds = 0.0
         var timer: (any DispatchSourceTimer)?
     }
 
     private let state = Mutex(State())
     private let ask: @Sendable (@escaping @Sendable () -> Void) -> Void
 
-    /// `interval` is in seconds. `ask` calls what it is given as soon as there is an answer, and `onSilence` is called once.
-    init(every interval: Double, ask: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void, onSilence: @escaping @Sendable () -> Void) {
+    /// `interval` is in seconds. `ask` calls what it is given as soon as there is an answer, and `onSilence` is called once, after `limit` at the
+    /// latest: a service that is there may be stuck in the system all the same.
+    init(
+        every interval: Double, limit: Double? = nil, ask: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void,
+        onSilence: @escaping @Sendable () -> Void
+    ) {
         self.ask = ask
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let isSilent = state.withLock { state in
                 state.open += 1
-                return state.open > Self.patience
+                state.seconds += interval
+                return state.open > Self.patience || limit.map { state.seconds >= $0 } ?? false
             }
             guard isSilent else { return question() }
             stop()
