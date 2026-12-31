@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -92,6 +93,12 @@ def notice_of(package: dict, name: str) -> str:
     return "\n\n".join(text.strip().replace("\r\n", "\n") for text in texts)
 
 
+def without_terms(notice: str) -> str:
+    """The same words are in most notices. Whoever they are from is named in each of them, and the terms follow at the end once."""
+    words = r"\s+".join(re.escape(word) for word in MIT.split())
+    return re.sub(words, "The terms are those of the MIT License at the end.", notice)
+
+
 def collect() -> str:
     parts = []
     for package in packages():
@@ -104,7 +111,8 @@ def collect() -> str:
     parts.append((title, name, page, f"{owner}\n\n{MIT}"))
     line = "=" * 80
     head = "Screenshot contains the following open source software. Many thanks to everybody who has worked on it."
-    return "\n\n".join([head] + [f"{line}\n{title}\n{name} – {page}\n{line}\n\n{notice}" for title, name, page, notice in parts]) + "\n"
+    texts = [f"{line}\n{title}\n{name} – {page}\n{line}\n\n{without_terms(notice)}" for title, name, page, notice in parts]
+    return "\n\n".join([head, *texts, f"{line}\nThe MIT License\n{line}\n\n{MIT}"]) + "\n"
 
 
 def main() -> int:
@@ -118,7 +126,7 @@ def main() -> int:
         return 1
     if options.output:
         options.output.write_text(text, encoding="utf-8")
-    print(f"{text.count('=' * 80) // 2} parts by other people, {len(text.encode()) // 1000} KB of notices")
+    print(f"{text.count('=' * 80) // 2 - 1} parts by other people, {len(text.encode()) // 1000} KB of notices")
     return 0
 
 
