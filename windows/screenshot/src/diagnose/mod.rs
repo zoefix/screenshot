@@ -101,6 +101,8 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     println!("until the screen gets dark: {}", Times::new(seen));
     let shown = Times::new(shown);
     println!("until the window with the frozen picture has the keyboard: {shown}");
+    let (all, own) = (app.interruptions(), monitors.len());
+    println!("changes in the system during a selection: {all}, {own} of them from this check");
     sleep(Duration::from_secs(3));
     let after = app.memory()?;
     println!("memory afterwards: {after}");
@@ -165,27 +167,33 @@ fn visit(
     keep("aiming")?;
 
     let (from, to) = (at(0.3, 0.25), at(0.7, 0.7));
-    drag(from, to, || keep("drawing"))?;
+    drag(from, to, || {
+        if is_close {
+            // Nobody may lose a selection because something in the system changes meanwhile.
+            app.unsettle()?;
+            app.wait("postponed")?;
+        }
+        keep("drawing")
+    })?;
     sleep(Duration::from_millis(30));
     keep("selected")?;
+    let smaller = (pixels(60.0, scale), pixels(40.0, scale));
     if is_close {
         // Another handle, another shape.
-        let corner = to;
-        drag(corner, corner.moved(-pixels(60.0, scale), -pixels(40.0, scale)), || Ok(()))?;
-        press(VK_RETURN);
-        if wishes.copies {
-            app.wait("copied")?;
-            let size = Area::between(from, to).size();
-            let size = Size { width: size.width - pixels(60.0, scale), height: size.height - pixels(40.0, scale) };
-            stage::check_clipboard(size, scale, wishes.pictures.as_deref())?;
-            println!("the image on the clipboard is right");
-        }
-    } else if wishes.copies {
+        drag(to, to.moved(-smaller.0, -smaller.1), || Ok(()))?;
+    }
+    if wishes.copies {
         press(VK_RETURN);
         app.wait("copied")?;
     } else {
         press(VK_ESCAPE);
         app.wait("hidden")?;
+    }
+    if is_close && wishes.copies {
+        let Size { width, height } = Area::between(from, to).size();
+        let size = Size { width: width - smaller.0, height: height - smaller.1 };
+        stage::check_clipboard(size, scale, wishes.pictures.as_deref())?;
+        println!("the image on the clipboard is right");
     }
     app.wait("prepared")?;
     Ok((milliseconds(pressed, seen), milliseconds(pressed, shown)))

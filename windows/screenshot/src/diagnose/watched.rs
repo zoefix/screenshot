@@ -3,13 +3,16 @@
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE, WM_SETTINGCHANGE,
+};
 use windows::core::w;
 
 use super::usage::{self, Memory};
@@ -21,6 +24,8 @@ pub struct Watched {
     lines: Receiver<String>,
     /// What it has said while somebody was waiting for something else.
     heard: RefCell<Vec<String>>,
+    /// How often something in the system has changed while it was selecting.
+    interruptions: Arc<AtomicU32>,
 }
 
 impl Watched {
@@ -35,10 +40,19 @@ impl Watched {
             .map_err(|error| format!("the program does not start: {error}"))?;
         let output = child.stdout.take().ok_or("no output")?;
         let (sender, lines) = mpsc::channel();
+        let interruptions = Arc::new(AtomicU32::new(0));
+        let count = Arc::clone(&interruptions);
         thread::spawn(move || {
-            BufReader::new(output).lines().map_while(Result::ok).all(|line| sender.send(line).is_ok())
+            BufReader::new(output).lines().map_while(Result::ok).all(|line| {
+                count.fetch_add(u32::from(line.starts_with("postponed")), Ordering::Relaxed);
+                sender.send(line).is_ok()
+            })
         });
-        Ok(Self { child: Mutex::new(child), lines, heard: RefCell::default() })
+        Ok(Self { child: Mutex::new(child), lines, heard: RefCell::default(), interruptions })
+    }
+
+    pub fn interruptions(&self) -> u32 {
+        self.interruptions.load(Ordering::Relaxed)
     }
 
     /// What it has said that nobody has waited for, for when it did not do what it should.
@@ -86,6 +100,17 @@ impl Watched {
 
     pub fn work(&self) -> Result<Duration, String> {
         usage::work(self.process()?).ok_or_else(|| "nobody knows how much the program works".into())
+    }
+
+    /// Tells it that some setting has changed, as Windows does all the time.
+    pub fn unsettle(&self) -> Result<(), String> {
+        // SAFETY: Only sends a message without data to the window of the program.
+        unsafe {
+            let window = FindWindowW(CLASS, w!("Screenshot")).map_err(|error| format!("no window: {error}"))?;
+            let (first, second) = (WPARAM(0), LPARAM(0));
+            let answer = SendMessageTimeoutW(window, WM_SETTINGCHANGE, first, second, SMTO_ABORTIFHUNG, 2000, None);
+            if answer.0 == 0 { Err("the program does not answer".into()) } else { Ok(()) }
+        }
     }
 
     /// Asks it to end, as Windows does before it shuts down.

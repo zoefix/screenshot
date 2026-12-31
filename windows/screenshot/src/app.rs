@@ -27,7 +27,7 @@ use windows::core::{Error, PCWSTR, Result, w};
 use crate::canvas::Easel;
 use crate::freeze::{Gpu, Session, is_discreet, photograph};
 use crate::geometry::{Area, Point};
-use crate::monitors;
+use crate::monitors::{self, Monitor};
 use crate::output::{Finished, Parcel};
 use crate::overlay::{Button, Curtain};
 use crate::report::{Report, now};
@@ -64,7 +64,12 @@ const MOST_TRIES: u32 = 100;
 const TRAY_CLICK: u32 = 0x0202;
 
 enum Arrival {
-    Session(usize, Result<Session>),
+    /// `setup` tells for which slots it was made, and `index` for which one of them.
+    Session {
+        setup: u32,
+        index: usize,
+        session: Result<Session>,
+    },
     Parcel(Result<Parcel>),
 }
 
@@ -96,6 +101,10 @@ pub struct App {
     /// Otherwise the pictures come from GDI.
     uses_sessions: bool,
     slots: Vec<Slot>,
+    /// How often the slots have been made.
+    setup: u32,
+    /// They have to be made anew, as soon as nobody is selecting.
+    is_outdated: bool,
     visit: Option<Visit>,
     /// An image on its way to the clipboard, and how often that was tried.
     parcel: Option<(Parcel, u32)>,
@@ -189,6 +198,8 @@ impl App {
             easel,
             uses_sessions,
             slots: Vec::new(),
+            setup: 0,
+            is_outdated: true,
             visit: None,
             parcel: None,
             mail,
@@ -210,18 +221,46 @@ impl App {
     /// One curtain for each monitor, with a session that waits.
     fn set_up(&mut self) -> Result<()> {
         self.slots.clear();
+        self.setup += 1;
         let (accent, is_calm) = (accent(), is_calm());
         for monitor in monitors::all() {
             let selection = Selection::new(monitor.bounds(), (3.0 * monitor.scale) as i32);
             let curtain = Curtain::new(&self.easel, monitor, CLASS, accent, is_calm)?;
             self.slots.push(Slot { curtain, session: None, is_refused: !self.uses_sessions, selection });
         }
+        self.is_outdated = false;
         self.prepare();
         Ok(())
     }
 
+    /// Something in the system has changed. That happens all the time, often without anybody having done anything, so it
+    /// takes no selection away unless the frozen pictures no longer lie where the monitors are.
+    fn settle(&mut self) -> Result<()> {
+        self.is_outdated = true;
+        self.tray.refresh()?;
+        if self.visit.is_none() {
+            self.set_up()
+        } else if self.is_in_place() {
+            self.report.say("postponed", &[now()]);
+            Ok(())
+        } else {
+            self.end()
+        }
+    }
+
+    /// Whether the monitors are still where the curtains are.
+    fn is_in_place(&self) -> bool {
+        let monitors = monitors::all();
+        let is_same = |(slot, monitor): (&Slot, &Monitor)| {
+            let known = &slot.curtain.monitor;
+            known.place == monitor.place && known.scale == monitor.scale
+        };
+        monitors.len() == self.slots.len() && self.slots.iter().zip(&monitors).all(is_same)
+    }
+
     /// Asks for the sessions of the next capture.
     fn prepare(&mut self) {
+        let setup = self.setup;
         for (index, slot) in self.slots.iter_mut().enumerate().filter(|_| self.uses_sessions) {
             slot.is_refused = false;
             let gpu = self.easel.gpu.clone();
@@ -231,7 +270,7 @@ impl App {
                 let (window, monitor) = place.get();
                 let session =
                     windows::core::init_mta().and_then(|()| Session::new(&gpu, monitor, window, PICTURE, index));
-                post(&sender, window, Arrival::Session(index, session));
+                post(&sender, window, Arrival::Session { setup, index, session });
             });
         }
         self.say_when_prepared();
@@ -275,9 +314,7 @@ impl App {
             WM_TIMER if first == SETTLE_TIMER => {
                 // SAFETY: As above.
                 let _ = unsafe { KillTimer(Some(self.window), SETTLE_TIMER) };
-                self.end()?;
-                self.tray.refresh()?;
-                self.set_up()?;
+                self.settle()?;
             }
             WM_TIMER if first == LATE_TIMER => {
                 // SAFETY: As above.
@@ -308,6 +345,10 @@ impl App {
     fn begin(&mut self, pressed: i64) -> Result<()> {
         if self.visit.is_some() {
             return self.end();
+        }
+        if self.is_outdated {
+            // It did not work the last time.
+            self.set_up()?;
         }
         let pointer = monitors::pointer();
         let active = self.slots.iter().position(|slot| slot.curtain.monitor.place.contains(pointer)).unwrap_or(0);
@@ -385,6 +426,9 @@ impl App {
             slot.selection = Selection::new(slot.curtain.monitor.bounds(), (3.0 * slot.curtain.monitor.scale) as i32);
         }
         self.report.say("hidden", &[now()]);
+        if self.is_outdated {
+            return self.set_up();
+        }
         self.prepare();
         Ok(())
     }
@@ -392,7 +436,9 @@ impl App {
     fn receive(&mut self) -> Result<()> {
         while let Ok(arrival) = self.mail.1.try_recv() {
             match arrival {
-                Arrival::Session(index, session) => {
+                // The slots that it was for are gone.
+                Arrival::Session { setup, .. } if setup != self.setup => {}
+                Arrival::Session { index, session, .. } => {
                     let is_free = self.visit.is_none();
                     if let Some(slot) = self.slots.get_mut(index).filter(|slot| is_free && slot.session.is_none()) {
                         slot.is_refused = session.is_err();
@@ -576,17 +622,18 @@ impl App {
         let pixels = slot.curtain.pixels(&self.easel, area);
         let scale = slot.curtain.monitor.scale;
         self.report.say("confirmed", &[now()]);
-        self.end()?;
-        let Some(pixels) = pixels else { return Ok(()) };
-        let (sender, window) = (self.mail.0.clone(), Sendable(self.window));
-        thread::spawn(move || {
-            let window = window.get();
-            let parcel = Finished::new(&pixels, area.size(), scale)
-                .map_err(|error| Error::new(E_FAIL, format!("{error:?}")))
-                .and_then(|image| Parcel::new(&image));
-            post(&sender, window, Arrival::Parcel(parcel));
-        });
-        Ok(())
+        if let Some(pixels) = pixels {
+            let (sender, window) = (self.mail.0.clone(), Sendable(self.window));
+            thread::spawn(move || {
+                let window = window.get();
+                let parcel = Finished::new(&pixels, area.size(), scale)
+                    .map_err(|error| Error::new(E_FAIL, format!("{error:?}")))
+                    .and_then(|image| Parcel::new(&image));
+                post(&sender, window, Arrival::Parcel(parcel));
+            });
+        }
+        // Comes last, so that nothing that goes wrong here can take the image away.
+        self.end()
     }
 }
 

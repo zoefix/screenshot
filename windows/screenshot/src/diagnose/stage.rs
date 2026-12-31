@@ -16,7 +16,8 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DT_LEFT,
     DT_SINGLELINE, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject, HDC, NULL_PEN,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, UpdateWindow,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, SelectObject, SetBkMode,
+    SetTextColor, TRANSPARENT,
 };
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -55,9 +56,15 @@ impl Stage {
                 .collect();
             // SAFETY: The windows belong to this thread, which takes their messages until it is told to end.
             unsafe {
-                // Two frames later everything is on the screen for sure.
-                let _ = DwmFlush();
-                let _ = DwmFlush();
+                // On monitors with HDR the system sometimes loses a part of what was painted, so it is painted once more.
+                for _ in 0..2 {
+                    for &window in &windows {
+                        let _ = RedrawWindow(Some(window), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
+                    }
+                    // Two frames later everything is on the screen for sure.
+                    let _ = DwmFlush();
+                    let _ = DwmFlush();
+                }
                 let _ = ready.send(GetCurrentThreadId());
                 let mut message = MSG::default();
                 while GetMessageW(&mut message, None, 0, 0).as_bool() {
@@ -128,7 +135,6 @@ fn open(place: Area, scale: f32, is_page: bool) -> Result<HWND> {
             let _ = DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size);
         }
         let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
-        let _ = UpdateWindow(window);
         Ok(window)
     }
 }
