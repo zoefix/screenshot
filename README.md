@@ -185,7 +185,8 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 | | |
 | --- | --- |
 | **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
-| **Later** | Windows and Linux, on the same core |
+| **In progress** | Windows 11 and Windows 10 22H2, on the same core. Windows 10 has not been tried on a real computer |
+| **Later** | Linux |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).
 

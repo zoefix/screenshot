@@ -185,7 +185,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | | |
 | --- | --- |
 | **现在** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图、标注、遮盖、提取文字、翻译、贴在屏幕上的图片、历史记录、长截图、录屏、HDR、“快捷指令”、控制中心 |
-| **未来** | Windows 与 Linux，基于同一核心 |
+| **开发中** | Windows 11 与 Windows 10 22H2，基于同一核心。Windows 10 未在真机上测试 |
+| **未来** | Linux |
 
 完整的设计文档见 [`spec/`](spec/DESIGN.md)（繁体中文）。
 

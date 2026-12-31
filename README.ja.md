@@ -185,7 +185,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | | |
 | --- | --- |
 | **現在** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル、注釈、マスキング、テキスト取得、翻訳、画像の固定、履歴、スクロールキャプチャ、画面収録、HDR、「ショートカット」、コントロールセンター |
-| **将来** | WindowsおよびLinux対応（同じコアを使用） |
+| **開発中** | Windows 11とWindows 10 22H2（同じコアを使用）。Windows 10は実機では未検証です |
+| **将来** | Linux |
 
 設計の全体像は[`spec/`](spec/DESIGN.md)（繁体字中国語）にあります。
 
