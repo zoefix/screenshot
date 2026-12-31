@@ -214,6 +214,14 @@ impl Tour<'_> {
         self.app.wait("sharing")?;
         sleep(Duration::from_millis(1500));
         self.keep("share panel")?;
+        // The thumbnail goes away by itself meanwhile, but nobody chooses that quickly.
+        let page = self.page();
+        move_to(Point::new(page.left + 20, page.bottom - 20));
+        sleep(Duration::from_secs(9));
+        self.keep("share panel later")?;
+        if stage::class_in_front() != PANEL {
+            return Err(format!("the panel has gone, and the window in front is a {}", stage::class_in_front()));
+        }
         stage::close_window_in_front(PANEL)?;
         self.app.ask(Command::Repeat)?;
         self.app.wait("frozen ").map(|_| ())
