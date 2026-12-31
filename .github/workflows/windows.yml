@@ -1,0 +1,145 @@
+name: Windows
+
+# Part of every check of the project. To try something on Windows alone, push a branch that begins with try-windows/.
+on:
+  workflow_call:
+  push:
+    branches: [try-windows/**]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fixed, so that a new version of Rust brings its new warnings only when this line changes.
+  RUSTUP_TOOLCHAIN: 1.97.1
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  # Machines without a graphics card, but with a real desktop, on which the program is used like by a person.
+  programs:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # As old as Windows 10, which there is no runner for.
+          - name: Windows Server 2022 (x64)
+            runner: windows-2022
+          - name: Windows Server 2025 (x64)
+            runner: windows-2025
+          - name: Windows 11 (ARM)
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update --component clippy,rustfmt
+      - name: Bring back what Cargo has built
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            windows/target
+          key: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Check the format
+        run: cargo fmt --all --check
+      - name: Check for warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- --deny warnings
+      - name: Test
+        run: cargo test --locked --workspace
+      - name: Test what only tests and the maintainer use
+        run: cargo test --locked --package screenshot-updater --features testing,signing
+      - name: Build
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder
+      # Windows 11 still shows the last page of its setup above everything else, and then the start menu.
+      - name: Clear the desktop
+        if: runner.arch == 'ARM64'
+        run: scripts\Clear-Desktop.ps1
+      - name: Let the program check itself
+        timeout-minutes: 5
+        run: |
+          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures | Out-String -Stream
+          exit $LASTEXITCODE
+      - name: Let it check itself again, with the way of Windows 10
+        timeout-minutes: 5
+        run: |
+          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures\plain --plain | Out-String -Stream
+          exit $LASTEXITCODE
+      # Changes settings of Windows for a moment. Servers have no panel to share something.
+      - name: Let it reach into Windows
+        timeout-minutes: 5
+        run: |
+          $panel = if ($env:RUNNER_ARCH -eq 'ARM64') { '--with-share-panel' }
+          target\release\Screenshot.exe --diagnose --rounds 1 --without-tour --with-system $panel --pictures pictures\system | Out-String -Stream
+          exit $LASTEXITCODE
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures-${{ matrix.runner }}
+          path: windows/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  monitors:
+    name: Windows with four monitors
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Bring back what Cargo has built
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            windows/target
+          key: built-windows-2025-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: built-windows-2025-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Build
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package displays
+      - name: Add three monitors
+        run: scripts\Add-Monitors.ps1
+      - name: Use monitors of different scales
+        timeout-minutes: 10
+        run: |
+          target\release\displays.exe 1920x1080@100 3840x2160@200 2560x1440@150 1920x1080@125
+          target\release\Screenshot.exe --diagnose --rounds 2 --pictures pictures\scales | Out-String -Stream
+          $first = $LASTEXITCODE
+          target\release\Screenshot.exe --diagnose --rounds 2 --pictures pictures\scales-plain --plain | Out-String -Stream
+          exit ($first + $LASTEXITCODE)
+      - name: Use monitors with HDR
+        timeout-minutes: 10
+        run: |
+          target\release\displays.exe 1920x1080@100 3840x2160@200+hdr 2560x1440@150+hdr 1920x1080@125+hdr
+          target\release\Screenshot.exe --diagnose --rounds 2 --without-tour --pictures pictures\hdr | Out-String -Stream
+          $first = $LASTEXITCODE
+          target\release\Screenshot.exe --diagnose --rounds 2 --without-tour --pictures pictures\hdr-plain --plain | Out-String -Stream
+          exit ($first + $LASTEXITCODE)
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures-monitors
+          path: windows/pictures
+          if-no-files-found: ignore
+          retention-days: 7

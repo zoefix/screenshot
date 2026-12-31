@@ -67,9 +67,9 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - name: Check for warnings
-        run: cargo clippy --locked --workspace --all-targets -- --deny warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- --deny warnings
       - name: Test
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --all-features
 
   macos:
     name: ${{ matrix.name }}
@@ -136,74 +136,9 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  # Machines without a graphics card, but with a real desktop, on which the program is used like by a person.
   windows:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # As old as Windows 10, which there is no runner for.
-          - name: Windows Server 2022 (x64)
-            runner: windows-2022
-          - name: Windows Server 2025 (x64)
-            runner: windows-2025
-          - name: Windows 11 (ARM)
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: pwsh
-        working-directory: windows
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install Rust
-        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update --component clippy,rustfmt
-      - name: Bring back what Cargo has built
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            windows/target
-          key: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
-          restore-keys: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
-      - name: Check the format
-        run: cargo fmt --all --check
-      - name: Check for warnings
-        run: cargo clippy --locked --workspace --all-targets -- --deny warnings
-      - name: Test
-        run: cargo test --locked --workspace
-      - name: Build
-        run: cargo build --locked --release
-      # Windows 11 still shows the last page of its setup above everything else, and then the start menu.
-      - name: Clear the desktop
-        if: runner.arch == 'ARM64'
-        run: |
-          Get-Process | Where-Object ProcessName -Match 'WWAHost|CloudExperienceHost' | Stop-Process -Force
-          Start-Sleep 5
-          (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')
-      - name: Let the program check itself
-        timeout-minutes: 5
-        run: |
-          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures | Out-String -Stream
-          exit $LASTEXITCODE
-      - name: Let it check itself again, with the way of Windows 10
-        timeout-minutes: 5
-        run: |
-          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures\plain --plain | Out-String -Stream
-          exit $LASTEXITCODE
-      - name: Keep the pictures of what went wrong
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pictures-${{ matrix.runner }}
-          path: windows/pictures
-          if-no-files-found: ignore
-          retention-days: 7
+    name: Windows
+    uses: ./.github/workflows/windows.yml
 
   # Only what has passed everywhere is there to download.
   app:
