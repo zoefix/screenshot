@@ -93,18 +93,13 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     app.quit()?;
     println!("the program has ended by itself");
 
-    let mut problems = Vec::new();
+    // Virtual machines without a graphics card are slower than any computer that people sit at, so this is no failure.
     if shown.most > LONGEST_WAIT {
-        problems.push(format!("the picture took longer than {LONGEST_WAIT} ms"));
+        println!("that is more than the {LONGEST_WAIT} ms that people get to wait at most");
     }
     if after.private > LARGEST_IDLE {
-        problems.push(format!("more than {LARGEST_IDLE} MB of memory"));
+        return Err(format!("more than {LARGEST_IDLE} MB of memory"));
     }
-    // Virtual machines without a graphics card are slower than any computer that people sit at.
-    println!(
-        "{}",
-        if problems.is_empty() { "all goals are met".into() } else { format!("missed: {}", problems.join(", ")) }
-    );
     Ok(())
 }
 
