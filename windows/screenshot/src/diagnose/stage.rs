@@ -23,17 +23,20 @@ use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, Ope
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::CF_DIB;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, MSG, PostThreadMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow,
-    WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GWLP_USERDATA, GetClientRect,
+    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, MSG, PostThreadMessageW,
+    RegisterClassW, SW_SHOWNOACTIVATE, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WM_ERASEBKGND, WM_PAINT,
+    WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows::core::{Error, Result, w};
+use windows::core::{Error, PCWSTR, Result, w};
 
 use crate::geometry::{Area, Point, Size};
-use crate::monitors::Monitor;
+use crate::monitors::{self, Monitor};
 use crate::report::now;
+
+const CLASS: PCWSTR = w!("ScreenshotStage");
 
 /// Red, green and blue of the middle of the page.
 const PAPER: [u8; 3] = [250, 251, 253];
@@ -92,6 +95,37 @@ impl Drop for Stage {
     }
 }
 
+/// Takes the keyboard away from the window that has it, as other programs do now and then.
+pub fn take_keyboard() -> std::result::Result<(), String> {
+    // SAFETY: The two threads share their input only during the call. Without that the system would not allow it.
+    unsafe {
+        let stage = FindWindowW(CLASS, None).map_err(|error| format!("no stage: {error}"))?;
+        let (own, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(GetForegroundWindow(), None));
+        let _ = AttachThreadInput(own, other, true);
+        let is_taken = SetForegroundWindow(stage).as_bool();
+        let _ = AttachThreadInput(own, other, false);
+        if is_taken { Ok(()) } else { Err("the system keeps the keyboard where it is".into()) }
+    }
+}
+
+/// Waits until the keys go to a window of this class.
+pub fn wait_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
+    // SAFETY: The name of a class is a constant.
+    let wanted = unsafe { class.to_string() }.map_err(|error| error.to_string())?;
+    for _ in 0..200 {
+        if class_in_front() == wanted {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(5));
+    }
+    Err("the program does not take the keyboard back".into())
+}
+
+pub fn class_in_front() -> String {
+    // SAFETY: Only asks.
+    monitors::class(unsafe { GetForegroundWindow() })
+}
+
 /// Where the window lies on a monitor.
 fn page(monitor: Area) -> Area {
     let part = |x: f32, y: f32| {
@@ -111,12 +145,12 @@ fn open(place: Area, scale: f32, is_page: bool) -> Result<HWND> {
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(procedure),
             hInstance: instance.into(),
-            lpszClassName: w!("ScreenshotStage"),
+            lpszClassName: CLASS,
             ..Default::default()
         });
         let window = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("ScreenshotStage"),
+            CLASS,
             w!("Stage"),
             WS_POPUP,
             place.left,

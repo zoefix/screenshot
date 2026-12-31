@@ -60,6 +60,12 @@ const LATE: u32 = 350;
 const AGAIN_TIMER: usize = 4;
 const AGAIN: u32 = 30;
 const MOST_TRIES: u32 = 100;
+/// How often to look during a selection whether another program has taken the keyboard. The system tells as well, but too
+/// early to do anything about it.
+const KEYBOARD_TIMER: usize = 5;
+const LOOK: u32 = 30;
+/// A program that takes it more often than this during one selection may keep it.
+const MOST_LOSSES: u32 = 5;
 /// The click of the tray icon in the lower half of the second parameter.
 const TRAY_CLICK: u32 = 0x0202;
 
@@ -91,7 +97,10 @@ struct Visit {
     /// The window that gets the keyboard back.
     before: HWND,
     is_dragging: bool,
+    /// Whether one of the curtains had the keyboard when somebody looked last.
     has_keyboard: bool,
+    /// How often another program has taken it.
+    losses: u32,
 }
 
 pub struct App {
@@ -326,6 +335,7 @@ impl App {
                 let _ = unsafe { KillTimer(Some(self.window), AGAIN_TIMER) };
                 self.deliver()?;
             }
+            WM_TIMER if first == KEYBOARD_TIMER => self.watch_keyboard()?,
             WM_TIMER if first == REST_TIMER => {
                 // SAFETY: As above.
                 let _ = unsafe { KillTimer(Some(self.window), REST_TIMER) };
@@ -350,6 +360,10 @@ impl App {
             // It did not work the last time.
             self.set_up()?;
         }
+        if self.slots.is_empty() {
+            // There is no monitor, as with a laptop that is shut.
+            return Ok(());
+        }
         let pointer = monitors::pointer();
         let active = self.slots.iter().position(|slot| slot.curtain.monitor.place.contains(pointer)).unwrap_or(0);
         // The monitor with the pointer comes first.
@@ -363,12 +377,16 @@ impl App {
             }
             slot.session = slot.session.take().filter(|session| session.start().is_ok());
         }
-        // SAFETY: A timer of this window.
-        unsafe { SetTimer(Some(self.window), LATE_TIMER, LATE, None) };
+        // SAFETY: Timers of this window.
+        unsafe {
+            SetTimer(Some(self.window), LATE_TIMER, LATE, None);
+            SetTimer(Some(self.window), KEYBOARD_TIMER, LOOK, None);
+        }
         // SAFETY: Only asks.
         let before = unsafe { GetForegroundWindow() };
         let windows = monitors::windows();
-        self.visit = Some(Visit { pressed, active, windows, before, is_dragging: false, has_keyboard: false });
+        let (is_dragging, has_keyboard, losses) = (false, false, 0);
+        self.visit = Some(Visit { pressed, active, windows, before, is_dragging, has_keyboard, losses });
         // Nothing else will bring pictures of the monitors without a session.
         order.retain(|&index| self.slots[index].session.is_none());
         order.into_iter().try_for_each(|index| self.make_do(index))
@@ -399,9 +417,10 @@ impl App {
         }
         slot.session = None;
         let frozen = now();
-        let takes_keyboard = index == visit.active && !visit.has_keyboard;
-        slot.curtain.reveal(&self.easel, picture, takes_keyboard)?;
-        visit.has_keyboard |= takes_keyboard;
+        slot.curtain.reveal(&self.easel, picture)?;
+        if index == visit.active && !visit.has_keyboard {
+            visit.has_keyboard = slot.curtain.take_keyboard();
+        }
         self.report.say("shown", &[index as i64, visit.pressed, frozen, now()]);
         self.aim(monitors::pointer())?;
         if self.slots.iter().all(|slot| slot.curtain.is_shown()) {
@@ -411,11 +430,37 @@ impl App {
         Ok(())
     }
 
+    /// The keys that are pressed during a selection are meant for it. They must not end up in a program that nobody can see.
+    fn watch_keyboard(&mut self) -> Result<()> {
+        // SAFETY: Only asks.
+        let front = unsafe { GetForegroundWindow() };
+        let is_here = self.slots.iter().any(|slot| slot.curtain.window == front);
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        let was_here = std::mem::replace(&mut visit.has_keyboard, is_here);
+        if is_here {
+            return Ok(());
+        }
+        if was_here {
+            visit.losses += 1;
+            self.report.note("lost", &monitors::class(front));
+        }
+        if visit.losses > MOST_LOSSES {
+            return self.end();
+        }
+        let curtain = &self.slots[visit.active].curtain;
+        if curtain.is_shown() && curtain.take_keyboard() {
+            visit.has_keyboard = true;
+            self.report.say("regained", &[now()]);
+        }
+        Ok(())
+    }
+
     /// Everything as it was before the hot key. The next capture is prepared right away.
     fn end(&mut self) -> Result<()> {
         let Some(visit) = self.visit.take() else { return Ok(()) };
         // SAFETY: The window may be gone by now, and then nothing happens.
         unsafe {
+            let _ = KillTimer(Some(self.window), KEYBOARD_TIMER);
             let _ = ReleaseCapture();
             let _ = SetForegroundWindow(visit.before);
             SetTimer(Some(self.window), REST_TIMER, REST, None);

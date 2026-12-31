@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep};
@@ -24,8 +23,8 @@ pub struct Watched {
     lines: Receiver<String>,
     /// What it has said while somebody was waiting for something else.
     heard: RefCell<Vec<String>>,
-    /// How often something in the system has changed while it was selecting.
-    interruptions: Arc<AtomicU32>,
+    /// What has happened to it during a selection.
+    incidents: Arc<Mutex<Vec<String>>>,
 }
 
 impl Watched {
@@ -40,19 +39,25 @@ impl Watched {
             .map_err(|error| format!("the program does not start: {error}"))?;
         let output = child.stdout.take().ok_or("no output")?;
         let (sender, lines) = mpsc::channel();
-        let interruptions = Arc::new(AtomicU32::new(0));
-        let count = Arc::clone(&interruptions);
+        let incidents = Arc::new(Mutex::new(Vec::new()));
+        let noted = Arc::clone(&incidents);
         thread::spawn(move || {
             BufReader::new(output).lines().map_while(Result::ok).all(|line| {
-                count.fetch_add(u32::from(line.starts_with("postponed")), Ordering::Relaxed);
+                if let (true, Ok(mut noted)) =
+                    (["postponed", "lost"].iter().any(|word| line.starts_with(word)), noted.lock())
+                {
+                    noted.push(line.clone());
+                }
                 sender.send(line).is_ok()
             })
         });
-        Ok(Self { child: Mutex::new(child), lines, heard: RefCell::default(), interruptions })
+        Ok(Self { child: Mutex::new(child), lines, heard: RefCell::default(), incidents })
     }
 
-    pub fn interruptions(&self) -> u32 {
-        self.interruptions.load(Ordering::Relaxed)
+    /// The rest of everything that it has said with this word, from the start.
+    pub fn incidents(&self, word: &str) -> Vec<String> {
+        let all = self.incidents.lock().map(|all| all.clone()).unwrap_or_default();
+        all.iter().filter_map(|line| Some(line.strip_prefix(word)?.trim().to_owned())).collect()
     }
 
     /// What it has said that nobody has waited for, for when it did not do what it should.

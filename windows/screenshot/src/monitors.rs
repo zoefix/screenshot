@@ -14,8 +14,8 @@ use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, H
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -141,6 +141,14 @@ pub fn pointer() -> Point {
     // SAFETY: Only fills in the position.
     let _ = unsafe { GetCursorPos(&mut position) };
     Point::new(position.x, position.y)
+}
+
+/// What kind of window it is, in the words of the program that it belongs to.
+pub fn class(window: HWND) -> String {
+    let mut name = [0; 64];
+    // SAFETY: Only fills in the name.
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)])
 }
 
 /// The places of all windows that can be seen, on the desktop, the one in front first.

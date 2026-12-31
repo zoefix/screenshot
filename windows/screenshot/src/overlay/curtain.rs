@@ -93,8 +93,8 @@ impl Curtain {
         self.frozen.is_some()
     }
 
-    /// Shows the picture. The window that gets the keyboard has to be shown while the hot key counts as the last input.
-    pub fn reveal(&mut self, easel: &Easel, texture: ID3D11Texture2D, takes_keyboard: bool) -> Result<()> {
+    /// Shows the picture.
+    pub fn reveal(&mut self, easel: &Easel, texture: ID3D11Texture2D) -> Result<()> {
         let surface = easel.hand_over(&texture)?;
         self.picture.SetBrush(&easel.brush(&surface)?)?;
         self.loupe.look_at(easel, &surface)?;
@@ -103,11 +103,14 @@ impl Curtain {
         // SAFETY: The window belongs to this thread.
         unsafe {
             let _ = ShowWindow(self.window, SW_SHOWNA);
-            if takes_keyboard {
-                let _ = SetForegroundWindow(self.window);
-            }
         }
         Ok(())
+    }
+
+    /// Returns whether the system has allowed it. That is so while this program is the one that got the last input.
+    pub fn take_keyboard(&self) -> bool {
+        // SAFETY: The window belongs to this thread.
+        unsafe { SetForegroundWindow(self.window).as_bool() }
     }
 
     /// Makes the glass look like glass. That takes some milliseconds, for which the picture does not have to wait.

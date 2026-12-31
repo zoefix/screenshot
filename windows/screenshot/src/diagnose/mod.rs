@@ -21,6 +21,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
 use self::hand::{drag, move_to, press, press_hot_key};
 use self::stage::Stage;
 use self::watched::Watched;
+use crate::app::CLASS;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::report::{milliseconds, now};
@@ -71,7 +72,8 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
             let _ = stage::photograph(monitor.place, &folder.join("problem.png"));
         }
-        format!("{problem}. Then the program has said: \"{}\"", app.last_words())
+        let front = stage::class_in_front();
+        format!("{problem}. Then the program has said: \"{}\", and the window in front was a {front}", app.last_words())
     });
     drop(app);
     drop(stage);
@@ -101,8 +103,9 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     println!("until the screen gets dark: {}", Times::new(seen));
     let shown = Times::new(shown);
     println!("until the window with the frozen picture has the keyboard: {shown}");
-    let (all, own) = (app.interruptions(), monitors.len());
-    println!("changes in the system during a selection: {all}, {own} of them from this check");
+    let (changes, own) = (app.incidents("postponed").len(), monitors.len());
+    println!("changes in the system during a selection: {changes}, {own} of them from this check");
+    println!("windows that took the keyboard during a selection: {}", app.incidents("lost").join(", "));
     sleep(Duration::from_secs(3));
     let after = app.memory()?;
     println!("memory afterwards: {after}");
@@ -179,9 +182,14 @@ fn visit(
     keep("selected")?;
     let smaller = (pixels(60.0, scale), pixels(40.0, scale));
     if is_close {
+        // Whatever takes the keyboard, the keys below still have to arrive.
+        stage::take_keyboard()?;
+        app.wait("regained")?;
         // Another handle, another shape.
         drag(to, to.moved(-smaller.0, -smaller.1), || Ok(()))?;
     }
+    // Somebody may have taken it just now, and the program needs a moment to notice.
+    stage::wait_for_keyboard(CLASS)?;
     if wishes.copies {
         press(VK_RETURN);
         app.wait("copied")?;
