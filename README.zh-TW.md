@@ -117,7 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | --- | --- |
 | <img src="docs/images/output-transparent.webp" alt="透明背景上的圓角與柔和陰影"> | <img src="docs/images/output-backdrop.webp" alt="同一張圖放在漸層背景上"> |
 
-- **與系統視窗相同的外觀**。圓角與陰影都從真實的 macOS 視窗實測而來：相同的連續曲線，相同的模糊、位移與濃度。不必調整，但想要的話都能改。
+- **像系統視窗一樣的外觀**。圓角與陰影都從真實的 macOS 視窗實測而來：相同的連續曲線，相同形狀的陰影。陰影預設縮成一半，四周不會留太多空白；用一個滑桿就能從沒有留白調到和系統視窗一樣大。
 - **加背景**，給會把圖片轉成 JPEG 而失去透明度的 App 使用：漸層、你的桌布、自己的圖片，或任意顏色。可以指定比例，例如簡報用的 16:9；在圖片下方放上你的名字；再把整套樣式存成預設集。
 - **HDR**。在能顯示 HDR 的螢幕上，HEIC 與 JPEG 檔案會留下影片和照片裡比白色更亮的部分。在其他地方看起來和平常一樣。
 - **PNG、JPEG、HEIC、AVIF、WebP、TIFF 與 PDF**，可選與螢幕相同或標準解析度，色彩支援 sRGB 或保留螢幕的完整色彩。

@@ -106,7 +106,7 @@ nonisolated enum SettingsSearch {
         Entry(name: "studio.style.radius"),
         Entry(name: "studio.style.shadow", texts: ShadowChoice.allCases.map { "studio.shadow.\($0.rawValue)" }),
         Entry(name: "studio.style.background", texts: BackdropChoice.allCases.map { "studio.backdrop.\($0.rawValue)" }),
-        Entry(name: "studio.style.padding"),
+        Entry(name: "studio.style.padding", texts: ["studio.style.padding.note"]),
         Entry(name: "studio.style.ratio", texts: ["studio.style.ratio.note"], words: ratios),
         Entry(name: "studio.style.watermark", texts: ["studio.style.watermark.note"]),
         Entry(name: "studio.style.format", words: ImageFormat.allCases.map(\.displayName)),

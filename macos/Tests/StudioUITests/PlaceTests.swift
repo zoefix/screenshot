@@ -13,10 +13,11 @@ import Testing
     }
 
     @Test func editorsAndMoviesBeginOnTheScreen() throws {
-        let screen = try #require(NSScreen.main).visibleFrame
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.takePlace(CGSize(width: 90_000, height: 90_000), orThatOf: "nobody has used this name")
+        // The main one is where somebody is typing right now, and that may be another one.
+        let screen = try #require(window.screen ?? NSScreen.main).visibleFrame
         #expect(screen.contains(window.frame) && window.frame.width > screen.width - 40)
     }
 }

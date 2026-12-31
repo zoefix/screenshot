@@ -15,6 +15,7 @@ import Testing
         preferences[Key.followSystemCorners] = false
         preferences[Key.cornerRadius] = 24
         preferences[Key.shadow] = .soft
+        preferences[Key.shadowRoom] = 12
         preferences[Key.backdrop] = .picture
         preferences[Key.backdropPicture] = id
         preferences[Key.backdropPadding] = 80
@@ -40,6 +41,26 @@ import Testing
         plain.settings.store(in: preferences)
         #expect(preferences[Key.backdropPicture] == "somebody's own" && preferences[Key.backdropColor] == "#123456")
         #expect(preferences.neededBackdropPictures == ["somebody's own"])
+    }
+
+    /// Until 1.0.1 nobody could choose how much room a shadow has.
+    @Test(arguments: [(ShadowChoice.system, 56.0), (.soft, 14 * 2.8)]) func anOldPresetLooksTheWayItDid(shadow: ShadowChoice, room: Double) throws {
+        preferences[Key.shadow] = shadow
+        let text = try #require(StylePresets([preset("Clear", style: .transparent), preset("Blog")]).stored as? String)
+        var entries = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]])
+        for index in entries.indices {
+            var settings = try #require(entries[index]["settings"] as? [String: Any])
+            #expect(settings.removeValue(forKey: "shadowRoom") != nil)
+            entries[index]["settings"] = settings
+        }
+        let presets = try #require(StylePresets.read(String(decoding: try JSONSerialization.data(withJSONObject: entries), as: UTF8.self)))
+        let clear = try #require(presets["Clear"]), blog = try #require(presets["Blog"]), own = try #require(OutputLook.Shadow(shadow))
+        #expect(clear.look == OutputLook(cornerRadius: 16, shadow: own, padding: .init(for: own)))
+
+        blog.settings.store(in: preferences)
+        #expect(preferences[Key.shadowRoom] == 28, "it says nothing about transparent images")
+        clear.settings.store(in: preferences)
+        #expect(preferences[Key.shadowRoom] == room && OutputLook(preferences: preferences, style: .transparent) == clear.look)
     }
 
     @Test func namesAreShortAndUnique() {

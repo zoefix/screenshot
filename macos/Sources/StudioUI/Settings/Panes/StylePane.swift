@@ -9,6 +9,7 @@ struct StylePane: View {
         Form {
             Section {
                 StylePreview(look: preferences.look)
+                    .glides(with: preferences[Key.shadow])
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 LabeledContent(L("studio.style.style")) {
                     HStack(spacing: 12) {
@@ -25,7 +26,7 @@ struct StylePane: View {
                 Footnote(L("studio.style.\(style.rawValue).note"))
             }
 
-            if style != .plain { Section(L("studio.style.shape")) { ShapeRows() } }
+            if style != .plain { Section(L("studio.style.shape")) { ShapeRows(style: style) } }
             if style == .backdrop { Section(L("studio.style.backdrop")) { BackdropRows() } }
 
             Section(L("studio.style.output")) { FormatRows() }
@@ -38,6 +39,7 @@ struct StylePane: View {
 
 /// Corners and shadow.
 struct ShapeRows: View {
+    let style: OutputStyle
     @Environment(Studio.self) private var studio
 
     var body: some View {
@@ -52,6 +54,12 @@ struct ShapeRows: View {
         Picker(L("studio.style.shadow"), selection: preferences.binding(Key.shadow)) {
             ForEach(ShadowChoice.allCases, id: \.self) { Text(L("studio.shadow.\($0.rawValue)")).tag($0) }
         }
+        if style == .transparent {
+            ValueSlider(
+                title: L("studio.style.padding"), note: L("studio.style.padding.note"), value: room, range: OutputLook.shadowRoom,
+                text: L("studio.value.points", Int(room.wrappedValue.rounded())))
+                .disabled(preferences[Key.shadow] == .none)
+        }
     }
 
     /// While the corners follow the system, the slider shows where that is.
@@ -61,6 +69,16 @@ struct ShapeRows: View {
             preferences[Key.followSystemCorners] ? OutputLook.systemCornerRadius : preferences[Key.cornerRadius]
         } set: {
             preferences[Key.cornerRadius] = $0.rounded()
+        }
+    }
+
+    /// Without a shadow there is no room for one either, and the slider shows that.
+    private var room: Binding<Double> {
+        let preferences = studio.preferences
+        return Binding {
+            preferences[Key.shadow] == .none ? 0 : preferences[Key.shadowRoom]
+        } set: {
+            preferences[Key.shadowRoom] = $0.rounded()
         }
     }
 }

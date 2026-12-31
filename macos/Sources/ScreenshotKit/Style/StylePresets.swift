@@ -65,7 +65,11 @@ extension StylePresets: PreferenceValue {
         let preset: StylePreset?
 
         init(from decoder: any Decoder) throws {
-            let preset = try? StylePreset(from: decoder)
+            var preset = try? StylePreset(from: decoder)
+            // Kept before there was a choice, and it has to look the same as then.
+            if let old = preset, old.style == .transparent, old.settings.shadowRoom == nil {
+                preset?.settings.shadowRoom = OutputLook.Shadow(old.settings.shadow)?.reach
+            }
             self.preset = preset?.settings.isComplete == true ? preset : nil
         }
     }
