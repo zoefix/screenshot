@@ -1,0 +1,318 @@
+# Windows 版
+
+> 狀態：技術驗證完成，最小原型可用，完整的 App 還沒開始做。日期：2026-12-31。
+> 功能行為以 [`FEATURES.md`](FEATURES.md) 為準，介面以 [`UI.md`](UI.md) 為準，本文只寫 Windows 不同的地方。
+> 標示「實測」的數字，環境見第 4 節。標示「設計」的部分還沒有寫成程式，也就還沒有驗證。
+
+## 1. 一頁看完
+
+| 問題 | 結論 |
+|---|---|
+| 能不能和 macOS 版一樣快、一樣輕 | 能。4K 螢幕從按下快速鍵到可以選取，95% 在 32 ms 內（Windows 10 的做法 75 ms），目標是 100 ms；閒置 5 MB，目標是 25 MB |
+| 常駐程式怎麼寫 | Rust 直接呼叫 Win32，畫面交給系統的桌面視窗管理員（DWM）組合。不碰顯示卡，因為驅動程式會留下 67–100 MB |
+| 設定、歷史與編輯器 | C# 加 WinUI 3，以 Native AOT 編譯並自帶執行環境，關窗即結束 |
+| 標註會不會和 macOS 版一樣 | 會。九組對照圖的平均差異不到 0.8（滿分 255），遮蔽完全相同 |
+| 能不能錄 5K 60 fps | 能，HEVC 與 AV1 都一張不掉；H.264 最多到 4K |
+| 取字 | 系統內建的引擎不能用（繁體中文只有 56.5%，放大後最好也只有 68.4%），改帶開源模型，繁體中文 95.3%，和 macOS 版相當 |
+| 最低版本 | Windows 10 22H2 與 Windows 11，x64 與 ARM64，功能相同 |
+
+## 2. 已確定的決策
+
+| 項目 | 決定 | 理由 |
+|---|---|---|
+| 常駐程式 | Rust、Win32、`Windows.UI.Composition` | 閒置 5 MB、執行檔不到 1 MB，可以直接使用 `core/` |
+| 設定、歷史、編輯器 | C# 加 WinUI 3，Native AOT、自帶執行環境 | 外觀就是系統原生。Rust 的 `windows-reactor` 快 64 ms、省 3 MB，但仍是預覽版，在 Windows 10 世代的系統上開不起視窗（實測） |
+| 最低版本 | Windows 10 22H2 與 Windows 11，功能相同 | 台灣仍有 40.68% 的電腦是 Windows 10（StatCounter，2026-11），消費者安全更新到 2027-10-12 |
+| 擷取 | Windows 11 用 `Windows.Graphics.Capture`，Windows 10 與被系統拒絕時用 GDI | Windows 10 關不掉擷取時的黃框，也有電腦會拒絕擷取服務 |
+| 取字 | PP-OCRv6 small，隨安裝檔附上 | 一個模型讀四種語言，不必另裝語言套件，不需要 NPU，也不連網；安裝檔多約 26 MB |
+| 離線翻譯 | 第一版沒有，沿用雲端模型、本機模型（Ollama、LM Studio）與助理 | Windows 沒有開放給其他程式的翻譯功能；簡繁互換由核心的詞庫處理，仍可離線 |
+| 安裝 | 自己的安裝檔，每位使用者各自安裝，不需要系統管理員 | 套件身分（MSIX）反而會讓系統詢問黃框，見 4.3 |
+| 更新 | 規則和 [`UPDATES.md`](UPDATES.md) 相同 | 同一套核心程式碼與測試 |
+| 程式碼簽章 | 要不要買憑證，等發布前再決定 | 選項與代價見第 6 節 |
+
+## 3. 架構
+
+### 3.1 行程分工
+
+分工原則和 macOS 版相同（[`ARCHITECTURE.md`](ARCHITECTURE.md) 第 2 節）：會留下記憶體的工作，一律放在用完就結束的行程。只有常駐程式已有原型，其他行程都是設計。
+
+| 行程 | 職責 | 技術 | 對應 macOS |
+|---|---|---|---|
+| `Screenshot.exe`（常駐） | 通知區圖示、全域快速鍵、凍結與選取、就地標註、輸出樣式、PNG、剪貼簿、縮圖、貼圖 | Rust、Win32、`Windows.UI.Composition`、Direct2D、在處理器上執行的 Direct3D 11 | `Screenshot` |
+| `Screenshot Studio.exe` | 設定、編輯器、歷史、修剪、首次引導、更新視窗 | C#、WinUI 3 | `Screenshot Studio` |
+| `screenshot-recorder.exe` | 錄影、回溯錄影、麥克風、相機 | Rust、顯示卡、Media Foundation、WASAPI | `Recorder` |
+| `screenshot-reader.exe` | 取字、QR 碼、翻譯 | Rust、RTen、核心 | `Reader` |
+| `screenshot-encoder.exe` | PNG 以外的格式、長截圖拼接、動圖、外來圖片解碼 | Rust、WIC、核心 | `Encoder` |
+| `screenshot-updater.exe` | 查詢、下載、核對、安裝更新 | Rust、核心 | `screenshot-updater` |
+| `screenshot-assistants.exe` | 向使用者已登入的 agent 索取譯文 | 核心現有的程式 | `screenshot-assistants` |
+
+- **行程之間（設計）**：由父行程啟動子行程，直接交給它匿名管線與共用記憶體的代碼，不取名稱，別的程式就連不上。像素放在共用記憶體，不經過管線，也不複製。
+- **只有錄影程式連結 Media Foundation**：Windows N 版沒有這套元件，常駐程式若連結了它，連開都開不起來。錄影前先檢查，沒有就說明怎麼安裝。
+- **錄影程式的名稱**（設計）：系統開始逐一詢問麥克風權限後，會顯示要求者的名稱，所以它的檔案說明也寫 Screenshot，並用同一把簽章。
+
+### 3.2 為什麼常駐程式不碰顯示卡
+
+macOS 的常駐程式可以直接用系統的圖形框架，在 Windows 上照做會付出代價：
+
+| 做法（實測，RTX 5060） | 建立裝置 | 用過之後留下的記憶體 |
+|---|---|---|
+| 顯示卡裝置 | 98–124 ms，每次都要 | 67–100 MB，直到程式結束 |
+| 在處理器上執行的裝置（WARP） | 2 ms | 不受驅動程式影響 |
+
+所以常駐程式只用 WARP，畫面的組合與動畫全部交給 DWM：凍結的畫面、變暗、框線、放大鏡、玻璃各是一個 `Windows.UI.Composition` 圖層，拖曳時只改位置，由 DWM 以螢幕更新率執行。這和 macOS 版使用 Core Animation 圖層的做法相同。
+
+### 3.3 從快速鍵到可以選取
+
+1. 平時就為每個螢幕備妥一個 `Windows.Graphics.Capture` 工作階段，畫面緩衝只有 8×8，不占記憶體。
+2. 按下快速鍵，把緩衝換成螢幕大小並開始擷取，滑鼠所在的螢幕最先。
+3. 第一張畫面到達就立刻結束工作階段，然後才顯示選取畫面。順序不能顛倒，否則系統會把下一張已經變暗的畫面寫進同一塊記憶體。
+4. 350 ms 內沒有畫面，就改用 GDI 擷取，功能不變。
+5. 選取結束後，在背景備妥下一個工作階段。
+
+慢的部分全在「開啟工作階段」（約 50–70 ms，要詢問系統的擷取服務），從開始到第一張畫面只要 7–14 ms，所以預先準備是達標的關鍵。
+
+**Windows 10 與拒絕擷取服務的電腦**一律用 GDI：把螢幕分成四段，由四條執行緒同時讀取。從快速鍵到可以選取，一次讀完整個螢幕 95% 要 103 ms，分四段是 75 ms。代價是比白色更亮的部分會變成白色。多個螢幕目前依序處理，最後一個螢幕要等前面都拍完，階段 1 改成同時進行。
+
+### 3.4 選取中不能被打斷
+
+連續使用 200 次的測試找到兩個平常看不出來的問題。兩個都已在原型修正，自我檢查每次也會故意製造這兩種情況：
+
+- **系統設定變更**：Windows 每次有設定改變都會通知所有程式，往往沒有人動過任何東西。原本程式會在 400 ms 後重新布置，正在進行的選取就被關掉。現在延到選取結束才處理，只有螢幕的位置、大小或縮放真的變了，才會取消選取。
+- **鍵盤被別的程式拿走**：滑鼠仍然正常，所以看不出異狀，但按下的 Return 與字母會送進後面看不見的視窗。系統會通知，但那時鍵盤名義上還在我們手上，太早而無從處理，所以選取期間每 30 ms 看一次實際狀態，被拿走就拿回來。同一次選取被搶走超過五次就結束選取，不讓按鍵送錯地方。
+
+### 3.5 標註
+
+`windows/painter` 以 Direct2D 實作核心的六種繪圖基本動作，在處理器上執行，x64 與 ARM64 的結果一模一樣。標註的幾何、復原與檔案格式都來自 `screenshot-model`，所以標註檔可以和 macOS 版互通。
+
+### 3.6 錄影
+
+整條路都在顯示卡上：擷取 → 影像處理器轉成 NV12 → 硬體編碼 → 自己的分段 MP4 寫檔器（每秒一段）。
+
+| 情況 | 編碼 |
+|---|---|
+| 兩邊都不超過 4096，而且不超過 4K 64 fps | H.264，到處都能播 |
+| 超過其中一項 | HEVC |
+| HEVC 也不行（AMD VCN 2.0、Intel Comet Lake 以前、第一代 Snapdragon X） | 縮成 3840×2160，用 H.264 |
+| 使用者選「檔案最小」而且顯示卡支援 | AV1，並標明播放端的限制 |
+| 沒有硬體編碼器 | 系統的軟體 H.264，並提示解析度與影格率的上限 |
+
+- 能不能用，以「真的開啟並編出一張」為準。NVIDIA 的編碼器會先說可以，真正設定時才拒絕。
+- 寫檔器要自己做：系統的寫檔器無法把 HEVC 寫成分段 MP4（實測，錯誤 `0xC00D36B4`），也只能放一條聲音，而系統聲音與麥克風要分軌。
+- 一個行程只開一個編碼器（理由見第 6 節的 AV1）。
+- 要自己設定 `MinUpdateInterval`，否則擷取會被限制在 60 fps，144 Hz 的螢幕上只剩約 50 fps。
+- 系統聲音用 process loopback 並排除自己；短暫的缺口依時間戳補上靜音。聲音固定早約 40 ms，寫檔時要校正。
+- 自己的控制列用 `WDA_EXCLUDEFROMCAPTURE` 排除；別的程式的視窗（例如通知）用 2026 年新增的 `SetWindowExclusionList`，舊版沒有這項功能時就不承諾。
+
+### 3.7 取字
+
+畫面切成最長 1280 px 的塊來找行，再逐行辨識。執行模型的程式庫用 RTen：純 Rust、直接編進程式，沒有額外的 DLL 與遙測。讀一個視窗比 ONNX Runtime 慢 0.5–0.8 秒，但私有記憶體只要 55 MB，後者要 683 MB。兩者讀出來的正確率完全相同，日後要換不影響結果。
+
+### 3.8 C# 與核心
+
+- 控制介面由 `uniffi` 產生，和 macOS 版同一份定義。C# 的產生器正式版只到 `uniffi` 0.32，核心用的是 0.33，所以先固定用[支援 0.33 的 PR #198](https://github.com/NordSecurity/uniffi-bindgen-cs/pull/198) 某一個提交，自己審過再用。
+- 像素走 C ABI，以 `LibraryImport` 直接呼叫 `sc_*` 函式，不需要任何工具。
+
+### 3.9 安裝、更新與簽章（設計）
+
+- 以 Inno Setup 製作安裝檔，裝在 `%LocalAppData%\Programs\Screenshot`，不需要系統管理員，解除安裝時先結束常駐程式。x64 與 ARM64 各一份。
+- macOS 版的保證是「GitHub 帳號被盜，也簽不出能安裝的更新」。Windows 版沒有 Apple 的憑證鏈可以依靠，所以發布時另外用離線保管的金鑰（Ed25519）簽 `SHA256SUMS.txt`，公鑰編進程式，由核心檢查後才安裝。之後若有 Windows 憑證，再加驗一次。
+
+### 3.10 安全
+
+- 不要求系統管理員，也不請使用者以系統管理員執行。
+- 啟動後第一件事是限制程式庫只能從系統資料夾載入，避免同一個資料夾裡的惡意 DLL 被帶進來（原型已有）。
+- 雲端翻譯的金鑰放在 Windows 認證管理員，不寫進設定檔或日誌（設計）。
+- 解碼外來圖片的 `screenshot-encoder.exe` 與連網的 `screenshot-reader.exe` 放進 AppContainer，前者不給網路（設計，階段 2 驗證）。
+- 自我檢查會用自己的測試畫面蓋住桌面，圖片裡不會有使用者的內容。
+
+## 4. 實測結果
+
+| 環境 | 內容 |
+|---|---|
+| 實機 | Windows 11 26H1、Core Ultra 9 285H、64 GB、RTX 5060、3840×2160 200% 144 Hz（SDR）。量測時有其他程式在用，處理器占用約 21–36% |
+| 虛擬機（GitHub） | Windows Server 2022（和 Windows 10 同世代）、Windows Server 2025、Windows 11 25H2 ARM；4 個虛擬處理器，沒有顯示卡，比任何人會用的電腦都慢 |
+
+### 4.1 從快速鍵到可以選取
+
+單位是毫秒，依序為中位數／95%／最慢。終點是凍結的畫面已經顯示、而且拿到鍵盤。
+
+| 環境 | 擷取服務 | Windows 10 的做法 | 次數 |
+|---|---|---|---|
+| 實機，4K | 28／32／85 | 71／75／105 | 各 40 |
+| Windows 11 ARM 虛擬機 | 53／70／108 | 84／131／176 | 各 200 |
+| Server 2025 虛擬機 | 56／72／87 | 88／134／165 | 各 200 |
+| Server 2022 虛擬機 | 56／72／118 | 117／133／149 | 各 200 |
+
+實機最慢的一次都是程式啟動後的第一次。同一台電腦較忙的時候，兩種做法的 95% 是 35 與 83 ms。
+
+### 4.2 記憶體與閒置
+
+| 項目 | 結果 |
+|---|---|
+| 閒置（實機） | 私有 4.7 MB，已提交 8.1 MB |
+| 連續 40 次 4K 選取之後（實機） | 私有 10.7 MB，已提交 14.8 MB |
+| 連續 200 次之後（虛擬機） | 最多增加 1.3 MB |
+| 閒置時的處理器 | 4 秒內 0.0 ms |
+| 執行檔 | 0.88 MB |
+
+### 4.3 黃框與套件身分
+
+| | 未打包 | 有套件身分（MSIX 或具外部位置的套件） |
+|---|---|---|
+| Windows 11（實機與 25H2） | 直接允許，不詢問，沒有框 | 跳出詢問，沒有人按就一直等（25H2） |
+| Server 2022、2025 | 拒絕，框仍在 | 相同 |
+
+框只出現在螢幕上，不會拍進圖片。所以 Windows 版不打包成 MSIX。
+
+### 4.4 多螢幕與 HDR
+
+- 四個螢幕（1080p 100%、4K 200%、1440p 150%、1080p 125%）同時凍結，兩種做法的每張圖都正確，用後 7–8 MB。
+- 其中三個改成 HDR，兩種做法各 4 次、共 32 張圖，顏色都正確。
+- 以半精度浮點擷取 1、4、10 倍的 80 nit 色塊，讀回來完全相同，所以「保留 HDR 亮度」做得到。GDI 最亮只到白色。
+- 這台虛擬 HDR 環境的系統，偶爾會漏掉視窗的一次更新，兩種擷取方式都照實拍到。真的螢幕會不會這樣還不知道。
+
+### 4.5 標註
+
+九組標註和 macOS 版逐像素比較（480×320）：平均差異 0.000–0.787（滿分 255），明顯不同的像素 0–0.365%，都在圖形邊緣；遮蔽完全相同。文字各用自己系統的字型，不列入比較。
+
+### 4.6 錄影（實機）
+
+顯示卡編碼的速度上限，單位 fps。量測時另一個程式占用編碼器約 22%：
+
+| | 4K | 5K | 8K |
+|---|---|---|---|
+| H.264 | 133 | 不行 | 不行 |
+| HEVC | 104 | 66 | 30 |
+| AV1 | 164 | 98 | 42 |
+
+| 項目 | 結果 |
+|---|---|
+| 5K 60 fps HEVC，180 秒 | 10,800 張、0 張遺失，處理器 5.2%，私有記憶體最高 70.6 MB |
+| 5K 60 fps AV1，12 秒 | 0 張遺失，處理器 5.6%，最高 69.8 MB |
+| 真實的 4K 144 Hz 螢幕錄成 60 fps | 60.02 fps、0 張遺失，處理器 10%，最高 52.7 MB |
+| 別的程式占用 43% 的編碼器，而且顯示卡滿載 | 5K HEVC 只剩 44–54 fps |
+| 錄到一半被強制結束 | 一般 MP4 全部遺失；分段 MP4 只少 0.37 秒 |
+| 聲音中斷 5 秒 | 補上 5.007 秒的靜音，前後的同步只差 2 ms |
+
+### 4.7 設定視窗（實機，各 6 次）
+
+| | 出現第一個畫面 | 私有記憶體 | 下載大小 |
+|---|---|---|---|
+| **C#，Native AOT（採用）** | 469 ms | 51.2 MB | 27.3 MB |
+| C#，ReadyToRun | 547 ms | 53.8 MB | 83.0 MB |
+| C#，一般編譯 | 800 ms | 57.1 MB | 69.7 MB |
+| Rust，`windows-reactor` | 405 ms | 48.0 MB | 23.5 MB |
+
+拖曳滑桿時每一步都是 7 ms，四種沒有差別。
+
+### 4.8 取字
+
+每種語言 1,094–1,510 行介面文字，完全正確的行數（%）：
+
+| | 英文 | 繁體中文 | 簡體中文 | 日文 | 中英混合 |
+|---|---|---|---|---|---|
+| **PP-OCRv6 small（採用）** | 99.9 | 95.3 | 99.5 | 91.0 | 92.9 |
+| PP-OCRv6 medium（模型多約 107 MB，慢約五倍） | 99.9 | 96.7 | 99.9 | 95.2 | 94.7 |
+| PP-OCRv5 mobile | 98.5 | 87.3 | 96.7 | 80.5 | 78.0 |
+| 系統內建（`Windows.Media.Ocr`） | 96.3 | 56.5 | 55.4 | 65.2 | 46.9 |
+| 系統內建，圖片先放大到最有利的倍數 | 96.3 | 68.4 | 66.4 | 81.3 | 56.1 |
+
+- 在實機讀一個視窗約 2.1–2.4 秒，整個 4K 螢幕（230 行）8.3 秒。量測時處理器時脈只有約 55%，閒置時應該更快，尚未重量。
+- 新的 Windows AI 文字辨識需要 NPU，三台虛擬機都不能用，實機的 NPU 也低於微軟的要求，所以不採用。
+
+## 5. 和 macOS 版不同的地方
+
+| 項目 | macOS | Windows |
+|---|---|---|
+| 預設快速鍵 | `⌘⇧1`、`⌘⇧2` | `Ctrl+Shift+1`、`Ctrl+Shift+2` |
+| 常駐位置 | 選單列 | 通知區 |
+| 玻璃 | 系統玻璃 | 選取畫面自己由凍結的畫面算出模糊；設定視窗在 Windows 11 用 Mica，Windows 10 用純色 |
+| 系統視窗的圓角 | 有 | Windows 11 有，Windows 10 是直角 |
+| 裝置端翻譯 | 有 | 沒有，見第 2 節 |
+| 透明影片、ProRes | HEVC 含透明、ProRes | 系統沒有編碼器；透明背景用動態 WebP 或 APNG |
+| 保留 HDR 亮度 | 有 | Windows 11 有；Windows 10 的做法拍不到比白色更亮的部分 |
+| 捷徑與控制中心 | 有 | 沒有對應的功能，提供 `screenshot:` 網址 |
+| 自動捲動 | 要特別的權限 | 不需要權限，但控制不了以系統管理員執行的視窗 |
+
+## 6. 未解決的風險
+
+| 風險 | 目前知道的 | 做法 | 期限 |
+|---|---|---|---|
+| 沒有真的 Windows 10 | 只在同世代的 Server 2022 測過 | 在 Windows 10 22H2 上跑完自我檢查 | 階段 1 開始前 |
+| 有些電腦拒絕擷取服務 | 有人回報 26H2 直接回「拒絕存取」，加上套件身分也沒用，微軟沒有說明 | 截圖已有備援；錄影還沒有，要加上 Desktop Duplication | 階段 3 開始前 |
+| 有選單開著時截圖 | 推測系統這時不讓我們取得鍵盤，滑鼠應該不受影響；尚未實測 | 加進自我檢查；不行就改成選取期間直接攔下按鍵 | 階段 1 |
+| 沒有真的 HDR 螢幕 | 只用虛擬螢幕測過，而且那裡的系統會漏掉視窗更新 | 找一台實機跑自我檢查 | 階段 5 前 |
+| 錄影的記憶體緩慢增加 | 180 秒的測試每分鐘多 0.8 MB。照這個速度兩小時多 96 MB，超過目標；還分不出是暖機還是沒有歸還 | 連續錄影兩小時並找出來源 | 階段 3 |
+| AV1 編碼器會當掉 | NVIDIA 的驅動程式，同一個行程連續開關多個 AV1 編碼器時，6 次有 4 次當掉；只開一個時沒有發生過 | 一個行程只開一個編碼器，AV1 不當預設 | 已避開 |
+| 其他廠牌的編碼器 | Intel、AMD、Qualcomm 都沒有測過 | 照 3.6 的規則實際試編，不行就往下一種退 | 階段 3 |
+| C# 的產生器 | 支援 `uniffi` 0.33 的 PR #198 還沒合併 | 固定用一個審過的提交；最差改成手寫 C 介面 | 階段 1 |
+| 沒有簽章的安裝檔 | SmartScreen 每一版都會警告，開啟「智慧型應用程式控制」的電腦會直接擋下 | 見下表 | 第一次發布前 |
+| 日文與夾雜英文的句子 | 91.0% 與 92.9%，英文詞之間的空格有時會不見（上游 #18553） | 由核心依字距補空格；不夠再把 medium 做成可選下載 | 階段 2 |
+| 整個 4K 螢幕取字要 8 秒 | 在忙碌的電腦上量得 | 在閒置的電腦重量，先顯示讀好的部分 | 階段 2 |
+
+**簽章的選項**（個人開發者）：
+
+| 方式 | 費用 | 限制 |
+|---|---|---|
+| Microsoft Store | 免費，由微軟簽章，沒有警告 | 要包成 MSIX，截圖時會先跳出詢問（4.3） |
+| Azure Artifact Signing | 每月 9.99 美元 | 個人只開放美國與加拿大 |
+| SignPath Foundation | 免費 | 不能包含非開源的元件；自帶的 Windows App Runtime 是微軟授權，要先寫信確認 |
+| Certum 開源憑證 | 49 歐元起 | 接受哪些國家未確認 |
+| 一般 OV 憑證 | 每年約 150–300 美元 | 金鑰要放在硬體裡；新憑證剛開始仍會警告 |
+
+## 7. 分階段計畫與驗收標準
+
+每個階段都是可以使用的完整版本，功能範圍和 [`FEATURES.md`](FEATURES.md) 同一階段相同，差異見第 5 節。每個階段都要通過：GitHub 三種環境的全部測試、實機的自我檢查，以及下面的共同門檻。
+
+| 共同門檻 | 目標 | 目前（實測） |
+|---|---|---|
+| 常駐程式閒置 | 私有 ≤ 25 MB，處理器 0% | 4.7 MB，0% |
+| 快速鍵到可以選取（實機，兩種做法） | 95% ≤ 100 ms | 32 ms 與 75 ms |
+| 連續 1,000 次截圖 | 增加 ≤ 5 MB，沒有任何一次失敗 | 200 次最多增加 1.3 MB |
+| 安裝檔 | ≤ 70 MB | 估計約 60 MB（設定視窗 27、模型 26，加上其他行程） |
+
+| 階段 | 內容 | 驗收標準 |
+|---|---|---|
+| 0 技術驗證 | 本文與 `windows/` 的原型 | 完成 |
+| 1 截圖核心 | 區域、視窗、全螢幕、元素偵測、延時、取色、輸出樣式、剪貼簿與儲存、縮圖、設定視窗、首次引導、安裝與更新、四種語言 | 在真的 Windows 10 22H2 與 Windows 11 都通過自我檢查；5120×2880 複製到剪貼簿 ≤ 200 ms；多螢幕同時凍結；選單開著時也能截圖，按鍵不會送到後面；設定視窗 1 秒內出現，關閉後行程結束；安裝、更新、拒絕被竄改的更新、解除安裝都有自動測試 |
+| 2 標註與整理 | 全部標註工具、遮蔽、貼圖、歷史、長截圖、取字、QR 碼、量尺、多區域 | 標註和 macOS 版平均差異 ≤ 1、明顯不同的像素 ≤ 0.6%，遮蔽完全相同；取字不低於 4.8 的數字；標註檔與歷史可以在兩個平台互相打開；關閉所有貼圖後回到原點 +2 MB |
+| 3 錄影 | 錄製、聲音、相機、效果、修剪、所有格式、回溯錄影 | 5K 60 fps 錄 10 分鐘 0 張遺失；連續 2 小時每小時增加 ≤ 4 MB；強制結束時最多少 1 秒；聲音與畫面相差 ≤ 20 ms；拒絕擷取服務的電腦也能錄；至少在兩家廠牌的顯示卡上通過 |
+| 4 翻譯 | 雲端、本機模型、助理、原位排版、詞彙表 | 通過 [`TRANSLATION.md`](TRANSLATION.md) 第 14 節的 60 張測試圖，裝置端翻譯的項目除外 |
+| 5 打磨與發布 | 朗讀程式、高對比、鍵盤操作、HDR、`screenshot:` 網址、語言校對、簽章 | 所有驗收項目通過；朗讀程式能完成一次截圖；在真的 HDR 螢幕上顏色正確；簽章方式已決定 |
+
+## 8. 原型與自我檢查
+
+`windows/` 是可以執行的最小原型：按 `Ctrl+Shift+1`（或點通知區的圖示）凍結所有螢幕、框選並調整、按 `Return` 複製成帶圓角與陰影的圖片。還沒有設定、儲存、縮圖、標註工具與安裝檔。
+
+| 位置 | 內容 |
+|---|---|
+| `windows/screenshot/` | 常駐程式：`freeze/` 擷取、`overlay/` 選取畫面、`canvas/` 圖層、`output/` 剪貼簿、`resident/` 通知區、`diagnose/` 自我檢查 |
+| `windows/painter/` | 標註的繪圖，以及和 macOS 版的比較 |
+| `spec/fixtures/marks/` | 比較用的標註檔，與 macOS 版畫出來的圖 |
+
+在 Windows 上建置與檢查：
+
+```powershell
+cargo build --release --manifest-path windows/Cargo.toml
+windows\target\release\Screenshot.exe --diagnose --rounds 10
+```
+
+自我檢查會啟動另一份程式，像人一樣按快速鍵、拖曳、調整並複製，再核對螢幕、剪貼簿與記憶體。進行時會移動滑鼠、按下按鍵，請先不要使用電腦。
+
+| 選項 | 作用 |
+|---|---|
+| `--rounds 10` | 要做幾次 |
+| `--plain` | 改用 Windows 10 的做法 |
+| `--without-copying` | 不動剪貼簿 |
+| `--pictures <資料夾>` | 留下每一步的圖片 |
+
+CI 的 `windows` 工作在三種環境建置、測試，並用兩種做法各跑一次自我檢查。
+
+## 9. 主要查證來源（2026-12-30）
+
+- 擷取與黃框：[`IsBorderRequired`](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired)、[`RequestAccessAsync`](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscaptureaccess.requestaccessasync)；拒絕擷取的回報：[Serein #1205](https://github.com/ViceVerse-cz/Serein/issues/1205)、[Penumbra #2](https://github.com/Coldtea233/Penumbra/pull/2)
+- 版本與支援：[Windows 11](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)、[Windows 10](https://learn.microsoft.com/en-us/windows/release-health/release-information)、[延長安全更新](https://www.microsoft.com/en-us/windows/extended-security-updates)、[StatCounter](https://gs.statcounter.com/windows-version-market-share/desktop/worldwide)
+- 設定視窗：[Windows App SDK 的版本](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-channels)、[自帶執行環境](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
+- 錄影：[H.265 與 AV1 的支援](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/supported-codecs)、[MP4 寫檔器](https://learn.microsoft.com/en-us/windows/win32/medfound/mpeg-4-file-sink)、[`MinUpdateInterval` 的限制](https://github.com/obsproject/obs-studio/pull/12759)、[AMD](https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/GPU-and-APU-HW-Features-and-Support) 與 [Intel](https://github.com/intel/media-driver/blob/master/docs/media_features.md) 的編碼上限、[桌面程式的麥克風權限](https://learn.microsoft.com/en-us/windows/client-management/manage-desktop-app-privacy-access)
+- 取字：[PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv6/PP-OCRv6.en.md)（Apache-2.0）、[空格遺失的問題](https://github.com/PaddlePaddle/PaddleOCR/issues/18553)、[Windows AI API](https://learn.microsoft.com/en-us/windows/ai/apis/)
+- 簽章與警告：[SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)、[簽章的選項](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)、[Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)、[SignPath](https://signpath.org/terms)、[Certum](https://shop.certum.eu/)

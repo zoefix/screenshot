@@ -133,11 +133,16 @@ screenshot/
 │   ├── Tests/
 │   ├── Resources/
 │   └── scripts/build-app.sh
-├── windows/                      # 後續平台
+├── windows/                      # Cargo workspace，目前是原型
+│   ├── screenshot/               # 常駐主程式（Rust、Win32）
+│   ├── painter/                  # 標註的繪圖（Direct2D），並與 macOS 版比較
+│   └── scripts/
 ├── linux/                        # 後續平台
 └── docs/
     └── releases/                 # 每個版本的說明
 ```
+
+Windows 版的行程分工、實測結果與計畫見 [`WINDOWS.md`](WINDOWS.md)。
 
 ## 6. 記憶體規則
 

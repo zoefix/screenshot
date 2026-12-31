@@ -77,7 +77,7 @@ flowchart LR
 | 3 錄影 | 錄製、音訊、相機、效果、修剪、所有格式、回溯錄影 | 2 小時錄影穩定，當機不丟檔 |
 | 4 翻譯 | 裝置端、雲端、本機模型、原位排版、詞彙表 | 通過 60 張測試圖的標準 |
 | 5 打磨與 1.0 | 無障礙、語言校對、自動化、長時間穩定測試 | 所有驗收項目通過 |
-| 之後 | Windows、Linux；自動縮放、自動字幕、自訂上傳位置 | 另訂規格 |
+| 之後 | Windows（見 [WINDOWS.md](WINDOWS.md)）、Linux；自動縮放、自動字幕、自訂上傳位置 | 另訂規格 |
 
 每個階段都是可以使用的完整版本。詳見 [FEATURES.md](FEATURES.md)。
 
@@ -120,11 +120,11 @@ flowchart LR
 
 ## 9. 跨平台方向
 
-macOS 完成後再定案，以下是目前的方向與已知限制：
+Windows 的技術已經驗證並定案，架構、實測結果、風險與階段都在 [WINDOWS.md](WINDOWS.md)。Linux 仍是方向，還沒有驗證。
 
 | 平台 | 擷取 | 介面 | 已知限制 |
 |---|---|---|---|
-| Windows | Windows.Graphics.Capture | 常駐用原生 Win32 繪圖，設定用 WinUI 3 | 未取得無邊框授權時，擷取中會顯示黃色外框 |
+| Windows 10 22H2、Windows 11 | Windows.Graphics.Capture；Windows 10 用 GDI | 常駐用 Rust 與原生 Win32，設定、歷史與編輯器用 C# 加 WinUI 3 | 系統沒有離線翻譯與可用的文字辨識，辨識模型要自己帶；Windows 10 拍不到比白色更亮的部分 |
 | Linux（X11） | 直接擷取 | 常駐用原生視窗，設定用 GTK 4 | 限制最少 |
 | Linux（Wayland） | 系統入口（portal）與 PipeWire | 同上 | 需經系統的選取畫面，全域快速鍵與覆蓋畫面依桌面環境而異，體驗無法與 macOS 完全相同 |
 
@@ -158,6 +158,7 @@ macOS 完成後再定案，以下是目前的方向與已知限制：
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 程式分工、Rust 核心、效能、安全 |
 | [COMPATIBILITY.md](COMPATIBILITY.md) | macOS 26 與 27、Intel、測試矩陣 |
 | [UPDATES.md](UPDATES.md) | 發布、公證、安裝、更新 |
+| [WINDOWS.md](WINDOWS.md) | Windows 版的架構、實測結果、風險、階段與驗收 |
 
 ## 13. 主要查證來源（2026-12-29）
 
