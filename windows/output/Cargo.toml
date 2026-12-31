@@ -1,0 +1,15 @@
+[package]
+name = "screenshot-output"
+description = "What Screenshot for Windows makes of the pixels that the user has selected: looks, formats and files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-settings = { path = "../settings" }
+
+[lints]
+workspace = true

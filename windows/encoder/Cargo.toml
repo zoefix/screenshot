@@ -1,0 +1,15 @@
+[package]
+name = "screenshot-encoder"
+description = "Draws and writes images for Screenshot for Windows in a process of its own, which ends when it is done."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-output = { path = "../output" }
+
+[lints]
+workspace = true

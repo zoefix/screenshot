@@ -277,6 +277,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-encoder"
+version = "0.1.0"
+dependencies = [
+ "screenshot-output",
+]
+
+[[package]]
 name = "screenshot-image"
 version = "0.1.0"
 dependencies = [
@@ -294,6 +301,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-output"
+version = "0.1.0"
+dependencies = [
+ "screenshot-settings",
+]
+
+[[package]]
 name = "screenshot-painter"
 version = "0.1.0"
 dependencies = [
@@ -302,6 +316,21 @@ dependencies = [
  "screenshot-model",
  "windows",
  "windows-numerics",
+]
+
+[[package]]
+name = "screenshot-settings"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "screenshot-updater"
+version = "0.1.0"
+dependencies = [
+ "screenshot-settings",
 ]
 
 [[package]]
