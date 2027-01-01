@@ -15,15 +15,23 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
+use windows_numerics::Vector3;
+
+use screenshot_marks::{Controller, Typing};
 
 use super::badge::Badge;
-use super::bar::{Bar, Button};
+use super::bar::{Bar, Button, Tools};
+use super::glass::Glass;
 use super::hints::{Hints, Sheet};
 use super::loupe::Loupe;
+use super::marks::Marks;
+use super::palette::{Palette, Pick};
+use super::placement;
+use super::ruler::{Ruler, TOLERANCE};
 use super::shade::Shade;
-use crate::canvas::{Easel, Mist, STEP, Target, vector};
+use crate::canvas::{Easel, Font, Mist, STEP, Target, Weight, vector, white};
 use crate::freeze::Gpu;
-use crate::geometry::{Area, Point};
+use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
 use crate::selection::{Place, Selection};
 use crate::texts;
@@ -39,6 +47,20 @@ pub struct Words<'a> {
     /// The size that somebody is typing.
     pub typed: Option<&'a str>,
     pub notation: ColorNotation,
+    /// Something happens as soon as an area is selected, so there is nothing to choose from.
+    pub has_bar: bool,
+    /// The ruler takes the place of the magnifier.
+    pub is_measuring: bool,
+}
+
+/// What is drawn on the selection.
+#[derive(Debug, Default)]
+pub struct Drawn<'a> {
+    pub controller: Option<&'a mut Controller>,
+    /// The text that has the keyboard.
+    pub typing: Option<&'a Typing>,
+    /// A click takes a color from the screen.
+    pub is_picking: bool,
 }
 
 pub struct Curtain {
@@ -48,19 +70,28 @@ pub struct Curtain {
     shade: Shade,
     badge: Badge,
     bar: Bar,
+    palette: Palette,
+    /// A few words next to the bar, or at the bottom of the screen.
+    message: Glass,
     loupe: Loupe,
+    ruler: Ruler,
     hints: Hints,
+    /// Only there when somebody has drawn something.
+    marks: Option<Marks>,
+    /// The other areas of the same capture, which stay bright.
+    others: Vec<SpriteVisual>,
     frozen: Option<Frozen>,
+    accent: [u8; 3],
     is_calm: bool,
     // Goes after everything on it, and before the window.
-    _target: Target,
+    target: Target,
 }
 
 #[derive(Debug)]
 struct Frozen {
     texture: ID3D11Texture2D,
     /// The compositor's copy.
-    _surface: CompositionDrawingSurface,
+    surface: CompositionDrawingSurface,
 }
 
 impl fmt::Debug for Curtain {
@@ -103,10 +134,30 @@ impl Curtain {
         let shade = Shade::new(easel, root, bounds, scale)?;
         let badge = Badge::new(easel, root, scale)?;
         let bar = Bar::new(easel, root, scale, accent)?;
+        let palette = Palette::new(easel, root, scale)?;
+        let message = Glass::new(easel, root, scale)?;
         let loupe = Loupe::new(easel, root, scale)?;
+        let ruler = Ruler::new(easel, root, scale)?;
         let hints = Hints::new(easel, root, scale)?;
-        let frozen = None;
-        Ok(Self { window, monitor, picture, shade, badge, bar, loupe, hints, frozen, is_calm, _target: target })
+        Ok(Self {
+            window,
+            monitor,
+            picture,
+            shade,
+            badge,
+            bar,
+            palette,
+            message,
+            loupe,
+            ruler,
+            hints,
+            marks: None,
+            others: Vec::new(),
+            frozen: None,
+            accent,
+            is_calm,
+            target,
+        })
     }
 
     pub fn is_shown(&self) -> bool {
@@ -118,7 +169,7 @@ impl Curtain {
         let surface = easel.hand_over(&texture)?;
         self.picture.SetBrush(&easel.brush(&surface)?)?;
         self.loupe.look_at(easel, &surface)?;
-        self.frozen = Some(Frozen { texture, _surface: surface });
+        self.frozen = Some(Frozen { texture, surface });
         self.shade.fall(easel, self.is_calm)?;
         // SAFETY: The window belongs to this thread.
         unsafe {
@@ -154,6 +205,8 @@ impl Curtain {
         };
         self.badge.lie_on(Some(&brush()?))?;
         self.hints.lie_on(Some(&brush()?))?;
+        self.message.lie_on(Some(&brush()?))?;
+        self.palette.lie_on([brush()?, brush()?])?;
         self.bar.lie_on([brush()?, brush()?, brush()?, brush()?])
     }
 
@@ -169,27 +222,48 @@ impl Curtain {
         selection: &Selection,
         pointer: Option<Point>,
         words: Words<'_>,
+        drawn: Drawn<'_>,
     ) -> Result<()> {
         let is_chosen = selection.is_chosen();
+        let Drawn { mut controller, typing, is_picking } = drawn;
         match selection.area().filter(|area| !area.is_empty()) {
             None => {
                 self.shade.leave(selection.candidate())?;
                 self.badge.hide()?;
                 self.bar.hide()?;
+                self.palette.hide()?;
             }
             Some(area) => {
                 self.shade.frame(easel, area, is_chosen)?;
                 let style = is_chosen.then_some(words.style);
                 self.badge.show(easel, area, style, words.typed, self.monitor.bounds())?;
-                if is_chosen {
-                    self.bar.show(easel, area, self.badge.place, self.monitor.work, self.is_calm)?;
+                if let (Some(marks), Some(controller)) = (&mut self.marks, &mut controller) {
+                    marks.update(easel, controller, typing, area)?;
+                }
+                if is_chosen && words.has_bar {
+                    let controller = controller.as_deref();
+                    let tools = Tools {
+                        chosen: controller.and_then(Controller::tool),
+                        color: controller.and_then(Controller::style).map(|style| style.color),
+                        can_undo: controller.is_some_and(|controller| controller.document.can_undo()),
+                        is_picking,
+                    };
+                    let (visible, badge) = (self.monitor.work, self.badge.place);
+                    self.bar.show(easel, area, badge, visible, tools, self.is_calm)?;
+                    let bar = self.bar.place;
+                    self.palette.show(easel, controller, bar, bar.top >= area.bottom, visible)?;
                 } else {
                     self.bar.hide()?;
+                    self.palette.hide()?;
                 }
             }
         }
         match pointer {
-            Some(at) if !is_chosen && !selection.is_moving() => match self.color(easel, at) {
+            Some(at) if words.is_measuring => {
+                self.loupe.hide()?;
+                self.measure(easel, at).map(|_| ())
+            }
+            Some(at) if (!is_chosen || is_picking) && !selection.is_moving() => match self.color(easel, at) {
                 Some([red, green, blue]) => {
                     let name = words.notation.format(red, green, blue);
                     self.loupe.show(easel, at, [red, green, blue], &name, self.monitor.bounds())
@@ -197,7 +271,97 @@ impl Curtain {
                 None => self.loupe.hide(),
             },
             _ => self.loupe.hide(),
+        }?;
+        if words.is_measuring { Ok(()) } else { self.ruler.hide() }
+    }
+
+    /// How far the color of a pixel goes on in every direction, such as `120 × 48`.
+    pub fn measure(&mut self, easel: &Easel, at: Point) -> Result<Option<String>> {
+        let Some(frozen) = &self.frozen else { return Ok(None) };
+        let (bounds, size) = (self.monitor.bounds(), self.monitor.size());
+        let reach = easel.gpu.read(&frozen.texture, bounds, |stride, rows| {
+            let image = screenshot_image::Image::new(rows, size.width as usize, size.height as usize, stride).ok()?;
+            screenshot_image::reach_at(&image, at.x as usize, at.y as usize, TOLERANCE)
+        })?;
+        let Some(reach) = reach else { return Ok(None) };
+        self.ruler.show(easel, at, &reach, bounds).map(Some)
+    }
+
+    // MARK: Marks
+
+    /// From now on something can be drawn on the picture.
+    pub fn prepare_marks(&mut self, easel: &Easel) -> Result<()> {
+        let Some(frozen) = self.frozen.as_ref().filter(|_| self.marks.is_none()) else { return Ok(()) };
+        let (size, scale) = (self.monitor.size(), self.monitor.scale);
+        let (root, texture) = (&self.target.root, frozen.texture.clone());
+        self.marks = Some(Marks::new(easel, root, &self.picture, texture, size, scale, self.accent)?);
+        Ok(())
+    }
+
+    pub fn marks(&self) -> Option<&Marks> {
+        self.marks.as_ref()
+    }
+
+    /// Areas that are captured as well stay as bright as the one that is being changed.
+    pub fn show_others(&mut self, easel: &Easel, areas: &[Area]) -> Result<()> {
+        let Some(frozen) = &self.frozen else { return Ok(()) };
+        for old in self.others.drain(..) {
+            self.target.root.Children()?.Remove(&old)?;
         }
+        let bright = easel.color([255; 3], 0.9)?;
+        let line = placement::pixels(1.0, self.monitor.scale).max(1);
+        let sprite = |area: Area| -> Result<SpriteVisual> {
+            let sprite = easel.compositor.CreateSpriteVisual()?;
+            sprite.SetOffset(Vector3 { x: area.left as f32, y: area.top as f32, z: 0.0 })?;
+            sprite.SetSize(vector(area.width() as f32, area.height() as f32))?;
+            Ok(sprite)
+        };
+        for &area in areas {
+            // Below the bar and everything else that can be clicked.
+            let frame = sprite(area.grown(line))?;
+            frame.SetBrush(&bright)?;
+            self.shade.put_above(&self.target.root, &frame)?;
+            let picture = sprite(area)?;
+            let brush = easel.brush(&frozen.surface)?;
+            brush.SetOffset(vector(-area.left as f32, -area.top as f32))?;
+            picture.SetBrush(&brush)?;
+            self.target.root.Children()?.InsertAbove(&picture, &frame)?;
+            self.others.extend([frame, picture]);
+        }
+        Ok(())
+    }
+
+    /// Says something next to the bar, or at the bottom of the screen as long as there is none. Nothing takes it away.
+    pub fn say(&mut self, easel: &Easel, words: Option<(&str, &str)>) -> Result<()> {
+        const TEXT: Font = Font::Words(12.5, Weight::Strong);
+        const HEIGHT: f32 = 30.0;
+        let Some((words, key)) = words else { return self.message.show(false) };
+        let scale = self.monitor.scale;
+        let width = easel.letters.lay_out(words, TEXT)?.1;
+        let key_width = if key.is_empty() { 0.0 } else { easel.letters.lay_out(key, TEXT)?.1 + 10.0 };
+        let size = Size {
+            width: placement::pixels(28.0 + width + key_width, scale),
+            height: placement::pixels(HEIGHT, scale),
+        };
+        self.message.draw(easel, size, HEIGHT / 2.0, |pen| {
+            pen.write(key, TEXT, 14.0, HEIGHT / 2.0, white(0.62))?;
+            pen.write(words, TEXT, 14.0 + key_width, HEIGHT / 2.0, white(1.0)).map(|_| ())
+        })?;
+        let visible = self.monitor.work.grown(-placement::pixels(12.0, scale));
+        let gap = placement::pixels(12.0, scale);
+        let place = if self.bar.is_shown() {
+            let bar = self.bar.place;
+            let tools = if self.palette.place.is_empty() { bar } else { around(bar, self.palette.place) };
+            let below = tools.bottom + gap;
+            let y = if below + size.height <= visible.bottom { below } else { tools.top - gap - size.height };
+            Point::new(bar.left + (bar.width() - size.width) / 2, y)
+        } else {
+            let middle = self.monitor.work.left + self.monitor.work.width() / 2;
+            Point::new(middle - size.width / 2, visible.bottom - size.height - placement::pixels(36.0, scale))
+        };
+        let x = place.x.min(visible.right - size.width).max(visible.left);
+        self.message.move_to(Point::new(x, place.y))?;
+        self.message.show(true)
     }
 
     /// Red, green and blue of a pixel of the picture.
@@ -222,11 +386,17 @@ impl Curtain {
     }
 
     pub fn is_on_bar(&self, at: Point) -> bool {
-        self.bar.contains(at)
+        self.bar.contains(at) || self.palette.contains(at)
     }
 
-    pub fn hover(&mut self, easel: &Easel, button: Option<Button>) -> Result<()> {
-        self.bar.hover(easel, button)
+    /// What a click on the options means.
+    pub fn pick_at(&self, at: Point) -> Option<Pick> {
+        self.palette.pick_at(at)
+    }
+
+    pub fn hover(&mut self, easel: &Easel, at: Point) -> Result<()> {
+        self.palette.hover(easel, at)?;
+        self.bar.hover(easel, self.bar.button_at(at))
     }
 
     /// Takes everything away and gives the memory back.
@@ -235,11 +405,18 @@ impl Curtain {
         unsafe {
             let _ = ShowWindow(self.window, SW_HIDE);
         }
+        self.marks = None;
+        for other in self.others.drain(..) {
+            self.target.root.Children()?.Remove(&other)?;
+        }
         self.frozen = None;
         self.picture.SetBrush(None)?;
         self.loupe.clear()?;
+        self.ruler.clear()?;
         self.badge.clear()?;
         self.bar.clear()?;
+        self.palette.clear()?;
+        self.message.clear()?;
         self.hints.clear()?;
         self.shade.clear()
     }
@@ -255,6 +432,15 @@ fn close_menu() {
         if is_known && (about.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0 {
             let _ = PostMessageW(Some(about.hwndMenuOwner), WM_CANCELMODE, WPARAM(0), LPARAM(0));
         }
+    }
+}
+
+fn around(one: Area, other: Area) -> Area {
+    Area {
+        left: one.left.min(other.left),
+        top: one.top.min(other.top),
+        right: one.right.max(other.right),
+        bottom: one.bottom.max(other.bottom),
     }
 }
 

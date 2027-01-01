@@ -91,6 +91,11 @@ impl Shade {
         Ok(shade)
     }
 
+    /// Puts something right above the dark, and below the line around the selection.
+    pub fn put_above(&self, parent: &ContainerVisual, visual: &SpriteVisual) -> Result<()> {
+        parent.Children()?.InsertAbove(visual, &self.dark)
+    }
+
     /// Everything gets dark in a moment, while the picture itself is there at once.
     pub fn fall(&self, easel: &Easel, is_calm: bool) -> Result<()> {
         if is_calm {

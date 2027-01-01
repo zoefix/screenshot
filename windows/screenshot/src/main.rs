@@ -31,6 +31,8 @@ mod output;
 #[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
+mod pasting;
+#[cfg(windows)]
 mod pin;
 #[cfg(windows)]
 mod reading;

@@ -5,6 +5,7 @@
 
 mod arrivals;
 mod delivery;
+mod drawing;
 mod keeping;
 mod outside;
 mod pinning;
@@ -38,6 +39,7 @@ use crate::history::Keeper;
 use crate::home::Home;
 use crate::notice::Notice;
 use crate::output::Parcel;
+use crate::overlay;
 use crate::pin::Board;
 use crate::reading::Desk;
 use crate::report::{Report, now};
@@ -60,6 +62,9 @@ const TRAY: u32 = WM_APP + 3;
 const CHANGED: u32 = WM_APP + 4;
 /// The first pictures are on the screen, so now there is time for the glass.
 const FROST: u32 = WM_APP + 5;
+
+/// An input method has said something about the text that is being typed.
+const COMPOSED: u32 = WM_APP + 6;
 
 /// Changes come in bunches, so wait until it has been quiet for a while.
 const SETTLE_TIMER: usize = 1;
@@ -558,6 +563,13 @@ impl Drop for App {
 
 /// Only for messages that the system sends directly. All others are handled where they are taken from the queue.
 unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if let Some((answer, has_said)) = overlay::hear(window, message, first, second) {
+        if has_said {
+            // SAFETY: Posts to the window that has got the message.
+            let _ = unsafe { PostMessageW(Some(window), COMPOSED, WPARAM(0), LPARAM(0)) };
+        }
+        return answer;
+    }
     // SAFETY: Posts to the window that has got the message, or passes on what the system has given.
     unsafe {
         match message {

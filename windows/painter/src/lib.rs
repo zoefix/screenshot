@@ -8,20 +8,24 @@
 mod brush;
 mod easel;
 mod picture;
+mod stage;
+mod words;
 
 use screenshot_model::{MarkArea, MarkCommand, MarkDocument, MarkLevel, MarkPicture, MarkRedaction};
 use windows::core::Result;
 
-pub use crate::easel::Easel;
-pub use crate::picture::Picture;
+pub use crate::easel::{Easel, Sheet};
+pub use crate::picture::{Picture, Region, View};
+pub use crate::stage::{Draft, Ground, Stage};
+pub use crate::words::{LetterPlaces, Spot};
 
 use crate::brush::Brush;
-use crate::picture::Region;
 
 /// What a lens shows: the image with everything covered that is to be covered, but without anything else drawn on it.
 pub(crate) struct Lens {
     pub from: MarkArea,
-    pub region: Region,
+    /// Where the pixels are, which are whole ones.
+    pub seen: MarkArea,
     pub picture: Picture,
 }
 
@@ -34,6 +38,7 @@ impl Easel {
         origin: (f64, f64),
         scale: f64,
     ) -> Result<()> {
+        let view = View { origin, scale };
         let (marks, veil) = (document.marks(), document.veil());
         let of = |level: MarkLevel| marks.iter().filter(move |mark| mark.level == level);
         let commands = |marks: &mut dyn Iterator<Item = &MarkPicture>| -> Vec<MarkCommand> {
@@ -41,7 +46,7 @@ impl Easel {
         };
         for command in commands(&mut of(MarkLevel::Redaction)) {
             if let MarkCommand::Redact { area, mode, strength, seed, color } = command
-                && let Some(region) = picture.region(area, origin, scale)
+                && let Some(region) = picture.region(&area, &view)
             {
                 picture.redact(region, redaction(mode, strength, seed, color, scale));
             }
@@ -50,12 +55,12 @@ impl Easel {
             .into_iter()
             .filter_map(|command| {
                 let MarkCommand::Magnify { from, .. } = command else { return None };
-                let region = picture.region(from, origin, scale)?;
-                Some(Lens { from, region, picture: picture.part(region) })
+                let region = picture.region(&from, &view)?;
+                Some(Lens { from, seen: region.area(&view), picture: picture.part(region) })
             })
             .collect();
         self.paint(picture, |context| {
-            let brush = Brush::new(self, context, origin, scale, &lenses);
+            let brush = Brush::new(self, context, view, &lenses);
             brush.paint(&commands(&mut of(MarkLevel::Highlight)))?;
             if let Some(veil) = &veil {
                 brush.darken(veil)?;

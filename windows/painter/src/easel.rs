@@ -3,20 +3,24 @@
 use std::fmt;
 
 use windows::Win32::Foundation::{E_FAIL, HMODULE};
-use windows::Win32::Graphics::Direct2D::Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT};
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_BITMAP_OPTIONS, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_NONE,
-    D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_MAP_OPTIONS_READ, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
-    ID2D1Bitmap1, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
+    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_BITMAP_OPTIONS, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ,
+    D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_MAP_OPTIONS_READ, D2D1_PRIMITIVE_BLEND_ADD,
+    D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap1, ID2D1Device,
+    ID2D1DeviceContext, ID2D1Factory1,
 };
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory};
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISurface};
 use windows::core::{Error, Interface, Result};
 
 use crate::picture::Picture;
@@ -26,6 +30,7 @@ pub struct Easel {
     pub(crate) factory: ID2D1Factory1,
     pub(crate) writing: IDWriteFactory,
     device: ID2D1Device,
+    context: ID2D1DeviceContext,
 }
 
 impl fmt::Debug for Easel {
@@ -38,6 +43,16 @@ fn size(picture: &Picture) -> D2D_SIZE_U {
     D2D_SIZE_U { width: picture.width as u32, height: picture.height as u32 }
 }
 
+fn properties(options: D2D1_BITMAP_OPTIONS) -> D2D1_BITMAP_PROPERTIES1 {
+    D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        bitmapOptions: options,
+        ..Default::default()
+    }
+}
+
 /// A bitmap whose points are pixels.
 pub(crate) fn bitmap(
     context: &ID2D1DeviceContext,
@@ -45,13 +60,7 @@ pub(crate) fn bitmap(
     pixels: Option<&Picture>,
     options: D2D1_BITMAP_OPTIONS,
 ) -> Result<ID2D1Bitmap1> {
-    let properties = D2D1_BITMAP_PROPERTIES1 {
-        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-        dpiX: 96.0,
-        dpiY: 96.0,
-        bitmapOptions: options,
-        ..Default::default()
-    };
+    let properties = properties(options);
     let data = pixels.map(|picture| picture.pixels.as_ptr().cast());
     let row = pixels.map_or(0, |picture| picture.width as u32 * 4);
     // SAFETY: The picture has as many pixels as the size says.
@@ -62,10 +71,85 @@ pub(crate) fn image(context: &ID2D1DeviceContext, picture: &Picture) -> Result<I
     bitmap(context, size(picture), Some(picture), D2D1_BITMAP_OPTIONS_NONE)
 }
 
+/// Pixels of the device that can be drawn on, and that others can copy.
+#[derive(Debug)]
+pub struct Sheet {
+    pub texture: ID3D11Texture2D,
+    bitmap: ID2D1Bitmap1,
+    pub size: (u32, u32),
+}
+
 impl Easel {
+    /// Draws with a device that is there already.
+    pub fn on(device: &ID3D11Device) -> Result<Self> {
+        // SAFETY: The factory and everything that it makes stay on this thread.
+        unsafe {
+            let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let device = factory.CreateDevice(&device.cast::<IDXGIDevice>()?)?;
+            let context = device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            Ok(Self { factory, writing: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, device, context })
+        }
+    }
+
+    /// `device` is the one of this easel.
+    pub fn sheet(&self, device: &ID3D11Device, (width, height): (u32, u32)) -> Result<Sheet> {
+        let description = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        // SAFETY: The description is complete, and both objects belong to the same device.
+        unsafe {
+            let mut texture = None;
+            device.CreateTexture2D(&description, None, Some(&mut texture))?;
+            let texture = texture.ok_or_else(|| Error::from(E_FAIL))?;
+            let properties = properties(D2D1_BITMAP_OPTIONS_TARGET);
+            let surface: IDXGISurface = texture.cast()?;
+            let bitmap = self.context.CreateBitmapFromDxgiSurface(&surface, Some(&properties))?;
+            Ok(Sheet { texture, bitmap, size: (width, height) })
+        }
+    }
+
+    /// Lets `draw` draw over what is in the top left corner of a sheet, and nowhere else. Nothing there is transparent
+    /// afterwards: pictures of a screen do not always say so themselves.
+    pub fn paint_on(
+        &self,
+        sheet: &Sheet,
+        (width, height): (u32, u32),
+        draw: impl FnOnce(&ID2D1DeviceContext) -> Result<()>,
+    ) -> Result<()> {
+        let part = D2D_RECT_F { left: 0.0, top: 0.0, right: width as f32, bottom: height as f32 };
+        // SAFETY: The context lets go of the sheet whatever happens in between.
+        unsafe {
+            let context = &self.context;
+            context.SetTarget(&sheet.bitmap);
+            context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            context.BeginDraw();
+            context.PushAxisAlignedClip(&part, D2D1_ANTIALIAS_MODE_ALIASED);
+            let black = context.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, None);
+            let result = black.and_then(|black| {
+                // Adds to what is there, so only the opacity changes.
+                context.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
+                context.FillRectangle(&part, &black);
+                context.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+                draw(context)
+            });
+            context.PopAxisAlignedClip();
+            let ended = context.EndDraw(None, None);
+            context.SetTarget(None);
+            result.and(ended)
+        }
+    }
+
     pub fn new() -> Result<Self> {
         let mut device: Option<ID3D11Device> = None;
-        // SAFETY: All pointers are valid during the calls.
+        // SAFETY: The place for the device is valid during the call.
         unsafe {
             D3D11CreateDevice(
                 None,
@@ -78,11 +162,8 @@ impl Easel {
                 None,
                 None,
             )?;
-            let device = device.ok_or_else(|| Error::from(E_FAIL))?.cast::<IDXGIDevice>()?;
-            let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let device = factory.CreateDevice(&device)?;
-            Ok(Self { factory, writing: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, device })
         }
+        Self::on(&device.ok_or_else(|| Error::from(E_FAIL))?)
     }
 
     /// Lets `draw` draw over a picture.
