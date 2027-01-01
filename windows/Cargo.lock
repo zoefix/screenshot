@@ -795,12 +795,17 @@ dependencies = [
 name = "screenshot-editor"
 version = "0.1.0"
 dependencies = [
+ "png",
+ "screenshot-codec",
  "screenshot-image",
  "screenshot-marks",
  "screenshot-model",
  "screenshot-output",
  "screenshot-painter",
+ "screenshot-settings",
+ "screenshot-store",
  "serde",
+ "serde_json",
  "windows",
  "windows-numerics",
 ]
