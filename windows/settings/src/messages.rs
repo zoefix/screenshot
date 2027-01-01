@@ -156,7 +156,7 @@ pub enum ToStudio {
     /// The answer to `ModelKey`, with the same number. A key that is kept never comes along.
     ModelKey {
         id: u32,
-        /// There is a key for the address now.
+        /// There is a key for the address now. After `keep`, whether it is the one that came along.
         is_kept: bool,
         /// A `ModelCheck` of `screenshot-translation`, only after `check`.
         check: Option<Value>,

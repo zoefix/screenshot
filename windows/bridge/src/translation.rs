@@ -2,8 +2,8 @@
 //! second time.
 
 use screenshot_settings::Settings;
-use screenshot_translate::{ExtrasError, check_extras, languages};
-use screenshot_translation::{Assistant, Glossary, ModelAccess, ModelEffort, ModelRegion, ModelService};
+use screenshot_translate::{ExtrasError, check_extras, languages, traits};
+use screenshot_translation::{Assistant, Glossary, ModelAccess, ModelEffort, ModelRegion, ModelService, ModelTraits};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -21,6 +21,10 @@ pub enum Call {
         service: String,
         country: String,
         settings: Map<String, Value>,
+    },
+    /// What the name of a model says about it. Its service may not have listed it.
+    Traits {
+        access: Box<ModelAccess>,
     },
     /// Whether this text can be added to every request.
     Extras {
@@ -132,6 +136,7 @@ impl Call {
                 let (host, place) = (access.host(), access.place());
                 answer(AccessFacts { is_on_this_computer: access.is_on_this_computer(), access, host, place })
             }
+            Self::Traits { access } => answer(ModelTraits::from(traits(&access.way(), &[]))),
             Self::Extras { text } => answer(match check_extras(&text) {
                 Ok(()) => ExtrasFacts::Fine,
                 Err(ExtrasError::Malformed) => ExtrasFacts::Malformed,
@@ -243,6 +248,20 @@ mod tests {
         assert_eq!((&found["access"]["key"], &found["access"]["options"]["temperature"]), (&json!(""), &Value::Null));
         let call = Call::Access { service: "nobody".into(), country: String::new(), settings: Map::new() };
         assert_eq!(call.answer(), Err(Problem::Missing));
+    }
+
+    #[test]
+    fn knows_models_by_their_names() {
+        let traits = |model: &str| {
+            let access = json!({
+                "service": "openai", "protocol": "responses", "endpoint": "https://api.openai.com/v1", "key": "",
+                "model": { "id": model, "name": model },
+                "options": { "effort": null, "temperature": null, "limit": null, "sendsPicture": true, "extras": "" },
+            });
+            ask(json!({ "call": "traits", "access": access }))
+        };
+        assert_eq!(traits("gpt-5-mini")["sees"], true);
+        assert_eq!(traits("nobody-knows-this-one")["sees"], Value::Null);
     }
 
     #[test]

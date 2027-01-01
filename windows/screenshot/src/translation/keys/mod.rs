@@ -65,7 +65,7 @@ pub fn obey(keys: &impl Keys, action: KeyAction, mut access: ModelAccess) -> Ver
         KeyAction::Keep => {
             let is_kept = is_possible(&access.key) && keys.keep(&place, name(&access), &access.key);
             wipe(access.key);
-            known(is_kept || keys.has_key(&place))
+            known(is_kept)
         }
         KeyAction::Forget => known(!keys.forget(&place)),
         KeyAction::Check => {
@@ -200,8 +200,8 @@ pub mod tests {
             let (is_kept, check, asked) = answer(&pocket, KeyAction::Check, access(OWN, key));
             assert!(is_kept && asked.is_none());
             assert_eq!(check.unwrap().problem, Some(ModelProblem::BadKey));
-            // The one before is still there.
-            assert_eq!(answer(&pocket, KeyAction::Keep, access(OWN, key)), (true, None, None));
+            // The one before is still there, but nobody should think that this one is.
+            assert_eq!(answer(&pocket, KeyAction::Keep, access(OWN, key)), (false, None, None));
             assert_eq!(pocket.key("api.openai.com").as_deref(), Some("sk-1"));
         }
     }
