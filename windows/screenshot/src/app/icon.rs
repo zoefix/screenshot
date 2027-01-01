@@ -43,6 +43,7 @@ impl App {
             (Command::Screen, &key::SCREEN_KEY),
             (Command::Repeat, &key::REPEAT_KEY),
             (Command::Text, &key::TEXT_KEY),
+            (Command::Translate, &key::TRANSLATE_KEY),
             (Command::Record, &key::RECORD_KEY),
             (Command::StopRecording, &key::RECORD_KEY),
             (Command::SaveReplay, &key::REPLAY_KEY),

@@ -14,6 +14,8 @@ pub enum Command {
     Delayed(u32),
     /// Select something that is to be read.
     Text,
+    /// Select something that is to be translated, right where it is.
+    Translate,
     OpenFolder,
     History,
     /// One of the last captures, in the editor.
@@ -22,6 +24,7 @@ pub enum Command {
     ClipboardEdit,
     ClipboardPin,
     ClipboardText,
+    ClipboardTranslate,
     /// All pinned images, for a while or for good.
     HidePins,
     ShowPins,
@@ -78,6 +81,8 @@ impl Command {
             Self::RecordControls => 23,
             Self::Replay => 24,
             Self::SaveReplay => 25,
+            Self::Translate => 26,
+            Self::ClipboardTranslate => 27,
             Self::Recent(index) => 50 + index as usize,
             Self::Delayed(seconds) => 100 + seconds as usize,
         }
@@ -110,6 +115,8 @@ impl Command {
             23 => Self::RecordControls,
             24 => Self::Replay,
             25 => Self::SaveReplay,
+            26 => Self::Translate,
+            27 => Self::ClipboardTranslate,
             50..60 => Self::Recent(number as u32 - 50),
             101..=160 => Self::Delayed(number as u32 - 100),
             _ => return None,
@@ -123,6 +130,7 @@ impl Command {
             "--screen" => Self::Screen,
             "--repeat" => Self::Repeat,
             "--text" => Self::Text,
+            "--translation" => Self::Translate,
             "--record" => Self::Record,
             "--history" => Self::History,
             "--settings" => Self::Settings,
@@ -143,12 +151,13 @@ mod tests {
             [Capture, Window, Screen, Repeat, Delayed(1), Delayed(60), Text, OpenFolder, Settings, Update, Quit];
         let second = [History, Recent(0), Recent(RECENT - 1), ClipboardEdit, ClipboardPin, ClipboardText];
         let third = [HidePins, ShowPins, ClosePins, Record, StopRecording, PauseRecording, RestartRecording];
-        let fourth = [DiscardRecording, Draw, RecordControls, Replay, SaveReplay];
+        let fourth = [DiscardRecording, Draw, RecordControls, Replay, SaveReplay, Translate, ClipboardTranslate];
         for command in first.into_iter().chain(second).chain(third).chain(fourth) {
             assert_eq!(Command::from_number(command.number()), Some(command));
         }
         assert_eq!(Command::from_number(0), None);
         assert_eq!(Command::from_number(161), None);
+        assert_eq!(Command::from_argument("--translation"), Some(Translate));
         assert_eq!(Command::from_argument("--delete-everything"), None);
     }
 }

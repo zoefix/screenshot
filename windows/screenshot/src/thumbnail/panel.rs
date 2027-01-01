@@ -28,6 +28,8 @@ pub enum Action {
     Copy,
     /// What is written in it.
     Read,
+    /// The same in another language, where the picture was taken.
+    Translate,
     Save,
     /// In front of everything.
     Pin,
@@ -49,6 +51,7 @@ impl Action {
         match self {
             Self::Copy => "\u{E8C8}",
             Self::Read => "\u{E8D2}",
+            Self::Translate => "\u{E8C1}",
             Self::Save => "\u{E74E}",
             Self::Pin => "\u{E718}",
             Self::Edit => "\u{E70F}",

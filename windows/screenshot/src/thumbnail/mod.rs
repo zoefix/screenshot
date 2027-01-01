@@ -11,12 +11,12 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_T,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IDC_ARROW, KillTimer, LoadCursorW, MF_SEPARATOR,
     MF_STRING, MSG, SetCursor, SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
+    TrackPopupMenu, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -270,6 +270,11 @@ impl Stack {
                 let content = panel.content();
                 Ok(menu(window, content).map(|action| (window, action)))
             }
+            // It has the keyboard once somebody has opened its menu.
+            WM_KEYDOWN if message.wParam.0 == usize::from(VK_T.0) => {
+                let is_image = matches!(panel.content(), Content::Image { .. });
+                Ok(is_image.then_some((window, Action::Translate)))
+            }
             _ => Ok(None),
         }
     }
@@ -305,6 +310,7 @@ fn menu(window: HWND, content: Content) -> Option<Action> {
     const IMAGE: &[Option<(Action, texts::Text)>] = &[
         Some((Action::Copy, texts::COPY)),
         Some((Action::Read, texts::SELECTION_READ)),
+        Some((Action::Translate, texts::SELECTION_TRANSLATE)),
         Some((Action::Save, texts::SAVE)),
         None,
         Some((Action::Pin, texts::SELECTION_PIN)),

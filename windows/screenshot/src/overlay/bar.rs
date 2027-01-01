@@ -18,6 +18,7 @@ pub enum Button {
     Color,
     Undo,
     Read,
+    Translate,
     Pin,
     Roll,
     Record,
@@ -69,8 +70,9 @@ const TOOLS: [Option<Button>; 14] = [
     Some(Button::Color),
     Some(Button::Undo),
 ];
-const ACTIONS: [Option<Button>; 9] = [
+const ACTIONS: [Option<Button>; 10] = [
     Some(Button::Read),
+    Some(Button::Translate),
     Some(Button::Pin),
     Some(Button::Roll),
     Some(Button::Record),
@@ -108,6 +110,7 @@ impl Button {
             Self::Color => (texts::MARKS_PICK_COLOR, "I"),
             Self::Undo => (texts::ACTION_UNDO, "Ctrl+Z"),
             Self::Read => (texts::SELECTION_READ, "O"),
+            Self::Translate => (texts::SELECTION_TRANSLATE, "T"),
             Self::Pin => (texts::SELECTION_PIN, "P"),
             Self::Roll => (texts::SELECTION_SCROLL, "L"),
             Self::Record => (texts::SELECTION_RECORD, "R"),
@@ -133,6 +136,7 @@ impl Button {
             }
             Self::Undo => symbol("\u{E7A7}", LARGE_SYMBOL),
             Self::Read => Icon::Text.draw(pen, x, y, ink),
+            Self::Translate => Icon::Translate.draw(pen, x, y, ink),
             Self::Pin => symbol("\u{E718}", LARGE_SYMBOL),
             Self::Roll => Icon::Roll.draw(pen, x, y, ink),
             Self::Record => Icon::Record.draw(pen, x, y, ink),
@@ -437,7 +441,7 @@ mod tests {
         let (places, width) = places_in(&ACTIONS);
         assert_eq!(places[0], (Some(Button::Read), INSET));
         assert_eq!(places[1].1 - places[0].1, BUTTON + SPACE);
-        assert_eq!(places[6].1 - places[5].1, DIVIDER);
-        assert_eq!(width, 2.0 * INSET + 8.0 * BUTTON + 7.0 * SPACE + DIVIDER);
+        assert_eq!(places[7].1 - places[6].1, DIVIDER);
+        assert_eq!(width, 2.0 * INSET + 9.0 * BUTTON + 8.0 * SPACE + DIVIDER);
     }
 }

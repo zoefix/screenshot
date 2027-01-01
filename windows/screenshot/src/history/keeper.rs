@@ -93,34 +93,18 @@ impl Keeper {
     /// Writes a capture, which takes a while. Returns its identifier, or nothing if it was not kept. Somebody who wants no
     /// history still gets one, which is temporary: the thumbnail can open it in the editor.
     pub fn keep(&self, capture: &Capture<'_>, settings: &Settings) -> Option<String> {
-        self.keep_with(capture, Some(capture.programs.to_vec()), settings)
+        self.store(&png(capture.shot)?, capture, settings)
     }
 
     /// The same for a capture that is in a file already, as a PNG, such as a long one. Nobody has its pixels in memory, so
     /// the shot has none and only says how many there are.
     pub fn keep_png(&self, file: &Path, capture: &Capture<'_>, settings: &Settings) -> Option<String> {
         let image = fs::read(file).ok().filter(|image| image.starts_with(SIGNATURE))?;
-        self.store(&image, capture, Some(capture.programs.to_vec()), settings)
+        self.store(&image, capture, settings)
     }
 
-    /// The same when somebody else knows the programs, or nobody does.
-    pub(super) fn keep_with(
-        &self,
-        capture: &Capture<'_>,
-        programs: Option<Vec<String>>,
-        settings: &Settings,
-    ) -> Option<String> {
-        self.store(&png(capture.shot)?, capture, programs, settings)
-    }
-
-    fn store(
-        &self,
-        image: &[u8],
-        capture: &Capture<'_>,
-        programs: Option<Vec<String>>,
-        settings: &Settings,
-    ) -> Option<String> {
-        let Capture { kind, shot, marks, style, source, preview, .. } = capture;
+    fn store(&self, image: &[u8], capture: &Capture<'_>, settings: &Settings) -> Option<String> {
+        let Capture { kind, shot, marks, style, source, programs, preview } = capture;
         let id = format!("{:?}", GUID::new().ok()?);
         let marks = marks.filter(|marks| !marks.is_empty()).map(|marks| {
             let (width, height) = (f64::from(shot.width) / shot.scale, f64::from(shot.height) / shot.scale);
@@ -131,7 +115,7 @@ impl Keeper {
             date: SystemTime::now(),
             kind: kind.text().to_owned(),
             app_name: source.app.clone(),
-            apps: programs,
+            apps: programs.map(<[String]>::to_vec),
             width: shot.width,
             height: shot.height,
             scale: shot.scale,
@@ -330,7 +314,7 @@ mod tests {
                 marks,
                 style: OutputStyle::Plain,
                 source: &source,
-                programs: &["bank.exe".into(), "mail.exe".into()],
+                programs: Some(&["bank.exe".into(), "mail.exe".into()]),
                 preview: b"no picture",
             };
             self.keeper.keep(&capture, settings)
@@ -404,7 +388,7 @@ mod tests {
             marks: None,
             style: OutputStyle::Plain,
             source: &source,
-            programs: &[],
+            programs: Some(&[]),
             preview: &[],
         };
         let id = temporary.keeper.keep_png(&file, &capture, &Settings::default()).unwrap();
