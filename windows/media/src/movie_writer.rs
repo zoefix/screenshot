@@ -54,7 +54,7 @@ impl MovieWriter {
         let voices = (0..plan.sounds).map(|_| Voice::open(SOUND_BITS)).collect::<Outcome<Vec<_>>>()?;
         let tracks = tracks(engine.size(), &voices, names);
         let disk = Disk::start(Film::new(File::create(file).at("create the movie")?, tracks))?;
-        let gatherer = Gatherer::new(Rhythm::Seconds, Some(engine.stream()), voices.len(), LEAD);
+        let gatherer = Gatherer::new(Rhythm::Steady, Some(engine.stream()), voices.len(), LEAD);
         let gatherer = Arc::new(Mutex::new(gatherer));
         let (target, entrance) = (gatherer.clone(), disk.entrance().clone());
         engine.connect(move |picture, time| {

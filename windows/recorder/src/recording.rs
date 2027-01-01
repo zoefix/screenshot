@@ -20,8 +20,9 @@ use crate::space::{self, Watch};
 
 /// How often somebody hears about the progress.
 const PULSE: i64 = 100 * MILLISECOND;
-/// A picture that stays is written again after this time, so that no piece of the file lasts much longer.
-const LONGEST_STILL: i64 = SECOND;
+/// A picture that stays is written again after this time. Otherwise the last piece of the file, which a sudden end takes
+/// with it, would last as long as the picture.
+const LONGEST_STILL: i64 = 100 * MILLISECOND;
 /// How long to wait for the first picture of a display.
 const PATIENCE: i64 = 5 * SECOND;
 

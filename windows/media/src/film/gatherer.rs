@@ -11,8 +11,8 @@ use crate::plan::RATE;
 /// When a piece is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rhythm {
-    /// After a second.
-    Seconds,
+    /// Twice in a second, so that a sudden end costs less than one, even if the encoder holds some of it back.
+    Steady,
     /// Before every picture that stands for itself, so that each piece can be the first one of a movie.
     Keys,
 }
@@ -131,7 +131,7 @@ impl Gatherer {
         let part = &self.parts[0];
         !part.samples.is_empty()
             && match self.rhythm {
-                Rhythm::Seconds => now - part.start >= u64::from(PICTURE_SCALE),
+                Rhythm::Steady => now - part.start >= u64::from(PICTURE_SCALE) / 2,
                 Rhythm::Keys => is_key,
             }
     }
@@ -195,8 +195,8 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_is_over_after_a_second() {
-        let mut gatherer = gatherer(Rhythm::Seconds, 1);
+    fn a_piece_is_over_after_half_a_second() {
+        let mut gatherer = gatherer(Rhythm::Steady, 1);
         let mut pieces = Vec::new();
         for index in 0..50 {
             let time = index * SECOND / 20;
@@ -209,19 +209,19 @@ mod tests {
         assert_eq!(gatherer.size(), 0);
         let counts: Vec<_> =
             pieces.iter().map(|piece| (piece.parts[0].samples.len(), piece.parts[1].samples.len())).collect();
-        assert_eq!(counts, [(20, 20), (20, 20), (10, 10)]);
-        assert_eq!(pieces[1].parts[0].start, 90_000);
-        assert_eq!(pieces[1].parts[1].start, 20 * 1024);
+        assert_eq!(counts, [(10, 10); 5]);
+        assert_eq!(pieces[2].parts[0].start, 90_000);
+        assert_eq!(pieces[2].parts[1].start, 20 * 1024);
         assert!(pieces.iter().flat_map(|piece| &piece.parts[0].samples).all(|sample| sample.duration == 4500));
         // Four bytes say how long each of the units is.
         assert_eq!(pieces[0].parts[0].samples[0], Sample { duration: 4500, size: 7, is_key: true });
-        assert_eq!(pieces[0].size(), 7 + 19 * 6 + 20 * 3);
-        assert_eq!(pieces[2].entry.as_ref().unwrap()[4..8], *b"avc1");
+        assert_eq!(pieces[0].size(), 7 + 9 * 6 + 10 * 3);
+        assert_eq!(pieces[4].entry.as_ref().unwrap()[4..8], *b"avc1");
     }
 
     #[test]
     fn the_first_picture_is_there_from_the_beginning() {
-        let mut gatherer = gatherer(Rhythm::Seconds, 0);
+        let mut gatherer = gatherer(Rhythm::Steady, 0);
         assert!(gatherer.add_picture(&OTHER, 0).unwrap().is_none());
         assert!(gatherer.finish(SECOND).is_none());
         gatherer.add_picture(&KEY, SECOND / 10).unwrap();
@@ -251,19 +251,19 @@ mod tests {
     #[test]
     fn parameters_may_come_apart_from_the_pictures() {
         let bare = [0, 0, 1, 0x65, 9];
-        let mut without = gatherer(Rhythm::Seconds, 0);
+        let mut without = gatherer(Rhythm::Steady, 0);
         assert!(without.add_picture(&bare, 0).is_err());
         assert_eq!(without.size(), 0);
         let stream =
             Stream { parameters: Parameters::new(Codec::H264), header: Some(KEY[..14].to_vec()), size: (64, 64) };
-        let mut with = Gatherer::new(Rhythm::Seconds, Some(stream), 0, 0);
+        let mut with = Gatherer::new(Rhythm::Steady, Some(stream), 0, 0);
         assert!(with.add_picture(&bare, 0).unwrap().is_none());
         assert_eq!(with.finish(SECOND).unwrap().size(), 6);
     }
 
     #[test]
     fn sounds_alone_make_pieces_as_well() {
-        let mut gatherer = Gatherer::new(Rhythm::Seconds, None, 1, 0);
+        let mut gatherer = Gatherer::new(Rhythm::Steady, None, 1, 0);
         let pieces = (0..100).filter_map(|_| gatherer.add_sound(0, &[5])).count();
         assert_eq!(pieces, 2);
         let rest = gatherer.finish(0).unwrap();

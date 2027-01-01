@@ -35,7 +35,7 @@ function Test-Field([string]$Name, [string]$Expected, [scriptblock]$Open) {
     try {
         $found = ''
         # A window needs a moment until it has the keyboard, and a browser until it says what is in its page.
-        foreach ($try in 1..12) {
+        foreach ($try in 1..8) {
             Start-Sleep -Milliseconds 700
             $script:number++
             $helper.StandardInput.WriteLine("$number later")
@@ -68,11 +68,20 @@ try {
             $expected, $field, $document = $pages[$page]
             $file = Join-Path $folder "$browser $page.html"
             Set-Content $file "<!doctype html><title>$page</title>$field<script>onload = () => setTimeout(() => { focus(); $document.getElementById('field').focus() }, 300)</script>"
-            $profile = Join-Path $folder "$browser profile"
+            # A new one each time, because a browser that was ended asks whether to restore its pages.
+            $profile = Join-Path $folder "$browser $page"
             Test-Field "$page in $browser" $expected {
                 $address = ([Uri]$file).AbsoluteUri
                 $options = if ($browser -eq 'Firefox') {
                     New-Item -ItemType Directory -Force $profile | Out-Null
+                    # Otherwise it begins with questions of its own.
+                    Set-Content (Join-Path $profile 'user.js') @(
+                        'browser.aboutwelcome.enabled', 'browser.preonboarding.enabled', 'browser.shell.checkDefaultBrowser',
+                        'datareporting.policy.dataSubmissionEnabled', 'browser.sessionstore.resume_from_crash'
+                        | ForEach-Object { "user_pref('$_', false);" }
+                        'datareporting.policy.dataSubmissionPolicyBypassNotification', 'termsofuse.bypassNotification'
+                        | ForEach-Object { "user_pref('$_', true);" }
+                    )
                     '-no-remote', '-profile', "`"$profile`"", $address
                 } else {
                     "--user-data-dir=`"$profile`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--new-window', $address
@@ -109,8 +118,8 @@ if ($Kind -like 'wpf*') {
     # Nobody can tell when these ask for a password.
     Test-Field 'a console' 'unknown' { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
     if (Get-Command wt.exe -ErrorAction Ignore) {
-        Test-Field 'a terminal' 'unknown' { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/k', 'title Field' -PassThru }
-        Get-Process WindowsTerminal -ErrorAction Ignore | Stop-Process -Force
+        # It ends by itself, because all windows of this kind may belong to one process.
+        Test-Field 'a terminal' 'unknown' { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
     }
 } finally {
     $helper.StandardInput.Close()

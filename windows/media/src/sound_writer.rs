@@ -23,7 +23,7 @@ impl SoundWriter {
     pub fn create(file: &Path, bit_rate: u32) -> Outcome<Self> {
         let voice = Voice::open(bit_rate)?;
         let film = Film::new(File::create(file).at("create the file")?, vec![voice.track()]);
-        Ok(Self { voice, gatherer: Gatherer::new(Rhythm::Seconds, None, 1, LEAD), film, count: 0 })
+        Ok(Self { voice, gatherer: Gatherer::new(Rhythm::Steady, None, 1, LEAD), film, count: 0 })
     }
 
     /// Goes right behind what came before.
