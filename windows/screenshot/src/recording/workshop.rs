@@ -1,8 +1,8 @@
 //! The hidden folder in which a movie is made. It is next to where the movie is going to be, so that the finished file
 //! only needs another name, whatever its size.
 
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime};
@@ -59,6 +59,12 @@ impl Workshop {
         fs::metadata(self.movie()).map_or(0, |about| about.len())
     }
 
+    /// Whether there is anything to see in it. The file is there before the movie begins, and as long as nothing moves it
+    /// hardly grows, so its size does not tell.
+    pub fn has_pictures(&self) -> bool {
+        has_pictures(&self.movie()).unwrap_or(false)
+    }
+
     /// What is made of it.
     pub fn converted(&self, extension: &str) -> PathBuf {
         self.folder.join("finished").with_added_extension(extension)
@@ -85,6 +91,29 @@ impl Workshop {
             }
         }
         false
+    }
+}
+
+/// A movie is a row of boxes, each with its length and its kind in front. Only what comes with pictures is of these
+/// kinds: one while it is being made, and the other when it is finished.
+fn has_pictures(movie: &Path) -> io::Result<bool> {
+    let mut file = File::open(movie)?;
+    loop {
+        let mut head = [0; 8];
+        match file.read_exact(&mut head) {
+            Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Ok(false),
+            result => result?,
+        }
+        let [a, b, c, d, kind @ ..] = head;
+        if matches!(&kind, b"moof" | b"mdat") {
+            return Ok(true);
+        }
+        let length = u32::from_be_bytes([a, b, c, d]);
+        // Nothing before the pictures is so large that its length stands elsewhere.
+        let Some(rest) = i64::from(length).checked_sub(head.len() as i64).filter(|rest| *rest >= 0) else {
+            return Ok(false);
+        };
+        file.seek(SeekFrom::Current(rest))?;
     }
 }
 
@@ -280,5 +309,27 @@ mod tests {
         }
         assert!(is_ours(&place.0.join("Screenshot-12ab.recording")));
         assert!(!is_ours(Path::new("Screenshot-12ab.recording")), "nobody knows where that would be");
+    }
+
+    #[test]
+    fn a_still_picture_is_something_to_see_as_well() {
+        let place = Place::new("pictures");
+        let workshop = Workshop::near(&place.0).unwrap();
+        let box_of = |kind: &[u8; 4], rest: usize| {
+            let mut bytes = (rest as u32 + 8).to_be_bytes().to_vec();
+            bytes.extend(kind);
+            bytes.resize(rest + 8, 0);
+            bytes
+        };
+        assert!(!workshop.has_pictures(), "there is no file yet");
+        let beginning = [box_of(b"ftyp", 24), box_of(b"free", 8), box_of(b"moov", 900)].concat();
+        fs::write(workshop.movie(), &beginning).unwrap();
+        assert!(!workshop.has_pictures(), "nothing was recorded yet");
+        fs::write(workshop.movie(), [beginning.clone(), box_of(b"moof", 120), box_of(b"mdat", 400)].concat()).unwrap();
+        assert!(workshop.has_pictures());
+        fs::write(workshop.movie(), [box_of(b"ftyp", 24), box_of(b"mdat", 8)].concat()).unwrap();
+        assert!(workshop.has_pictures(), "it was finished already");
+        fs::write(workshop.movie(), [&beginning[..], &[0, 0, 0, 0, 1, 2, 3, 4]].concat()).unwrap();
+        assert!(!workshop.has_pictures(), "that is no movie");
     }
 }

@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Dxgi::IDXGIAdapter;
 use windows::Win32::Media::MediaFoundation::{IMFDXGIDeviceManager, MFCreateDXGIDeviceManager};
 use windows::core::Interface;
 
-use super::adapters::Adapter;
+use super::adapters::{Adapter, without_chip};
 use crate::failure::{At, Outcome};
 
 /// The graphics card, or what Windows has instead. Every thread may use it, but see `lock`.
@@ -39,21 +39,27 @@ impl Graphics {
     /// On the card that has this display, or else on the best one. Without a card that can deal with video everything
     /// happens in software. Media Foundation has to be there.
     pub fn new(display: Option<&str>) -> Outcome<Self> {
+        let software = || {
+            let own = display.and_then(without_chip).and_then(|object| Self::on(None, Some(&object)).ok());
+            own.map_or_else(|| Self::on(None, None), Ok)
+        };
         match Adapter::choose(display) {
-            Some(adapter) => Self::on(Some(adapter)).or_else(|_| Self::on(None)),
-            None => Self::on(None),
+            Some(adapter) => {
+                let object = adapter.object.clone();
+                Self::on(Some(adapter), Some(&object)).or_else(|_| software())
+            }
+            None => software(),
         }
     }
 
-    fn on(adapter: Option<Adapter>) -> Outcome<Self> {
+    /// `object` is where the device comes from, or nothing for what Windows draws with the processor anywhere.
+    fn on(adapter: Option<Adapter>, object: Option<&IDXGIAdapter>) -> Outcome<Self> {
         let step = "create a graphics device";
-        let (kind, flags) = match adapter {
-            Some(_) => (D3D_DRIVER_TYPE_UNKNOWN, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT),
-            // What Windows draws with the processor has no video engine.
-            None => (D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT),
-        };
+        let kind = if object.is_some() { D3D_DRIVER_TYPE_UNKNOWN } else { D3D_DRIVER_TYPE_WARP };
+        // The processor has no video engine.
+        let video = if adapter.is_some() { D3D11_CREATE_DEVICE_VIDEO_SUPPORT } else { Default::default() };
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | video;
         let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
-        let object: Option<&IDXGIAdapter> = adapter.as_ref().map(|adapter| &*adapter.object);
         let (mut device, mut context) = (None, None);
         // SAFETY: Both results are owned, and everything else is only read during the call.
         unsafe {

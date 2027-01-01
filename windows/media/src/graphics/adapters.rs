@@ -26,6 +26,23 @@ impl PartialEq for Adapter {
     }
 }
 
+/// What draws this display although there is no chip behind it. Only a device of its own can copy the display.
+pub fn without_chip(display: &str) -> Option<IDXGIAdapter1> {
+    // SAFETY: Returns an object that belongs to the caller.
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    // SAFETY: Fails when there are no more.
+    let mut all = (0..MOST).map_while(|index| unsafe { factory.EnumAdapters1(index) }.ok());
+    all.find(|object| shows(object, display))
+}
+
+fn shows(object: &IDXGIAdapter1, display: &str) -> bool {
+    // SAFETY: Fails when there are no more.
+    let outputs = (0..MOST).map_while(|index| unsafe { object.EnumOutputs(index) }.ok());
+    // SAFETY: Only asks.
+    let mut names = outputs.filter_map(|output| unsafe { output.GetDesc() }.ok()).map(|about| about.DeviceName);
+    names.any(|name| name.iter().take_while(|unit| **unit != 0).copied().eq(display.encode_utf16()))
+}
+
 impl Adapter {
     /// All that have a chip, the best one first.
     pub fn all() -> Outcome<Vec<Self>> {
@@ -62,10 +79,6 @@ impl Adapter {
     }
 
     fn shows(&self, display: &str) -> bool {
-        // SAFETY: Fails when there are no more.
-        let outputs = (0..MOST).map_while(|index| unsafe { self.object.EnumOutputs(index) }.ok());
-        // SAFETY: Only asks.
-        let mut names = outputs.filter_map(|output| unsafe { output.GetDesc() }.ok()).map(|about| about.DeviceName);
-        names.any(|name| name.iter().take_while(|unit| **unit != 0).copied().eq(display.encode_utf16()))
+        shows(&self.object, display)
     }
 }

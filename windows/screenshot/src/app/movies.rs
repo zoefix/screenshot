@@ -20,9 +20,6 @@ use crate::report::now;
 use crate::texts::{self, Text};
 use crate::thumbnail::{Card, Clip, Kept, largest};
 
-/// Less than this, in bytes, and there is no picture in a movie. Its file is there before it has begun.
-const LEAST: u64 = 16 * 1024;
-
 /// A movie in the folder where it was made, on its way to the user.
 #[derive(Debug)]
 pub struct Reel {
@@ -102,11 +99,10 @@ pub fn unsaved(error: &io::Error) -> Failure {
 /// What is known of a movie that nobody can make whole. Most players show it all the same, up to the place where it
 /// ends.
 fn as_it_is(workshop: &Workshop) -> Option<Recorded> {
-    let bytes = workshop.size();
-    (bytes >= LEAST).then(|| Recorded {
+    workshop.has_pictures().then(|| Recorded {
         file: UNFINISHED.to_owned(),
         seconds: 0.0,
-        bytes,
+        bytes: workshop.size(),
         width: 0,
         height: 0,
         sounds: Vec::new(),
@@ -282,7 +278,7 @@ impl App {
     pub(super) fn rescue_left_behind(&mut self) {
         let origin = self.monitors().first().map(|monitor| monitor.place).unwrap_or_default();
         for workshop in left_behind(&self.settings.get(&key::UNFINISHED_RECORDING)) {
-            if workshop.size() >= LEAST {
+            if workshop.has_pictures() {
                 self.rescue(workshop, 0, origin, texts::RECORD_RESCUED);
             } else {
                 self.clear_away(workshop);

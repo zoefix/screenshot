@@ -31,9 +31,6 @@ use super::listener::Ear;
 const BUFFER: i64 = 500 * MILLISECOND;
 /// How long the system may take to answer.
 const PATIENCE: Duration = Duration::from_secs(5);
-/// What is played says when it was mixed, and not when it is heard. Compared with the pictures it is too early by this
-/// much on every computer that was measured.
-const EARLY: i64 = 40 * MILLISECOND;
 /// WAVE_FORMAT_IEEE_FLOAT.
 const FLOATS: u16 = 3;
 
@@ -43,8 +40,6 @@ pub struct Client {
     capture: IAudioCaptureClient,
     ready: Event,
     silence: Vec<Moment>,
-    /// What has to be added to the times of the sound.
-    shift: i64,
     /// The device that the system uses at the moment, if it was chosen because of that.
     usual: Option<(EDataFlow, String)>,
 }
@@ -55,13 +50,13 @@ impl Client {
         match ear {
             Ear::Computer { silent_process } => {
                 let others = process_client(*silent_process);
-                others.and_then(|client| Self::new(client, AUDCLNT_STREAMFLAGS_LOOPBACK, EARLY, None)).or_else(|_| {
+                others.and_then(|client| Self::new(client, AUDCLNT_STREAMFLAGS_LOOPBACK, None)).or_else(|_| {
                     // This one hears everything, but the device may change.
                     let device = device(eRender, "")?;
                     let usual = Some((eRender, id(&device)?));
                     // SAFETY: Returns an object that belongs to the caller.
                     let client = unsafe { device.Activate(CLSCTX_ALL, None) }?;
-                    Self::new(client, AUDCLNT_STREAMFLAGS_LOOPBACK, EARLY, usual)
+                    Self::new(client, AUDCLNT_STREAMFLAGS_LOOPBACK, usual)
                 })
             }
             Ear::Microphone { id: wanted } => {
@@ -69,12 +64,12 @@ impl Client {
                 let usual = if wanted.is_empty() { Some((eCapture, id(&device)?)) } else { None };
                 // SAFETY: As above.
                 let client = unsafe { device.Activate(CLSCTX_ALL, None) }?;
-                Self::new(client, 0, 0, usual)
+                Self::new(client, 0, usual)
             }
         }
     }
 
-    fn new(client: IAudioClient, more: u32, shift: i64, usual: Option<(EDataFlow, String)>) -> Result<Self> {
+    fn new(client: IAudioClient, more: u32, usual: Option<(EDataFlow, String)>) -> Result<Self> {
         let flags = more
             | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
             | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
@@ -86,7 +81,7 @@ impl Client {
             client.SetEventHandle(ready.0)?;
             let capture: IAudioCaptureClient = client.GetService()?;
             client.Start()?;
-            Ok(Self { client, capture, ready, silence: Vec::new(), shift, usual })
+            Ok(Self { client, capture, ready, silence: Vec::new(), usual })
         }
     }
 
@@ -116,14 +111,15 @@ impl Client {
                 } else {
                     std::slice::from_raw_parts(data.cast::<Moment>(), length)
                 };
-                // Without a time it has just been heard.
+                // The system says when it is heard, give or take two hundredths of a second, which is when the pictures
+                // that belong to it are seen. Without a time it has just been heard.
                 let time = if time == 0 || has(AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0) {
                     now() - i64::from(count) * SECOND / i64::from(RATE)
                 } else {
                     time as i64
                 };
                 if length > 0 {
-                    receive(sound, time + self.shift);
+                    receive(sound, time);
                 }
                 self.capture.ReleaseBuffer(count)?;
             }
