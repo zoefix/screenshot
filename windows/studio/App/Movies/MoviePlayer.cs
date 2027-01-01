@@ -60,11 +60,15 @@ internal sealed partial class MoviePlayer : IMoviePlayer
             // The keys that pause music belong to the music.
             _player.CommandManager.IsEnabled = false;
             _player.MediaOpened += (_, _) => Later(turn, Begin);
-            _player.MediaFailed += (_, args) => Later(turn, () =>
+            _player.MediaFailed += (_, args) =>
             {
-                Trouble.Note($"the movie cannot be played: {args.Error}");
-                Failed?.Invoke();
-            });
+                var error = args.Error;
+                Later(turn, () =>
+                {
+                    Trouble.Note($"the movie cannot be played: {error}");
+                    Failed?.Invoke();
+                });
+            };
             _player.MediaEnded += (_, _) => Later(turn, () => Ended?.Invoke());
             _player.PlaybackSession.SeekCompleted += (_, _) => Later(turn, GoOn);
             _source = MediaSource.CreateFromStorageFile(file);

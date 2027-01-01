@@ -37,7 +37,7 @@ public sealed class MovieModelTests : IDisposable
     /// <summary>Waits until everybody knows how large it is going to be.</summary>
     private async Task Settle()
     {
-        while (_model.Estimate is null && !_model.IsLimitTooLow) await Task.Delay(1);
+        while (_model.Estimate is null && !_model.IsLimitTooLow) await Task.Delay(1, TestContext.Current.CancellationToken);
     }
 
     // Opening
@@ -311,7 +311,7 @@ public sealed class MovieModelTests : IDisposable
         Assert.True(_model.IsMaking);
         // One after the other.
         Assert.Null(await _model.Make());
-        while (_worker.Made.Count == 0) await Task.Delay(1);
+        while (_worker.Made.Count == 0) await Task.Delay(1, TestContext.Current.CancellationToken);
         _model.Cancel();
         Assert.Null(await making);
         _worker.TakesForever = false;
