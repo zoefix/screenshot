@@ -19,8 +19,9 @@ public static class Front
     [DllImport("user32.dll")] static extern void mouse_event(uint kind, int across, int down, uint data, UIntPtr more);
 
     // Windows only lets those to the front who have just had to do with the user. A mouse that moves by nothing is enough.
-    public static void Bring(string title)
+    public static IntPtr Bring(string title)
     {
+        var found = IntPtr.Zero;
         EnumWindows((window, _) =>
         {
             var text = new StringBuilder(200);
@@ -28,8 +29,10 @@ public static class Front
             if (!IsWindowVisible(window) || !text.ToString().Contains(title)) return true;
             mouse_event(1, 0, 0, 0, UIntPtr.Zero);
             SetForegroundWindow(window);
+            found = window;
             return false;
         }, IntPtr.Zero);
+        return found;
     }
 }
 '@
@@ -53,8 +56,18 @@ function Read-Answer([int]$Wanted) {
 function Get-Focus {
     try {
         $about = [Windows.Automation.AutomationElement]::FocusedElement.Current
-        "$($about.ControlType.ProgrammaticName -replace 'ControlType\.') '$($about.ClassName)' of '$($about.FrameworkId)', a password: $($about.IsPassword)"
+        "$($about.ControlType.ProgrammaticName -replace 'ControlType\.') '$($about.ClassName)' '$($about.Name)' of '$($about.FrameworkId)', a password: $($about.IsPassword)"
     } catch { 'nothing' }
+}
+
+# Puts the keyboard into the field, and not only into its window: a browser begins with its address, which is a field as well.
+function Set-Focus([string]$Title) {
+    try {
+        $window = [Windows.Automation.AutomationElement]::FromHandle([Front]::Bring($Title))
+        $wanted = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'wanted')
+        $field = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $wanted)
+        if ($field) { $field.SetFocus() }
+    } catch { }
 }
 
 # Opens something, and looks at what the program makes of it: 'ordinary' or 'unknown'. Nothing of an unknown field is shown.
@@ -66,7 +79,7 @@ function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [string]$T
         $clock = [Diagnostics.Stopwatch]::StartNew()
         while ((Get-Focus) -notlike $Focus -and $clock.Elapsed.TotalSeconds -lt 30) {
             Start-Sleep -Milliseconds 700
-            if ((Get-Focus) -notlike $Focus) { [Front]::Bring($Title) }
+            if ((Get-Focus) -notlike $Focus) { Set-Focus $Title }
         }
         $answers = foreach ($try in 1..4) {
             $script:number++
@@ -85,12 +98,12 @@ function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [string]$T
     }
 }
 
-$name = "Edit '*' of '{0}', a password: False"
-$password = "Edit '*' of '{0}', a password: True"
+$name = "Edit '*' 'wanted' of '{0}', a password: False"
+$password = "Edit '*' 'wanted' of '{0}', a password: True"
 $pages = [ordered]@{
-    'a name' = 'ordinary', $name, '<input id="field">', 'document'
-    'a password' = 'unknown', $password, '<input id="field" type="password">', 'document'
-    'a password in a frame' = 'unknown', $password, '<iframe srcdoc="<input id=field type=password>"></iframe>', 'frames[0].document'
+    'a name' = 'ordinary', $name, '<input id="field" aria-label="wanted">', 'document'
+    'a password' = 'unknown', $password, '<input id="field" aria-label="wanted" type="password">', 'document'
+    'a password in a frame' = 'unknown', $password, '<iframe srcdoc="<input id=field aria-label=wanted type=password>"></iframe>', 'frames[0].document'
 }
 $browsers = [ordered]@{
     Edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
@@ -135,12 +148,13 @@ Add-Type -AssemblyName System.Windows.Forms, PresentationFramework
 if ($Kind -like 'wpf*') {
     $window = [Windows.Window]@{ Title = 'Field'; Width = 400; Height = 160; Topmost = $true }
     $field = if ($Kind -eq 'wpf-password') { [Windows.Controls.PasswordBox]::new() } else { [Windows.Controls.TextBox]::new() }
+    [Windows.Automation.AutomationProperties]::SetName($field, 'wanted')
     $window.Content = $field
     $window.Add_ContentRendered({ $window.Activate(); [Windows.Input.Keyboard]::Focus($field) })
     $window.ShowDialog() | Out-Null
 } else {
     $window = [Windows.Forms.Form]@{ Text = 'Field'; TopMost = $true }
-    $field = [Windows.Forms.TextBox]@{ UseSystemPasswordChar = ($Kind -eq 'password') }
+    $field = [Windows.Forms.TextBox]@{ UseSystemPasswordChar = ($Kind -eq 'password'); AccessibleName = 'wanted' }
     $window.Controls.Add($field)
     $window.Add_Shown({ $window.Activate(); $field.Focus() })
     $window.ShowDialog() | Out-Null
@@ -156,7 +170,7 @@ if ($Kind -like 'wpf*') {
     }
 
     # Nobody can tell when these ask for a password.
-    Test-Field 'a console' 'unknown' "Document '' of ''*" 'Field' { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
+    Test-Field 'a console' 'unknown' "Document '*" 'Field' { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
     if (Get-Command wt.exe -ErrorAction Ignore) {
         # It ends by itself, because all windows of this kind may belong to one process. Whoever comes next wants to be alone.
         Test-Field 'a terminal' 'unknown' "Text 'TermControl'*" 'Field' { Start-Process wt.exe '-w', 'new', '--title', 'Field', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
