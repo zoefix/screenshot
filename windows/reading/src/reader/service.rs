@@ -56,15 +56,6 @@ impl<'a> Waiting<'a> {
     }
 }
 
-impl Waiting<'static> {
-    /// Somebody who waits for as long as it takes, for tests.
-    pub fn patiently() -> Self {
-        static NEVER: AtomicBool = AtomicBool::new(false);
-        static NOBODY: fn() = || {};
-        Self::new(&NEVER, &NOBODY)
-    }
-}
-
 /// A picture that has come in.
 struct Errand {
     id: u32,

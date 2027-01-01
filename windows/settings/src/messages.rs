@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::ImageFormat;
+use crate::{ImageFormat, wipe_bytes};
 
 /// No message is longer. What is comes from somewhere else.
 const LONGEST: u64 = 8 << 20;
@@ -254,13 +254,18 @@ pub fn read_message<T: DeserializeOwned>(from: &mut impl BufRead) -> io::Result<
     if length as u64 == LONGEST {
         return Err(io::Error::new(io::ErrorKind::FileTooLarge, "a message that never ends"));
     }
-    serde_json::from_slice(&line).map(Some).map_err(io::Error::from)
+    let message = serde_json::from_slice(&line);
+    // There may be a key in it.
+    wipe_bytes(&mut line);
+    message.map(Some).map_err(io::Error::from)
 }
 
 pub fn write_message(to: &mut impl Write, message: &impl Serialize) -> io::Result<()> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
-    to.write_all(&line)?;
+    let written = to.write_all(&line);
+    wipe_bytes(&mut line);
+    written?;
     to.flush()
 }
 

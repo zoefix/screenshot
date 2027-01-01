@@ -437,7 +437,7 @@ fn only_the_words_that_occur_are_explained() {
 
 #[test]
 fn nothing_goes_to_an_unsafe_address() {
-    for address in ["http://example.com", "https://zoe:secret@example.com", "https://example.com/v1#part", ""] {
+    for address in ["http://example.com", "https://anna:secret@example.com", "https://example.com/v1#part", ""] {
         for protocol in [Chat, Responses, Messages, Interactions] {
             let way = custom(protocol, address, "model");
             assert!(request(&way, &job(), &Wishes::default()).is_err(), "{address}");

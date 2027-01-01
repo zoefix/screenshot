@@ -5,9 +5,10 @@
 //! picture opaque, and those of an atlas premultiplied.
 
 use std::io::{self, BufRead, ErrorKind, Read, Write};
+use std::mem;
 
 use screenshot_reading::{Problem, picture_length};
-use screenshot_settings::{read_message, write_message};
+use screenshot_settings::{read_message, wipe, write_message};
 use serde::{Deserialize, Serialize};
 
 use crate::{LetterJob, LetteredBlock, ModelAccess, ModelCheck, Outcome, TranslateJob, TranslationPage};
@@ -77,6 +78,18 @@ pub enum Answer {
         id: u32,
         problem: Problem,
     },
+}
+
+impl Request {
+    /// Overwrites the key of a service, once it is on its way.
+    pub(crate) fn forget_key(&mut self) {
+        let access = match self {
+            Self::Translate { job, .. } => job.model.as_mut(),
+            Self::Check { access, .. } => Some(access.as_mut()),
+            _ => None,
+        };
+        access.into_iter().for_each(|access| wipe(mem::take(&mut access.key)));
+    }
 }
 
 /// Something that may have pixels behind it.

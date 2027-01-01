@@ -260,8 +260,8 @@ mod tests {
     #[test]
     fn rejects_credentials() {
         for address in [
-            "https://zoe@example.com",
-            "https://zoe:secret@example.com/v1",
+            "https://anna@example.com",
+            "https://anna:secret@example.com/v1",
             "http://localhost@example.com",
             "https://@a.com",
         ] {

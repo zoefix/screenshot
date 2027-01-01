@@ -2,13 +2,14 @@
 
 use std::slice;
 
+use screenshot_settings::wipe_bytes;
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows::Win32::Security::Credentials::{
     CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
 };
 use windows::core::{HSTRING, PWSTR};
 
-use super::{Keys, wipe_bytes};
+use super::Keys;
 
 /// What their names begin with, in front of the address.
 const SHELF: &str = "Screenshot/models/";
