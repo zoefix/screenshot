@@ -170,7 +170,7 @@ impl Capture {
         self.stitcher.add(&picture.image()).unwrap()
     }
 
-    fn settle(&mut self, picture: &Picture) -> bool {
+    fn settle(&mut self, picture: &Picture) -> Option<StitchStep> {
         self.stitcher.settle(&picture.image()).unwrap()
     }
 
@@ -347,6 +347,19 @@ fn wrong_pages(page: impl Fn(u32) -> Picture, step: usize) -> usize {
     (0..100).filter(is_wrong).count()
 }
 
+/// Something may look like that for good, such as two parts of a page that scroll by themselves.
+#[test]
+fn what_still_looks_half_painted_at_rest_is_in_the_image() {
+    let page = Picture::article(15, WIDTH, 2400);
+    let mut capture = doubtful();
+    capture.add(&page.view(0));
+    let strange = half_painted(&page, 0, 90, 200);
+    assert_eq!(capture.add(&strange), StitchStep { result: Unchanged, length: HEIGHT, position: 0 });
+    let step = StitchStep { result: Appended, length: HEIGHT + 90, position: 90 };
+    assert_eq!(capture.settle(&strange), Some(step));
+    assert!(capture.picture() == page.rows(0..90).above(&strange));
+}
+
 /// Nobody can tell for every single picture. Without any doubts, about half of these pages are wrong.
 #[test]
 fn a_page_may_be_painted_in_two_steps_again_and_again() {
@@ -402,15 +415,16 @@ fn what_arrives_late_at_the_end_is_in_the_image() {
     for position in [0, 200, 400, 500] {
         capture.add(&waiting.view(position));
     }
-    assert!(capture.settle(&page.view(500)) && capture.picture() == page.rows(0..800));
+    assert!(capture.settle(&page.view(500)).is_some() && capture.picture() == page.rows(0..800));
     let mut header = Picture::new(WIDTH, 40, GREY);
     header.text(&mut Dice(17), 8, 14, 22);
-    assert!(!capture.settle(&page.view(500).covered_by(&header, 0)) && capture.picture() == page.rows(0..800));
+    assert_eq!(capture.settle(&page.view(500).covered_by(&header, 0)), None);
+    assert!(capture.picture() == page.rows(0..800));
     // Somebody has gone back a little, and comes to rest there.
     for position in [500, 430] {
         capture.add(&page.view(position));
     }
-    assert!(!capture.settle(&page.view(430)) && capture.picture() == page.rows(0..800));
+    assert!(capture.settle(&page.view(430)).is_none() && capture.picture() == page.rows(0..800));
 }
 
 /// Nobody knows what scrolls as long as nothing has.
@@ -418,9 +432,10 @@ fn what_arrives_late_at_the_end_is_in_the_image() {
 fn the_first_picture_stays_as_it_is() {
     let mut capture = vertical();
     let (first, second) = (Picture::article(18, WIDTH, HEIGHT), Picture::article(19, WIDTH, HEIGHT));
-    assert!(!capture.settle(&first) && capture.stitcher.length == 0);
+    assert!(capture.settle(&first).is_none() && capture.stitcher.length == 0);
     capture.add(&first);
-    assert!(!capture.settle(&second) && !capture.settle(&first) && capture.picture() == first);
+    assert_eq!((capture.settle(&second), capture.settle(&first)), (None, None));
+    assert!(capture.picture() == first);
 }
 
 #[test]

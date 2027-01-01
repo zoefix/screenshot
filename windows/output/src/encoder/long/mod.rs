@@ -79,8 +79,9 @@ enum Reply {
         card: (u32, u32),
         preview: u64,
     },
-    /// Behind it come the pixels of the image in small, if its end is another one now.
+    /// The same, with what has become of the image if its end is another one now.
     Settled {
+        progress: Option<Progress>,
         preview: Option<(u32, u32)>,
     },
     Failed {

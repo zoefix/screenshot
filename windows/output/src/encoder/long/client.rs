@@ -94,11 +94,14 @@ impl LongImage {
     }
 
     /// Nothing has changed for a while since the last picture. Some programs show a page that has moved on before all of
-    /// it is painted, so the end of the image becomes what it looks like now. If that is another one, all of it comes
-    /// back in small.
-    pub fn settle(&mut self, preview: (u32, u32)) -> Result<Option<Thumbnail>, Failure> {
+    /// it is painted, so the end of the image becomes what it looks like now. If it has another one then, this returns the
+    /// same as for a new picture.
+    pub fn settle(&mut self, preview: (u32, u32)) -> Result<Option<(Progress, Option<Thumbnail>)>, Failure> {
         let settled = self.ask(PATIENCE, &Turn::Settle { preview }, &[], |reply, output| match reply {
-            Reply::Settled { preview: size } => size.map(|size| receive_small(output, size, preview)).transpose(),
+            Reply::Settled { progress, preview: size } => {
+                let small = size.map(|size| receive_small(output, size, preview)).transpose()?;
+                Ok(progress.map(|progress| (progress, small)))
+            }
             _ => Err(strange()),
         });
         settled.map_err(failed)

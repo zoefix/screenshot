@@ -163,15 +163,6 @@ impl Roll {
         self.panel.show(easel, &self.state)
     }
 
-    /// The end of the image looks a little different now, and everything else is as it was.
-    pub fn renew(&mut self, easel: &Easel, image: &Thumbnail) -> Result<()> {
-        if self.state.is_finishing {
-            return Ok(());
-        }
-        self.panel.show_image(easel, Some(image))?;
-        self.panel.show(easel, &self.state)
-    }
-
     // MARK: Orders
 
     /// The other direction. The pictures so far are of no use for that, and whoever makes them gets to know.

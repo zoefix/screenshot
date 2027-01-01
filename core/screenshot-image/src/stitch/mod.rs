@@ -127,8 +127,12 @@ impl Stitcher {
         }
         self.is_held_back = false;
         let result = self.fit(picture, Arc::new(Marks::read(picture, &self.layout)));
+        Ok(self.step(result))
+    }
+
+    fn step(&self, result: StitchResult) -> StitchStep {
         let position = self.last.as_ref().map_or(0, |last| last.position.max(0) as usize);
-        Ok(StitchStep { result, length: self.length, position })
+        StitchStep { result, length: self.length, position }
     }
 
     /// Some systems show a page that has moved on before all of it is painted. In such a picture the lower part is still
@@ -139,8 +143,8 @@ impl Stitcher {
 
     /// Nothing has changed for a while, and this is what it looks like. If it is the place where the image ends, its end
     /// becomes that of the picture: some systems show a page that has moved on before all of it is painted, and an image
-    /// on it may arrive late. Returns whether it is that place.
-    pub fn settle(&mut self, picture: &Image<'_>) -> Result<bool, InvalidArgument> {
+    /// on it may arrive late. Returns nothing if it is another place.
+    pub fn settle(&mut self, picture: &Image<'_>) -> Result<Option<StitchStep>, InvalidArgument> {
         if (picture.width(), picture.height()) != self.size() {
             return Err(InvalidArgument);
         }
@@ -151,18 +155,18 @@ impl Stitcher {
             let result = self.fit(picture, marks.clone());
             self.expects_halves = doubts;
             if result == StitchResult::Appended {
-                return Ok(true);
+                return Ok(Some(self.step(result)));
             }
         }
         let is_there = |seen: &&Seen| self.is_in_place(&seen.marks, &marks);
         let Some(position) = self.furthest.as_ref().filter(is_there).map(|seen| seen.position) else {
-            return Ok(false);
+            return Ok(None);
         };
         let middle = self.layout.lines / SETTLED;
         self.write(picture, &marks, middle, position as usize + middle);
         let seen = Seen { marks, position };
         (self.last, self.furthest) = (Some(seen.clone()), Some(seen));
-        Ok(true)
+        Ok(Some(self.step(StitchResult::Unchanged)))
     }
 
     /// Whether the page is exactly where it was. Only lines that have scrolled can tell, and only those before the one from

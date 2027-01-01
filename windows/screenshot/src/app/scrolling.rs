@@ -151,7 +151,6 @@ impl App {
                 self.report.say("rolled", &[progress.length.into(), progress.position.into()]);
                 roll.saw(&self.easel, progress, time, image.as_ref())
             }
-            News::Settled(image) => roll.renew(&self.easel, &image),
             // As much as there is, is better than nothing.
             News::Over(failure) if roll.has_image() => {
                 self.report.note("failure", &failure.to_string());

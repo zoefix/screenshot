@@ -25,10 +25,8 @@ const MOST_TROUBLES: u32 = 10;
 pub enum News {
     /// Somebody begins to find out where a new picture belongs.
     Looking(f64),
-    /// It is in its place. If there was something new, all of the image comes along in small.
+    /// It is in its place. If the image looks different now, all of it comes along in small.
     Seen(Progress, f64, Option<Thumbnail>),
-    /// The page has come to rest, and the end of the image looks a little different now.
-    Settled(Thumbnail),
     /// There are no more pictures. What there is can still be finished.
     Over(Failure),
 }
@@ -89,10 +87,12 @@ impl Work {
                 Ok(false) if looks == 0 => continue,
                 Ok(false) => {
                     looks -= 1;
+                    let start = seconds();
                     if looks == 0
-                        && let Ok(Some(small)) = long.settle(self.preview)
+                        && let Ok(Some((progress, small))) = long.settle(self.preview)
                     {
-                        tell(News::Settled(small));
+                        tell(News::Looking(start));
+                        tell(News::Seen(progress, seconds(), small));
                     }
                     continue;
                 }

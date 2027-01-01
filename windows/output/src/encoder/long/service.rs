@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::path::Path;
 
-use screenshot_image::{Image, StitchResult, StitchStep, Stitcher};
+use screenshot_image::{Image, InvalidArgument, StitchResult, StitchStep, Stitcher};
 use screenshot_settings::read_message;
 
 use super::{Frames, Growth, Progress, ROLL, Reply, Turn};
@@ -36,19 +36,19 @@ pub fn serve(
         match turn {
             Turn::Add { preview } => {
                 input.read_exact(&mut pixels)?;
-                match add(&mut stitcher, frames, &pixels) {
-                    Ok(progress) => answer(output, &stitcher, progress, preview)?,
-                    Err(problem) => send(output, &failed(problem), &[])?,
+                match look(frames, &pixels).and_then(|picture| stitcher.add(&picture)).map(progress) {
+                    Ok(progress) => {
+                        let image = (progress.growth == Growth::Appended).then_some(&stitcher);
+                        answer(output, image, preview, |preview| Reply::Added { progress, preview })?;
+                    }
+                    Err(problem) => send(output, &failed(problem.into()), &[])?,
                 }
             }
             Turn::Settle { preview } => {
-                let (width, height) = (frames.width as usize, frames.height as usize);
-                let settled = Image::new(&pixels, width, height, width * 4).and_then(|last| stitcher.settle(&last));
-                let image = settled.ok().filter(|is_new| *is_new).and_then(|_| stitcher.image().ok());
-                let small = image.and_then(|image| glimpse(&image, preview));
-                let size = small.as_ref().map(|small| (small.width, small.height));
-                let pixels = small.as_ref().map_or(&[][..], |small| small.pixels.as_slice());
-                send(output, &Reply::Settled { preview: size }, &[pixels])?;
+                let settled = look(frames, &pixels).and_then(|picture| stitcher.settle(&picture));
+                let progress = settled.ok().flatten().map(progress);
+                let image = progress.is_some().then_some(&stitcher);
+                answer(output, image, preview, |preview| Reply::Settled { progress, preview })?;
             }
             Turn::Finish { look, is_reduced, picture, card, preview } => {
                 let picture = receive_file(input, picture)?;
@@ -94,22 +94,31 @@ fn begin(frames: Frames, folder: &Path) -> io::Result<Stitcher> {
     Ok(stitcher)
 }
 
-fn add(stitcher: &mut Stitcher, frames: Frames, pixels: &[u8]) -> Result<Progress, Problem> {
+fn look(frames: Frames, pixels: &[u8]) -> Result<Image<'_>, InvalidArgument> {
     let (width, height) = (frames.width as usize, frames.height as usize);
-    let StitchStep { result, length, position } = stitcher.add(&Image::new(pixels, width, height, width * 4)?)?;
+    Image::new(pixels, width, height, width * 4)
+}
+
+fn progress(StitchStep { result, length, position }: StitchStep) -> Progress {
     let growth = match result {
         StitchResult::Appended => Growth::Appended,
         StitchResult::Unchanged => Growth::Unchanged,
         StitchResult::Lost => Growth::Lost,
         StitchResult::Full => Growth::Full,
     };
-    Ok(Progress { growth, length: length as u32, position: position as u32 })
+    Progress { growth, length: length as u32, position: position as u32 }
 }
 
-fn answer(output: &mut impl Write, stitcher: &Stitcher, progress: Progress, room: (u32, u32)) -> io::Result<()> {
-    let image = stitcher.image().ok().filter(|_| progress.growth == Growth::Appended);
+/// Without a stitcher there is nothing new to see.
+fn answer(
+    output: &mut impl Write,
+    stitcher: Option<&Stitcher>,
+    room: (u32, u32),
+    reply: impl FnOnce(Option<(u32, u32)>) -> Reply,
+) -> io::Result<()> {
+    let image = stitcher.and_then(|stitcher| stitcher.image().ok());
     let small = image.and_then(|image| glimpse(&image, room));
-    let reply = Reply::Added { progress, preview: small.as_ref().map(|small| (small.width, small.height)) };
+    let size = small.as_ref().map(|small| (small.width, small.height));
     let pixels = small.as_ref().map(|small| small.pixels.as_slice()).unwrap_or_default();
-    send(output, &reply, &[pixels])
+    send(output, &reply(size), &[pixels])
 }

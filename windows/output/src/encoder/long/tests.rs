@@ -10,7 +10,7 @@ use crate::encoder::message::{receive_part, send};
 use crate::finishing::long::{IMAGE, ORIGINAL};
 use crate::testing::{Folder, decoded};
 
-const FRAMES: Frames = Frames { width: 90, height: 160, is_sideways: false, scale: 2.0 };
+const FRAMES: Frames = Frames { width: 90, height: 160, is_sideways: false, scale: 1.0 };
 const ROW: usize = 90 * 4;
 
 /// Lines of two pixels in colors that never come twice.
@@ -43,9 +43,8 @@ fn tell(folder: &Folder, turns: &[(Turn, &[u8])]) -> Vec<(Reply, Vec<u8>)> {
     let mut replies = Vec::new();
     while let Some(reply) = read_message::<Reply>(&mut output).unwrap() {
         let length = match reply {
-            Reply::Added { preview: Some((width, height)), .. } | Reply::Settled { preview: Some((width, height)) } => {
-                u64::from(width * height * 4)
-            }
+            Reply::Added { preview: Some((width, height)), .. }
+            | Reply::Settled { preview: Some((width, height)), .. } => u64::from(width * height * 4),
             Reply::Finished { card: (width, height), preview, .. } => u64::from(width * height * 4) + preview,
             _ => 0,
         };
@@ -88,15 +87,26 @@ fn pictures_become_one_image() {
 #[test]
 fn a_page_that_comes_to_rest_is_right_to_its_end() {
     let (folder, page) = (Folder::new(), page(400));
-    let half = [&view(&page, 50)[..120 * ROW], &view(&page, 0)[120 * ROW..]].concat();
     let settle = || (Turn::Settle { preview: (60, 70) }, &[][..]);
+    let half = [&view(&page, 50)[..100 * ROW], &view(&page, 0)[100 * ROW..]].concat();
     let (at, half) = (|position| (add(), view(&page, position)), (add(), half.as_slice()));
-    let replies = tell(&folder, &[settle(), at(0), settle(), half, at(50), settle(), (finish(), &[])]);
+    let replies = tell(&folder, &[settle(), at(0), settle(), half, settle(), at(50), settle(), (finish(), &[])]);
 
-    let settled: Vec<&Reply> =
-        replies.iter().map(|(reply, _)| reply).filter(|reply| matches!(reply, Reply::Settled { .. })).collect();
-    let nothing = Reply::Settled { preview: None };
-    assert_eq!(settled, [&nothing, &nothing, &Reply::Settled { preview: Some((30, 70)) }]);
+    let progress = |growth, length, position| Progress { growth, length, position };
+    let nothing = Reply::Settled { progress: None, preview: None };
+    let settled = |growth| Reply::Settled { progress: Some(progress(growth, 210, 50)), preview: Some((30, 70)) };
+    let expected = [
+        nothing.clone(),
+        Reply::Added { progress: progress(Growth::Appended, 160, 0), preview: Some((39, 70)) },
+        nothing,
+        // It does not count before the page has come to rest like that.
+        Reply::Added { progress: progress(Growth::Unchanged, 160, 0), preview: None },
+        settled(Growth::Appended),
+        Reply::Added { progress: progress(Growth::Unchanged, 210, 50), preview: None },
+        settled(Growth::Unchanged),
+    ];
+    let replies: Vec<Reply> = replies.into_iter().map(|(reply, _)| reply).collect();
+    assert_eq!(replies[1..8], expected);
     let (size, pixels) = decoded(&fs::read(folder.path.join(ORIGINAL)).unwrap());
     let expected = page[..210 * ROW].as_chunks::<4>().0.iter().map(|&[blue, green, red, _]| [red, green, blue, 255]);
     assert!(size == (90, 210) && pixels.into_iter().eq(expected));
