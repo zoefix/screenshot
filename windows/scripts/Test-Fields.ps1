@@ -5,6 +5,35 @@ $ErrorActionPreference = 'Stop'
 $folder = Join-Path ([IO.Path]::GetTempPath()) "screenshot-fields-$PID"
 New-Item -ItemType Directory -Force $folder | Out-Null
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Front
+{
+    delegate bool Look(IntPtr window, IntPtr more);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Look look, IntPtr more);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int most);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr more);
+
+    // Windows only lets those to the front who have just had to do with the user, such as with this key.
+    public static void Bring(string title)
+    {
+        EnumWindows((window, _) =>
+        {
+            var text = new StringBuilder(200);
+            GetWindowTextW(window, text, text.Capacity);
+            if (!IsWindowVisible(window) || !text.ToString().Contains(title)) return true;
+            keybd_event(0x12, 0, 0, UIntPtr.Zero);
+            keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            SetForegroundWindow(window);
+            return false;
+        }, IntPtr.Zero);
+    }
+}
+'@
 
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path $Program).Path, '--fields')
 $start.UseShellExecute = $false
@@ -31,12 +60,15 @@ function Get-Focus {
 
 # Opens something, and looks at what the program makes of it: 'ordinary' or 'unknown'. Nothing of an unknown field is shown.
 # What has the keyboard then has to look like `Focus`, because nothing is known about a field that the keyboard never reaches.
-function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [scriptblock]$Open) {
+function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [string]$Title, [scriptblock]$Open) {
     $process = & $Open
     try {
         # Programs need a while for their first window, and browsers until they say what is in a page.
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        while ((Get-Focus) -notlike $Focus -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 300 }
+        while ((Get-Focus) -notlike $Focus -and $clock.Elapsed.TotalSeconds -lt 30) {
+            Start-Sleep -Milliseconds 700
+            if ((Get-Focus) -notlike $Focus) { [Front]::Bring($Title) }
+        }
         $answers = foreach ($try in 1..4) {
             $script:number++
             $helper.StandardInput.WriteLine("$number later")
@@ -73,10 +105,10 @@ try {
         foreach ($page in $pages.Keys) {
             $expected, $focus, $field, $document = $pages[$page]
             $file = Join-Path $folder "$browser $page.html"
-            Set-Content $file "<!doctype html><title>$page</title>$field<script>onload = () => setTimeout(() => { focus(); $document.getElementById('field').focus() }, 300)</script>"
+            Set-Content $file "<!doctype html><title>Field: $page</title>$field<script>onload = () => setTimeout(() => { focus(); $document.getElementById('field').focus() }, 300)</script>"
             # A new one each time, because a browser that was ended asks whether to restore its pages.
             $profile = Join-Path $folder "$browser $page"
-            Test-Field "$page in $browser" $expected ($focus -f $(if ($browser -eq 'Firefox') { 'Gecko' } else { 'Chrome' })) {
+            Test-Field "$page in $browser" $expected ($focus -f $(if ($browser -eq 'Firefox') { 'Gecko' } else { 'Chrome' })) 'Field' {
                 $address = ([Uri]$file).AbsoluteUri
                 $options = if ($browser -eq 'Firefox') {
                     New-Item -ItemType Directory -Force $profile | Out-Null
@@ -119,16 +151,16 @@ if ($Kind -like 'wpf*') {
         @('name', 'ordinary', ($name -f 'WinForm')), @('password', 'unknown', ($password -f 'WinForm')),
         @('wpf-name', 'ordinary', ($name -f '*')), @('wpf-password', 'unknown', ($password -f '*'))
     )) {
-        Test-Field "a $($kind[0]) in a program" $kind[1] $kind[2] {
+        Test-Field "a $($kind[0]) in a program" $kind[1] $kind[2] 'Field' {
             Start-Process powershell.exe '-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$form`"", '-Kind', $kind[0] -PassThru
         }
     }
 
     # Nobody can tell when these ask for a password.
-    Test-Field 'a console' 'unknown' "Document '' of ''*" { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
+    Test-Field 'a console' 'unknown' "Document '' of ''*" 'Field' { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
     if (Get-Command wt.exe -ErrorAction Ignore) {
         # It ends by itself, because all windows of this kind may belong to one process. Whoever comes next wants to be alone.
-        Test-Field 'a terminal' 'unknown' "Text 'TermControl'*" { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
+        Test-Field 'a terminal' 'unknown' "Text 'TermControl'*" 'Field' { Start-Process wt.exe '-w', 'new', '--title', 'Field', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
         Get-Process ping -ErrorAction Ignore | Wait-Process -Timeout 20 -ErrorAction Ignore
         Start-Sleep -Seconds 2
     }
