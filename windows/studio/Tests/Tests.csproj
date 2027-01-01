@@ -21,5 +21,6 @@
   </ItemGroup>
 
   <Import Project="..\Build\CoreLibrary.targets" />
+  <Import Project="..\Build\BridgeLibrary.targets" />
 
 </Project>
