@@ -1,5 +1,6 @@
 using Screenshot.Studio.History;
 using Screenshot.Studio.Looks;
+using Screenshot.Studio.Messages;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Wording;
 using Xunit;
@@ -15,6 +16,8 @@ public sealed class HistoryActionTests
         Assert.All(HistoryActions.All, action => Assert.Equal(action is not (HistoryAction.Stack or HistoryAction.Line), action.Takes(1)));
         HistoryAction[] forMany = [HistoryAction.Preview, HistoryAction.Save, HistoryAction.Reveal, HistoryAction.Delete];
         Assert.All(HistoryActions.All, action => Assert.Equal(forMany.Contains(action), action.Takes(500)));
+        // There is never more than one translation on the screen.
+        Assert.Equal((CaptureAction.Translate, false), (HistoryAction.Translate.Job(), HistoryAction.Translate.Takes(2)));
     }
 
     [Fact]

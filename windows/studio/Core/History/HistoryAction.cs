@@ -9,6 +9,7 @@ public enum HistoryAction
     Edit,
     Copy,
     Read,
+    Translate,
     Pin,
     Save,
     Reveal,
@@ -31,6 +32,7 @@ public static class HistoryActions
         HistoryAction.Edit => "studio.menu.edit",
         HistoryAction.Copy => "action.copy",
         HistoryAction.Read => "history.read",
+        HistoryAction.Translate => "selection.translate",
         HistoryAction.Pin => "selection.pin",
         HistoryAction.Save => "action.save",
         HistoryAction.Reveal => "thumbnail.reveal",
@@ -47,6 +49,7 @@ public static class HistoryActions
         HistoryAction.Edit => ["Enter"],
         HistoryAction.Copy => ["Ctrl", "C"],
         HistoryAction.Read => ["O"],
+        HistoryAction.Translate => ["T"],
         HistoryAction.Pin => ["P"],
         HistoryAction.Save => ["Ctrl", "S"],
         HistoryAction.Delete => ["Delete"],
@@ -58,6 +61,8 @@ public static class HistoryActions
     {
         HistoryAction.Save or HistoryAction.Reveal or HistoryAction.Delete or HistoryAction.Preview => count >= 1,
         HistoryAction.Stack or HistoryAction.Line => count is >= 2 and <= MostTogether,
+        // There is one translation on the screen at a time.
+        HistoryAction.Translate => count == 1,
         _ => count is >= 1 and <= MostTogether,
     };
 
@@ -66,6 +71,7 @@ public static class HistoryActions
     {
         HistoryAction.Copy => CaptureAction.Copy,
         HistoryAction.Read => CaptureAction.Text,
+        HistoryAction.Translate => CaptureAction.Translate,
         HistoryAction.Pin => CaptureAction.Pin,
         HistoryAction.Save => CaptureAction.Save,
         HistoryAction.Stack => CaptureAction.CombineDown,

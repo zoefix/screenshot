@@ -194,7 +194,7 @@ public sealed partial class TextTests
     /// <summary>Whatever looks like a key. Names of settings do so as well, and those of files that are left out here.</summary>
     [GeneratedRegex(
         "\"((?:studio|action|history|editor|marks|amount|secrets|read|thumbnail|selection|open|access|menu|hint|key|file|error|backdrop"
-        + "|movie|record|replay)\\.(?!json\")[A-Za-z0-9.\\-{}():_ ]+)\"")]
+        + "|movie|record|replay|translation|translate)\\.(?!json\")[A-Za-z0-9.\\-{}():_ ]+)\"")]
     private static partial Regex Keys();
 
     /// <summary>What <see cref="Regex.Escape"/> has made of them.</summary>

@@ -1,4 +1,5 @@
 using Screenshot.Studio.Preferences;
+using Screenshot.Studio.Translation;
 
 namespace Screenshot.Studio.Messages;
 
@@ -26,6 +27,7 @@ public enum Pane
     Capture,
     Style,
     Recording,
+    Translation,
     Privacy,
     About,
 }
@@ -70,6 +72,14 @@ public abstract record ToStudio
     /// <summary>What <see cref="FromStudio.Use"/> has asked for is done.</summary>
     /// <param name="Files">Only for <see cref="CaptureAction.Save"/> and <see cref="CaptureAction.Export"/>, one for each capture.</param>
     public sealed record Used(IReadOnlyList<string> Captures, CaptureAction Action, IReadOnlyList<string> Files) : ToStudio;
+
+    /// <summary>The answer to <see cref="FromStudio.ModelKey"/> with the same number. A key that is kept never comes along.</summary>
+    /// <param name="IsKept">There is a key for the address now.</param>
+    /// <param name="Check">Only for <see cref="KeyAction.Check"/>.</param>
+    public sealed record ModelKey(uint Id, bool IsKept, ModelCheck? Check) : ToStudio;
+
+    /// <summary>The answer to <see cref="FromStudio.LookAtAssistants"/>. Without the program that asks them there are none.</summary>
+    public sealed record Assistants(IReadOnlyList<AssistantReport> Reports) : ToStudio;
 
     /// <summary>Ends the program.</summary>
     public sealed record Close : ToStudio;

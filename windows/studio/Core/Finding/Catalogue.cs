@@ -19,6 +19,9 @@ public sealed record Entry(Pane Pane, string Name)
 
     /// <summary>It is there only while images have one of these styles.</summary>
     public IReadOnlyList<OutputStyle>? Styles { get; init; }
+
+    /// <summary>It is there only while one of these translates.</summary>
+    public IReadOnlyList<TranslationEngine>? Engines { get; init; }
 }
 
 /// <summary>Everything that the settings show, page by page.</summary>
@@ -26,6 +29,14 @@ public static class Catalogue
 {
     private static readonly OutputStyle[] s_shaped = [OutputStyle.Transparent, OutputStyle.Backdrop];
     private static readonly OutputStyle[] s_backdrop = [OutputStyle.Backdrop];
+
+    /// <summary>A model with an address of its own.</summary>
+    private static readonly TranslationEngine[] s_modelled = [TranslationEngine.Cloud, TranslationEngine.Local];
+    private static readonly TranslationEngine[] s_assisted = [TranslationEngine.Assistant];
+    private static readonly TranslationEngine[] s_thinking = [.. s_modelled, .. s_assisted];
+
+    /// <summary>Somebody else gets to see captures.</summary>
+    private static readonly TranslationEngine[] s_sending = [TranslationEngine.Cloud, TranslationEngine.Assistant];
 
     public static IReadOnlyList<Entry> All { get; } =
     [
@@ -158,9 +169,90 @@ public static class Catalogue
             Settings = [Key.Replay, Key.ReplaySeconds], Texts = ["studio.recording.replay.note", "studio.recording.replay.seconds"],
         },
 
+        new(Pane.Translation, "translation.target") { Settings = [TranslationKey.Target], Texts = ["translation.languages"] },
+        new(Pane.Translation, "translation.second") { Settings = [TranslationKey.Second], Texts = ["translation.languages"] },
+        new(Pane.Translation, "translation.engine")
+        {
+            Settings = [TranslationKey.Engine],
+            Texts = [.. Choices.Engines.All.SelectMany(engine => new[] { EngineText(engine), $"{EngineText(engine)}.note" })],
+        },
+        new(Pane.Translation, "translation.service")
+        {
+            Settings =
+            [
+                TranslationKey.CloudService, TranslationKey.LocalService, .. TranslationKey.OfAllServices(service => service.Region),
+            ],
+            Texts = ["translation.service.custom", "translation.region", "translation.region.note"],
+            // What people call some of them without knowing whose they are.
+            Words = [.. TranslationKey.Services, "ChatGPT", "GPT", "Claude"],
+            Engines = s_modelled,
+        },
+        new(Pane.Translation, "translation.key")
+        {
+            Texts =
+            [
+                "translation.key.prompt", "translation.key.get", "translation.connection", "translation.connect", "translation.disconnect",
+                "translation.test",
+            ],
+            Words = ["API key"], Engines = s_modelled,
+        },
+        new(Pane.Translation, "translation.model")
+        {
+            Settings =
+            [
+                .. TranslationKey.OfAllServices(service => service.Model),
+                .. TranslationKey.Assistants.Select(assistant => TranslationKey.OfAssistant(assistant).Model),
+            ],
+            Engines = s_thinking,
+        },
+        new(Pane.Translation, "translation.effort")
+        {
+            Settings =
+            [
+                .. TranslationKey.OfAllServices(service => service.Effort),
+                .. TranslationKey.Assistants.Select(assistant => TranslationKey.OfAssistant(assistant).Effort),
+            ],
+            Texts = ["translation.effort.note"], Engines = s_thinking,
+        },
+        new(Pane.Translation, "translation.picture")
+        {
+            Settings = [.. TranslationKey.OfAllServices(service => service.SeesPicture)], Texts = ["translation.picture.note"],
+            Engines = s_modelled,
+        },
+        new(Pane.Translation, "translation.advanced")
+        {
+            Settings =
+            [
+                .. TranslationKey.OfAllServices(service => service.Endpoint), .. TranslationKey.OfAllServices(service => service.Protocol),
+                .. TranslationKey.OfAllServices(service => service.Temperature), .. TranslationKey.OfAllServices(service => service.Limit),
+                .. TranslationKey.OfAllServices(service => service.Extras),
+            ],
+            Texts =
+            [
+                "translation.address.other", "translation.protocol", "translation.temperature", "translation.temperature.note",
+                "translation.limit", "translation.limit.note", "translation.extras", "translation.extras.note",
+            ],
+            Words = ["Proxy", "JSON"], Engines = s_modelled,
+        },
+        new(Pane.Translation, "translation.assistant")
+        {
+            Settings = [TranslationKey.Assistant], Texts = ["translation.assistant.plan", "translation.engine.assistant.note"],
+            Engines = s_assisted,
+        },
+        new(Pane.Translation, "translation.glossary") { Settings = [TranslationKey.Glossary], Texts = ["translation.glossary.note"] },
+        new(Pane.Translation, "translation.excluded")
+        {
+            Settings = [TranslationKey.ExcludedApps], Texts = ["translation.excluded.note", "history.pane.excluded.add"],
+            Engines = s_sending,
+        },
+
         new(Pane.Privacy, "studio.privacy.pictures") { Texts = ["studio.privacy.pictures.note"] },
         new(Pane.Privacy, "studio.privacy.nobody") { Texts = ["studio.privacy.nobody.note"] },
         new(Pane.Privacy, "studio.privacy.network") { Texts = ["studio.privacy.network.note"], Words = ["GitHub"] },
+        new(Pane.Privacy, "studio.privacy.models")
+        {
+            Settings = [TranslationKey.Consent], Texts = ["studio.privacy.models.note", "studio.privacy.models.stop"],
+        },
         new(Pane.Privacy, "history.pane.keep")
         {
             Settings = [Key.KeepsHistory], Texts = ["studio.pane.history", "history.pane.keep.note", "history.pane.redacted"],
@@ -195,6 +287,9 @@ public static class Catalogue
         new(Pane.About, "studio.about.license") { Words = ["MIT"] },
         new(Pane.About, "studio.about.parts"),
     ];
+
+    /// <summary>The key of the name of somebody who translates.</summary>
+    public static string EngineText(TranslationEngine engine) => $"translation.engine.{Choices.Engines.Of(engine)}";
 
     /// <summary>The key of the name of a style.</summary>
     public static string StyleText(OutputStyle style) => $"studio.style.{Choices.Styles.Of(style)}";

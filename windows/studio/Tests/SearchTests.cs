@@ -22,8 +22,9 @@ public sealed partial class SearchTests
     public void Everything_that_the_user_can_change_can_be_found()
     {
         var found = Catalogue.All.SelectMany(entry => entry.Settings).ToHashSet();
-        // These are remembered where they are used: the tools of the editor, the picture of the camera, and the pen during a recording.
-        Setting[] remembered = [Key.EditorMarkStyles, Key.CameraSize, Key.CameraCorner, Key.DrawingFades];
+        // These are remembered where they are used: the tools of the editor, the picture of the camera, the pen during a recording, and how
+        // a translation is shown.
+        Setting[] remembered = [Key.EditorMarkStyles, Key.CameraSize, Key.CameraCorner, Key.DrawingFades, TranslationKey.View];
         Assert.All(Key.All.Except(remembered), setting => Assert.Contains(setting, found));
         Assert.All(remembered, setting => Assert.DoesNotContain(setting, found));
     }
@@ -56,6 +57,18 @@ public sealed partial class SearchTests
     [InlineData("鏡像", "record.camera")]
     [InlineData("HEVC", "movie.format")]
     [InlineData("回溯", "replay")]
+    [InlineData("翻譯成", "translation.target")]
+    [InlineData("簡繁", "translation.engine")]
+    [InlineData("ollama", "translation.engine")]
+    [InlineData("Claude", "translation.service")]
+    [InlineData("API", "translation.key")]
+    [InlineData("中斷連線", "translation.key")]
+    [InlineData("推理強度", "translation.effort")]
+    [InlineData("溫度", "translation.advanced")]
+    [InlineData("proxy", "translation.advanced")]
+    [InlineData("Codex", "translation.engine")]
+    [InlineData("專有名詞", "translation.glossary")]
+    [InlineData("不再允許", "studio.privacy.models")]
     public void Finds_what_people_look_for(string query, string name) => Assert.Equal(name, Names(query).First());
 
     [Fact]
@@ -89,6 +102,15 @@ public sealed partial class SearchTests
             var found = Find(texts[Search.Title(pane)], Languages.English);
             Assert.All(Catalogue.All.Where(entry => entry.Pane == pane), entry => Assert.Contains(entry, found));
         }
+    }
+
+    /// <summary>What belongs to a model has no place where nobody asks one.</summary>
+    [Fact]
+    public void Whatever_needs_somebody_who_translates_says_so()
+    {
+        var always = Catalogue.All.Where(entry => entry is { Pane: Pane.Translation, Engines: null }).Select(entry => entry.Name);
+        Check.Same(["translation.target", "translation.second", "translation.engine", "translation.glossary"], always);
+        Assert.DoesNotContain(Catalogue.All, entry => entry.Engines?.Contains(TranslationEngine.System) == true);
     }
 
     /// <summary>More would be too much to take in. The last three about style are in a group that is closed at first.</summary>

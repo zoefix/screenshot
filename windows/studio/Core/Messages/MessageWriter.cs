@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text.Json;
+using Screenshot.Studio.Translation;
 
 namespace Screenshot.Studio.Messages;
 
@@ -66,6 +67,16 @@ public static class MessageWriter
             case FromStudio.Import import:
                 writer.WriteString("type", "import");
                 WriteTexts(writer, "paths", import.Paths);
+                break;
+            case FromStudio.ModelKey key:
+                writer.WriteString("type", "model-key");
+                writer.WriteNumber("id", key.Id);
+                writer.WriteString("action", KeyActions.Names.Of(key.Action));
+                writer.WritePropertyName("access");
+                ModelJson.Write(writer, key.Access);
+                break;
+            case FromStudio.LookAtAssistants:
+                writer.WriteString("type", "look-at-assistants");
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(message), message, null);
