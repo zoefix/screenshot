@@ -10,14 +10,16 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IRawElementProviderSimple, NotificationKind_ActionCompleted, NotificationProcessing_ImportantMostRecent,
     NotificationProcessing_MostRecent, StructureChangeType_ChildrenInvalidated, UIA_AutomationFocusChangedEventId,
-    UIA_NamePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_ToggleToggleStatePropertyId,
+    UIA_NamePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_SystemAlertEventId, UIA_ToggleToggleStatePropertyId,
     UIA_ValueValuePropertyId, UiaRootObjectId,
 };
-use windows::Win32::UI::WindowsAndMessaging::WM_GETOBJECT;
-use windows::core::BSTR;
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, WM_GETOBJECT,
+};
+use windows::core::{BSTR, w};
 
 use super::library::Library;
-use super::provider::{Root, Window, simple};
+use super::provider::{Root, SAID, Window, simple};
 use crate::{Change, Role, Scene, changes};
 
 /// What somebody does with an aid. Comes as the second parameter of the message, and the first one is the number of the item.
@@ -136,6 +138,11 @@ impl Speaker {
     /// `topic` takes the place of what was not read yet, so that only the last one of many is.
     pub fn say(&self, text: &str, topic: &str, is_urgent: bool) {
         let Some(library) = Library::loaded().filter(|_| is_wanted() && !text.is_empty()) else { return };
+        // NVDA passes on nothing that is said in the background, but it does read alerts of windows above all others.
+        if is_nvda_there() && !is_in_front() {
+            text.clone_into(&mut self.window.said());
+            return library.event(&self.part(SAID), UIA_SystemAlertEventId);
+        }
         let processing =
             if is_urgent { NotificationProcessing_ImportantMostRecent } else { NotificationProcessing_MostRecent };
         let (text, topic) = (BSTR::from(text), BSTR::from(topic));
@@ -149,6 +156,21 @@ impl Speaker {
     fn part(&self, id: u32) -> IRawElementProviderSimple {
         simple(&self.window, id)
     }
+}
+
+/// The way that its makers recommend. The class of the window had another name in old versions.
+fn is_nvda_there() -> bool {
+    let classes = [w!("wxWindowNR"), w!("wxWindowClassNR")];
+    // SAFETY: Only looks for a window.
+    classes.into_iter().any(|class| unsafe { FindWindowW(class, w!("NVDA")) }.is_ok())
+}
+
+/// Whether the keyboard is in some window of this program.
+fn is_in_front() -> bool {
+    let mut process = 0;
+    // SAFETY: Only asks, and the number is filled in.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process)) };
+    process == std::process::id()
 }
 
 fn text(text: &str) -> VARIANT {
