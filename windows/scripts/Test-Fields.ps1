@@ -1,0 +1,122 @@
+# Nothing that is typed into a password field may be seen in a recording. This opens real ones, in browsers and in other
+# programs, and asks the program that looks for them. Only for computers that nobody uses: it takes the keyboard.
+param([string]$Program = (Join-Path $PSScriptRoot '..\target\release\Screenshot.exe'))
+$ErrorActionPreference = 'Stop'
+$folder = Join-Path ([IO.Path]::GetTempPath()) "screenshot-fields-$PID"
+New-Item -ItemType Directory -Force $folder | Out-Null
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+
+$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path $Program).Path, '--fields')
+$start.UseShellExecute = $false
+$start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+$helper = [Diagnostics.Process]::Start($start)
+$number = 0
+$wrong = @()
+
+function Read-Answer([int]$Wanted) {
+    while ($true) {
+        $line = $helper.StandardOutput.ReadLineAsync()
+        if (-not $line.Wait(15000) -or $null -eq $line.Result) { throw 'Nobody answers.' }
+        if ($line.Result -match "^$Wanted (\w+)$") { return $Matches[1] }
+    }
+}
+
+# What has the keyboard, in the words of the system.
+function Get-Focus {
+    try {
+        $about = [Windows.Automation.AutomationElement]::FocusedElement.Current
+        "$($about.ControlType.ProgrammaticName -replace 'ControlType\.') '$($about.ClassName)' of '$($about.FrameworkId)', a password: $($about.IsPassword)"
+    } catch { 'nothing' }
+}
+
+# Opens something, and looks at what the program makes of it: 'ordinary' or 'unknown'. Nothing of an unknown field is shown.
+function Test-Field([string]$Name, [string]$Expected, [scriptblock]$Open) {
+    $process = & $Open
+    try {
+        $found = ''
+        # A window needs a moment until it has the keyboard, and a browser until it says what is in its page.
+        foreach ($try in 1..12) {
+            Start-Sleep -Milliseconds 700
+            $script:number++
+            $helper.StandardInput.WriteLine("$number later")
+            $found = Read-Answer $number
+            # An ordinary field is known once it was found. A password must never be taken for one, however often one looks.
+            if ($found -eq 'ordinary') { break }
+        }
+        $mark = if ($found -eq $Expected) { 'right' } else { $script:wrong += $Name; "WRONG, it should be $Expected" }
+        "{0}: {1}, {2} ({3})" -f $Name, $found, $mark, (Get-Focus) | Write-Host
+    } finally {
+        if ($process) { taskkill.exe /t /f /pid $process.Id 2>&1 | Out-Null; Start-Sleep -Milliseconds 400 }
+    }
+}
+
+$pages = [ordered]@{
+    'a name' = 'ordinary', '<input id="field">', 'document'
+    'a password' = 'unknown', '<input id="field" type="password">', 'document'
+    'a password in a frame' = 'unknown', '<iframe srcdoc="<input id=field type=password>"></iframe>', 'frames[0].document'
+}
+$browsers = [ordered]@{
+    Edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+    Chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+    Firefox = "$env:ProgramFiles\Mozilla Firefox\firefox.exe", "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe"
+}
+try {
+    foreach ($browser in $browsers.Keys) {
+        $path = $browsers[$browser] | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $path) { Write-Host "$browser is not installed"; continue }
+        foreach ($page in $pages.Keys) {
+            $expected, $field, $document = $pages[$page]
+            $file = Join-Path $folder "$browser $page.html"
+            Set-Content $file "<!doctype html><title>$page</title>$field<script>onload = () => setTimeout(() => { focus(); $document.getElementById('field').focus() }, 300)</script>"
+            $profile = Join-Path $folder "$browser profile"
+            Test-Field "$page in $browser" $expected {
+                $address = ([Uri]$file).AbsoluteUri
+                $options = if ($browser -eq 'Firefox') {
+                    New-Item -ItemType Directory -Force $profile | Out-Null
+                    '-no-remote', '-profile', "`"$profile`"", $address
+                } else {
+                    "--user-data-dir=`"$profile`"", '--no-first-run', '--no-default-browser-check', '--disable-sync', '--new-window', $address
+                }
+                Start-Process $path $options -PassThru
+            }
+        }
+    }
+
+    $form = Join-Path $folder 'form.ps1'
+    Set-Content $form @'
+param([string]$Kind)
+Add-Type -AssemblyName System.Windows.Forms, PresentationFramework
+if ($Kind -like 'wpf*') {
+    $window = [Windows.Window]@{ Title = 'Field'; Width = 400; Height = 160; Topmost = $true }
+    $field = if ($Kind -eq 'wpf-password') { [Windows.Controls.PasswordBox]::new() } else { [Windows.Controls.TextBox]::new() }
+    $window.Content = $field
+    $window.Add_ContentRendered({ $window.Activate(); [Windows.Input.Keyboard]::Focus($field) })
+    $window.ShowDialog() | Out-Null
+} else {
+    $window = [Windows.Forms.Form]@{ Text = 'Field'; TopMost = $true }
+    $field = [Windows.Forms.TextBox]@{ UseSystemPasswordChar = ($Kind -eq 'password') }
+    $window.Controls.Add($field)
+    $window.Add_Shown({ $window.Activate(); $field.Focus() })
+    $window.ShowDialog() | Out-Null
+}
+'@
+    foreach ($kind in @(@('name', 'ordinary'), @('password', 'unknown'), @('wpf-name', 'ordinary'), @('wpf-password', 'unknown'))) {
+        Test-Field "a $($kind[0]) in a program" $kind[1] {
+            Start-Process powershell.exe '-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$form`"", '-Kind', $kind[0] -PassThru
+        }
+    }
+
+    # Nobody can tell when these ask for a password.
+    Test-Field 'a console' 'unknown' { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
+    if (Get-Command wt.exe -ErrorAction Ignore) {
+        Test-Field 'a terminal' 'unknown' { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/k', 'title Field' -PassThru }
+        Get-Process WindowsTerminal -ErrorAction Ignore | Stop-Process -Force
+    }
+} finally {
+    $helper.StandardInput.Close()
+    if (-not $helper.WaitForExit(5000)) { $helper.Kill() }
+    Start-Sleep -Milliseconds 500
+    Remove-Item -Recurse -Force $folder -ErrorAction SilentlyContinue
+}
+if ($wrong) { throw "Taken for something else: $($wrong -join ', ')" }
+Write-Host 'All password fields are found.'

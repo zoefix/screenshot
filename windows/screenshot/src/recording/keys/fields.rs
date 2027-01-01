@@ -15,8 +15,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_DocumentControlTypeId, UIA_PaneControlTypeId, UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetMessageW, MSG,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GetClassNameW, GetForegroundWindow, GetMessageW,
+    MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 use windows::core::Result;
 
@@ -32,6 +32,9 @@ const SETTLE: Duration = Duration::from_millis(150);
 const FIRST: Duration = Duration::from_secs(1);
 /// Nobody waits longer than this for a program, in milliseconds.
 const PATIENCE: u32 = 1000;
+/// The windows and fields of terminals. They show by themselves what is typed unless it is a password, and nobody can tell
+/// from outside when it is one.
+const TERMINALS: [&str; 3] = ["ConsoleWindowClass", "TermControl", "xterm-helper-textarea"];
 
 /// What the other process says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,8 +183,17 @@ fn examine(automation: &IUIAutomation2) -> Option<(i32, bool)> {
         }
         let element = automation.GetFocusedElement().ok()?;
         let is_password = element.CurrentIsPassword().ok()?.as_bool();
-        Some((element.CurrentProcessId().ok()?, !is_password && says_enough(&element)))
+        Some((element.CurrentProcessId().ok()?, !is_password && !is_terminal(&element) && says_enough(&element)))
     }
+}
+
+fn is_terminal(element: &IUIAutomationElement) -> bool {
+    let mut name = [0; 64];
+    // SAFETY: Only asks. The length goes along with the place for the name.
+    let (length, class) = unsafe { (GetClassNameW(GetForegroundWindow(), &mut name), element.CurrentClassName()) };
+    let window = String::from_utf16_lossy(&name[..length.max(0) as usize]);
+    let class = class.map(|class| String::from_utf16_lossy(&class)).unwrap_or_default();
+    TERMINALS.iter().any(|terminal| window == *terminal || class.contains(terminal))
 }
 
 /// Programs that draw everything themselves and tell nobody about it have nothing but a window, and browsers that are
