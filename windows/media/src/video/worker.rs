@@ -93,6 +93,12 @@ impl Running {
         self.join()
     }
 
+    /// Gives up what is not encoded yet, and returns when the encoder is gone.
+    pub fn stop(&mut self) {
+        let _ = self.messages.send(Message::Stop);
+        let _ = self.join();
+    }
+
     fn join(&mut self) -> Outcome<()> {
         let Some(worker) = self.worker.take() else { return Ok(()) };
         worker.join().unwrap_or_else(|_| Err(Failure::new("encode", "the thread has come to a sudden end")))
@@ -101,8 +107,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let _ = self.messages.send(Message::Stop);
-        let _ = self.join();
+        self.stop();
     }
 }
 

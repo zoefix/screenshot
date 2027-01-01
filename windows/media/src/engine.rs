@@ -156,7 +156,8 @@ impl Engine {
         engine.prove(&trials)?;
         if attempt.place == Place::Processor {
             // That of the system does not begin anew when it is asked to, but only some pictures later, and nobody could
-            // show those. Another one costs next to nothing.
+            // show those. Another one costs next to nothing, but the system hands out the same as long as it is there.
+            engine.running.stop();
             engine.running = Running::start(open()?, Box::new(deliver))?;
         }
         Ok(engine)
