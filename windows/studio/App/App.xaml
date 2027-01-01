@@ -9,6 +9,7 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="ms-appx:///Controls/Styles.xaml" />
                 <ResourceDictionary Source="ms-appx:///Editor/EditorStyles.xaml" />
+                <ResourceDictionary Source="ms-appx:///Movies/MovieStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

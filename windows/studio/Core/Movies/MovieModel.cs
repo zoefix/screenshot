@@ -195,6 +195,7 @@ public sealed partial class MovieModel(
     {
         if (Phase != MoviePhase.Ready || IsMaking || Cropping is not null || Choices.Format.IsSound() || About is not { } about) return;
         Cropping = new CropModel(Area, about.Width, about.Height);
+        Cropping.Changed += () => Changed?.Invoke();
         Changed?.Invoke();
     }
 

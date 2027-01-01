@@ -59,6 +59,9 @@ internal static unsafe partial class Win32
     [LibraryImport("shell32.dll")]
     public static partial int SHOpenFolderAndSelectItems(nint folder, uint count, nint* items, uint flags);
 
+    [LibraryImport("shell32.dll", EntryPoint = "SHFileOperationW")]
+    public static partial int SHFileOperation(FileOperation* operation);
+
     // Programs that run
 
     [LibraryImport("user32.dll")]
@@ -133,6 +136,20 @@ internal static unsafe partial class Win32
     [LibraryImport("gdi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool BitBlt(nint to, int x, int y, int width, int height, nint from, int fromX, int fromY, uint how);
+
+    /// <summary><c>SHFILEOPSTRUCTW</c></summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileOperation
+    {
+        public nint Window;
+        public uint Kind;
+        public char* From;
+        public char* To;
+        public ushort Flags;
+        public int WasAborted;
+        public nint Names;
+        public char* Title;
+    }
 
     /// <summary><c>RECT</c></summary>
     [StructLayout(LayoutKind.Sequential)]

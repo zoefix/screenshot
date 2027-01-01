@@ -127,8 +127,11 @@ public sealed class MovieMessageTests
     public void A_device_that_is_chosen_but_not_connected_stays_in_the_list()
     {
         NamedDevice[] connected = [new("{1}", "Headset")];
-        Check.Same(["", "{1}"], RecordingDevices.Offered(connected, "", "usual").Select(device => device.Id));
-        Check.Same(["", "{1}"], RecordingDevices.Offered(connected, "{1}", "usual").Select(device => device.Id));
-        Check.Same(["", "{1}", "{2}"], RecordingDevices.Offered(connected, "{2}", "usual").Select(device => device.Id));
+        Check.Same(["usual", "Headset"], Names(""));
+        Check.Same(["usual", "Headset"], Names("{1}"));
+        Check.Same(["usual", "Headset", "gone"], Names("{2}"));
+
+        IEnumerable<string> Names(string chosen) =>
+            RecordingDevices.Offered(connected, chosen, "usual", "gone").Select(device => device.Name);
     }
 }

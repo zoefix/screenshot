@@ -10,8 +10,11 @@ public sealed partial class MovieModel
     private CancellationTokenSource? _estimating;
     private CancellationTokenSource? _making;
 
-    /// <summary>Somebody who drags a handle does not want to wait for anything.</summary>
-    public TimeSpan Rest { get; init; } = TimeSpan.FromMilliseconds(450);
+    /// <summary>
+    /// How long nothing has to change until it is measured how large the result is going to be. Whoever drags a handle would have to wait
+    /// for that otherwise.
+    /// </summary>
+    public TimeSpan Rest { get; init; }
 
     /// <summary>Why the movie cannot be opened.</summary>
     public MovieProblem Problem { get; private set; }

@@ -13,17 +13,6 @@ public sealed unsafe class SurroundPainter
     private byte[] _content = [];
     private byte[] _cover = [];
 
-    /// <summary>How large the sheet has to be for a movie and everything around it, in pixels.</summary>
-    /// <param name="width">Of the movie in points, like the height.</param>
-    /// <param name="density">Pixels for each point of the sheet.</param>
-    public static (int Width, int Height) SizeFor(double width, double height, Pose pose, double density)
-    {
-        var room = pose.Room;
-        return (Pixels(width + room.Left + room.Right) + 2, Pixels(height + room.Top + room.Bottom) + 2);
-
-        int Pixels(double points) => Math.Max((int)Math.Ceiling(points * pose.Zoom * density), 1);
-    }
-
     /// <summary>Draws into the middle of the sheet, and leaves the rest of it transparent.</summary>
     /// <param name="width">Of the movie in points, like the height.</param>
     /// <returns>Where everything is on the sheet, and where the movie goes.</returns>

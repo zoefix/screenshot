@@ -21,6 +21,8 @@ internal sealed class Sketch(int width, int height, double scale)
 
     public int Height => height;
 
+    public byte[] Pixels => _pixels;
+
     public byte[] ToPng() => Png.Encode(_pixels, width, height);
 
     /// <summary>Draws something at another place, and larger or smaller.</summary>

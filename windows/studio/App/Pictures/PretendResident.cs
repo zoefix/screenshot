@@ -23,6 +23,7 @@ internal sealed class PretendResident : ILink
         Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder, $"{OwnPicture}.jpg"), Sea());
         SampleCaptures.Write(Path.Combine(folder, "history"));
+        SampleMovie.Settle(Path.Combine(folder, "Videos"));
         Reset();
     }
 

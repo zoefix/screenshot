@@ -9,6 +9,9 @@ internal static class AppPlaces
     /// <summary>The program that reads pictures, beside the one that stays open.</summary>
     public static string Reader { get; } = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "screenshot-reader.exe"));
 
+    /// <summary>The program that records and that makes other files of movies, in the same place.</summary>
+    public static string Recorder { get; } = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "screenshot-recorder.exe"));
+
     /// <summary>The licenses of everything that others have written. The installer puts them beside the program that stays open.</summary>
     public static string Parts
     {

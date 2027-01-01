@@ -1,4 +1,5 @@
 using Screenshot.Studio.Editor;
+using Screenshot.Studio.Keyboard;
 using Screenshot.Studio.Looks;
 using Screenshot.Studio.Movies;
 using Screenshot.Studio.Painting;
@@ -39,6 +40,25 @@ public sealed class MovieRulesTests
         Assert.Equal((3440, 1440), MovieSizes.Of((3440, 1440), 1, MovieFormat.H264, 60));
         Assert.Equal((2160, 3840), MovieSizes.Of((2880, 5120), 1, MovieFormat.H264, 60));
         Assert.Equal((5120, 2880), MovieSizes.Of((5120, 2880), 1, MovieFormat.Hevc, 60));
+    }
+
+    // Keys
+
+    [Theory]
+    [InlineData(0x20, Modifiers.None, MovieAction.Play, null)]
+    [InlineData(0x25, Modifiers.None, MovieAction.StepBack, null)]
+    [InlineData(0x27, Modifiers.None, MovieAction.StepOn, null)]
+    [InlineData(0x49, Modifiers.None, MovieAction.SetStart, null)]
+    [InlineData(0x4F, Modifiers.None, MovieAction.SetEnd, null)]
+    [InlineData(0x4B, Modifiers.Control, MovieAction.Crop, MovieAction.Crop)]
+    [InlineData(0x53, Modifiers.Control, MovieAction.Save, MovieAction.Save)]
+    [InlineData(0x1B, Modifiers.None, MovieAction.Leave, MovieAction.Leave)]
+    [InlineData(0x53, Modifiers.None, null, null)]
+    [InlineData(0x49, Modifiers.Alt, null, null)]
+    public void Lists_and_fields_keep_their_keys(int key, Modifiers held, MovieAction? elsewhere, MovieAction? inPane)
+    {
+        Assert.Equal(elsewhere, MovieKeys.Find((ushort)key, held, isInPane: false));
+        Assert.Equal(inPane, MovieKeys.Find((ushort)key, held, isInPane: true));
     }
 
     // Names of files
@@ -143,18 +163,21 @@ public sealed unsafe class SurroundPainterTests
     private const double Width = 320;
     private const double Height = 180;
 
-    private static (byte[] Pixels, int Wide, Placement Whole, PixelArea Movie) Paint(OutputLook look, double zoom, double density)
+    // Of the sheet, in pixels
+    private const int Wide = 640;
+    private const int High = 400;
+
+    private static (byte[] Pixels, Placement Whole, PixelArea Movie) Paint(OutputLook look, double zoom, double density)
     {
         var room = look.RoomAround(Width, Height, 1);
         var pose = new Pose(
             zoom, look.CornerRadiusFor(Width, Height), room, look.Shadow?.Sigma ?? 0, look.Shadow?.OffsetY ?? 0, look.Shadow?.Opacity ?? 0);
-        var (wide, high) = SurroundPainter.SizeFor(Width, Height, pose, density);
-        var pixels = new byte[wide * high * 4];
+        var pixels = new byte[Wide * High * 4];
         fixed (byte* start = pixels)
         {
             var (whole, movie) = new SurroundPainter().Paint(
-                Width, Height, pose, Ground.Of(look, null), Paper.OfDay, new Sheet(start, wide, high, density));
-            return (pixels, wide, whole, movie);
+                Width, Height, pose, Ground.Of(look, null), Paper.OfDay, new Sheet(start, Wide, High, density));
+            return (pixels, whole, movie);
         }
     }
 
@@ -168,8 +191,8 @@ public sealed unsafe class SurroundPainterTests
         {
             CornerRadius = 16, Shadow = Shadow.System, Backdrop = Backdrop.Of(BackdropChoice.Dawn, null, null), Room = Room.All(56),
         };
-        var (pixels, wide, whole, movie) = Paint(look, zoom, density);
-        byte Opacity(int x, int y) => pixels[(y * wide + x) * 4 + 3];
+        var (pixels, whole, movie) = Paint(look, zoom, density);
+        byte Opacity(int x, int y) => pixels[(y * Wide + x) * 4 + 3];
         Assert.InRange(movie.Width, Width * zoom * density - 3, Width * zoom * density + 1);
         Assert.Equal(0, Opacity(movie.Left + movie.Width / 2, movie.Top + movie.Height / 2));
         Assert.Equal(0, Opacity(movie.Left + movie.Width / 2, movie.Top));
@@ -178,6 +201,7 @@ public sealed unsafe class SurroundPainterTests
         Assert.Equal(255, Opacity(movie.Left + movie.Width - 1, movie.Top + movie.Height - 1));
         Assert.Equal(255, Opacity(movie.Left - 1, movie.Top + movie.Height / 2));
         Assert.Equal(255, Opacity(whole.Left, whole.Top));
+        Assert.Equal(0, Opacity(whole.Left - 1, whole.Top));
         Assert.Equal(whole.Edge, movie.Top + movie.Height);
     }
 
@@ -190,7 +214,7 @@ public sealed unsafe class SurroundPainterTests
         ];
         foreach (var look in looks)
         {
-            var (pixels, _, _, _) = Paint(look, 1, 1);
+            var (pixels, _, _) = Paint(look, 1, 1);
             for (var at = 0; at < pixels.Length; at += 4)
             {
                 Assert.True(Math.Max(pixels[at], Math.Max(pixels[at + 1], pixels[at + 2])) <= pixels[at + 3]);

@@ -36,6 +36,29 @@ public static class MovieFiles
         }
     }
 
+    /// <summary>Waits until nobody has a file open any more. Whoever has played it lets go of it only after a moment.</summary>
+    /// <returns>False when that takes too long.</returns>
+    public static async Task<bool> IsFree(string file)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            try
+            {
+                await using var opened = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (tries == Tries) return false;
+                await Task.Delay(s_pause);
+            }
+        }
+    }
+
     /// <summary>Puts a finished file next to a movie, under the same name or the next one that is free.</summary>
     /// <returns>Where it is now.</returns>
     public static async Task<string> Place(string made, string movie)

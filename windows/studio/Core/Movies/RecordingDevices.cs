@@ -33,10 +33,12 @@ public sealed record RecordingDevices(IReadOnlyList<NamedDevice> Microphones, IR
     /// <summary>What there is to choose from. One that is chosen but not connected right now stays, or nobody would see that.</summary>
     /// <param name="chosen">The identifier of one of them, or nothing for the one that Windows prefers.</param>
     /// <param name="usual">What people call that one.</param>
-    public static IReadOnlyList<NamedDevice> Offered(IReadOnlyList<NamedDevice> connected, string chosen, string usual)
+    /// <param name="missing">What people read instead of the name of one that is not connected.</param>
+    public static IReadOnlyList<NamedDevice> Offered(
+        IReadOnlyList<NamedDevice> connected, string chosen, string usual, string missing)
     {
         var offered = connected.Prepend(new NamedDevice("", usual)).ToList();
-        if (offered.All(device => device.Id != chosen)) offered.Add(new NamedDevice(chosen, "–"));
+        if (offered.All(device => device.Id != chosen)) offered.Add(new NamedDevice(chosen, missing));
         return offered;
     }
 

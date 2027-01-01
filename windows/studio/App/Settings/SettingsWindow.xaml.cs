@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Screenshot.Studio.Desktop;
 using Screenshot.Studio.Finding;
 using Screenshot.Studio.Messages;
+using Screenshot.Studio.Movies;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Settings.Pages;
 using Screenshot.Studio.Shell;
@@ -26,7 +27,7 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
     private static readonly (Pane Pane, string Glyph)[] s_panes =
     [
         (Pane.General, "\uE713"), (Pane.Shortcuts, "\uE765"), (Pane.Capture, "\uF407"), (Pane.Style, "\uE771"),
-        (Pane.Privacy, "\uEA18"), (Pane.About, "\uE946"),
+        (Pane.Recording, "\uE714"), (Pane.Privacy, "\uEA18"), (Pane.About, "\uE946"),
     ];
 
     private readonly Desk _desk;
@@ -90,10 +91,14 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
     {
         Open(entry.Pane);
         if (_page!.Reveal(entry.Name)) return;
-        // Something else has to be chosen first, so the way to it begins there. Without a style it is about the quality.
-        var (door, choice) = entry.Styles is [var style, ..]
-            ? ("studio.style.style", T(Catalogue.StyleText(style)))
-            : ("studio.style.format", ImageFormat.Jpeg.DisplayName());
+        // Something else has to be chosen first, so the way to it begins there. Without a style it is about the pictures of a movie, or
+        // about the quality of an image.
+        var (door, choice) = entry switch
+        {
+            { Styles: [var style, ..] } => ("studio.style.style", T(Catalogue.StyleText(style))),
+            { Pane: Pane.Recording } => ("movie.format", MovieFormat.H264.DisplayName()),
+            _ => ("studio.style.format", ImageFormat.Jpeg.DisplayName()),
+        };
         _page.Reveal(door);
         Tell(Texts.Of("studio.search.needsStyle", T(entry.Name), choice), InfoBarSeverity.Informational);
     }
@@ -108,6 +113,7 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
             Pane.Shortcuts => new ShortcutsPage(_desk),
             Pane.Capture => new CapturePage(_desk, _frame),
             Pane.Style => new StylePage(_desk, _frame),
+            Pane.Recording => new RecordingPage(_desk, _frame),
             Pane.Privacy => new PrivacyPage(_desk, _frame),
             Pane.About => new AboutPage(_desk),
             _ => new GeneralPage(_desk),
