@@ -12,6 +12,7 @@ Native, open source, and 16 MB small while it waits.
 [![Release](https://img.shields.io/github/v/release/zoefix/screenshot?style=flat-square)](https://github.com/zoefix/screenshot/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/zoefix/screenshot/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/zoefix/screenshot/actions/workflows/ci.yml)
 ![macOS 26 and later](https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple)
+![Windows 10 22H2 and later](https://img.shields.io/badge/Windows-10%2022H2%2B-black?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
 <img src="docs/images/select.webp" width="900" alt="Selecting a part of the screen: the rest is dimmed, tools float below the selection">
@@ -19,6 +20,8 @@ Native, open source, and 16 MB small while it waits.
 </div>
 
 ## Install
+
+### On a Mac
 
 **macOS 26 or later**, Apple silicon and Intel. Paste into Terminal:
 
@@ -37,6 +40,17 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 Add `--purge` to remove settings and caches as well.
 </details>
+
+### On Windows
+
+**Windows 11, or Windows 10 22H2.** Download the installer and open it. It needs no administrator.
+
+- [Screenshot-Windows-x64.exe](https://github.com/zoefix/screenshot/releases/latest/download/Screenshot-Windows-x64.exe) for most computers
+- [Screenshot-Windows-arm64.exe](https://github.com/zoefix/screenshot/releases/latest/download/Screenshot-Windows-arm64.exe) for ARM processors, such as Snapdragon
+
+Your browser and Windows will warn you, because we sign the installer ourselves and pay no company to vouch for us. Keep the file, then click **More info** and **Run anyway**. Computers with Smart App Control do not open it at all.
+
+This is the first version for Windows. It takes, styles, saves and shares screenshots, and its shortcut is <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>. Much of what you see below is [still to come](#what-comes-next). It has been tried on a real computer with Windows 11, but for Windows 10 only on virtual machines.
 
 ## Take a screenshot
 
@@ -169,7 +183,7 @@ The memory check is part of the automatic tests: a change that makes the app gro
 - **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. Microphone, camera and Input Monitoring, for showing keys, are asked for only when you turn these on for a recording. Permission to control your Mac is asked for only if you let scrolling captures scroll by themselves.
 - **You decide what is kept.** Turn the history off, set a limit, or leave out the apps that are nobody's business, such as your bank.
 - **Nothing leaves your Mac unless you ask for it.** No account, no analytics, no server. The app looks for a new version on GitHub, which you can turn off, and talks to a model only if you have chosen one for translations. Your keys are in the keychain, and each goes to its own service and nowhere else.
-- **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything.
+- **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything. On Windows, a signature that only the maintainer can make takes the place of the one from Apple.
 
 ## Settings
 
@@ -184,9 +198,10 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 
 | | |
 | --- | --- |
-| **Now** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
-| **In progress** | Windows 11 and Windows 10 22H2, on the same core. Windows 10 has not been tried on a real computer |
-| **Later** | Linux |
+| **On the Mac** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
+| **On Windows** | Areas, windows, screens, elements, colors, styles, formats, thumbnails |
+| **In progress** | On Windows: annotations, redaction, text, pinned images, history, scrolling captures |
+| **Later** | Screen recording and translation on Windows, then Linux |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).
 
@@ -202,6 +217,8 @@ open dist/Screenshot.app
 ```
 
 The interface is Swift, with AppKit in the menu bar app and SwiftUI in the settings, the history and the editor. Everything that touches pixels is a Rust core in [`core/`](core), tested on macOS, Linux and Windows. `swift run --package-path macos ScreenshotProbe pictures <folder>` draws every screen of the app without needing any permission.
+
+The app for Windows is in [`windows/`](windows): Rust for the part that waits, C# and WinUI 3 for the settings. [Its tests](.github/workflows/windows.yml) show every step to build it.
 
 ## Made by
 
