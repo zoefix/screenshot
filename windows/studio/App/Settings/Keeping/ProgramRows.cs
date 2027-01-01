@@ -93,7 +93,7 @@ internal sealed class ProgramRows
         ToolTipService.SetToolTip(name, identifier);
         Introduce(identifier);
         Complete();
-        return new Border { Style = Look("GroupLineStyle"), Child = line };
+        return new Border { Style = Controls.Parts.Look("GroupLineStyle"), Child = line };
 
         void Introduce(string called)
         {

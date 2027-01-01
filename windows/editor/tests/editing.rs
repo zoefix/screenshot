@@ -172,5 +172,8 @@ fn everything_that_is_done_is_kept() {
     drop(desk);
     // Nobody has the file of the picture open any more.
     std::thread::sleep(Duration::from_millis(50));
+    // The marks may cover something, so the picture does not open without them.
+    fs::write(folder.join(ID).join("marks.json"), "{").unwrap();
+    assert!(Editing::open(&folder, ID, "").is_none());
     fs::remove_dir_all(&folder).unwrap();
 }

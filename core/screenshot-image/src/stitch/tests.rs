@@ -170,6 +170,10 @@ impl Capture {
         self.stitcher.add(&picture.image()).unwrap()
     }
 
+    fn settle(&mut self, picture: &Picture) -> bool {
+        self.stitcher.settle(&picture.image()).unwrap()
+    }
+
     fn picture(&self) -> Picture {
         let image = self.stitcher.image().unwrap();
         let pixels = (0..image.height()).flat_map(|y| image.row(y).to_vec()).collect();
@@ -293,6 +297,63 @@ fn what_appears_later_does_not_stay_in_the_middle() {
         }
         assert!(capture.picture() == page.rows(0..2360).above(&footer));
     }
+}
+
+/// Some programs paint a page that has moved on in two steps, and somebody may look at it between them: below `line` it is
+/// still where it was before.
+fn half_painted(page: &Picture, before: usize, position: usize, line: usize) -> Picture {
+    page.rows(position..position + line).above(&page.rows(before + line..before + HEIGHT))
+}
+
+#[test]
+fn a_page_that_is_painted_in_two_steps_is_right_in_the_end() {
+    let page = Picture::article(15, WIDTH, 2400);
+    for line in [190, 240, 285] {
+        let mut capture = vertical();
+        capture.add(&page.view(0));
+        for position in [90, 130, 270] {
+            let before = capture.stitcher.length - HEIGHT;
+            assert_eq!(capture.add(&half_painted(&page, before, position, line)).result, Appended, "{line}");
+            assert_ne!(capture.add(&page.view(position)).result, Appended);
+            assert!(capture.settle(&page.view(position)));
+            assert!(capture.picture() == page.rows(0..position + HEIGHT), "{line}, at {position}");
+        }
+        // It goes on from there as from any other picture.
+        assert_eq!(capture.add(&page.view(400)).position, 400);
+        assert!(capture.picture() == page.rows(0..400 + HEIGHT));
+    }
+}
+
+/// What changes at the end is newer than what was there, such as an image that arrives late. Further up something may
+/// have come that covers the page.
+#[test]
+fn what_arrives_late_at_the_end_is_in_the_image() {
+    let page = Picture::article(16, WIDTH, 1200);
+    let mut waiting = page.clone();
+    waiting.fill([20, 660, 200, 100], GREY);
+    let mut capture = vertical();
+    for position in [0, 200, 400, 500] {
+        capture.add(&waiting.view(position));
+    }
+    assert!(capture.settle(&page.view(500)) && capture.picture() == page.rows(0..800));
+    let mut header = Picture::new(WIDTH, 40, GREY);
+    header.text(&mut Dice(17), 8, 14, 22);
+    assert!(!capture.settle(&page.view(500).covered_by(&header, 0)) && capture.picture() == page.rows(0..800));
+    // Somebody has gone back a little, and comes to rest there.
+    for position in [500, 430] {
+        capture.add(&page.view(position));
+    }
+    assert!(!capture.settle(&page.view(430)) && capture.picture() == page.rows(0..800));
+}
+
+/// Nobody knows what scrolls as long as nothing has.
+#[test]
+fn the_first_picture_stays_as_it_is() {
+    let mut capture = vertical();
+    let (first, second) = (Picture::article(18, WIDTH, HEIGHT), Picture::article(19, WIDTH, HEIGHT));
+    assert!(!capture.settle(&first) && capture.stitcher.length == 0);
+    capture.add(&first);
+    assert!(!capture.settle(&second) && !capture.settle(&first) && capture.picture() == first);
 }
 
 #[test]

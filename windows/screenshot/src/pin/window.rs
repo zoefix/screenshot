@@ -19,6 +19,7 @@ use windows_time::TimeSpan;
 
 use super::looks::{Halo, Looks, Wanted};
 use super::pose::{Pose, Screen};
+use super::words::{About, Words};
 use crate::canvas::{Easel, vector};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
@@ -56,6 +57,8 @@ pub struct New {
 pub struct Pin {
     /// Stays the same, whatever windows it has.
     pub id: u32,
+    /// Its text, as long as somebody reads it. Goes before the window that it is in.
+    pub words: Option<Words>,
     face: Floating,
     picture: SpriteVisual,
     halo: Floating,
@@ -136,6 +139,7 @@ impl Pin {
         let (face, picture) = sheet(easel, texts::PIN_NAME.get(), place, Touch::Takes, is_secret)?;
         let mut pin = Self {
             id,
+            words: None,
             face,
             picture,
             halo,
@@ -203,6 +207,32 @@ impl Pin {
             bottom: place.bottom + bottom,
         });
         self.face.move_to(place);
+        if let Some(words) = &self.words {
+            // It lies over the image, so there is nothing to lose when that does not work.
+            let _ = words.fit(place.size(), self.radius());
+        }
+    }
+
+    /// Of the corners, as they are on the screen.
+    fn radius(&self) -> f32 {
+        (self.edge.corner_radius * self.pose.ratio()) as f32
+    }
+
+    /// A light passes over it until there is an answer. `number` stands for this reading.
+    pub fn begin_reading(&mut self, easel: &Easel, number: u32) -> Result<()> {
+        let about = About {
+            number,
+            pixels: (self.original.width, self.original.height),
+            scale: self.original.scale,
+            accent: self.accent,
+            is_calm: self.is_calm,
+        };
+        // The ones before go first.
+        self.words = None;
+        let words = Words::new(easel, root(&self.face), about)?;
+        words.fit(self.pose.place().size(), self.radius())?;
+        self.words = Some(words);
+        Ok(())
     }
 
     /// Is there at once, and then lifts off the screen a little, so that it is clear that this is no longer the window
@@ -325,14 +355,14 @@ impl Pin {
     /// made, so this takes a new one.
     pub fn let_through(&mut self, easel: &Easel, lets_through: bool) -> Result<()> {
         self.land();
+        // Nobody can select anything in there then.
+        self.words = None;
         let (place, touch) = (self.pose.place(), if lets_through { Touch::None } else { Touch::Takes });
         let (face, picture) = sheet(easel, texts::PIN_NAME.get(), place, touch, self.is_secret)?;
         picture.SetBrush(&self.picture.Brush()?)?;
         if lets_through {
-            let scale = self.pose.screen().scale as f32;
-            let radius = (self.edge.corner_radius * self.pose.ratio()) as f32;
-            let line = (LINE * scale).round().max(1.0);
-            outline(easel, root(&face), place.size(), radius, line, self.accent)?;
+            let line = (LINE * self.pose.screen().scale as f32).round().max(1.0);
+            outline(easel, root(&face), place.size(), self.radius(), line, self.accent)?;
         }
         root(&face).SetOpacity(self.opacity)?;
         if !self.is_hidden {

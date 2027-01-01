@@ -86,6 +86,7 @@ internal static class Shots
         State("check-failed", new UpdateState.Failed(null, "update.failed.server")),
 
         .. HistoryShots.All,
+        .. ReadingShots.All,
         .. EditorShots.All,
     ];
 

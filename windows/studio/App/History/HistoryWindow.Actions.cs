@@ -48,6 +48,10 @@ internal sealed partial class HistoryWindow
                 case HistoryAction.Delete:
                     await AskToDelete(entries);
                     break;
+                // The text lights up right in the picture, where a part of it can be selected.
+                case HistoryAction.Read when _viewer.Entry is not null:
+                    await _viewer.Read();
+                    break;
                 default:
                     await Order(action, entries);
                     break;
@@ -145,6 +149,10 @@ internal sealed partial class HistoryWindow
     }
 
     // What the user is told
+
+    /// <summary>About the text of the large capture. Nothing is wrong with that, whatever happens.</summary>
+    private void TellOfText(string text) =>
+        _status.Tell(T(text), text == "read.copied" ? CaptureButtons.Glyph(HistoryAction.Read) : Caution);
 
     private void Tell(string problem)
     {

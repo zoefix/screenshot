@@ -26,6 +26,8 @@ internal sealed partial class Subject : IDisposable
         Desk.Receive(resident.About);
         Desk.Receive(resident.Settings);
         Desk.Receive(PretendResident.Formats);
+        // Nobody reads anything here, and what the user has copied stays where it is.
+        (Desk.Reader, Desk.CopyText) = (new SampleReader(), _ => Task.FromResult(true));
         _window = kind switch
         {
             WindowKind.Guide => new GuideWindow(Desk),

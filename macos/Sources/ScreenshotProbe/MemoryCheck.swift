@@ -12,6 +12,7 @@ final class MemoryCheck {
     private let delivery: ImageDelivery
     private let captures: CaptureController
     private let folder: URL
+    private let watchdog = Watchdog()
 
     init() {
         stage = Stage(size: CGSize(width: 2560, height: 1440))
@@ -141,6 +142,7 @@ final class MemoryCheck {
     }
 
     private func open() async {
+        watchdog.begin("the beginning of a selection")
         captures.start(.area)
         while captures.currentSession == nil { await Task.yield() }
     }
@@ -150,6 +152,7 @@ final class MemoryCheck {
         await open()
         let session = captures.currentSession!
         stage.drag(session, from: CGPoint(x: 260, y: 120), to: CGPoint(x: 1240, y: 760))
+        watchdog.begin("the delivery of an image, with a selection that is \(captures.currentSession === session ? "open" : "gone")")
         let begin = ContinuousClock.now
         await withCheckedContinuation { continuation in
             delivery.onDelivered = { [weak self] _ in
@@ -158,6 +161,7 @@ final class MemoryCheck {
             }
             stage.press(session, save ? 1 : KeyCode.returnKey, save ? "s" : "\r")
         }
+        watchdog.rest()
         return (ContinuousClock.now - begin) / .milliseconds(1)
     }
 

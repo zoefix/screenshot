@@ -4,6 +4,7 @@ using Screenshot.Studio.History;
 using Screenshot.Studio.Keyboard;
 using Screenshot.Studio.Messages;
 using Screenshot.Studio.Preferences;
+using Screenshot.Studio.Reading;
 using Screenshot.Studio.Resident;
 using Screenshot.Studio.Wording;
 
@@ -30,6 +31,7 @@ internal sealed class Desk
             isPaused => Send(new FromStudio.PauseKeys(isPaused)), (slot, key) => Preferences.Set(slot.Setting(), key));
         Jobs = new CaptureJobs(Send, s_patience);
         Captures = new CaptureStore("");
+        Reader = new CaptureReader("", AppPlaces.Reader);
         Preferences.Changed += Follow;
         FollowLanguage();
     }
@@ -66,6 +68,12 @@ internal sealed class Desk
     /// <summary>The captures that are kept on this computer.</summary>
     public ICaptureStore Captures { get; private set; }
 
+    /// <summary>Finds out what is written in them.</summary>
+    public ICaptureReader Reader { get; set; }
+
+    /// <summary>Puts words on the clipboard. Tells whether that has worked.</summary>
+    public Func<string, Task<bool>> CopyText { get; set; } = Copying.Copy;
+
     /// <summary>What the other program makes of them.</summary>
     public CaptureJobs Jobs { get; }
 
@@ -98,6 +106,7 @@ internal sealed class Desk
             case ToStudio.About about:
                 About = about;
                 Captures = new CaptureStore(about.History);
+                Reader = new CaptureReader(about.History, AppPlaces.Reader);
                 break;
             case ToStudio.Settings settings:
                 Preferences.Confirm(settings.Values);

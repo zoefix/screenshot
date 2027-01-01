@@ -5,17 +5,22 @@
 //! part of the app gets a module of its own and a line in `Question`. Nothing is remembered between two questions, so any
 //! number of threads may ask at the same time.
 //!
-//! Only a capture that is open in the editor is something that lasts, so it has functions of its own.
+//! What somebody works with for longer has a pointer of its own. That of a text in a picture is in `reading`, and that of a
+//! capture that somebody draws on is in `editor`.
 
 #[cfg(windows)]
 mod editor;
 mod history;
+mod reading;
 mod reply;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::Deserialize;
 
+pub use crate::reading::{
+    Text, screenshot_text_ask, screenshot_text_close, screenshot_text_open, screenshot_text_stop,
+};
 pub use crate::reply::Problem;
 use crate::reply::{Answer, refusal};
 

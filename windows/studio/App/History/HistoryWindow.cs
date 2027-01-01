@@ -9,6 +9,7 @@ using Screenshot.Studio.Wording;
 using Windows.Graphics;
 using Windows.System;
 using static Screenshot.Studio.Controls.Parts;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Screenshot.Studio.History;
 
@@ -144,6 +145,7 @@ internal sealed partial class HistoryWindow : Window, IStudioWindow
         _viewer.MenuWanted += OpenMenu;
         _viewer.Left += EndViewing;
         _viewer.Stepped += Step;
+        _viewer.Told += TellOfText;
         _bar.BackRequested += (_, _) => EndViewing();
         ConnectDragging();
         var find = new KeyboardAccelerator { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.F };

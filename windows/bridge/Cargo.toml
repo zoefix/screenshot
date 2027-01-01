@@ -13,6 +13,7 @@ name = "screenshot_bridge"
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
+screenshot-editor = { path = "../editor" }
 screenshot-marks = { path = "../marks" }
 screenshot-model = { path = "../../core/screenshot-model" }
 screenshot-reading = { path = "../reading" }
@@ -21,7 +22,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
-screenshot-editor = { path = "../editor" }
 windows = { version = "0.101", features = ["Win32_Graphics_Dxgi"] }
 
 [lints]

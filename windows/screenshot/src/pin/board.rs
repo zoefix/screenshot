@@ -23,17 +23,23 @@ pub const GONE_TIMER: usize = 3;
 pub const GRIP_TIMER: usize = 4;
 /// The monitors come and go in bunches.
 pub const MONITOR_TIMER: usize = 5;
+/// The dark around its text is gone.
+pub const LIGHT_TIMER: usize = 6;
 const FRAME: u32 = 10;
 pub const SHARP: u32 = 120;
 pub const GRIP: u32 = 80;
 const SETTLE: u32 = 500;
 
 /// What somebody else has to do with an image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Deed {
     Copy,
-    /// Its text. Later the words can light up in the image itself.
+    /// Has to have it read. `Board::light` gets the answer.
     Read,
+    /// What was selected of its text.
+    CopyText(String),
+    /// A web page that its text or a code leads to.
+    Open(String),
     Edit,
     /// Its size has changed, so it needs other pixels.
     Sharpen,
@@ -67,6 +73,12 @@ pub struct Board {
     pub(super) leaving: Vec<Pin>,
     /// The one that is dragged, and where the pointer holds it.
     pub(super) held: Option<(u32, Point)>,
+    /// The one in which somebody selects text with the button down.
+    pub(super) selecting: Option<u32>,
+    /// The last press was on a text, and the next one may belong to it.
+    pub(super) was_on_text: bool,
+    /// How many of them somebody has wanted to read.
+    pub(super) readings: u32,
     /// The monitors, as they were when somebody has begun to work with an image. To ask for them takes too long for
     /// every movement of the mouse.
     pub(super) screens: Vec<Screen>,
@@ -109,7 +121,7 @@ impl Board {
     pub fn clear(&mut self) {
         self.pins.clear();
         self.leaving.clear();
-        self.held = None;
+        (self.held, self.selecting) = (None, None);
     }
 
     pub fn pin(&self, window: HWND) -> Option<&Pin> {
@@ -161,7 +173,7 @@ impl Board {
 
     /// Hides all of them for a while, or brings them back.
     pub fn show(&mut self, is_shown: bool) {
-        self.held = None;
+        (self.held, self.selecting) = (None, None);
         for pin in self.pins.iter_mut().filter(|pin| pin.is_hidden == is_shown) {
             pin.land();
             pin.show(is_shown);
@@ -205,6 +217,11 @@ impl Board {
 
     fn start_leaving(&mut self, easel: &Easel, mut pin: Pin) -> Result<()> {
         self.held.take_if(|(id, _)| *id == pin.id);
+        self.selecting.take_if(|id| *id == pin.id);
+        if let Some(words) = &mut pin.words {
+            // Nobody has to read it any more.
+            words.errand = None;
+        }
         self.gone.extend(pin.capture.take().filter(|_| !pin.is_shared));
         stop_timer(pin.window(), GRIP_TIMER);
         set_timer(pin.window(), GONE_TIMER, FADE);

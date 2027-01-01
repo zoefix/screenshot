@@ -43,7 +43,9 @@ fn tell(folder: &Folder, turns: &[(Turn, &[u8])]) -> Vec<(Reply, Vec<u8>)> {
     let mut replies = Vec::new();
     while let Some(reply) = read_message::<Reply>(&mut output).unwrap() {
         let length = match reply {
-            Reply::Added { preview: Some((width, height)), .. } => u64::from(width * height * 4),
+            Reply::Added { preview: Some((width, height)), .. } | Reply::Settled { preview: Some((width, height)) } => {
+                u64::from(width * height * 4)
+            }
             Reply::Finished { card: (width, height), preview, .. } => u64::from(width * height * 4) + preview,
             _ => 0,
         };
@@ -80,6 +82,24 @@ fn pictures_become_one_image() {
     let expected = page[..280 * ROW].as_chunks::<4>().0.iter().map(|&[blue, green, red, _]| [red, green, blue, 255]);
     assert!(size == (90, 280) && pixels.into_iter().eq(expected));
     assert!(folder.path.join(IMAGE).is_file() && !folder.path.join(ROLL).exists());
+}
+
+/// What the system shows of a page that has moved on may still be the old one further down.
+#[test]
+fn a_page_that_comes_to_rest_is_right_to_its_end() {
+    let (folder, page) = (Folder::new(), page(400));
+    let half = [&view(&page, 50)[..120 * ROW], &view(&page, 0)[120 * ROW..]].concat();
+    let settle = || (Turn::Settle { preview: (60, 70) }, &[][..]);
+    let (at, half) = (|position| (add(), view(&page, position)), (add(), half.as_slice()));
+    let replies = tell(&folder, &[settle(), at(0), settle(), half, at(50), settle(), (finish(), &[])]);
+
+    let settled: Vec<&Reply> =
+        replies.iter().map(|(reply, _)| reply).filter(|reply| matches!(reply, Reply::Settled { .. })).collect();
+    let nothing = Reply::Settled { preview: None };
+    assert_eq!(settled, [&nothing, &nothing, &Reply::Settled { preview: Some((30, 70)) }]);
+    let (size, pixels) = decoded(&fs::read(folder.path.join(ORIGINAL)).unwrap());
+    let expected = page[..210 * ROW].as_chunks::<4>().0.iter().map(|&[blue, green, red, _]| [red, green, blue, 255]);
+    assert!(size == (90, 210) && pixels.into_iter().eq(expected));
 }
 
 #[test]

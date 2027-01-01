@@ -7,6 +7,7 @@ using Screenshot.Studio.Keyboard;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Screenshot.Studio.History;
 

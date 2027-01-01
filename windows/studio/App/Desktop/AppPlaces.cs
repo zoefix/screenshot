@@ -6,6 +6,9 @@ internal static class AppPlaces
     public const string Source = "https://github.com/zoefix/screenshot";
     public const string License = $"{Source}/blob/main/LICENSE";
 
+    /// <summary>The program that reads pictures, beside the one that stays open.</summary>
+    public static string Reader { get; } = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "screenshot-reader.exe"));
+
     /// <summary>The licenses of everything that others have written. The installer puts them beside the program that stays open.</summary>
     public static string Parts
     {

@@ -9,6 +9,7 @@ use std::thread::{self, JoinHandle, sleep};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, PAINTSTRUCT, RDW_INVALIDATE,
     RDW_UPDATENOW, RedrawWindow, SetDIBitsToDevice,
@@ -133,6 +134,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
                 let last = area.bottom * (PARTS - 1) * WHEEL_DELTA as i32;
                 let offset = OFFSET.load(Ordering::Relaxed) - delta * STEP.load(Ordering::Relaxed);
                 OFFSET.store(offset.clamp(0, last), Ordering::Relaxed);
+                // Right after the screen was put together, or it would often show a half of it.
+                let _ = DwmFlush();
                 let _ = RedrawWindow(Some(window), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
                 LRESULT(0)
             }
