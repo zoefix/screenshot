@@ -13,57 +13,22 @@ use windows::core::{Result, h};
 use windows_numerics::{Vector2, Vector3};
 use windows_time::TimeSpan;
 
-use super::layout::{self, Layout, Place};
+use super::face::{Button, CORNER, Look, WORDS, draw, text};
+use super::layout::{self, Layout};
 use super::roll::Start;
-use super::state::{State, Words, grouped};
-use super::turning::Ending;
-use crate::canvas::{Easel, Font, Paint, Pen, Weight, vector, white};
+use super::state::State;
+use crate::canvas::{Easel, Font, Weight, vector, white};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
 use crate::overlay::Glass;
 use crate::overlay::placement::pixels;
-use crate::texts::{self, Text};
-use crate::thumbnail::pill::{self, Label, Tone};
-
-const WORDS: Font = Font::Words(12.5, Weight::Regular);
-const NUMBERS: Font = Font::Words(11.5, Weight::Regular);
-const TIP: Font = Font::Words(11.0, Weight::Regular);
-const SYMBOL: Font = Font::Symbols(12.0);
-/// For what has to be done something about.
-const WARNING: Paint = [1.0, 0.82, 0.36, 1.0];
+use crate::texts;
 
 /// How dark it gets around the area, and how thick the line around it is.
 const DARKNESS: f32 = 0.3;
 const LINE: f32 = 2.0;
-const CORNER: f32 = 6.0;
-
-const PLAY: &str = "\u{E768}";
-const PAUSE: &str = "\u{E769}";
-const DOWN: &str = "\u{E74B}";
-const RIGHT: &str = "\u{E72A}";
-const CHECK: &str = "\u{E73E}";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
-    Play,
-    Direction,
-    Done,
-    Cancel,
-}
-
-/// How the panel was drawn last.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Look {
-    words: &'static str,
-    is_warning: bool,
-    length: Option<u32>,
-    is_sideways: bool,
-    is_playing: bool,
-    is_finishing: bool,
-    hovered: Option<Button>,
-    layout: Layout,
-}
+const TIP: Font = Font::Words(11.0, Weight::Regular);
 
 pub struct Panel {
     frame: ContainerVisual,
@@ -90,23 +55,6 @@ pub struct Panel {
 impl fmt::Debug for Panel {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Panel").field("place", &self.place).finish_non_exhaustive()
-    }
-}
-
-fn text(words: Words) -> Text {
-    match words {
-        Words::Begin => texts::SCROLL_AUTO_BEGIN,
-        Words::Going => texts::SCROLL_GOING,
-        Words::Turning => texts::SCROLL_AUTO_GOING,
-        Words::Lost => texts::SCROLL_LOST,
-        Words::Full | Words::Stopped(Ending::Full) => texts::SCROLL_FULL,
-        Words::Finishing => texts::SCROLL_FINISHING,
-        Words::Stopped(Ending::End) => texts::SCROLL_STOPPED_END,
-        Words::Stopped(Ending::Stuck) => texts::SCROLL_STOPPED_STUCK,
-        Words::Stopped(Ending::Denied) => texts::SCROLL_AUTO_DENIED,
-        Words::Stopped(Ending::Lost) => texts::SCROLL_STOPPED_LOST,
-        Words::Stopped(Ending::Covered) => texts::SCROLL_STOPPED_COVERED,
-        Words::Stopped(Ending::Paused) => texts::SCROLL_STOPPED_PAUSED,
     }
 }
 
@@ -362,42 +310,4 @@ impl Panel {
         self.tip.move_to(corner)?;
         self.tip.show(true)
     }
-}
-
-fn draw(easel: &Easel, pen: &Pen<'_>, look: &Look, accent: [u8; 3]) -> Result<()> {
-    let layout = &look.layout;
-    let is_on = |button: Button| look.hovered == Some(button) && !look.is_finishing;
-    let tone = |usual: Tone| if look.is_finishing { Tone::Off } else { usual };
-
-    let [left, top, side, _] = layout.play;
-    let (fill, ink) = match (look.is_finishing, is_on(Button::Play)) {
-        (true, _) => (0.08, 0.4),
-        (false, true) => (0.3, 1.0),
-        (false, false) => (0.16, 1.0),
-    };
-    pen.fill(layout.play, side / 2.0, white(fill))?;
-    let symbol = if look.is_playing { PAUSE } else { PLAY };
-    pen.write_centered(symbol, SYMBOL, left + side / 2.0, top + side / 2.0, white(ink))?;
-
-    let (symbol, word) =
-        if look.is_sideways { (RIGHT, texts::SCROLL_SIDEWAYS) } else { (DOWN, texts::SCROLL_DOWN) };
-    let label = Label { symbol: Some(symbol), word: word.get() };
-    pill::draw(easel, pen, layout.direction, tone(Tone::Faint), label, is_on(Button::Direction))?;
-
-    let paint = if look.is_warning { WARNING } else { white(0.96) };
-    let (left, top) = layout.words;
-    pen.write_block(look.words, WORDS, [left, top, layout::ROOM], paint)?;
-    if let Some([left, top, width, height]) = layout.preview {
-        // Just outside of the picture, which lies on the panel.
-        let around: Place = [left - 1.0, top - 1.0, width + 2.0, height + 2.0];
-        pen.outline(around, CORNER + 1.0, 1.0, white(0.3))?;
-    }
-    if let Some(length) = look.length {
-        let text = texts::SCROLL_LENGTH.with(&grouped(length));
-        pen.write_centered(&text, NUMBERS, layout::WIDTH / 2.0, layout.length, white(0.76))?;
-    }
-    let done = Label { symbol: Some(CHECK), word: texts::ACTION_DONE.get() };
-    pill::draw(easel, pen, layout.done, tone(Tone::Accent(accent)), done, is_on(Button::Done))?;
-    let cancel = Label { symbol: None, word: texts::CANCEL.get() };
-    pill::draw(easel, pen, layout.cancel, Tone::Faint, cancel, look.hovered == Some(Button::Cancel))
 }

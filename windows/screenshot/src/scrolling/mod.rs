@@ -5,6 +5,8 @@
 
 #[cfg(windows)]
 mod desktop;
+#[cfg(windows)]
+mod face;
 mod layout;
 #[cfg(windows)]
 mod panel;

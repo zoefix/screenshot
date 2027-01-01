@@ -217,7 +217,7 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
 
     let (rows, mut length) = (place.height() * PARTS - 2 * MARGIN, 0);
     while length < rows - 2 {
-        let stopped = |problem| format!("the page has stopped after {length} rows of {rows}: {problem}");
+        let stopped = |problem: String| format!("the page has stopped after {length} rows of {rows}: {problem}");
         length = app.wait("rolled ").map_err(stopped)?.first().map_or(0, |&length| length as i32);
     }
     // It notices by itself that nothing more comes.
@@ -233,7 +233,7 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
 
     compare(&image, selected.size(), rows, monitor.scale)?;
     println!("monitor {}: a long image has all {rows} rows of its page", index + 1);
-    app.wait("prepared").map(|_| ())
+    Ok(())
 }
 
 /// Around the image there is room for its shadow, and its corners are round. Everything else has to be the page. A

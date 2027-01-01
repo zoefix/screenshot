@@ -16,8 +16,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Result;
 
 use super::desktop::{self, Desktop};
+use super::face::Button;
 use super::layout::PREVIEW;
-use super::panel::{Button, Panel};
+use super::panel::Panel;
 use super::pictures::{Inbox, Order};
 use super::seconds;
 use super::state::State;

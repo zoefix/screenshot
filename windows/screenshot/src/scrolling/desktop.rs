@@ -1,6 +1,6 @@
 //! The real mouse and the real windows, for a page that turns by itself.
 
-use std::mem::size_of;
+use std::mem::replace;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
@@ -12,8 +12,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetMessageTime, GetWindowThreadProcessId, MOUSEWHEEL_ROUTING_MOUSE_POS,
-    SPI_GETMOUSEWHEELROUTING, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_ACTION,
+    GA_ROOT, GetAncestor, GetWindowThreadProcessId, MOUSEWHEEL_ROUTING_MOUSE_POS, SPI_GETMOUSEWHEELROUTING,
+    SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_ACTION,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SystemParametersInfoW, WHEEL_DELTA, WindowFromPoint,
 };
 use windows::core::Result;
@@ -24,8 +24,6 @@ use crate::monitors;
 
 /// A hand that only rests on the mouse moves the pointer by a few pixels.
 const JITTER: i32 = 8;
-/// The clock of the system goes on in steps of about 16 milliseconds, and its input comes a moment after it was sent.
-const DELAY: i32 = 20;
 
 #[derive(Debug)]
 pub struct Desktop {
@@ -34,8 +32,10 @@ pub struct Desktop {
     /// Where the pointer was put, and where it was seen last.
     home: Point,
     pointer: Point,
-    /// Everything before this moment was done by this program, or before the page began to turn.
-    own: u32,
+    /// The time of the last input that somebody has looked at.
+    known: u32,
+    /// This program has done something that has not been among the input yet.
+    is_expecting: bool,
 }
 
 /// A number in the settings of the system.
@@ -57,11 +57,6 @@ fn last_input() -> u32 {
     about.dwTime
 }
 
-/// Whether one moment comes after another. The clock begins anew every 49 days.
-fn is_after(time: u32, other: u32, by: i32) -> bool {
-    time.wrapping_sub(other).cast_signed() > by
-}
-
 fn handle(window: usize) -> HWND {
     HWND(std::ptr::with_exposed_provenance_mut(window))
 }
@@ -79,17 +74,7 @@ impl Desktop {
         let line = [(SPI_GETWHEELSCROLLLINES, 3), (SPI_GETWHEELSCROLLCHARS, 3)]
             .map(|(name, usual)| (WHEEL_DELTA / setting(name, usual).clamp(1, 12)) as i32);
         let home = monitors::pointer();
-        let mut desktop = Self { line, home, pointer: home, own: 0 };
-        desktop.claim();
-        desktop
-    }
-
-    /// What has happened so far was no user who wants to take over.
-    fn claim(&mut self) {
-        let last = last_input();
-        // SAFETY: Only asks for the time of the message that this is the answer to.
-        let now = unsafe { GetMessageTime() }.cast_unsigned();
-        self.own = if is_after(last, now, 0) { last } else { now };
+        Self { line, home, pointer: home, known: last_input(), is_expecting: false }
     }
 }
 
@@ -101,7 +86,8 @@ impl World for Desktop {
     fn set_pointer(&mut self, place: Point) {
         monitors::set_pointer(place);
         (self.home, self.pointer) = (place, place);
-        self.claim();
+        // Some versions of the system count that as input, and some do not.
+        (self.known, self.is_expecting) = (last_input(), true);
     }
 
     fn window(&self, place: Point) -> usize {
@@ -121,12 +107,14 @@ impl World for Desktop {
         if (pointer.x - self.home.x).abs().max((pointer.y - self.home.y).abs()) > JITTER {
             return true;
         }
-        if std::mem::replace(&mut self.pointer, pointer) != pointer {
-            // That was only the hand, and not a key or a button.
-            self.claim();
+        let has_moved = replace(&mut self.pointer, pointer) != pointer;
+        let last = last_input();
+        if replace(&mut self.known, last) == last {
             return false;
         }
-        is_after(last_input(), self.own, DELAY)
+        // What comes first after the wheel was turned here is just that, however long it takes. And if the pointer has
+        // moved a little, that was only the hand, and not a key or a button.
+        !replace(&mut self.is_expecting, false) && !has_moved
     }
 
     fn turn(&mut self, ticks: i32, is_sideways: bool) {
@@ -140,7 +128,7 @@ impl World for Desktop {
         let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: input } };
         // SAFETY: The structure is complete.
         unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
-        self.claim();
+        self.is_expecting = true;
     }
 }
 
