@@ -24,7 +24,7 @@ impl Pretend {
             "instructions": env::var("SCREENSHOT_INSTRUCTIONS").unwrap_or_default(),
             "own_home": env::var("HOME").is_ok_and(|other| other == home),
             "closed": is_home_closed(),
-            "sign_in": sign_in.ends_with("/.credentials.yaml") && !sign_in.starts_with(&home),
+            "sign_in": Path::new(&sign_in).ends_with(".credentials.yaml") && !sign_in.starts_with(&home),
         }));
         // This it leaves behind in any case.
         let _ = fs::write(Path::new(&home).join(".anonymous-user-id"), "0");

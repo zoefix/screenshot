@@ -24,6 +24,8 @@ pub use assistant::Assistant;
 pub use effort::Effort;
 pub use look::{Seen, look};
 pub use models::{Model, Pick};
+#[cfg(windows)]
+pub use process::keep;
 pub use process::{Work, give_up};
 pub use session::{End, Picture, Question, Session, Setup, begin};
 pub use speech::{answer, answer_trouble, tell, tell_trouble};

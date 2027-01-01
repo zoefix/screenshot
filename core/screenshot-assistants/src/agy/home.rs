@@ -4,7 +4,7 @@ use std::{env, io};
 
 use serde_json::json;
 
-use crate::process::{Surroundings, caged, private, remove, writable, write};
+use crate::process::{Surroundings, caged, private, remove, with_room, writable, write};
 
 /// Where AGY would keep every conversation, in plain text.
 const DIARIES: [&str; 4] = ["brain", "conversations", "implicit", "annotations"];
@@ -19,6 +19,8 @@ const TITLES: [&str; 4] = [
 const IS_CAGED: bool = true;
 
 const NAME: &str = "screenshot";
+/// Where things go that nobody wants to have.
+const NOWHERE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 const RULES: &str = "---
 name: screenshot
 description: Translates and does nothing else.
@@ -66,7 +68,8 @@ impl Home {
     pub fn shut(&self) -> io::Result<()> {
         for title in TITLES {
             match std::fs::remove_file(self.data().join(title)) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                // Windows does not let go of a file that is open, and then it goes with the folder.
+                Err(error) if error.kind() != io::ErrorKind::NotFound && !cfg!(windows) => return Err(error),
                 _ => {}
             }
         }
@@ -79,7 +82,7 @@ impl Home {
         let mut args = vec!["acp", "--sandbox", "--include-default-customizations=false", "--disable-telemetry"];
         args.extend(["--agent", NAME, "--gemini-dir", &folder]);
         // Its log names the account that it is signed in with.
-        args.extend(["--log-file", "/dev/null"]);
+        args.extend(["--log-file", NOWHERE]);
         if !IS_CAGED {
             return Ok((program.into(), args.iter().map(OsString::from).collect()));
         }
@@ -87,10 +90,13 @@ impl Home {
         caged(program, &args, &self.folder, &theirs)
     }
 
-    pub fn surroundings(&self, mut all: Surroundings) -> Surroundings {
+    pub fn surroundings(&self, all: Surroundings) -> Surroundings {
+        let mut all = with_room(all, &self.folder);
         // Nothing to run, so one that nobody is signed in to cannot open a browser either.
         all.push(("PATH".into(), self.folder.join("nothing").into()));
-        all.push(("BROWSER".into(), "/usr/bin/false".into()));
+        if cfg!(unix) {
+            all.push(("BROWSER".into(), "/usr/bin/false".into()));
+        }
         // Only this exact value works.
         all.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
         all

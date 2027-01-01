@@ -29,7 +29,13 @@ pub(crate) fn writable(folder: &Path, yes: bool) -> io::Result<()> {
     fs::set_permissions(folder, fs::Permissions::from_mode(if yes { 0o700 } else { 0o500 }))
 }
 
-#[cfg(not(unix))]
+/// For those that are shut in. This process itself may always write there.
+#[cfg(windows)]
+pub(crate) fn writable(folder: &Path, yes: bool) -> io::Result<()> {
+    super::keeper::open_to_all(folder, yes)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) fn writable(_folder: &Path, _yes: bool) -> io::Result<()> {
     Ok(())
 }

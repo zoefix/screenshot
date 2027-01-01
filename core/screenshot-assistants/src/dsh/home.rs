@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, io};
 
-use crate::process::{Surroundings, caged, private, remove, with_path, write};
+use crate::process::{Surroundings, caged, private, remove, with_path, with_room, write};
 
 const NAME: &str = "screenshot";
 const PROFILE: &str = r#"{"name": "dsh-profile-screenshot", "private": true, "dsh": {"profile": {"bundles": []}}}"#;
@@ -35,10 +35,13 @@ impl Home {
     }
 
     pub fn surroundings(&self, program: &Path, instructions: &str) -> Surroundings {
-        let mut all = with_path(program);
+        let mut all = with_room(with_path(program), &self.folder);
         let mut set = |name: &str, value: PathBuf| all.push((name.into(), value.into()));
         // Whatever it looks for in the user's home, now or some day, it finds nothing.
         set("HOME", self.folder.clone());
+        if cfg!(windows) {
+            set("USERPROFILE", self.folder.clone());
+        }
         set("DSH_HOME", self.folder.clone());
         set("DSH_TELEMETRY_DISABLED", "1".into());
         set("SCREENSHOT_SIGN_IN", self.sign_in.clone());

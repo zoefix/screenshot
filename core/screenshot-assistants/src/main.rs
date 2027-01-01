@@ -19,6 +19,10 @@ Usage: screenshot-assistants look [<assistant>...]
 Assistants: codex, agy, dsh, qwen";
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if let Some(code) = screenshot_assistants::keep() {
+        std::process::exit(code);
+    }
     let rights = give_up();
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();

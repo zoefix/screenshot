@@ -13,7 +13,7 @@ pub struct Work(PathBuf);
 impl Work {
     pub fn new() -> io::Result<Self> {
         // Links would make the rules about places mean nothing.
-        let place = env::temp_dir().canonicalize()?;
+        let place = plain(env::temp_dir().canonicalize()?);
         sweep(&place);
         let folder = place.join(format!("{NAME}{}", process::id()));
         // Whatever is there already is not ours.
@@ -33,6 +33,12 @@ impl Drop for Work {
     }
 }
 
+/// Windows begins real places with something that hardly any program understands.
+fn plain(place: PathBuf) -> PathBuf {
+    let rest = place.to_str().and_then(|text| text.strip_prefix(r"\\?\")).filter(|rest| !rest.starts_with("UNC"));
+    rest.map(PathBuf::from).unwrap_or(place)
+}
+
 /// What is left of processes that came to a sudden end.
 fn sweep(place: &Path) {
     for entry in fs::read_dir(place).into_iter().flatten().flatten() {
@@ -50,7 +56,10 @@ fn is_running(process: u32) -> bool {
     kill.args(["-0", &process.to_string()]).stderr(process::Stdio::null()).status().is_ok_and(|status| status.success())
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+use super::keeper::is_running;
+
+#[cfg(not(any(unix, windows)))]
 fn is_running(_process: u32) -> bool {
     true
 }

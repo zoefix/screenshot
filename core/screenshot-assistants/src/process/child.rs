@@ -46,10 +46,16 @@ impl Child {
         surroundings: Surroundings,
         room: &Path,
     ) -> io::Result<Self> {
+        let args: Vec<_> = args.iter().map(AsRef::as_ref).collect();
+        #[cfg(windows)]
+        let (program, args) = super::keeper::kept(program, &args, false)?;
         let mut command = Command::new(program);
         command.args(args).env_clear().envs(surroundings).current_dir(room);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, super::keeper::UNSEEN);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        // It may only be a wrapper around the real program. In a group of their own both can be ended at once.
+        // It may only be a wrapper around the real program. In a group of their own both can be ended at once. On Windows the one
+        // that keeps them does that.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut process = command.spawn()?;
