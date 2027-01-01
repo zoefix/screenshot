@@ -1,11 +1,17 @@
 //! What a thumbnail stands for, kept in files, so that it can be copied, saved and dragged without staying in memory.
 
 use std::fs;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::thread::sleep;
+use std::time::Duration;
 
-use screenshot_output::{Shot, Source, Style};
+use screenshot_output::{
+    self as output, Failure, Finished, Foreign, LongFinished, Order, Shot, Source, Style, Surroundings,
+};
+use screenshot_settings::Settings;
+
+use crate::output::{Parcel, new_folder, read_shot, write_shot};
 
 /// Whoever got one by drag and drop may read it later.
 const LONGEST: Duration = Duration::from_secs(24 * 60 * 60);
@@ -21,43 +27,112 @@ pub struct Kept {
     pub saved: Option<PathBuf>,
     pub style: Style,
     pub source: Source,
+    /// The one in the history, which the editor can open.
+    pub capture: Option<String>,
+    long: Option<Long>,
+}
+
+/// A long image, whose pixels nobody wants to have in memory.
+#[derive(Debug, Clone)]
+struct Long {
+    /// The pixels as they were on the screen, as a PNG, and how many there are.
+    original: PathBuf,
+    size: (u32, u32),
+    /// For the clipboard, if it is not too large for that.
+    bitmap: Option<PathBuf>,
+}
+
+/// Virus scanners look at every new file for a moment, and meanwhile Windows does not let anybody rename it.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    const IN_USE: i32 = 32;
+    for _ in 0..50 {
+        match fs::rename(from, to) {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied || error.raw_os_error() == Some(IN_USE) => {
+                sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+    fs::copy(from, to).map(|_| ())
+}
+
+fn gone(error: io::Error) -> Failure {
+    Failure { text: "error.capture", detail: error.kind().to_string() }
 }
 
 impl Kept {
     /// `name` is that of the finished image, without an extension. The image itself comes later.
-    pub fn new(place: &Path, name: &str, shot: &Shot, style: Style, source: Source) -> io::Result<Self> {
-        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
-        let folder = place.join(format!("{:x}", since.as_nanos()));
-        fs::create_dir_all(&folder)?;
-        let image = folder.join(name).with_added_extension("png");
-        let mut bytes = Vec::with_capacity(17 + shot.pixels.len());
-        bytes.extend(shot.width.to_le_bytes());
-        bytes.extend(shot.height.to_le_bytes());
-        bytes.extend(shot.scale.to_le_bytes());
-        bytes.push(shot.is_shaped.into());
-        bytes.extend(&shot.pixels);
-        fs::write(folder.join(SHOT), bytes)?;
-        Ok(Self { folder, image, saved: None, style, source })
+    pub fn new(
+        place: &Path,
+        name: &str,
+        shot: &Shot,
+        style: Style,
+        source: Source,
+        capture: Option<String>,
+    ) -> io::Result<Self> {
+        let mut kept = Self::empty(place, style, source)?;
+        kept.capture = capture;
+        kept.image = kept.folder.join(name).with_added_extension("png");
+        write_shot(&kept.folder.join(SHOT), shot)?;
+        Ok(kept)
+    }
+
+    /// For a long image, which is going to grow in `folder`.
+    pub fn empty(place: &Path, style: Style, source: Source) -> io::Result<Self> {
+        let folder = new_folder(place)?;
+        Ok(Self { image: folder.clone(), folder, saved: None, style, source, capture: None, long: None })
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn finish(&self, png: &[u8]) -> io::Result<()> {
         fs::write(&self.image, png)
     }
 
+    /// The same for a long image, whose files are in the folder already.
+    pub fn complete(&mut self, name: &str, style: Style, finished: &LongFinished) -> io::Result<()> {
+        let image = self.folder.join(name).with_added_extension("png");
+        rename(&finished.image, &image)?;
+        (self.image, self.style) = (image, style);
+        let (original, size, bitmap) = (finished.original.clone(), finished.original_size, finished.bitmap.clone());
+        self.long = Some(Long { original, size, bitmap });
+        Ok(())
+    }
+
     /// The pixels as they were selected.
     pub fn shot(&self) -> io::Result<Shot> {
-        let mut bytes = fs::read(self.folder.join(SHOT))?;
-        let part = |from: usize, length: usize| bytes.get(from..from + length);
-        let read = || -> Option<Shot> {
-            let width = u32::from_le_bytes(part(0, 4)?.try_into().ok()?);
-            let height = u32::from_le_bytes(part(4, 4)?.try_into().ok()?);
-            let scale = f64::from_le_bytes(part(8, 8)?.try_into().ok()?);
-            Some(Shot { pixels: Vec::new(), width, height, scale, is_shaped: part(16, 1)? != [0] })
+        match &self.long {
+            None => read_shot(&self.folder.join(SHOT)),
+            Some(long) => output::open_picture(Foreign::File(long.original.clone())).map_err(io::Error::other),
+        }
+    }
+
+    /// What the clipboard gets.
+    pub fn parcel(&self) -> Result<Parcel, Failure> {
+        let parcel = match &self.long {
+            Some(long) => Parcel::of_files(&self.image, long.bitmap.as_deref()),
+            None => {
+                let style = self.style.clone();
+                let order = Order { style, for_clipboard: true, file: None, thumbnail: None };
+                let finished = output::finish(self.shot().map_err(gone)?, &order)?;
+                Parcel::new(&finished.png, &finished.bitmap)
+            }
         };
-        let mut shot = read().ok_or(io::ErrorKind::InvalidData)?;
-        shot.pixels = bytes.split_off(17);
-        let wanted = u64::from(shot.width) * u64::from(shot.height) * 4;
-        if shot.pixels.len() as u64 == wanted { Ok(shot) } else { Err(io::ErrorKind::InvalidData.into()) }
+        parcel.map_err(|error| Failure { text: "error.capture", detail: error.to_string() })
+    }
+
+    /// Writes the file that the user wants.
+    pub fn save(&self, settings: &Settings, surroundings: &Surroundings) -> Result<Finished, Failure> {
+        let place = |size| output::destination(settings, surroundings, &self.source, size);
+        if let Some(long) = &self.long {
+            let file = output::convert(&self.image, &place(long.size)?)?;
+            return Ok(Finished { size: long.size, file: Some(file), ..Finished::default() });
+        }
+        let shot = self.shot().map_err(gone)?;
+        let file = Some(place((shot.width, shot.height))?);
+        output::finish(shot, &Order { style: self.style.clone(), for_clipboard: false, file, thumbnail: None })
     }
 
     /// The file that others get.
@@ -67,7 +142,21 @@ impl Kept {
 
     /// The thumbnail is gone, so nobody can ask for the pixels any more. The finished image stays for a day.
     pub fn let_go(&self) {
-        let _ = fs::remove_file(self.folder.join(SHOT));
+        match &self.long {
+            None => {
+                let _ = fs::remove_file(self.folder.join(SHOT));
+            }
+            Some(long) => {
+                for file in [Some(&long.original), long.bitmap.as_ref()].into_iter().flatten() {
+                    let _ = fs::remove_file(file);
+                }
+            }
+        }
+    }
+
+    /// Nobody wants any of it.
+    pub fn discard(&self) {
+        let _ = fs::remove_dir_all(&self.folder);
     }
 }
 

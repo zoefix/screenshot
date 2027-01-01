@@ -215,7 +215,10 @@ function Build-Versions {
 
         $parts = Join-Path $Work "parts-$version"
         New-Item -ItemType Directory $parts | Out-Null
-        Copy-Item (Join-Path $Programs 'Screenshot.exe'), (Join-Path $Programs 'screenshot-encoder.exe') $parts
+        foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe') {
+            Copy-Item (Join-Path $Programs $name) $parts
+        }
+        Copy-Item (Join-Path $Programs 'Models') (Join-Path $parts 'Models') -Recurse
         Copy-Item (Join-Path $workspace 'target\debug\screenshot-updater.exe') $parts
         Copy-Item $Studio (Join-Path $parts 'studio') -Recurse
         Set-Content (Join-Path $parts "studio\Only in $version.txt") $version
@@ -436,9 +439,10 @@ function Test-Remove {
     Open-App
     # As the app does it when somebody wants it to.
     [Microsoft.Win32.Registry]::SetValue($atLogin, 'Screenshot', "`"$app\Screenshot.exe`" --at-login")
-    New-Item -ItemType Directory -Force "$settings\Screenshots", "$settings\Backdrops", "$temporary\Thumbnails" | Out-Null
+    $capture = "$temporary\History\0A1B2C3D-0000-4000-8000-000000000001"
+    New-Item -ItemType Directory -Force "$settings\Screenshots", "$settings\Backdrops", "$temporary\Thumbnails", $capture | Out-Null
     $picture = "$settings\Screenshots\Somebody's picture.png"
-    Set-Content $picture, "$settings\Backdrops\1.png", "$temporary\Thumbnails\1.png" 'a picture'
+    Set-Content $picture, "$settings\Backdrops\1.png", "$temporary\Thumbnails\1.png", "$capture\image.png" 'a picture'
 
     Uninstall-App 'uninstall'
     Confirm-That 'the app was closed' { -not (Get-Resident) }
@@ -448,7 +452,8 @@ function Test-Remove {
     }
     Confirm-That 'it is no longer in the start menu' { -not (Test-Path $shortcut) }
     Confirm-That 'it no longer starts with Windows' { $null -eq [Microsoft.Win32.Registry]::GetValue($atLogin, 'Screenshot', $null) }
-    Confirm-That 'what was only there for a while is gone' { -not (Test-Path $temporary) }
+    Confirm-That 'what was only there for a while is gone' { -not (Test-Path "$temporary\Thumbnails") }
+    Confirm-That 'the history is still there' { Test-Path "$capture\image.png" }
     Confirm-That 'the settings are still there' {
         (Test-Path "$settings\settings.json") -and (Test-Path "$settings\Backdrops\1.png")
     }
@@ -462,6 +467,7 @@ function Test-Remove {
     Confirm-That 'the settings are gone, too' {
         -not (Test-Path "$settings\settings.json") -and -not (Test-Path "$settings\Backdrops")
     }
+    Confirm-That 'the history is gone, too' { -not (Test-Path $temporary) }
     Confirm-That 'the pictures are still there' { Test-Path $picture }
     Remove-Item $settings -Recurse -Force
 }

@@ -50,7 +50,7 @@ Add `--purge` to remove settings and caches as well.
 
 Your browser and Windows will warn you, because we sign the installer ourselves and pay no company to vouch for us. Keep the file, then click **More info** and **Run anyway**. Computers with Smart App Control do not open it at all.
 
-This is the first version for Windows. It takes, styles, saves and shares screenshots, and its shortcut is <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>. Much of what you see below is [still to come](#what-comes-next). It has been tried on a real computer with Windows 11, but for Windows 10 only on virtual machines.
+On Windows, you can take, annotate and pin screenshots, hide what nobody should see, get the text out of them, and find them again in the history. The shortcut is <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>. Screen recording, translation and some smaller things you see below are [still to come](#what-comes-next). It has been tried on a real computer with Windows 11, but for Windows 10 only on virtual machines.
 
 ## Take a screenshot
 
@@ -199,9 +199,9 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 | | |
 | --- | --- |
 | **On the Mac** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
-| **On Windows** | Areas, windows, screens, elements, colors, styles, formats, thumbnails |
-| **In progress** | On Windows: annotations, redaction, text, pinned images, history, scrolling captures |
-| **Later** | Screen recording and translation on Windows, then Linux |
+| **On Windows** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures |
+| **In progress** | Screen recording on Windows |
+| **Later** | Translation on Windows, then Linux |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).
 
@@ -218,7 +218,7 @@ open dist/Screenshot.app
 
 The interface is Swift, with AppKit in the menu bar app and SwiftUI in the settings, the history and the editor. Everything that touches pixels is a Rust core in [`core/`](core), tested on macOS, Linux and Windows. `swift run --package-path macos ScreenshotProbe pictures <folder>` draws every screen of the app without needing any permission.
 
-The app for Windows is in [`windows/`](windows): Rust for the part that waits, C# and WinUI 3 for the settings. [Its tests](.github/workflows/windows.yml) show every step to build it.
+The app for Windows is in [`windows/`](windows): Rust for the part that waits, C# and WinUI 3 for the settings, the history and the editor. [Its tests](.github/workflows/windows.yml) show every step to build it.
 
 ## Made by
 

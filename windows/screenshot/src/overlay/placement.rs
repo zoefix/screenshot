@@ -8,7 +8,7 @@ pub fn pixels(points: f32, scale: f32) -> i32 {
 }
 
 /// Below the area, above it when there is no room, and inside it as a last resort. Never outside of `visible`. `badge` is
-/// what may lie above the area already.
+/// what may lie above the area already. On the far side there is room for the options of a tool.
 pub fn bar(size: Size, around: Area, badge: Option<Area>, visible: Area, scale: f32) -> Point {
     let gap = pixels(16.0, scale);
     let limits = visible.grown(-pixels(12.0, scale));
@@ -23,9 +23,10 @@ pub fn bar(size: Size, around: Area, badge: Option<Area>, visible: Area, scale: 
     {
         above = badge.top - near - size.height;
     }
-    let y = if below + size.height <= limits.bottom {
+    let extra = pixels(super::palette::ROOM, scale);
+    let y = if below + size.height + extra <= limits.bottom {
         below
-    } else if above >= limits.top {
+    } else if above - extra >= limits.top {
         above
     } else {
         around.bottom.min(limits.bottom) - size.height - if around.bottom > limits.bottom { 0 } else { gap }
@@ -67,6 +68,8 @@ mod tests {
     #[test]
     fn the_bar_goes_where_there_is_room() {
         assert_eq!(bar(BAR, area(500, 200, 900, 600), None, VISIBLE, 1.0), Point::new(600, 616));
+        // It would fit, but the options below it would not.
+        assert_eq!(bar(BAR, area(500, 700, 900, 960), None, VISIBLE, 1.0), Point::new(600, 648));
         // No room below, so above, and further up when the size is there already.
         let low = area(500, 700, 900, 1030);
         assert_eq!(bar(BAR, low, None, VISIBLE, 1.0), Point::new(600, 648));

@@ -1,5 +1,6 @@
 //! The compositor and everything needed to make pictures for it.
 
+use std::cell::RefCell;
 use std::fmt;
 
 use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
@@ -11,7 +12,7 @@ use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionGraphicsDevice, CompositionStretch,
     CompositionSurfaceBrush, Compositor, ContainerVisual, SpriteVisual,
 };
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Device,
     ID2D1DeviceContext, ID2D1Factory1,
@@ -34,7 +35,9 @@ use crate::geometry::{Area, Size};
 pub struct Easel {
     pub gpu: Gpu,
     pub compositor: Compositor,
-    graphics: CompositionGraphicsDevice,
+    /// Makes all surfaces. The system keeps a little memory for every one that something was drawn on, until the device it came
+    /// from is gone. So there is a new one from time to time.
+    graphics: RefCell<CompositionGraphicsDevice>,
     device: ID2D1Device,
     context: ID2D1DeviceContext,
     pub letters: Letters,
@@ -64,6 +67,11 @@ pub fn vector(x: f32, y: f32) -> Vector2 {
     Vector2 { x, y }
 }
 
+fn new_graphics(compositor: &Compositor, gpu: &Gpu) -> Result<CompositionGraphicsDevice> {
+    // SAFETY: The device lives as long as anything that it has made.
+    unsafe { compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&gpu.device) }
+}
+
 impl Easel {
     /// Only once on each thread, which has to take its messages from then on.
     pub fn new(gpu: Gpu) -> Result<Self> {
@@ -76,13 +84,19 @@ impl Easel {
         unsafe {
             let queue = CreateDispatcherQueueController(options)?;
             let compositor = Compositor::new()?;
-            let graphics = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&gpu.device)?;
+            let graphics = RefCell::new(new_graphics(&compositor, &gpu)?);
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let device = factory.CreateDevice(&gpu.device.cast::<IDXGIDevice>()?)?;
             let context = device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             let letters = Letters::new()?;
             Ok(Self { gpu, compositor, graphics, device, context, letters, _queue: queue })
         }
+    }
+
+    /// What is made from now on has nothing to do with what there was before. That goes with the last surface of it.
+    pub fn renew(&self) -> Result<()> {
+        *self.graphics.borrow_mut() = new_graphics(&self.compositor, &self.gpu)?;
+        Ok(())
     }
 
     /// Gives back everything that is only kept in case it is needed again.
@@ -130,7 +144,30 @@ impl Easel {
 
     fn surface(&self, size: Size, alpha: DirectXAlphaMode) -> Result<CompositionDrawingSurface> {
         let size = SizeInt32 { Width: size.width.max(1), Height: size.height.max(1) };
-        self.graphics.CreateDrawingSurface2(size, DirectXPixelFormat::B8G8R8A8UIntNormalized, alpha)
+        self.graphics.borrow().CreateDrawingSurface2(size, DirectXPixelFormat::B8G8R8A8UIntNormalized, alpha)
+    }
+
+    /// As large as a monitor, and transparent. Only the parts that something was put into take memory.
+    pub fn large_surface(&self, size: Size) -> Result<CompositionDrawingSurface> {
+        let size = SizeInt32 { Width: size.width.max(1), Height: size.height.max(1) };
+        let format = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+        self.graphics.borrow().CreateVirtualDrawingSurface(size, format, DirectXAlphaMode::Premultiplied)?.cast()
+    }
+
+    /// Copies the top left corner of a texture of this device to a place in a surface.
+    pub fn put(&self, surface: &CompositionDrawingSurface, place: Area, texture: &ID3D11Texture2D) -> Result<()> {
+        let inner: ICompositionDrawingSurfaceInterop = surface.cast()?;
+        let to = RECT { left: place.left, top: place.top, right: place.right, bottom: place.bottom };
+        let (width, height) = (place.width() as u32, place.height() as u32);
+        let part = D3D11_BOX { left: 0, top: 0, front: 0, right: width, bottom: height, back: 1 };
+        let mut offset = POINT::default();
+        // SAFETY: Both textures belong to the same device, and the part lies within both.
+        unsafe {
+            let target: ID3D11Texture2D = inner.BeginDraw(Some(&to), &mut offset)?;
+            let (left, top) = (offset.x as u32, offset.y as u32);
+            self.gpu.context.CopySubresourceRegion(&target, 0, left, top, 0, texture, 0, Some(&part));
+            inner.EndDraw()
+        }
     }
 
     /// A brush that shows a picture pixel for pixel.

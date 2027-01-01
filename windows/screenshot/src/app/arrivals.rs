@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::Result;
 
 use super::delivery::Delivery;
-use super::{ARRIVED, Sendable};
+use super::{ARRIVED, App, Sendable};
 use crate::freeze::Session;
 use crate::output::Parcel;
 use crate::thumbnail::Kept;
@@ -38,7 +38,11 @@ pub enum Arrival {
     Update(Option<UpdateState>),
     /// The name of a new backdrop.
     Backdrop(std::result::Result<String, Failure>),
+    /// Something that only the thread with the windows can do.
+    Task(Task),
 }
+
+pub type Task = Box<dyn FnOnce(&mut App) -> Result<()> + Send>;
 
 #[derive(Debug)]
 pub struct Image {
@@ -65,6 +69,11 @@ impl Mailbox {
     pub fn new(window: HWND) -> (Self, Receiver<Arrival>) {
         let (sender, receiver) = mpsc::channel();
         (Self { sender, window: window.0.expose_provenance() }, receiver)
+    }
+
+    /// Has something done by the thread with the windows, as soon as it gets there.
+    pub fn run(&self, task: impl FnOnce(&mut App) -> Result<()> + Send + 'static) {
+        self.post(Arrival::Task(Box::new(task)));
     }
 
     pub fn window(&self) -> HWND {

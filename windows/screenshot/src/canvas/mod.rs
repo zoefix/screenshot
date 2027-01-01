@@ -9,4 +9,4 @@ mod pen;
 pub use easel::{Easel, Target, vector};
 pub use letters::{Font, Letters, Weight};
 pub use mist::{Mist, STEP};
-pub use pen::{CORNER, Paint, Pen, white};
+pub use pen::{CORNER, Paint, Pen, Stroke, white};

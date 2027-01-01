@@ -62,7 +62,9 @@ jobs:
       - name: Test what only tests and the maintainer use
         run: cargo test --locked --package screenshot-updater --features testing,signing
       - name: Build
-        run: cargo build --locked --release --package screenshot --package screenshot-encoder
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-reader
+      - name: Get the models that read text
+        run: python scripts\models.py target\release\Models
       # Windows 11 still shows the last page of its setup above everything else, and then the start menu.
       - name: Clear the desktop
         if: runner.arch == 'ARM64'
@@ -96,7 +98,7 @@ jobs:
   monitors:
     name: Windows with four monitors
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: windows
@@ -116,11 +118,14 @@ jobs:
           key: built-windows-2025-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
           restore-keys: built-windows-2025-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Build
-        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package displays
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-reader --package displays
+      - name: Get the models that read text
+        run: python scripts\models.py target\release\Models
       - name: Add three monitors
         run: scripts\Add-Monitors.ps1
+      # Everything four times in two ways, which takes about ten minutes.
       - name: Use monitors of different scales
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           target\release\displays.exe 1920x1080@100 3840x2160@200 2560x1440@150 1920x1080@125
           target\release\Screenshot.exe --diagnose --rounds 2 --pictures pictures\scales | Out-String -Stream
@@ -193,7 +198,9 @@ jobs:
           key: installer-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('core/Cargo.lock', 'windows/Cargo.lock', 'windows/studio/**/*.csproj') }}
           restore-keys: installer-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Build the programs
-        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-updater
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-reader --package screenshot-updater --package screenshot-bridge
+      - name: Get the models that read text
+        run: python scripts\models.py target\release\Models
       - name: Build the core for the settings
         working-directory: core
         run: cargo build --locked --release --package screenshot-ffi

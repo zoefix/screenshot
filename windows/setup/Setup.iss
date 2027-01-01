@@ -272,7 +272,8 @@ procedure AskAboutSettings;
 begin
   if UninstallSilent then
     DeletesSettings := ExpandConstant('{param:DeleteSettings|0}') = '1'
-  else if FileExists(ExpandConstant('{userappdata}\Screenshot\settings.json')) then
+  else if FileExists(ExpandConstant('{userappdata}\Screenshot\settings.json')) or
+    DirExists(ExpandConstant('{localappdata}\Screenshot\History')) then
     // No line may begin with a bracket, which would begin a section.
     case TaskDialogMsgBox(CustomMessage('Settings'), CustomMessage('SettingsText'), mbConfirmation,
       MB_YESNOCANCEL, [CustomMessage('KeepSettings'), CustomMessage('DeleteSettings')], 0) of
@@ -326,7 +327,7 @@ begin
     RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'Screenshot');
     RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey, 'Screenshot');
   end;
-  // Nothing in here is meant to last.
+  // Only the history is meant to last.
   Folder := ExpandConstant('{localappdata}\Screenshot');
   DelTree(Folder + '\Thumbnails', True, True, True);
   DelTree(Folder + '\Update', True, True, True);
@@ -341,6 +342,9 @@ begin
   DelTree(Folder + '\settings*.json', False, True, False);
   DelTree(Folder + '\Backdrops', True, True, True);
   // Only goes when nothing else is left, such as screenshots.
+  RemoveDir(Folder);
+  Folder := ExpandConstant('{localappdata}\Screenshot');
+  DelTree(Folder + '\History', True, True, True);
   RemoveDir(Folder);
 end;
 

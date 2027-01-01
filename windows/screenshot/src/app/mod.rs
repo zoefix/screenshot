@@ -5,7 +5,12 @@
 
 mod arrivals;
 mod delivery;
+mod drawing;
+mod keeping;
 mod outside;
+mod pinning;
+mod reading;
+mod scrolling;
 mod selecting;
 mod visit;
 
@@ -24,18 +29,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
-use self::arrivals::{Arrival, Mailbox};
+use self::arrivals::Arrival;
+pub use self::arrivals::Mailbox;
 use self::visit::{Slot, Visit};
 use crate::canvas::Easel;
 use crate::commands::Command;
 use crate::freeze::{Gpu, is_discreet};
+use crate::history::Keeper;
 use crate::home::Home;
 use crate::notice::Notice;
 use crate::output::Parcel;
+use crate::overlay;
+use crate::pin::Board;
+use crate::reading::Desk;
 use crate::report::{Report, now};
 use crate::resident::{
     HotKeys, Menu, Tray, autostart, give_back_print_screen, hot_keys, instance, is_calm, use_dark_menus,
 };
+use crate::scrolling::Roll;
 use crate::studio::Studio;
 use crate::texts;
 use crate::thumbnail::{self, Stack};
@@ -51,6 +62,9 @@ const TRAY: u32 = WM_APP + 3;
 const CHANGED: u32 = WM_APP + 4;
 /// The first pictures are on the screen, so now there is time for the glass.
 const FROST: u32 = WM_APP + 5;
+
+/// An input method has said something about the text that is being typed.
+const COMPOSED: u32 = WM_APP + 6;
 
 /// Changes come in bunches, so wait until it has been quiet for a while.
 const SETTLE_TIMER: usize = 1;
@@ -147,11 +161,19 @@ pub struct App {
     countdown: Option<(u32, Notice)>,
     notice: Option<Notice>,
     thumbnails: Stack,
+    /// The captures that are kept.
+    keeper: Keeper,
+    /// The images that stay in front of everything.
+    pins: Board,
+    /// Has pictures read, and shows what was written in them.
+    desk: Desk,
+    /// A long image that is being made.
+    roll: Option<Roll>,
     /// An image on its way to the clipboard, and how often that was tried.
     parcel: Option<(Parcel, u32)>,
     studio: Option<Studio>,
     /// What it was asked to show last, and when, if it was there already.
-    asked: Option<(StudioWindow, i64)>,
+    asked: Option<(StudioWindow, Option<String>, i64)>,
     update: UpdateState,
     is_updating: bool,
     mail: (Mailbox, Receiver<Arrival>),
@@ -166,13 +188,15 @@ impl fmt::Debug for App {
     }
 }
 
-struct Sendable<T>(T);
+/// Goes to another thread and comes back.
+#[derive(Debug)]
+pub struct Sendable<T>(T);
 // SAFETY: Used only for handles of windows and monitors, which are numbers that any thread may use, for textures of a device
 // that locks itself, and for files of the Windows Runtime, which are agile.
 unsafe impl<T> Send for Sendable<T> {}
 
 impl<T> Sendable<T> {
-    fn get(self) -> T {
+    pub fn get(self) -> T {
         self.0
     }
 }
@@ -240,11 +264,11 @@ impl App {
             SetTimer(Some(window), UPDATE_TIMER, HOUR, None);
             (window, RegisterWindowMessageW(w!("TaskbarCreated")))
         };
+        let mail = Mailbox::new(window);
         let mut app = Self {
             window,
             tray: Tray::new(window, TRAY)?,
             easel: Easel::new(Gpu::new()?)?,
-            home,
             settings,
             keys: HotKeys::new(window),
             taken: Vec::new(),
@@ -261,12 +285,17 @@ impl App {
             countdown: None,
             notice: None,
             thumbnails: Stack::default(),
+            keeper: Keeper::new(home.history.clone()),
+            pins: Board::default(),
+            desk: Desk::new(mail.0.clone()),
+            roll: None,
+            home,
             parcel: None,
             studio: None,
             asked: None,
             update: UpdateState::Unknown,
             is_updating: false,
-            mail: Mailbox::new(window),
+            mail,
             report,
             taskbar_restarted,
             command: instance::message(),
@@ -321,6 +350,9 @@ impl App {
         if name.starts_with("shortcut.") {
             self.register_keys();
         }
+        if name.starts_with("history.") {
+            self.keeper.clean(&self.settings);
+        }
         if name == key::LAUNCH_AT_LOGIN.name && !self.is_check {
             autostart::set(self.settings.get(&key::LAUNCH_AT_LOGIN));
         }
@@ -336,7 +368,9 @@ impl App {
 
     pub fn perform(&mut self, command: Command) -> Result<()> {
         match command {
-            Command::Capture | Command::Window | Command::Screen | Command::Repeat => self.begin(command, now()),
+            Command::Capture | Command::Window | Command::Screen | Command::Repeat | Command::Text => {
+                self.begin(command, now())
+            }
             Command::Delayed(seconds) => self.count_down(seconds),
             Command::OpenFolder => {
                 let folder = self.settings.get(&key::SAVE_FOLDER);
@@ -345,6 +379,11 @@ impl App {
                 thumbnail::open(&folder);
                 Ok(())
             }
+            Command::History => self.show_studio(StudioWindow::History),
+            Command::Recent(index) => self.edit_recent(index as usize),
+            Command::ClipboardEdit | Command::ClipboardPin | Command::ClipboardText => self.use_clipboard(command),
+            Command::HidePins | Command::ShowPins => self.show_pins(command == Command::ShowPins),
+            Command::ClosePins => self.close_pins(),
             Command::Settings => self.show_studio(StudioWindow::Settings),
             Command::Update => self.show_studio(StudioWindow::Update),
             // SAFETY: Posting to the window of this thread.
@@ -363,6 +402,13 @@ impl App {
                 if let Some((window, action)) = self.thumbnails.input(&self.easel, message, &monitors)? {
                     self.act_on_thumbnail(window, action)?;
                 }
+                self.thumbnails.take_gone().iter().for_each(|capture| self.keeper.forget(capture));
+            } else if self.pins.owns(message.hwnd) {
+                self.pin_input(message)?;
+            } else if self.desk.owns(message.hwnd) {
+                self.desk_input(message)?;
+            } else if self.roll.as_ref().is_some_and(|roll| roll.owns(message.hwnd)) {
+                self.roll_input(message)?;
             }
             return Ok(true);
         }
@@ -427,6 +473,8 @@ impl App {
                 if self.rests > 0 {
                     // SAFETY: A timer of this window.
                     unsafe { SetTimer(Some(self.window), REST_TIMER, REST, None) };
+                } else {
+                    self.easel.renew()?;
                 }
                 self.easel.rest()
             }
@@ -441,7 +489,7 @@ impl App {
             }
             UPDATE_TIMER => {
                 self.look_for_updates(false);
-                Ok(())
+                self.look_after_history()
             }
             _ => Ok(()),
         }
@@ -453,11 +501,14 @@ impl App {
             (Command::Window, &key::WINDOW_KEY),
             (Command::Screen, &key::SCREEN_KEY),
             (Command::Repeat, &key::REPEAT_KEY),
+            (Command::Text, &key::TEXT_KEY),
         ];
         let label = |(command, name)| Some((command, hot_keys::label(self.settings.get(name)?)));
         Menu {
             keys: commands.into_iter().filter_map(label).collect(),
             can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
+            recent: self.keeper.recent(crate::commands::RECENT as usize),
+            shows_pins: (self.pins.count() > 0).then(|| !self.pins.has_hidden()),
             update: match &self.update {
                 UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {
                     Some(news.version.clone())
@@ -492,6 +543,7 @@ impl App {
                 }
                 Arrival::Update(state) => self.hear_updater(state),
                 Arrival::Backdrop(result) => self.take_backdrop(result)?,
+                Arrival::Task(task) => task(self)?,
             }
         }
         Ok(())
@@ -501,6 +553,9 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         self.studio = None;
+        self.roll = None;
+        self.desk.close();
+        self.pins.clear();
         self.countdown = None;
         self.notice = None;
         self.thumbnails.clear();
@@ -517,6 +572,13 @@ impl Drop for App {
 
 /// Only for messages that the system sends directly. All others are handled where they are taken from the queue.
 unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if let Some((answer, has_said)) = overlay::hear(window, message, first, second) {
+        if has_said {
+            // SAFETY: Posts to the window that has got the message.
+            let _ = unsafe { PostMessageW(Some(window), COMPOSED, WPARAM(0), LPARAM(0)) };
+        }
+        return answer;
+    }
     // SAFETY: Posts to the window that has got the message, or passes on what the system has given.
     unsafe {
         match message {

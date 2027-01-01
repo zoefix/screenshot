@@ -8,6 +8,7 @@ use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
 use crate::overlay::Glass;
 use crate::overlay::placement::pixels;
+use crate::texts;
 
 const WORDS: Font = Font::Words(13.0, Weight::Regular);
 const NUMBER: Font = Font::Words(46.0, Weight::Strong);
@@ -30,7 +31,7 @@ impl Notice {
         let (_, width, height) = easel.letters.lay_out_within(text, WORDS, WIDEST)?;
         let (wide, high) = (width + 32.0, height + 20.0);
         let radius = (high / 2.0).min(19.0);
-        let notice = Self::new(easel, monitor, is_secret, (wide, high), |visible, size, scale| {
+        let notice = Self::new(easel, monitor, text, is_secret, (wide, high), |visible, size, scale| {
             Point::new(
                 visible.left + (visible.width() - size.width) / 2,
                 visible.bottom - pixels(64.0, scale) - size.height,
@@ -43,7 +44,8 @@ impl Notice {
 
     /// The seconds that are left, in the middle of the screen.
     pub fn seconds(easel: &Easel, monitor: &Monitor, seconds: u32, is_secret: bool) -> Result<Self> {
-        let notice = Self::new(easel, monitor, is_secret, (DISC, DISC), |visible, size, _| {
+        let title = texts::COUNTDOWN.get();
+        let notice = Self::new(easel, monitor, title, is_secret, (DISC, DISC), |visible, size, _| {
             let (x, y) = ((visible.width() - size.width) / 2, (visible.height() - size.height) / 2);
             visible.origin().moved(x, y)
         })?;
@@ -58,6 +60,7 @@ impl Notice {
     fn new(
         easel: &Easel,
         monitor: &Monitor,
+        title: &str,
         is_secret: bool,
         (width, height): (f32, f32),
         place: impl FnOnce(Area, Size, f32) -> Point,
@@ -66,7 +69,7 @@ impl Notice {
         let size = Size { width: pixels(width, scale), height: pixels(height, scale) };
         let visible = monitor.work.moved(monitor.place.left, monitor.place.top);
         let place = Area::new(place(visible, size, scale), size).grown(pixels(ROOM, scale));
-        let floating = Floating::new(easel, "Screenshot", place, Touch::None, is_secret)?;
+        let floating = Floating::new(easel, title, place, Touch::None, is_secret)?;
         let target = floating.target.as_ref().expect("a new window has one");
         let mut glass = Glass::new(easel, &target.root, scale)?;
         glass.move_to(Point::new(pixels(ROOM, scale), pixels(ROOM, scale)))?;

@@ -22,14 +22,19 @@ internal sealed class PretendResident : ILink
         _folder = folder;
         Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder, $"{OwnPicture}.jpg"), Sea());
+        SampleCaptures.Write(Path.Combine(folder, "history"));
         Reset();
     }
 
     /// <summary>What this one says comes some time later, as from another program.</summary>
     public event Action<ToStudio>? Said;
 
+    /// <summary>Whether somebody has captured anything yet.</summary>
+    public bool HasCaptures { get; set; } = true;
+
     public ToStudio.About About => new(
-        "1.1.0", @"C:\Users\you\Pictures\Screenshots", _folder, Path.Combine(_folder, $"{OwnPicture}.jpg"));
+        "1.1.0", @"C:\Users\you\Pictures\Screenshots", _folder, Path.Combine(_folder, $"{OwnPicture}.jpg"),
+        Path.Combine(_folder, HasCaptures ? "history" : "nothing"));
 
     /// <summary>All but AVIF, as on most computers.</summary>
     public static ToStudio.Formats Formats { get; } = new([.. Choices.Formats.All.Where(format => format != ImageFormat.Avif)]);
@@ -38,10 +43,17 @@ internal sealed class PretendResident : ILink
 
     public void Send(FromStudio message)
     {
-        if (message is not FromStudio.Change change) return;
-        _values[change.Name] = change.Value ?? Key.All.First(setting => setting.Name == change.Name).RawStandard;
-        var answer = Settings;
-        _queue.TryEnqueue(() => Said?.Invoke(answer));
+        switch (message)
+        {
+            case FromStudio.Change change:
+                _values[change.Name] = change.Value ?? Key.All.First(setting => setting.Name == change.Name).RawStandard;
+                var answer = Settings;
+                _queue.TryEnqueue(() => Said?.Invoke(answer));
+                break;
+            case FromStudio.Use use:
+                Use(use);
+                break;
+        }
     }
 
     /// <summary>Back to what the app came with, apart from what makes a picture more telling.</summary>
@@ -52,6 +64,16 @@ internal sealed class PretendResident : ILink
         _values[Key.BackdropPicture.Name] = OwnPicture;
         _values[Key.LastUpdateCheck.Name] = 1_798_700_000.0;
         foreach (var (setting, value) in changes) _values[setting.Name] = value;
+    }
+
+    /// <summary>Makes finished images where files are wanted, and says about everything else that it is done.</summary>
+    private async void Use(FromStudio.Use use)
+    {
+        var folder = Path.Combine(_folder, "finished");
+        string[] files = use.Action is CaptureAction.Export or CaptureAction.Save
+            ? await Task.Run(() => use.Captures.Select(id => SampleCaptures.Export(id, folder)).ToArray())
+            : [];
+        _queue.TryEnqueue(() => Said?.Invoke(new ToStudio.Used(use.Captures, use.Action, files)));
     }
 
     /// <summary>Something like the sea in the evening. Windows looks at the content of a file and not at its name.</summary>

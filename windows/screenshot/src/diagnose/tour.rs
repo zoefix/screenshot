@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB};
 
 use super::hand::{chord, click, drag, move_to, press, press_hot_key, right_click};
 use super::picture::Picture;
@@ -16,38 +14,46 @@ use crate::app::CLASS;
 use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
+use crate::texts;
 
-type Done<T = ()> = Result<T, String>;
+pub(super) type Done<T = ()> = Result<T, String>;
 
-struct Tour<'a> {
-    index: usize,
-    monitor: &'a Monitor,
-    app: &'a Watched,
-    pictures: Option<&'a Path>,
+pub(super) struct Tour<'a> {
+    pub index: usize,
+    pub monitor: &'a Monitor,
+    pub app: &'a Watched,
+    pub pictures: Option<&'a Path>,
 }
 
 type Step<'a> = fn(&Tour<'a>) -> Done;
 /// The class of the window with the share panel.
 const PANEL: &str = "ApplicationFrameWindow";
 
-/// `index` is the number of the monitor.
-pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>) -> Done {
+/// `index` is the number of the monitor. Takes only the steps with `only` in their name.
+pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>, only: &str) -> Done {
     let tour = Tour { index, monitor, app, pictures };
-    let steps: [(&str, Step<'a>); 12] = [
+    let steps: [(&str, Step<'a>); 19] = [
         ("a part of a window", Tour::element),
         ("a window", Tour::window),
         ("the whole monitor", Tour::screen),
         ("the same area again", Tour::repeat),
         ("a file", Tour::file),
         ("the thumbnail", Tour::thumbnail),
+        ("the menu of a thumbnail", Tour::choose),
         ("a thumbnail in another program", Tour::drop),
         ("the keys", Tour::keys),
         ("a color", Tour::color),
         ("a size that was typed", Tour::size),
+        ("every kind of mark", super::marks::draw),
+        ("undoing them", super::marks::undo),
+        ("several areas", super::marks::several),
+        ("the ruler", super::marks::ruler),
+        ("a pinned image", |tour| super::pins::check(tour.index, tour.monitor, tour.app, tour.pictures)),
+        ("a long image", |tour| super::long::check(tour.index, tour.monitor, tour.app, tour.pictures)),
         ("an open menu", Tour::menu),
         ("a few seconds later", Tour::later),
     ];
-    steps.into_iter().try_for_each(|(name, step)| tour.go(name, step))
+    steps.into_iter().filter(|(name, _)| name.contains(only)).try_for_each(|(name, step)| tour.go(name, step))
 }
 
 /// The panel of the system that shares a file. It belongs to Windows and shows the contacts of the user, so this is only for
@@ -69,18 +75,18 @@ impl<'a> Tour<'a> {
 }
 
 impl Tour<'_> {
-    fn page(&self) -> Area {
+    pub fn page(&self) -> Area {
         stage::page(self.monitor.place)
     }
 
-    fn keep(&self, name: &str) -> Done {
+    pub fn keep(&self, name: &str) -> Done {
         let Some(folder) = self.pictures else { return Ok(()) };
         sleep(Duration::from_millis(350));
         stage::photograph(self.monitor.place, &folder.join(format!("{} {name}.png", self.index + 1)))
     }
 
     /// Freezes the monitors and waits until everything on them was found.
-    fn begin(&self, at: Point) -> Done {
+    pub fn begin(&self, at: Point) -> Done {
         move_to(at);
         sleep(Duration::from_millis(60));
         press_hot_key();
@@ -90,13 +96,13 @@ impl Tour<'_> {
     }
 
     /// The finished image, which has to come within ten seconds.
-    fn image(&self) -> Done<Picture> {
+    pub fn image(&self) -> Done<Picture> {
         self.app.wait("copied")?;
         let file = PathBuf::from(self.app.wait_for_words("kept ")?);
         Picture::read(&file).map_err(|error| format!("the image cannot be read: {error}"))
     }
 
-    fn pixels(&self, points: f32) -> i32 {
+    pub fn pixels(&self, points: f32) -> i32 {
         (points * self.monitor.scale).round() as i32
     }
 
@@ -106,7 +112,7 @@ impl Tour<'_> {
         Size { width: size.width + 2 * side, height: size.height + top + bottom }
     }
 
-    fn compare(found: Size, wanted: Size) -> Done {
+    pub fn compare(found: Size, wanted: Size) -> Done {
         let is_near = (found.width - wanted.width).abs() <= 3 && (found.height - wanted.height).abs() <= 3;
         if is_near { Ok(()) } else { Err(format!("the image is {found:?} instead of {wanted:?}")) }
     }
@@ -203,14 +209,22 @@ impl Tour<'_> {
     }
 
     /// The system opens its own panel, which another program shows. Servers have none.
+    fn choose(&self) -> Done {
+        let card = self.card()?;
+        move_to(Point::new(card.left + card.width() / 2, card.top + card.height() / 2));
+        right_click();
+        sleep(Duration::from_millis(400));
+        stage::choose(texts::COPY.get())?;
+        self.app.wait("copied").map(|_| ())
+    }
+
     fn share(&self) -> Done {
         let card = self.card()?;
         move_to(Point::new(card.left + card.width() / 2, card.top + card.height() / 2));
         right_click();
         sleep(Duration::from_millis(400));
         self.keep("thumbnail menu")?;
-        // The third entry of the menu.
-        [VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN].into_iter().for_each(press);
+        stage::choose(texts::SHARE.get())?;
         self.app.wait("sharing")?;
         sleep(Duration::from_millis(1500));
         self.keep("share panel")?;

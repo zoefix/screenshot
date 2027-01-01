@@ -1,4 +1,4 @@
-//! Opens the settings, which are a program of their own, and looks at how long that takes and at what is left of it.
+//! Opens windows, which are a program of their own, and looks at how long that takes and at what is left of it.
 
 use std::collections::HashSet;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -43,30 +43,44 @@ pub fn program() -> Option<PathBuf> {
 /// Twice, because Windows has to read it from the disk only once.
 pub fn check(program: &Path, app: &Watched, pictures: Option<&Path>) -> Result<(), String> {
     for time in ["for the first time", "once more"] {
-        app.forget();
-        let start = now();
-        app.ask(Command::Settings)?;
-        let (window, process) = wait_for(|| window_of(program)).ok_or("the settings do not open")?;
-        let visible = milliseconds(start, now());
-        let picture = wait_for(|| photograph(window).filter(|(pixels, _)| is_drawn(pixels)));
-        let drawn = milliseconds(start, now());
-        let (pixels, size) = picture.ok_or("the settings stay empty")?;
-        if let Some(folder) = pictures {
-            keep(&pixels, size, &folder.join("settings.png"))?;
-        }
-        sleep(Duration::from_secs(1));
-        let memory = usage::memory(process.id).ok_or("the settings have ended by themselves")?;
-        println!("the settings {time}: there after {visible:.0} ms, drawn after {drawn:.0} ms, {memory}");
-        if drawn > LONGEST_WAIT {
-            println!("that is more than the {LONGEST_WAIT} ms that people get to wait at most");
-        }
-
-        // SAFETY: Only asks it to close, as its user does.
-        unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())? };
-        app.wait("studio-closed")?;
-        wait_for(|| process.has_ended().then_some(())).ok_or("something is left of the settings")?;
+        let picture = pictures.map(|folder| folder.join("settings.png"));
+        open(program, Command::Settings, &format!("the window of the settings {time}"), app, picture)?;
     }
-    println!("nothing is left of the settings");
+    Ok(())
+}
+
+/// Opens a window, closes it again as soon as there is something in it, and waits until nothing is left of the program.
+/// `name` is what people call it, and `picture` a file for what it looks like.
+pub fn open(
+    program: &Path,
+    command: Command,
+    name: &str,
+    app: &Watched,
+    picture: Option<PathBuf>,
+) -> Result<(), String> {
+    app.forget();
+    let start = now();
+    app.ask(command)?;
+    let (window, process) = wait_for(|| window_of(program)).ok_or_else(|| format!("{name} does not open"))?;
+    let visible = milliseconds(start, now());
+    let drawn = wait_for(|| photograph(window).filter(|(pixels, _)| is_drawn(pixels)));
+    let time = milliseconds(start, now());
+    let (pixels, size) = drawn.ok_or_else(|| format!("{name} stays empty"))?;
+    if let Some(file) = picture {
+        keep(&pixels, size, &file)?;
+    }
+    sleep(Duration::from_secs(1));
+    let memory = usage::memory(process.id).ok_or_else(|| format!("{name} has closed by itself"))?;
+    println!("{name}: there after {visible:.0} ms, drawn after {time:.0} ms, {memory}");
+    if time > LONGEST_WAIT {
+        println!("that is more than the {LONGEST_WAIT} ms that people get to wait at most");
+    }
+
+    // SAFETY: Only asks it to close, as its user does.
+    unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())? };
+    app.wait("studio-closed")?;
+    wait_for(|| process.has_ended().then_some(())).ok_or_else(|| format!("something is left of {name}"))?;
+    println!("nothing is left of it");
     Ok(())
 }
 

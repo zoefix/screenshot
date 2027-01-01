@@ -18,6 +18,7 @@ mod floating;
 #[cfg(windows)]
 mod freeze;
 mod geometry;
+mod history;
 #[cfg(windows)]
 mod home;
 #[cfg(windows)]
@@ -29,9 +30,15 @@ mod output;
 #[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
+mod pasting;
+mod pin;
+#[cfg(windows)]
+mod reading;
+#[cfg(windows)]
 mod report;
 #[cfg(windows)]
 mod resident;
+mod scrolling;
 mod selection;
 #[cfg(windows)]
 mod source;

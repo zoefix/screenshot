@@ -1,27 +1,33 @@
 //! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
 //! clipboard and in memory.
 //!
-//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain] [--with-system]
-//! [--with-share-panel] [--folder <place for temporary files>]`
+//! `Screenshot --diagnose [--rounds 5] [--with-marks] [--with-disturbances] [--pictures <folder>] [--without-copying]
+//! [--without-tour] [--plain] [--only <words>] [--with-system] [--with-share-panel] [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
 //! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
 
 mod hand;
+mod history;
+mod long;
+mod marks;
 mod picture;
+mod pins;
+mod reading;
 mod stage;
 mod studio;
 mod tour;
 mod usage;
 mod watched;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
-use screenshot_settings::{Settings, key};
+use screenshot_settings::{Language, Settings, key};
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SNAPSHOT};
 
@@ -34,6 +40,7 @@ use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::report::{milliseconds, now};
 use crate::resident::print_screen_setting;
+use crate::texts;
 
 /// What the specification asks for.
 const LONGEST_WAIT: f64 = 100.0;
@@ -42,6 +49,10 @@ const LARGEST_IDLE: f64 = 25.0;
 #[derive(Debug)]
 struct Wishes {
     rounds: usize,
+    /// Draws something on each of these captures as well.
+    draws: bool,
+    /// Takes the keyboard away during each of them, and not only during the first one on each monitor.
+    disturbs: bool,
     pictures: Option<PathBuf>,
     copies: bool,
     is_plain: bool,
@@ -51,30 +62,38 @@ struct Wishes {
     changes_windows: bool,
     /// Opens the panel of the system, which only such computers should show.
     shares: bool,
+    /// Takes only the steps of the tour that have these words in their name, for whoever works on one of them.
+    only: Option<String>,
     folder: Option<PathBuf>,
 }
 
 fn wishes(arguments: &[&str]) -> Wishes {
     let mut wishes = Wishes {
         rounds: 5,
+        draws: false,
+        disturbs: false,
         pictures: None,
         copies: true,
         is_plain: false,
         tours: true,
         changes_windows: false,
         shares: false,
+        only: None,
         folder: None,
     };
     let mut words = arguments.iter();
     while let Some(&word) = words.next() {
         match word {
             "--rounds" => wishes.rounds = words.next().and_then(|count| count.parse().ok()).unwrap_or(wishes.rounds),
+            "--with-marks" => wishes.draws = true,
+            "--with-disturbances" => wishes.disturbs = true,
             "--pictures" => wishes.pictures = words.next().map(PathBuf::from),
             "--without-copying" => wishes.copies = false,
             "--plain" => wishes.is_plain = true,
             "--without-tour" => wishes.tours = false,
             "--with-system" => wishes.changes_windows = true,
             "--with-share-panel" => wishes.shares = true,
+            "--only" => wishes.only = words.next().map(|&name| name.to_owned()),
             "--folder" => wishes.folder = words.next().map(PathBuf::from),
             _ => {}
         }
@@ -84,6 +103,8 @@ fn wishes(arguments: &[&str]) -> Wishes {
 
 pub fn run(arguments: &[&str]) -> Result<(), String> {
     let wishes = wishes(arguments);
+    // The program that is checked has the language of the system as well.
+    texts::use_language(Language::System);
     let monitors = monitors::all();
     for monitor in &monitors {
         let Area { left, top, .. } = monitor.place;
@@ -106,13 +127,16 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
     let print_screen = print_screen_setting();
     let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
-    let result = check(&wishes, &monitors, &app).map_err(|problem| {
+    let result = check(&wishes, &monitors, &app, &folder).map_err(|problem| {
         // What somebody would see who stood there now.
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
             let _ = stage::photograph(monitor.place, &folder.join("problem.png"));
         }
-        let front = stage::class_in_front();
-        format!("{problem}. Then the program has said: \"{}\", and the window in front was a {front}", app.last_words())
+        let (front, focus) = (stage::class_in_front(), stage::class_with_keyboard());
+        let words = app.last_words();
+        format!(
+            "{problem}. Then the program has said: \"{words}\", a {front} was in front, and \"{focus}\" got the keys"
+        )
     });
     drop(app);
     let result = result.and_then(|()| {
@@ -125,8 +149,12 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     result
 }
 
-fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
+fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) -> Result<(), String> {
     app.wait("prepared")?;
+    if wishes.only.is_some() {
+        take_tours(wishes, monitors, app, folder)?;
+        return app.quit();
+    }
     sleep(Duration::from_secs(2));
     println!("memory while it waits: {}", app.memory()?);
     let before = app.work()?;
@@ -140,9 +168,10 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     for (round, (index, monitor, is_close)) in close.chain((1..wishes.rounds).map(|_| (0, first, false))).enumerate() {
         // Not at the same distance from the last picture of the monitor each time.
         sleep(Duration::from_millis(350 + (round as u64 * 37) % 90));
-        let wait = visit(wishes, index, monitor, app, is_close);
+        let wait = visit(wishes, index, monitor, app, is_close, round);
         waits.push(wait.map_err(|problem| format!("time {}: {problem}", round + 1))?);
-        if (round + 1) % 100 == 0 {
+        // Early as well: what gets loaded only once is there after the first few.
+        if matches!(round + 1, 10 | 30) || (round + 1) % 100 == 0 {
             // Until it has let go of everything that only the capture has needed.
             sleep(Duration::from_secs(3));
             println!("memory after {} times: {}", round + 1, app.memory()?);
@@ -167,7 +196,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     }
     if wishes.tours {
         let pictures = wishes.pictures.as_deref();
-        monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures))?;
+        take_tours(wishes, monitors, app, folder)?;
         match studio::program() {
             Some(program) => studio::check(&program, app, pictures)?,
             None => println!("there are no settings to open next to this program"),
@@ -181,7 +210,8 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     println!("until the window with the frozen picture has the keyboard: {shown}");
     let (changes, own) = (app.incidents("postponed").len(), monitors.len());
     println!("changes in the system during a selection: {changes}, {own} of them from this check");
-    println!("windows that took the keyboard during a selection: {}", app.incidents("lost").join(", "));
+    println!("windows that took the keyboard during a selection: {}", counted(&app.incidents("lost")));
+    println!("times that nobody got the keys after that: {}", app.incidents("unheard").len());
     sleep(Duration::from_secs(3));
     let after = app.memory()?;
     println!("memory afterwards: {after}");
@@ -198,8 +228,32 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     Ok(())
 }
 
+/// Each of them once, with how many there are.
+fn counted(names: &[String]) -> String {
+    let mut counts = BTreeMap::new();
+    names.iter().for_each(|name| *counts.entry(name).or_insert(0) += 1);
+    counts.into_iter().map(|(name, count)| format!("{name} × {count}")).collect::<Vec<_>>().join(", ")
+}
+
+fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) -> Result<(), String> {
+    let (pictures, only) = (wishes.pictures.as_deref(), wishes.only.as_deref().unwrap_or_default());
+    monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures, only))?;
+    let Some(first) = monitors.first() else { return Ok(()) };
+    if "the text of a page".contains(only) {
+        reading::check(0, first, app, pictures, wishes.copies)?;
+    }
+    if "the history".contains(only) { history::check(folder, 0, first, app, pictures) } else { Ok(()) }
+}
+
 /// From the hot key to the image on the clipboard.
-fn visit(wishes: &Wishes, index: usize, monitor: &Monitor, app: &Watched, is_close: bool) -> Result<Waits, String> {
+fn visit(
+    wishes: &Wishes,
+    index: usize,
+    monitor: &Monitor,
+    app: &Watched,
+    is_close: bool,
+    round: usize,
+) -> Result<Waits, String> {
     let (place, scale) = (monitor.place, monitor.scale);
     let at = |x: f32, y: f32| {
         let Size { width, height } = monitor.size();
@@ -250,12 +304,19 @@ fn visit(wishes: &Wishes, index: usize, monitor: &Monitor, app: &Watched, is_clo
     sleep(Duration::from_millis(30));
     keep("selected")?;
     let smaller = (pixels(60.0, scale), pixels(40.0, scale));
-    if is_close {
+    if is_close || wishes.disturbs {
         // Whatever takes the keyboard, the keys below still have to arrive.
         stage::take_keyboard()?;
         app.wait("regained")?;
+        // Something else may have taken it just before, and then that was about the other time.
+        stage::wait_for_keyboard(CLASS)?;
+    }
+    if is_close {
         // Another handle, another shape.
         drag(to, to.moved(-smaller.0, -smaller.1), || Ok(()))?;
+    } else if wishes.draws {
+        // Close to the edge there are handles of the selection.
+        marks::scribble(app, Area::between(from, to).grown(-pixels(24.0, scale)), round)?;
     }
     // Somebody may have taken it just now, and the program needs a moment to notice.
     stage::wait_for_keyboard(CLASS)?;
@@ -295,7 +356,8 @@ impl Times {
     fn new(mut times: Vec<f64>) -> Self {
         times.sort_by(f64::total_cmp);
         let count = times.len();
-        let share = |share: f64| times[((count as f64 * share).ceil() as usize).clamp(1, count) - 1];
+        let at = |share: f64| ((count as f64 * share).ceil() as usize).max(1) - 1;
+        let share = |share: f64| times.get(at(share)).copied().unwrap_or(f64::NAN);
         Self { middle: share(0.5), most: share(0.95), longest: share(1.0), count }
     }
 }

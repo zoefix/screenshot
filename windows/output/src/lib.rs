@@ -11,6 +11,7 @@ mod finishing;
 mod limits;
 mod look;
 mod native;
+mod opening;
 mod pdf;
 mod picture;
 mod profile;
@@ -26,8 +27,10 @@ use std::path::{Path, PathBuf};
 use screenshot_settings::ImageFormat;
 
 pub use crate::backdrops::{EXTENSION as BACKDROP_EXTENSION, tidy as tidy_backdrops};
+pub use crate::encoder::{Frames, Growth, LongFinished, LongImage, Progress};
 pub use crate::files::{destination, file_name};
-pub use crate::style::Style;
+pub use crate::look::{OutputLook, Padding, Shadow};
+pub use crate::style::{Edge, Style};
 
 use crate::encoder::Program;
 
@@ -62,6 +65,9 @@ pub struct Source {
     /// The program that the window in the picture belongs to, as its users call it.
     pub app: Option<String>,
     pub window: Option<String>,
+    /// Stays the same whatever the program calls itself: the package family of a packaged app, or the file name of the
+    /// program in lower case.
+    pub program: Option<String>,
 }
 
 /// What to make of a shot.
@@ -97,7 +103,8 @@ pub struct Finished {
     pub size: (u32, u32),
     /// With a transparent background. Empty if nobody has asked for it.
     pub png: Vec<u8>,
-    /// A device independent bitmap on white: BITMAPINFOHEADER and the rows, the last one first.
+    /// A device independent bitmap on white: BITMAPINFOHEADER and the rows, the last one first. Very long images have
+    /// none.
     pub bitmap: Vec<u8>,
     pub thumbnail: Option<Thumbnail>,
     /// Where the file is. Another one may have taken the name that was ordered, and then this one has a number.
@@ -135,4 +142,38 @@ pub fn add_backdrop(file: &Path, surroundings: &Surroundings) -> Result<String, 
 /// know is to try, which takes a moment.
 pub fn available_formats() -> Result<Vec<ImageFormat>, Failure> {
     Program::default().available_formats()
+}
+
+/// A picture that does not come from this app.
+#[derive(Debug, Clone)]
+pub enum Foreign {
+    File(PathBuf),
+    /// A file that somebody has copied, whatever its format is.
+    Bytes(Vec<u8>),
+    /// A device independent bitmap, which is a file without its first bytes.
+    Bitmap(Vec<u8>),
+}
+
+/// Reads a picture in the process of the encoder, because nobody knows what it does to the decoders.
+pub fn open_picture(picture: Foreign) -> Result<Shot, Failure> {
+    Program::default().open_picture(picture)
+}
+
+/// Writes a picture that is in a file already once more, in the format and at the place that somebody wants. Its pixels
+/// never come into this process.
+pub fn convert(file: &Path, order: &FileOrder) -> Result<PathBuf, Failure> {
+    Program::default().convert(file, order)
+}
+
+/// Lets a long image begin. `folder` belongs to it alone, and all of its files go there.
+pub fn begin_long_image(frames: Frames, folder: &Path) -> Result<LongImage, Failure> {
+    Program::default().begin_long_image(frames, folder)
+}
+
+/// The same picture with fewer pixels, each of them the average of what it stands for. `row` writes one row of the
+/// original. Nothing when it would get larger, or when there is not enough memory.
+pub fn shrunk(from: (u32, u32), to: (u32, u32), row: impl Fn(usize, &mut [[u8; 4]]) + Sync) -> Option<Vec<u8>> {
+    let is_smaller = (1..=from.0).contains(&to.0) && (1..=from.1).contains(&to.1);
+    let size = |(width, height): (u32, u32)| (width as usize, height as usize);
+    if is_smaller { shrink::shrink(size(from), size(to), row) } else { None }
 }

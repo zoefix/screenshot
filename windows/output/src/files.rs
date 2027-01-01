@@ -185,7 +185,7 @@ mod tests {
     const SIZE: (u32, u32) = (2560, 1440);
 
     fn source(app: &str) -> Source {
-        Source { app: Some(app.into()), window: Some("Inbox".into()) }
+        Source { app: Some(app.into()), window: Some("Inbox".into()), program: None }
     }
 
     fn surroundings(folder: &Folder) -> Surroundings {

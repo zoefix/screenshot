@@ -52,6 +52,7 @@
   </ItemGroup>
 
   <Import Project="..\Build\CoreLibrary.targets" />
+  <Import Project="..\Build\BridgeLibrary.targets" />
 
   <Target Name="RequireXaml" AfterTargets="Publish">
     <Error Condition="!Exists('$(PublishDir)$(ProjectPriFileName)')" Text="The compiled XAML is missing in $(PublishDir)." />

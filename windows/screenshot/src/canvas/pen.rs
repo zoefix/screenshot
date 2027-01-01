@@ -5,19 +5,20 @@ use std::fmt;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
-    D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
+    D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_NONE,
-    D2D1_ELLIPSE, D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext, ID2D1SolidColorBrush,
+    D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_CAP_STYLE_ROUND,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_LINE_JOIN_ROUND,
+    D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext, ID2D1PathGeometry, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGISurface;
 use windows::core::Result;
 use windows_numerics::{Matrix3x2, Vector2};
 
-use super::{Font, Letters};
+use super::{Font, Letters, Weight};
 
 /// The system's corner of macOS, which the finished image gets as well: cubics from one edge to the other, as distances
 /// from the corner along both edges, for a radius of 1.
@@ -39,6 +40,15 @@ pub type Paint = [f32; 4];
 
 pub fn white(opacity: f32) -> Paint {
     [1.0, 1.0, 1.0, opacity]
+}
+
+/// A part of a drawing that is no rectangle.
+#[derive(Debug, Clone, Copy)]
+pub enum Stroke {
+    Move(f32, f32),
+    Line(f32, f32),
+    Curve([f32; 6]),
+    Close,
 }
 
 pub struct Pen<'a> {
@@ -99,7 +109,7 @@ impl<'a> Pen<'a> {
         unsafe { self.context.CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None) }
     }
 
-    fn shape(left: f32, top: f32, width: f32, height: f32, radius: f32) -> D2D1_ROUNDED_RECT {
+    fn rounded(left: f32, top: f32, width: f32, height: f32, radius: f32) -> D2D1_ROUNDED_RECT {
         let rect = D2D_RECT_F { left, top, right: left + width, bottom: top + height };
         D2D1_ROUNDED_RECT { rect, radiusX: radius, radiusY: radius }
     }
@@ -107,7 +117,7 @@ impl<'a> Pen<'a> {
     pub fn fill(&self, [left, top, width, height]: [f32; 4], radius: f32, paint: Paint) -> Result<()> {
         // SAFETY: As above.
         unsafe {
-            self.context.FillRoundedRectangle(&Self::shape(left, top, width, height, radius), &self.brush(paint)?)
+            self.context.FillRoundedRectangle(&Self::rounded(left, top, width, height, radius), &self.brush(paint)?)
         };
         Ok(())
     }
@@ -115,7 +125,7 @@ impl<'a> Pen<'a> {
     /// A line inside of the edge.
     pub fn outline(&self, [left, top, width, height]: [f32; 4], radius: f32, line: f32, paint: Paint) -> Result<()> {
         let half = line / 2.0;
-        let shape = Self::shape(left + half, top + half, width - line, height - line, (radius - half).max(0.0));
+        let shape = Self::rounded(left + half, top + half, width - line, height - line, (radius - half).max(0.0));
         // SAFETY: As above.
         unsafe { self.context.DrawRoundedRectangle(&shape, &self.brush(paint)?, line, None) };
         Ok(())
@@ -170,6 +180,70 @@ impl<'a> Pen<'a> {
         let (from, to) = (Vector2 { x: from.0, y: from.1 }, Vector2 { x: to.0, y: to.1 });
         // SAFETY: As above.
         unsafe { self.context.DrawLine(from, to, &self.brush(paint)?, width, None) };
+        Ok(())
+    }
+
+    /// `origin` is added to every point.
+    fn path(&self, strokes: &[Stroke], origin: (f32, f32)) -> Result<ID2D1PathGeometry> {
+        let at = |x: f32, y: f32| Vector2 { x: origin.0 + x, y: origin.1 + y };
+        // SAFETY: Every figure is ended before the next one begins, and the sink is closed at the end.
+        unsafe {
+            let path = self.context.GetFactory()?.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            let mut is_open = false;
+            for stroke in strokes {
+                match *stroke {
+                    Stroke::Move(x, y) => {
+                        if is_open {
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        }
+                        sink.BeginFigure(at(x, y), D2D1_FIGURE_BEGIN_FILLED);
+                        is_open = true;
+                    }
+                    Stroke::Line(x, y) => sink.AddLine(at(x, y)),
+                    Stroke::Curve([x1, y1, x2, y2, x, y]) => {
+                        let (point1, point2, point3) = (at(x1, y1), at(x2, y2), at(x, y));
+                        sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1, point2, point3 });
+                    }
+                    Stroke::Close => {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        is_open = false;
+                    }
+                }
+            }
+            if is_open {
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close()?;
+            Ok(path)
+        }
+    }
+
+    /// Follows strokes with a pen that has round ends.
+    pub fn trace(&self, strokes: &[Stroke], origin: (f32, f32), width: f32, paint: Paint) -> Result<()> {
+        let round = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            dashCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 10.0,
+            ..Default::default()
+        };
+        // SAFETY: All objects belong to the factory of the context.
+        unsafe {
+            let style = self.context.GetFactory()?.CreateStrokeStyle(&round, None)?;
+            self.context.DrawGeometry(&self.path(strokes, origin)?, &self.brush(paint)?, width, &style);
+        }
+        Ok(())
+    }
+
+    /// An emoji in its own colors, with its middle at a point.
+    pub fn stamp(&self, emoji: &str, size: f32, x: f32, y: f32) -> Result<()> {
+        let (layout, width, height) = self.letters.lay_out(emoji, Font::Words(size, Weight::Regular))?;
+        let origin = Vector2 { x: x - width / 2.0, y: y - height / 2.0 };
+        let options = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+        // SAFETY: As above.
+        unsafe { self.context.DrawTextLayout(origin, &layout, &self.brush(white(1.0))?, options) };
         Ok(())
     }
 

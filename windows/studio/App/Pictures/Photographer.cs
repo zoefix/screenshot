@@ -25,6 +25,9 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     /// <summary>Frames until something that glides has arrived.</summary>
     private const int MostFrames = 60;
 
+    /// <summary>Until every file was read, and every capture is open that somebody is going to draw on.</summary>
+    private const int MostWaits = 300;
+
     /// <summary>Of a page. None is that long, but something may be wrong with it.</summary>
     private const int MostParts = 9;
 
@@ -51,12 +54,13 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
         Win32.SetCursorPos(0, 0);
         var samples = Path.Combine(folder, "samples");
         var resident = new PretendResident(samples);
-        foreach (var kind in Shots.All.GroupBy(shot => shot.Window))
+        foreach (var kind in Shots.All.GroupBy(shot => (shot.Window, shot.HasNoCaptures)))
         {
-            if (kind.Any(shot => Variants(shot).Any())) await TakeWindow(kind.Key, [.. kind], resident);
+            resident.HasCaptures = !kind.Key.HasNoCaptures;
+            if (kind.Any(shot => Variants(shot).Any())) await TakeWindow(kind.Key.Window, [.. kind], resident);
         }
         await Task.WhenAll(_writing);
-        Directory.Delete(samples, recursive: true);
+        await Remove(samples);
 
         string[] report = [.. _problems, $"{_count} pictures in {clock.Elapsed.TotalSeconds:0} s, {_problems.Count} problems"];
         File.WriteAllLines(Path.Combine(folder, "report.txt"), report);
@@ -66,6 +70,22 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             foreach (var line in report) output.WriteLine(line);
         }
         return _problems.Count == 0 && _count > 0;
+    }
+
+    /// <summary>The last window may still be tidying up in there.</summary>
+    private static async Task Remove(string folder)
+    {
+        for (var tries = 1; Directory.Exists(folder); tries++)
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException) when (tries < 20)
+            {
+                await Task.Delay(50);
+            }
+        }
     }
 
     private async Task TakeWindow(WindowKind kind, IReadOnlyList<Shot> shots, PretendResident resident)
@@ -87,7 +107,13 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             // Windows take up another language a moment later.
             if (variant.Language != before?.Language) await Frames.Next();
             before = variant;
+            await Frames.Quiet(MostWaits);
             shot.Arrange(subject);
+            if (shot.Then is { } then)
+            {
+                await Frames.Quiet(MostWaits);
+                then(subject);
+            }
             _step = $"{variant.NameOf(shot)}, being taken";
             await Take(shot, variant, subject);
         }
@@ -159,7 +185,8 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     // Which pictures there are
 
     /// <summary>Those of a shot that somebody wants.</summary>
-    private IEnumerable<Variant> Variants(Shot shot) => Variant.All.Where(variant => IsWanted(variant.NameOf(shot)));
+    private IEnumerable<Variant> Variants(Shot shot) =>
+        Variant.All.Where(variant => variant.IsPartOf(shot.Coverage) && IsWanted(variant.NameOf(shot)));
 
     private bool IsWanted(string name) => only.Count == 0 || only.Any(words => words.Split('+').All(name.Contains));
 
@@ -177,6 +204,19 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             [.. Every().Select((one, index) => new Variant(one.Size, one.Theme, one.Language, index))];
 
         public string NameOf(Shot shot) => $"{shot.Name}-{Size}-{Theme}-{Language}";
+
+        public bool IsPartOf(Coverage coverage)
+        {
+            var (isRoomy, isUsual) = (Size == "normal", Language == Languages.TraditionalChinese);
+            return coverage switch
+            {
+                Coverage.Languages => isRoomy,
+                Coverage.Sizes => isUsual,
+                Coverage.Colors => isRoomy && isUsual,
+                Coverage.Single => isRoomy && isUsual && Theme != Dark,
+                _ => true,
+            };
+        }
 
         private static IEnumerable<(string Size, string Theme, string Language)> Every()
         {

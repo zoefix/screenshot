@@ -14,37 +14,52 @@ use windows_time::TimeSpan;
 
 use super::kept::Kept;
 use super::layout::{self, SHADOW};
+use super::pill::{self, INK, Label, Tone};
 use super::{FLIGHT, LEAVING};
 use crate::canvas::{Easel, Font, Weight, vector, white};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
 use crate::overlay::placement::pixels;
+use crate::resident::accent;
 use crate::texts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Copy,
+    /// What is written in it.
+    Read,
     Save,
+    /// In front of everything.
+    Pin,
+    /// In the editor.
+    Edit,
     Share,
     Open,
     Reveal,
     Close,
 }
 
-const BUTTON: f32 = 26.0;
-const MARGIN: f32 = 8.0;
+impl Action {
+    /// For round buttons, which have no words.
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Copy => "\u{E8C8}",
+            Self::Read => "\u{E8D2}",
+            Self::Save => "\u{E74E}",
+            Self::Pin => "\u{E718}",
+            Self::Edit => "\u{E70F}",
+            Self::Share => "\u{E72D}",
+            Self::Open => "\u{E8A7}",
+            Self::Reveal => "\u{E838}",
+            Self::Close => "\u{E711}",
+        }
+    }
+}
+
 const RADIUS: f32 = 14.0;
 const WORDS: Font = Font::Words(12.0, Weight::Strong);
 /// How long a card takes to make room for another one, in milliseconds.
 const GLIDE: f32 = 250.0;
-
-/// The buttons in the corners: symbol, right or left, bottom or top.
-const BUTTONS: [(Action, &str, bool, bool); 4] = [
-    (Action::Close, "\u{E711}", false, false),
-    (Action::Reveal, "\u{E838}", true, false),
-    (Action::Copy, "\u{E8C8}", false, true),
-    (Action::Save, "\u{E74E}", true, true),
-];
 
 #[derive(Debug)]
 pub struct Panel {
@@ -57,12 +72,15 @@ pub struct Panel {
     pub kept: Kept,
     /// On the desktop, or where it is going.
     pub place: Area,
+    /// Where the picture was on the desktop.
+    pub origin: Area,
     glide: Option<(Point, Instant)>,
     scale: f32,
     is_hovered: bool,
     hovered: Option<Action>,
     /// What has just been done, instead of the buttons.
     said: Option<&'static str>,
+    accent: [u8; 3],
     pub monitor: usize,
     is_secret: bool,
     is_calm: bool,
@@ -135,11 +153,13 @@ impl Panel {
             size,
             kept,
             place,
+            origin: own,
             glide,
             scale,
             is_hovered,
             hovered,
             said,
+            accent: accent(),
             monitor,
             is_secret,
             is_calm,
@@ -155,7 +175,7 @@ impl Panel {
     /// Appears at its place. The picture flies there from `origin`, for which the window that comes back is needed for a
     /// moment.
     pub fn enter(&mut self, easel: &Easel, place: Area, origin: Area, monitor: Area) -> Result<Option<Floating>> {
-        self.place = place;
+        (self.place, self.origin) = (place, origin);
         self.put(place.origin());
         let flight = if self.is_calm { None } else { Some(self.fly(easel, origin, monitor)?) };
         let delay = if self.is_calm { 0 } else { i64::from(FLIGHT) - 60 };
@@ -255,7 +275,7 @@ impl Panel {
     fn draw(&mut self, easel: &Easel) -> Result<()> {
         let (width, height) = (self.size.width as f32 / self.scale, self.size.height as f32 / self.scale);
         let whole = [0.0, 0.0, width, height];
-        let (is_hovered, hovered, said) = (self.is_hovered, self.hovered, self.said);
+        let (is_hovered, hovered, said, accent) = (self.is_hovered, self.hovered, self.said, self.accent);
         let buttons = self.buttons();
         let picture = easel.draw(self.size, self.scale, |pen| {
             if is_hovered || said.is_some() {
@@ -264,11 +284,20 @@ impl Panel {
             if let Some(said) = said {
                 pen.write_centered(said, WORDS, width / 2.0, height / 2.0, white(1.0))?;
             } else if is_hovered {
-                for &(action, symbol, [left, top]) in &buttons {
-                    let place = [left, top, BUTTON, BUTTON];
-                    pen.fill(place, BUTTON / 2.0, white(if hovered == Some(action) { 1.0 } else { 0.8 }))?;
-                    let ink = [0.08, 0.08, 0.09, 1.0];
-                    pen.write_centered(symbol, Font::Symbols(12.0), left + BUTTON / 2.0, top + BUTTON / 2.0, ink)?;
+                for &(action, place) in &buttons {
+                    let is_on = hovered == Some(action);
+                    let [left, top, width, height] = place;
+                    if width > height {
+                        // The one that most people want has the color of the system.
+                        let is_first = action == Action::Copy;
+                        let tone = if is_first { Tone::Accent(accent) } else { Tone::Bright };
+                        let word = if is_first { texts::COPY } else { texts::SAVE };
+                        pill::draw(easel, pen, place, tone, Label { symbol: None, word: word.get() }, is_on)?;
+                        continue;
+                    }
+                    pen.fill(place, height / 2.0, white(if is_on { 1.0 } else { 0.8 }))?;
+                    let (x, y) = (left + width / 2.0, top + height / 2.0);
+                    pen.write_centered(action.symbol(), Font::Symbols(12.0), x, y, INK)?;
                 }
             }
             pen.outline(whole, RADIUS, 1.0, [0.0, 0.0, 0.0, 0.10])
@@ -276,19 +305,10 @@ impl Panel {
         self.face.SetBrush(&easel.brush(&picture)?)
     }
 
-    /// Small cards have only the buttons at the top. Everything is in the menu as well.
-    fn buttons(&self) -> Vec<(Action, &'static str, [f32; 2])> {
+    /// In points.
+    fn buttons(&self) -> Vec<(Action, [f32; 4])> {
         let (width, height) = (self.size.width as f32 / self.scale, self.size.height as f32 / self.scale);
-        let has_room = layout::has_room(self.size, self.scale);
-        BUTTONS
-            .into_iter()
-            .filter(|(_, _, _, is_bottom)| has_room || !is_bottom)
-            .map(|(action, symbol, is_right, is_bottom)| {
-                let left = if is_right { width - MARGIN - BUTTON } else { MARGIN };
-                let top = if is_bottom { height - MARGIN - BUTTON } else { MARGIN };
-                (action, symbol, [left, top])
-            })
-            .collect()
+        layout::buttons(width, height, self.kept.capture.is_some())
     }
 
     /// `at` counts from the corner of the card.
@@ -297,8 +317,10 @@ impl Panel {
             return None;
         }
         let (x, y) = (at.x as f32 / self.scale, at.y as f32 / self.scale);
-        let is_on = |[left, top]: [f32; 2]| (left..left + BUTTON).contains(&x) && (top..top + BUTTON).contains(&y);
-        self.buttons().into_iter().find(|(_, _, place)| is_on(*place)).map(|(action, ..)| action)
+        let is_on = |[left, top, width, height]: [f32; 4]| {
+            (left..left + width).contains(&x) && (top..top + height).contains(&y)
+        };
+        self.buttons().into_iter().find(|(_, place)| is_on(*place)).map(|(action, _)| action)
     }
 
     /// The pointer is somewhere on it, or has gone.
@@ -313,6 +335,12 @@ impl Panel {
 
     pub fn is_hovered(&self) -> bool {
         self.is_hovered
+    }
+
+    /// The editor can open it from now on, for which there is a button.
+    pub fn remember(&mut self, easel: &Easel, capture: String) -> Result<()> {
+        self.kept.capture = Some(capture);
+        self.draw(easel)
     }
 
     pub fn say(&mut self, easel: &Easel, words: &'static str) -> Result<()> {

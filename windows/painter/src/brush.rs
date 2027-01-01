@@ -16,15 +16,12 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_STROKE_STYLE_PROPERTIES, ID2D1DeviceContext, ID2D1Geometry, ID2D1Image, ID2D1PathGeometry,
     ID2D1SolidColorBrush,
 };
-use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
-};
-use windows::core::{Interface, Result, w};
+use windows::core::{Interface, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::Lens;
 use crate::easel::{Easel, bitmap, image};
+use crate::picture::{Picture, View};
 
 /// The shadow under marks, the same on every platform. Lengths are points.
 const SHADOW_SIGMA: f64 = 2.5;
@@ -34,20 +31,24 @@ const SHADOW_OPACITY: f32 = 0.28;
 pub(crate) struct Brush<'a> {
     easel: &'a Easel,
     context: &'a ID2D1DeviceContext,
-    origin: (f64, f64),
-    scale: f64,
+    view: View,
     lenses: &'a [Lens],
 }
 
 impl<'a> Brush<'a> {
-    pub(crate) fn new(
-        easel: &'a Easel,
-        context: &'a ID2D1DeviceContext,
-        origin: (f64, f64),
-        scale: f64,
-        lenses: &'a [Lens],
-    ) -> Self {
-        Self { easel, context, origin, scale, lenses }
+    pub(crate) fn new(easel: &'a Easel, context: &'a ID2D1DeviceContext, view: View, lenses: &'a [Lens]) -> Self {
+        Self { easel, context, view, lenses }
+    }
+
+    /// Puts pixels where they belong in the document.
+    pub(crate) fn lay(&self, picture: &Picture, area: &MarkArea) -> Result<()> {
+        // SAFETY: The bitmap belongs to this context, and the place is valid during the call.
+        unsafe {
+            let picture = image(self.context, picture)?;
+            let quality = D2D1_INTERPOLATION_MODE_LINEAR;
+            self.context.DrawBitmap(&picture, Some(&self.rect(*area)), 1.0, quality, None, None);
+        }
+        Ok(())
     }
 
     pub(crate) fn paint(&self, commands: &[MarkCommand]) -> Result<()> {
@@ -88,8 +89,8 @@ impl<'a> Brush<'a> {
     }
 
     fn at(&self, point: MarkPoint) -> Vector2 {
-        let along = |value: f64, origin: f64| ((value - origin) * self.scale) as f32;
-        Vector2 { x: along(point.x, self.origin.0), y: along(point.y, self.origin.1) }
+        let along = |value: f64, origin: f64| ((value - origin) * self.view.scale) as f32;
+        Vector2 { x: along(point.x, self.view.origin.0), y: along(point.y, self.view.origin.1) }
     }
 
     fn rect(&self, area: MarkArea) -> D2D_RECT_F {
@@ -154,54 +155,32 @@ impl<'a> Brush<'a> {
         unsafe {
             let style = self.easel.factory.cast::<windows::Win32::Graphics::Direct2D::ID2D1Factory>()?;
             let style = style.CreateStrokeStyle(&properties, None)?;
-            self.context.DrawGeometry(&path, &ink, (width * self.scale) as f32, &style);
+            self.context.DrawGeometry(&path, &ink, (width * self.view.scale) as f32, &style);
         }
         Ok(())
     }
 
     fn write(&self, area: MarkArea, text: &str, size: f64, color: u32, alignment: MarkAlignment) -> Result<()> {
-        let units: Vec<u16> = text.encode_utf16().collect();
         let place = self.rect(area);
         let ink = self.ink(color, 1.0)?;
-        // SAFETY: All pointers are valid during the calls.
-        unsafe {
-            let format = self.easel.writing.CreateTextFormat(
-                w!("Segoe UI Variable Text"),
-                None,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                (size * self.scale) as f32,
-                w!(""),
-            )?;
-            format.SetTextAlignment(match alignment {
-                MarkAlignment::Leading => DWRITE_TEXT_ALIGNMENT_LEADING,
-                MarkAlignment::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-                MarkAlignment::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
-            })?;
-            // Lines break only where the user has broken them.
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            let (width, height) = (place.right - place.left, place.bottom - place.top);
-            let layout = self.easel.writing.CreateTextLayout(&units, &format, width, height)?;
-            let origin = Vector2 { x: place.left, y: place.top };
-            self.context.DrawTextLayout(origin, &layout, &ink, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-        }
+        let room = (place.right - place.left, place.bottom - place.top);
+        let layout = self.easel.lay_out(text, (size * self.view.scale) as f32, alignment, room)?;
+        let origin = Vector2 { x: place.left, y: place.top };
+        // SAFETY: All objects live during the call.
+        unsafe { self.context.DrawTextLayout(origin, &layout, &ink, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) };
         Ok(())
     }
 
     fn magnify(&self, from: MarkArea, to: MarkArea) -> Result<()> {
         let Some(lens) = self.lenses.iter().find(|lens| lens.from == from) else { return Ok(()) };
-        let (from, to) = (self.rect(from), self.rect(to));
-        let zoom = (to.right - to.left) / (from.right - from.left).max(0.001);
-        let region = lens.region;
-        let left = to.left + (region.left as f32 - from.left) * zoom;
-        let top = to.top + (region.top as f32 - from.top) * zoom;
-        let target = D2D_RECT_F {
-            left,
-            top,
-            right: left + region.width as f32 * zoom,
-            bottom: top + region.height as f32 * zoom,
-        };
+        let zoom = to.width / from.width.max(0.001);
+        let target = self.rect(MarkArea {
+            x: to.x + (lens.seen.x - from.x) * zoom,
+            y: to.y + (lens.seen.y - from.y) * zoom,
+            width: lens.seen.width * zoom,
+            height: lens.seen.height * zoom,
+        });
+        let to = self.rect(to);
         let ellipse = D2D1_ELLIPSE {
             point: Vector2 { x: (to.left + to.right) / 2.0, y: (to.top + to.bottom) / 2.0 },
             radiusX: (to.right - to.left) / 2.0,
@@ -259,9 +238,9 @@ impl<'a> Brush<'a> {
     }
 
     fn cast_shadow(&self, sheet: &ID2D1Image) -> Result<()> {
-        let sigma = (SHADOW_SIGMA * self.scale) as f32;
+        let sigma = (SHADOW_SIGMA * self.view.scale) as f32;
         let color = [0.0_f32, 0.0, 0.0, SHADOW_OPACITY];
-        let offset = Vector2 { x: 0.0, y: (SHADOW_OFFSET * self.scale) as f32 };
+        let offset = Vector2 { x: 0.0, y: (SHADOW_OFFSET * self.view.scale) as f32 };
         // SAFETY: Each value has the type that the property asks for.
         unsafe {
             let shadow = self.context.CreateEffect(&CLSID_D2D1Shadow)?;

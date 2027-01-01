@@ -18,8 +18,8 @@ nonisolated struct HistoryPicture: Sendable {
         /// Where the image without the look around it lies, in points.
         let place: CGRect
 
-        init(_ entry: CaptureEntry, in store: CaptureStore, _ look: OutputLook) {
-            marks = StoredCapture.marks(of: entry, in: store)
+        init(_ entry: CaptureEntry, in store: CaptureStore, _ look: OutputLook) throws {
+            marks = try StoredCapture.marks(of: entry, in: store)
             let crop = marks.frame()?.crop.rect.size ?? CGSize(width: 1, height: 1)
             content = CGSize(width: max(crop.width, 1), height: max(crop.height, 1))
             let padding = look.padding(around: content, scale: entry.scale)
@@ -60,7 +60,7 @@ nonisolated struct HistoryPicture: Sendable {
     static func load(
         _ entry: CaptureEntry, in store: CaptureStore, _ settings: ExportSettings, room: CGSize
     ) async throws -> HistoryPicture {
-        let plan = Plan(entry, in: store, settings.look), scale = CGFloat(entry.scale)
+        let plan = try Plan(entry, in: store, settings.look), scale = CGFloat(entry.scale)
         let whole = CGSize(width: plan.size.width * scale, height: plan.size.height * scale)
         let factor = factor(for: whole, in: room, isLong: entry.kind == .long)
         let edited = try original(of: entry, in: store, smaller: factor).edited(with: plan.marks)
@@ -114,9 +114,8 @@ nonisolated struct HistoryPicture: Sendable {
     static func preview(
         of entry: CaptureEntry, in store: CaptureStore, _ settings: ExportSettings
     ) async -> HistoryPicture? {
-        guard entry.kind != .long, let file = store.preview(of: entry.id), let image = read(file, side: 640)
-        else { return nil }
-        let plan = Plan(entry, in: store, settings.look)
+        guard entry.kind != .long, let file = store.preview(of: entry.id), let image = read(file, side: 640),
+              let plan = try? Plan(entry, in: store, settings.look) else { return nil }
         // The look may be another one than at that time, and the picture must not be stretched because of it.
         let height = plan.size.width * CGFloat(image.height) / CGFloat(image.width)
         return HistoryPicture(

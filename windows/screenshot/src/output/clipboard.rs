@@ -1,12 +1,16 @@
 //! The clipboard of the system.
 
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::path::Path;
+
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
-use windows::core::{Result, w};
+use windows::core::{Error, Result, w};
 
 /// Memory that the clipboard can take over.
 #[derive(Debug)]
@@ -14,17 +18,32 @@ struct Block(HGLOBAL);
 
 impl Block {
     fn new(bytes: &[u8]) -> Result<Self> {
-        // SAFETY: The block has room for all bytes, and is locked while they are written.
+        Self::filled(bytes.len(), |block| {
+            block.copy_from_slice(bytes);
+            Ok(())
+        })
+    }
+
+    /// Everything that is in a file, which is never anywhere else in memory.
+    fn of_file(file: &Path) -> Result<Self> {
+        let mut file = File::open(file)?;
+        let too_large = |_| Error::from(std::io::Error::from(ErrorKind::FileTooLarge));
+        let length = usize::try_from(file.metadata()?.len()).map_err(too_large)?;
+        Self::filled(length, |block| file.read_exact(block).map_err(Error::from))
+    }
+
+    fn filled(length: usize, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<Self> {
+        // SAFETY: The block has so many bytes, all of them zero, and is locked while they are written.
         unsafe {
-            let block = Self(GlobalAlloc(GMEM_MOVEABLE, bytes.len())?);
+            let block = Self(GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, length)?);
             let target = GlobalLock(block.0).cast::<u8>();
             if target.is_null() {
-                return Err(windows::core::Error::from_thread());
+                return Err(Error::from_thread());
             }
-            target.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            let result = fill(std::slice::from_raw_parts_mut(target, length));
             // The result only says whether somebody else still has it locked.
             let _ = GlobalUnlock(block.0);
-            Ok(block)
+            result.map(|()| block)
         }
     }
 
@@ -49,16 +68,23 @@ impl Drop for Block {
 #[derive(Debug)]
 pub struct Parcel {
     png: Block,
-    bitmap: Block,
+    /// Very long images have none.
+    bitmap: Option<Block>,
 }
 
 // SAFETY: The memory belongs to nobody else, and any thread may free it.
 unsafe impl Send for Parcel {}
 
 impl Parcel {
-    /// `bitmap` is a device independent one, for programs that do not know PNG.
+    /// `bitmap` is a device independent one, for programs that do not know PNG. That of a very long image is empty.
     pub fn new(png: &[u8], bitmap: &[u8]) -> Result<Self> {
-        Ok(Self { png: Block::new(png)?, bitmap: Block::new(bitmap)? })
+        let bitmap = (!bitmap.is_empty()).then(|| Block::new(bitmap)).transpose()?;
+        Ok(Self { png: Block::new(png)?, bitmap })
+    }
+
+    /// The same with what is in files.
+    pub fn of_files(png: &Path, bitmap: Option<&Path>) -> Result<Self> {
+        Ok(Self { png: Block::of_file(png)?, bitmap: bitmap.map(Block::of_file).transpose()? })
     }
 
     /// Replaces what is on the clipboard. `window` has to belong to this thread. Another program may just be reading the
@@ -72,7 +98,7 @@ impl Parcel {
             let result = EmptyClipboard().and_then(|()| {
                 // Programs take the first format that they know, and this one can be transparent.
                 self.png.give(RegisterClipboardFormatW(w!("PNG")))?;
-                self.bitmap.give(CF_DIB.0.into())
+                self.bitmap.map_or(Ok(()), |bitmap| bitmap.give(CF_DIB.0.into()))
             });
             let closed = CloseClipboard();
             Ok(result.and(closed))

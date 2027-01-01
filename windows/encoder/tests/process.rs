@@ -7,8 +7,10 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+#[cfg(windows)]
+use screenshot_output::Foreign;
 use screenshot_output::encoder::Program;
-use screenshot_output::{FileOrder, Finished, Order, Shot, Style, Surroundings};
+use screenshot_output::{FileOrder, Finished, Frames, Growth, Order, Shot, Style, Surroundings};
 use screenshot_settings::{BackdropChoice, ImageFormat, OutputStyle, Settings, ShadowChoice, key};
 
 fn program() -> Program {
@@ -110,6 +112,60 @@ fn a_wallpaper_may_be_gone() {
     assert_eq!(finished.bitmap.len(), 40 + 560 * 360 * 4);
 }
 
+/// Rows of 120 pixels in colors that never come twice, and what can be seen of them in a picture of 200 rows.
+fn page(rows: u32) -> Vec<u8> {
+    let color = |y: u32| y.wrapping_mul(0x9E37_79B1).to_be_bytes();
+    (0..rows).map(color).flat_map(|[red, green, blue, _]| [blue, green, red, 255].repeat(120)).collect()
+}
+
+fn view(page: &[u8], position: usize) -> &[u8] {
+    &page[position * 480..][..200 * 480]
+}
+
+const FRAMES: Frames = Frames { width: 120, height: 200, is_sideways: false, scale: 1.0 };
+
+#[test]
+fn a_long_image_grows_in_the_other_program() {
+    let (folder, page) = (Folder::new("long"), page(1000));
+    let mut long = program().begin_long_image(FRAMES, &folder.0).unwrap();
+    for (position, growth, length) in [
+        (0, Growth::Appended, 200),
+        (90, Growth::Appended, 290),
+        (90, Growth::Unchanged, 290),
+        (700, Growth::Lost, 290),
+        (150, Growth::Appended, 350),
+    ] {
+        let (progress, small) = long.add(view(&page, position), (60, 60)).unwrap();
+        assert_eq!((progress.growth, progress.length), (growth, length));
+        assert_eq!(small.is_some(), growth == Growth::Appended);
+    }
+    assert!(long.add(&page[..480], (60, 60)).is_err(), "a picture of another size");
+
+    let style = Style::new(&Settings::default(), &folder.surroundings(), Some(OutputStyle::Plain));
+    let finished = long.finish(&style, (260, 180), (640, 640)).unwrap();
+    assert_eq!((finished.size, finished.original_size), ((120, 350), (120, 350)));
+    assert_eq!((finished.card.width, finished.card.height), (120, 180));
+    for file in [&finished.image, &finished.original] {
+        let (width, pixels) = decoded(&fs::read(file).unwrap());
+        let expected = page[..350 * 480].as_chunks::<4>().0.iter().map(|&[blue, green, red, _]| [red, green, blue]);
+        assert!(width == 120 && pixels.into_iter().eq(expected));
+    }
+    assert_eq!(fs::metadata(finished.bitmap.unwrap()).unwrap().len(), 40 + 120 * 350 * 4);
+    assert!(finished.preview.starts_with(b"\x89PNG"));
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 3, "nothing but these files is left");
+}
+
+#[test]
+fn a_long_image_that_nobody_wants_leaves_nothing() {
+    let (folder, page) = (Folder::new("unwanted"), page(300));
+    let mut long = program().begin_long_image(FRAMES, &folder.0).unwrap();
+    long.add(view(&page, 0), (60, 60)).unwrap();
+    drop(long);
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
+    let missing = program().begin_long_image(FRAMES, &folder.0.join("missing")).unwrap_err();
+    assert_eq!(missing.text, "error.scroll");
+}
+
 #[test]
 fn knows_which_formats_work_here() {
     let formats = program().available_formats().unwrap();
@@ -169,6 +225,36 @@ fn the_system_writes_other_formats() {
             }
         }
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_picture_from_elsewhere_keeps_what_is_transparent() {
+    let folder = Folder::new("foreign");
+    let file = folder.0.join("Logo.png");
+    fs::write(&file, png(30, 20, [0, 200, 0, 0])).unwrap();
+    let shot = program().open_picture(Foreign::File(file)).unwrap();
+    assert_eq!((shot.width, shot.height, shot.scale, shot.is_shaped), (30, 20, 1.0, true));
+    assert!(shot.pixels.iter().all(|&channel| channel == 0));
+
+    // Two by one pixels. Nobody knows what the last byte of each means, so they are opaque.
+    let header = [40_u32, 2, 1, 1 | (32 << 16), 0, 0, 0, 0, 0, 0];
+    let mut bitmap: Vec<u8> = header.into_iter().flat_map(u32::to_le_bytes).collect();
+    bitmap.extend([10, 20, 30, 0, 40, 50, 60, 0]);
+    let shot = program().open_picture(Foreign::Bitmap(bitmap)).unwrap();
+    assert_eq!((shot.pixels, shot.is_shaped), (vec![10, 20, 30, 255, 40, 50, 60, 255], false));
+    assert_eq!(program().open_picture(Foreign::Bytes(b"no picture".to_vec())).unwrap_err().text, "open.failed");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_finished_image_gets_another_format() {
+    let folder = Folder::new("another");
+    let image = folder.0.join("finished.png");
+    fs::write(&image, png(30, 20, [0, 200, 0, 255])).unwrap();
+    let order = FileOrder { path: folder.0.join("Copy.jpg"), format: ImageFormat::Jpeg, quality: 0.9 };
+    let file = program().convert(&image, &order).unwrap();
+    assert!(fs::read(file).unwrap().starts_with(b"\xFF\xD8\xFF"));
 }
 
 #[cfg(windows)]

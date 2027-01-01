@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, H
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowDisplayAffinity, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, WDA_EXCLUDEFROMCAPTURE, WS_EX_TRANSPARENT,
+    EnumWindows, GUITHREADINFO, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
+    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos,
+    WDA_EXCLUDEFROMCAPTURE, WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -132,6 +133,16 @@ fn names_with_hdr() -> Vec<[u16; 32]> {
                 (is_on && DisplayConfigGetDeviceInfo(&mut source.header) == 0).then_some(source.viewGdiDeviceName)
             })
             .collect()
+    }
+}
+
+/// The window in front, and the one that gets the keys: the same, something in it, or none.
+pub fn keyboard() -> (HWND, HWND) {
+    let mut about = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: Only asks, and the structure has the size it says.
+    unsafe {
+        let _ = GetGUIThreadInfo(0, &mut about);
+        (GetForegroundWindow(), about.hwndFocus)
     }
 }
 

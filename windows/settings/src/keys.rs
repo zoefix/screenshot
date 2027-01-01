@@ -81,6 +81,7 @@ keys! {
     user WINDOW_KEY: Option<HotKey> = "shortcut.window", None, usable;
     user REPEAT_KEY: Option<HotKey> = "shortcut.repeat", None, usable;
     user DELAYED_KEY: Option<HotKey> = "shortcut.delayed", None, usable;
+    user TEXT_KEY: Option<HotKey> = "shortcut.text", None, usable;
     // Print Screen opens this app instead of the Snipping Tool.
     user REPLACE_SYSTEM_KEYS: bool = "shortcut.replaceSystem", false;
 
@@ -116,6 +117,21 @@ keys! {
     user QUALITY: f64 = "output.quality", 0.9, |quality| quality.clamp(0.1, 1.0);
     user SCALE: ImageScale = "output.scale", ImageScale::Native;
     user COPY_WHEN_SAVING: bool = "output.copyWhenSaving", true;
+
+    // Annotations: how each tool was used last, as JSON in a text.
+    own MARK_STYLES: String = "marks.styles", String::new();
+    // The same for the editor, which has a memory of its own.
+    user EDITOR_MARK_STYLES: String = "editor.marks.styles", String::new();
+
+    // History
+    user KEEPS_HISTORY: bool = "history.enabled", true;
+    // 0 for no limit.
+    user HISTORY_DAYS: u32 = "history.days", 30;
+    user HISTORY_GIGABYTES: u32 = "history.gigabytes", 2;
+    user HISTORY_READS_TEXT: bool = "history.readsText", false;
+    // Programs whose captures are not kept, one on each line.
+    user HISTORY_EXCLUDED_APPS: String = "history.excludedApps", String::new();
+    user HISTORY_ASKS: bool = "history.asksBeforeDeleting", true;
 
     // Updates
     user CHECK_FOR_UPDATES: bool = "updates.automatic", true;

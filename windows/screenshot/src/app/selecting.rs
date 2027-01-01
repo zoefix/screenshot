@@ -1,26 +1,29 @@
 //! What the pointer and the keyboard do while something is selected.
 
 use screenshot_image::ColorNotation;
+use screenshot_marks::Cursor;
+use screenshot_model::MarkDirection;
+use screenshot_output::Shot;
 use screenshot_settings::{ColorFormat, OutputStyle, key};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_MENU,
     VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW, MSG, SetCursor,
-    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
-    WM_SYSKEYDOWN, WM_SYSKEYUP,
+    IDC_ARROW, IDC_CROSS, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW, MSG,
+    SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
-use windows::core::Result;
+use windows::core::{PCWSTR, Result};
 
-use super::App;
 use super::delivery::Wish;
 use super::visit::Purpose;
+use super::{App, COMPOSED};
 use crate::candidates::{self, Kind};
 use crate::geometry::{Area, Point};
 use crate::monitors;
 use crate::output::copy_text;
-use crate::overlay::{Button, Sheet, Words, pixels};
+use crate::overlay::{Button, Drawn, Sheet, Words, pixels};
 use crate::report::now;
 use crate::selection::{Handle, Keys, Place, Selection, Typed};
 use crate::texts;
@@ -38,13 +41,14 @@ impl App {
         let is_repeat = position & (1 << 30) != 0;
         match message.message {
             WM_MOUSEMOVE => self.point(index, at),
-            WM_LBUTTONDOWN => self.press(index, at),
+            WM_LBUTTONDOWN => self.press(index, at, 1),
             WM_LBUTTONUP => self.release(index, at),
-            WM_LBUTTONDBLCLK if self.slots[index].selection.is_chosen() => self.accept(Wish::Copy),
-            WM_LBUTTONDBLCLK => self.press(index, at),
-            WM_RBUTTONUP => self.end(),
+            WM_LBUTTONDBLCLK => self.press(index, at, 2),
+            WM_RBUTTONUP => self.step_back(),
             WM_KEYDOWN | WM_SYSKEYDOWN => self.key(VIRTUAL_KEY(message.wParam.0 as u16), is_repeat),
+            WM_CHAR if self.is_typing() => self.type_letter(message.wParam.0 as u16),
             WM_CHAR => self.letter(char::from_u32(message.wParam.0 as u32).unwrap_or_default()),
+            COMPOSED => self.hear_input_method(),
             // The keys that change how an area is drawn work at once, without waiting for the pointer.
             WM_KEYUP | WM_SYSKEYUP => self.repeat_drag(),
             _ => Ok(()),
@@ -52,15 +56,28 @@ impl App {
     }
 
     /// Draws one monitor anew, with the words that belong to it.
-    fn refresh(&mut self, index: usize, pointer: Option<Point>) -> Result<()> {
-        let Some(visit) = &self.visit else { return Ok(()) };
+    pub(super) fn refresh(&mut self, index: usize, pointer: Option<Point>) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
         let words = Words {
             style: name(visit.style.unwrap_or_else(|| self.settings.get(&key::STYLE))),
             typed: visit.typed.as_deref(),
             notation: notation(self.settings.get(&key::COLOR_FORMAT)),
+            has_bar: visit.purpose == Purpose::Area,
+            is_measuring: visit.is_measuring,
         };
+        let drawing = visit.drawing.as_mut().filter(|drawing| drawing.index == index);
+        let mut drawn = Drawn { is_picking: visit.is_picking, ..Drawn::default() };
+        if let Some(drawing) = drawing {
+            (drawn.controller, drawn.typing) = (Some(&mut drawing.controller), drawing.typing.as_ref());
+        }
         let slot = &mut self.slots[index];
-        slot.curtain.update(&self.easel, &slot.selection, pointer, words)
+        slot.curtain.update(&self.easel, &slot.selection, pointer, words, drawn)
+    }
+
+    /// Where the pointer is on a monitor.
+    pub(super) fn pointer_on(&self, index: usize) -> Point {
+        let place = self.slots[index].curtain.monitor.place;
+        monitors::pointer().moved(-place.left, -place.top)
     }
 
     /// Nothing is pressed: shows what a click would take.
@@ -77,7 +94,7 @@ impl App {
             if is_here && !visit.is_dragging {
                 let windows: Vec<Area> =
                     visit.windows.iter().map(|window| window.place.moved(-place.left, -place.top)).collect();
-                let map = visit.elements[index].as_ref().filter(|_| visit.purpose == Purpose::Area);
+                let map = visit.elements[index].as_ref().filter(|_| visit.purpose != Purpose::Window);
                 let elements = |bounds: Area| map.map_or_else(Vec::new, |map| boxes(map, at, bounds));
                 let (mut found, preferred) = candidates::at(at, monitor.bounds(), monitor.scale, &windows, elements);
                 let mut level = preferred;
@@ -108,6 +125,10 @@ impl App {
     }
 
     fn point(&mut self, index: usize, at: Point) -> Result<()> {
+        if self.drag_mark(at)? {
+            return Ok(());
+        }
+        let cursor = self.mark_cursor(index, at);
         let Some(visit) = &mut self.visit else { return Ok(()) };
         if visit.is_dragging {
             let active = visit.active;
@@ -122,20 +143,54 @@ impl App {
         if !self.slots.iter().any(|slot| slot.selection.is_chosen()) {
             visit.active = index;
         }
+        let is_picking = visit.is_picking;
         let slot = &mut self.slots[index];
-        let place = if slot.curtain.is_on_bar(at) { None } else { Some(slot.curtain.place(&slot.selection, at)) };
-        set_cursor(place);
-        slot.curtain.hover(&self.easel, slot.curtain.button_at(at))?;
+        let place = slot.curtain.place(&slot.selection, at);
+        if slot.curtain.is_on_bar(at) {
+            set_cursor(None);
+        } else if is_picking {
+            set_cursor(Some(Place::Outside));
+        } else if let Some(cursor) = cursor.filter(|_| place == Place::Inside) {
+            set_mark_cursor(cursor);
+        } else {
+            set_cursor(Some(place));
+        }
+        slot.curtain.hover(&self.easel, at)?;
         if slot.selection.is_chosen() {
-            return Ok(());
+            return if is_picking { self.refresh(index, Some(at)) } else { Ok(()) };
         }
         let place = slot.curtain.monitor.place;
         self.aim(at.moved(place.left, place.top))
     }
 
-    fn press(&mut self, index: usize, at: Point) -> Result<()> {
-        if self.visit.is_none() || self.slots[index].curtain.is_on_bar(at) {
+    fn press(&mut self, index: usize, at: Point, clicks: u32) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        if self.slots[index].curtain.is_on_bar(at) {
             return Ok(());
+        }
+        visit.is_measuring = false;
+        if visit.is_picking {
+            return self.pick_color(index, at);
+        }
+        let place = self.slots[index].curtain.place(&self.slots[index].selection, at);
+        if self.slots[index].selection.is_chosen() {
+            // While a text is typed, every click belongs to it, also one that ends it.
+            if (place == Place::Inside || self.is_typing()) && self.press_mark(index, at, clicks)? {
+                // SAFETY: The window belongs to this thread.
+                unsafe { SetCapture(self.slots[index].curtain.window) };
+                return Ok(());
+            }
+            if clicks == 2 && place == Place::Inside {
+                return self.accept(Wish::Copy);
+            }
+        }
+        if place == Place::Outside && self.slots.iter().any(|slot| slot.selection.is_chosen()) {
+            // A stray click must not throw away what has been drawn.
+            if is_down(VK_SHIFT) {
+                self.keep_area()?;
+            } else if self.is_marking() {
+                return Ok(());
+            }
         }
         // There is one selection, wherever it is.
         for other in 0..self.slots.len() {
@@ -159,15 +214,18 @@ impl App {
     }
 
     fn release(&mut self, index: usize, at: Point) -> Result<()> {
+        if self.release_mark(at)? {
+            // SAFETY: Only gives up what `press` has taken.
+            let _ = unsafe { ReleaseCapture() };
+            return Ok(());
+        }
         let Some(visit) = &mut self.visit else { return Ok(()) };
         if !visit.is_dragging {
-            return match self.slots[index].curtain.button_at(at) {
-                Some(Button::Copy) => self.accept(Wish::Copy),
-                Some(Button::Save) => self.accept(Wish::Save),
-                Some(Button::Style) => self.change_style(),
-                Some(Button::Cancel) => self.end(),
-                None => Ok(()),
-            };
+            if let Some(pick) = self.slots[index].curtain.pick_at(at) {
+                return self.pick(pick);
+            }
+            let button = self.slots[index].curtain.button_at(at);
+            return button.map_or(Ok(()), |button| self.push(button));
         }
         visit.is_dragging = false;
         visit.is_drawn_by_keys = false;
@@ -184,8 +242,12 @@ impl App {
             Kind::Window(window) => visit.windows.get(window).map(|window| window.handle),
             _ => None,
         });
-        if visit.purpose == Purpose::Window && slot.selection.is_chosen() {
-            return self.accept(Wish::Copy);
+        if slot.selection.is_chosen() {
+            match visit.purpose {
+                Purpose::Window => return self.accept(Wish::Copy),
+                Purpose::Text => return self.accept(Wish::Read),
+                _ => {}
+            }
         }
         set_cursor(Some(slot.curtain.place(&slot.selection, at)));
         self.refresh(index, Some(at))
@@ -200,12 +262,22 @@ impl App {
     // MARK: The keyboard
 
     fn key(&mut self, key: VIRTUAL_KEY, is_repeat: bool) -> Result<()> {
+        if self.is_typing() {
+            return self.type_into_mark(key);
+        }
         let Some(visit) = &mut self.visit else { return Ok(()) };
         let index = visit.active;
         let is_chosen = self.slots[index].selection.is_chosen();
         if visit.typed.is_some() {
             return self.type_key(key);
         }
+        // The arrows move the pointer while a color is picked.
+        let is_picking = visit.is_picking;
+        if is_chosen && !is_picking && self.mark_key(key, is_repeat)? {
+            return Ok(());
+        }
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        let is_chosen = is_chosen && !is_picking;
         let step = if is_down(VK_SHIFT) { 10 } else { 1 };
         let arrow = match key {
             VK_LEFT => Some((-step, 0)),
@@ -216,14 +288,19 @@ impl App {
         };
         match key {
             VK_ESCAPE if visit.sheet.is_some_and(|sheet| sheet != Sheet::Few) => self.show_sheet(None),
-            VK_ESCAPE => self.end(),
+            VK_ESCAPE => self.step_back(),
+            VK_RETURN | VK_SPACE if is_picking => {
+                let at = self.pointer_on(index);
+                self.pick_color(index, at)
+            }
             VK_RETURN if is_chosen => self.accept(Wish::Copy),
             VK_RETURN if visit.is_drawn_by_keys => self.release_by_key(index),
             VK_RETURN if !visit.is_dragging => {
                 visit.taken = None;
+                let wish = if visit.purpose == Purpose::Text { Wish::Read } else { Wish::Copy };
                 let slot = &mut self.slots[index];
                 slot.selection.select(slot.curtain.monitor.bounds());
-                self.accept(Wish::Copy)
+                self.accept(wish)
             }
             VK_TAB if !visit.is_dragging && !is_chosen => self.change_level(!is_down(VK_SHIFT) == FORWARD),
             VK_SPACE if is_repeat => Ok(()),
@@ -233,8 +310,8 @@ impl App {
             }
             VK_SPACE if !visit.is_dragging && !is_chosen => {
                 visit.is_drawn_by_keys = true;
-                let place = self.slots[index].curtain.monitor.place;
-                self.press(index, monitors::pointer().moved(-place.left, -place.top))
+                let at = self.pointer_on(index);
+                self.press(index, at, 1)
             }
             VK_SHIFT | VK_MENU | VK_SPACE => self.repeat_drag(),
             _ => {
@@ -273,7 +350,11 @@ impl App {
             return Ok(());
         }
         // With Control, C arrives as the third control character.
-        match letter.to_ascii_lowercase() {
+        let letter = letter.to_ascii_lowercase();
+        if is_chosen && let Some(tool) = screenshot_marks::tool_for(letter) {
+            return self.choose_tool(tool);
+        }
+        match letter {
             '?' => {
                 let sheet = if is_chosen { Sheet::AllAfter } else { Sheet::AllBefore };
                 let is_open = visit.sheet == Some(sheet);
@@ -282,6 +363,17 @@ impl App {
             'c' | '\u{3}' if is_chosen => self.accept(Wish::Copy),
             's' | '\u{13}' if is_chosen => self.accept(Wish::Save),
             'f' if is_chosen => self.change_style(),
+            'o' if is_chosen => self.accept(Wish::Read),
+            'p' if is_chosen => self.accept(Wish::Pin),
+            'l' if is_chosen => self.accept(Wish::Roll),
+            'e' if is_chosen => self.accept(Wish::Edit),
+            'i' if is_chosen => self.toggle_picking(),
+            'o' if !visit.is_dragging && visit.purpose != Purpose::Window => self.change_purpose(),
+            'm' if !visit.is_dragging && !is_chosen => {
+                visit.is_measuring = !visit.is_measuring;
+                let at = self.pointer_on(index);
+                self.refresh(index, Some(at))
+            }
             'd' if is_chosen => {
                 visit.typed = Some(String::new());
                 visit.taken = None;
@@ -326,6 +418,63 @@ impl App {
 
     // MARK: What to do with it
 
+    fn push(&mut self, button: Button) -> Result<()> {
+        match button {
+            Button::Tool(tool) => self.choose_tool(tool),
+            Button::Color => self.toggle_picking(),
+            Button::Undo => self.undo(),
+            Button::Read => self.accept(Wish::Read),
+            Button::Pin => self.accept(Wish::Pin),
+            Button::Roll => self.accept(Wish::Roll),
+            Button::Edit => self.accept(Wish::Edit),
+            Button::Style => self.change_style(),
+            Button::Save => self.accept(Wish::Save),
+            Button::Cancel => self.end(),
+            Button::Copy => self.accept(Wish::Copy),
+        }
+    }
+
+    /// First what is chosen, then what has been drawn, and then the whole selection.
+    fn step_back(&mut self) -> Result<()> {
+        if self.is_typing() {
+            return self.end_typing();
+        }
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        if visit.is_picking || visit.is_measuring {
+            (visit.is_picking, visit.is_measuring) = (false, false);
+            let index = visit.active;
+            let at = self.pointer_on(index);
+            return self.refresh(index, Some(at));
+        }
+        if self.step_back_from_marks()? { Ok(()) } else { self.end() }
+    }
+
+    /// Before something is selected: from now on it is going to be read, or not any more.
+    fn change_purpose(&mut self) -> Result<()> {
+        let Some(visit) = &mut self.visit else { return Ok(()) };
+        let reads = visit.purpose != Purpose::Text;
+        visit.purpose = if reads { Purpose::Text } else { Purpose::Area };
+        visit.is_measuring = false;
+        let active = visit.active;
+        if reads {
+            self.desk.prepare();
+        }
+        let hint = reads.then_some((texts::READ_HINT.get(), ""));
+        self.slots[active].curtain.say(&self.easel, hint)?;
+        self.show_sheet(None)?;
+        self.aim(monitors::pointer())
+    }
+
+    /// The area that is selected stays, and another one is going to be drawn.
+    fn keep_area(&mut self) -> Result<()> {
+        let chosen = self.slots.iter().position(|slot| slot.selection.is_chosen());
+        let area = chosen.and_then(|index| Some((index, self.slots[index].selection.area()?)));
+        let (Some(visit), Some((index, area))) = (&mut self.visit, area) else { return Ok(()) };
+        visit.others.push((index, area));
+        let areas: Vec<Area> = visit.others.iter().filter(|(on, _)| *on == index).map(|(_, area)| *area).collect();
+        self.slots[index].curtain.show_others(&self.easel, &areas)
+    }
+
     fn change_style(&mut self) -> Result<()> {
         let Some(visit) = &mut self.visit else { return Ok(()) };
         let current = visit.style.unwrap_or_else(|| self.settings.get(&key::STYLE));
@@ -336,21 +485,34 @@ impl App {
     }
 
     fn accept(&mut self, wish: Wish) -> Result<()> {
+        self.end_typing()?;
         let chosen = self.slots.iter().position(|slot| slot.selection.is_chosen());
         let area = chosen.and_then(|index| Some((index, self.slots[index].selection.area()?)));
         let Some((index, area)) = area else { return Ok(()) };
-        let picture = self.slots[index].curtain.frozen();
-        let pixels = picture.and_then(|picture| pixels(&self.easel.gpu, picture, area));
+        let pixels = self.shot(index, area).map(|shot| shot.pixels);
         self.hand_on(index, area, pixels, wish)
+    }
+
+    /// An area of a frozen monitor, without anything that was drawn on it.
+    pub(super) fn shot(&self, index: usize, area: Area) -> Option<Shot> {
+        let curtain = &self.slots[index].curtain;
+        let pixels = pixels(&self.easel.gpu, curtain.frozen()?, area)?;
+        let (width, height) = (area.width() as u32, area.height() as u32);
+        Some(Shot { pixels, width, height, scale: curtain.monitor.scale.into(), is_shaped: false })
     }
 
     /// The color of the pixel under the pointer, as text.
     fn copy_color(&mut self, index: usize) -> Result<()> {
-        let curtain = &self.slots[index].curtain;
-        let place = curtain.monitor.place;
-        let at = monitors::pointer().moved(-place.left, -place.top);
-        let Some([red, green, blue]) = curtain.color(&self.easel, at) else { return Ok(()) };
-        let name = notation(self.settings.get(&key::COLOR_FORMAT)).format(red, green, blue);
+        let at = self.pointer_on(index);
+        let is_measuring = self.visit.as_ref().is_some_and(|visit| visit.is_measuring);
+        let curtain = &mut self.slots[index].curtain;
+        let name = if is_measuring {
+            curtain.measure(&self.easel, at)?
+        } else {
+            let color = curtain.color(&self.easel, at);
+            color.map(|[red, green, blue]| notation(self.settings.get(&key::COLOR_FORMAT)).format(red, green, blue))
+        };
+        let Some(name) = name else { return Ok(()) };
         if self.leaves_clipboard || copy_text(self.window, &name) {
             self.report.note("color", &name);
             self.end()?;
@@ -389,7 +551,7 @@ fn notation(format: ColorFormat) -> ColorNotation {
     }
 }
 
-fn is_down(key: VIRTUAL_KEY) -> bool {
+pub(super) fn is_down(key: VIRTUAL_KEY) -> bool {
     // SAFETY: Only asks.
     unsafe { GetKeyState(key.0.into()) < 0 }
 }
@@ -398,9 +560,21 @@ fn held_keys() -> Keys {
     Keys { is_square: is_down(VK_SHIFT), is_centered: is_down(VK_MENU), is_moving: is_down(VK_SPACE) }
 }
 
+fn set_mark_cursor(cursor: Cursor) {
+    show_cursor(match cursor {
+        Cursor::Cross => IDC_CROSS,
+        Cursor::Text => IDC_IBEAM,
+        Cursor::Grab | Cursor::Grabbing | Cursor::Resize(MarkDirection::Any) => IDC_SIZEALL,
+        Cursor::Resize(MarkDirection::Top | MarkDirection::Bottom) => IDC_SIZENS,
+        Cursor::Resize(MarkDirection::Left | MarkDirection::Right) => IDC_SIZEWE,
+        Cursor::Resize(MarkDirection::TopLeft | MarkDirection::BottomRight) => IDC_SIZENWSE,
+        Cursor::Resize(MarkDirection::TopRight | MarkDirection::BottomLeft) => IDC_SIZENESW,
+    });
+}
+
 /// None stands for a button.
 fn set_cursor(place: Option<Place>) {
-    let name = match place {
+    show_cursor(match place {
         None => IDC_ARROW,
         Some(Place::Outside) => IDC_CROSS,
         Some(Place::Inside) => IDC_SIZEALL,
@@ -408,7 +582,10 @@ fn set_cursor(place: Option<Place>) {
         Some(Place::Handle(Handle { down: 0, .. })) => IDC_SIZEWE,
         Some(Place::Handle(Handle { across, down })) if across == down => IDC_SIZENWSE,
         Some(Place::Handle(_)) => IDC_SIZENESW,
-    };
+    });
+}
+
+fn show_cursor(name: PCWSTR) {
     // SAFETY: These cursors belong to the system.
     unsafe {
         SetCursor(LoadCursorW(None, name).ok());

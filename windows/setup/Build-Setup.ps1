@@ -8,7 +8,7 @@ Build-Setup.ps1 -Architecture x64 -Programs target\release -Studio out\studio -L
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [ValidateSet('x64', 'arm64')] [string] $Architecture,
-    # Has Screenshot.exe, screenshot-encoder.exe and screenshot-updater.exe.
+    # Has the programs that Cargo builds, and the folder Models with what reads text.
     [Parameter(Mandatory)] [string] $Programs,
     # Has Screenshot Studio.exe, and everything that this one needs.
     [Parameter(Mandatory)] [string] $Studio,
@@ -49,16 +49,17 @@ function Get-Machine([string] $file) {
     [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
 }
 
+$own = 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe', 'screenshot-updater.exe'
+
 function Copy-Programs {
-    foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-updater.exe') {
-        Copy-Item -LiteralPath (Join-Path $Programs $name) $stage
-    }
+    foreach ($name in $own) { Copy-Item -LiteralPath (Join-Path $Programs $name) $stage }
+    Copy-Item -LiteralPath (Join-Path $Programs 'Models') (Join-Path $stage 'Models') -Recurse
     Copy-Item -LiteralPath $Licenses (Join-Path $stage 'Licenses.txt')
     Copy-Item -LiteralPath $Studio (Join-Path $stage 'Studio') -Recurse
     # They only help to find mistakes, and are larger than everything else.
     Get-ChildItem $stage -Recurse -Filter '*.pdb' | Remove-Item
 
-    foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-updater.exe', 'Studio\Screenshot Studio.exe') {
+    foreach ($name in $own + 'Studio\Screenshot Studio.exe') {
         $file = Join-Path $stage $name
         if ((Get-Machine $file) -ne $machines[$Architecture]) { throw "$name is not for $Architecture" }
     }

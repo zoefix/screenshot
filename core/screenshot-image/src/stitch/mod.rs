@@ -83,6 +83,13 @@ pub struct Stitcher {
     last: Option<Seen>,
     /// The lines of a picture that scroll, as far as that is known.
     moving: Range<usize>,
+    /// The lines of the last picture that were seen to scroll, and whether each band does.
+    page: Range<usize>,
+    scrolls: Vec<bool>,
+    /// Pictures may show a page of which only a part is painted.
+    expects_halves: bool,
+    /// The last picture seems to be one of those, so it does not count.
+    is_held_back: bool,
     is_full: bool,
 }
 
@@ -105,23 +112,74 @@ impl Stitcher {
             furthest: None,
             last: None,
             moving: 1..layout.lines,
+            page: 0..0,
+            scrolls: vec![false; layout.bands()],
+            expects_halves: false,
+            is_held_back: false,
             is_full: false,
             layout,
         })
     }
 
     pub fn add(&mut self, picture: &Image<'_>) -> Result<StitchStep, InvalidArgument> {
-        let size = if self.layout.is_horizontal {
-            (self.layout.lines, self.layout.breadth)
-        } else {
-            (self.layout.breadth, self.layout.lines)
-        };
-        if (picture.width(), picture.height()) != size {
+        if (picture.width(), picture.height()) != self.size() {
             return Err(InvalidArgument);
         }
+        self.is_held_back = false;
         let result = self.fit(picture, Arc::new(Marks::read(picture, &self.layout)));
+        Ok(self.step(result))
+    }
+
+    fn step(&self, result: StitchResult) -> StitchStep {
         let position = self.last.as_ref().map_or(0, |last| last.position.max(0) as usize);
-        Ok(StitchStep { result, length: self.length, position })
+        StitchStep { result, length: self.length, position }
+    }
+
+    /// Some systems show a page that has moved on before all of it is painted. In such a picture the lower part is still
+    /// where it was, and that would mislead all that follow. From now on it does not count, unless `settle` confirms it.
+    pub fn expect_halves(&mut self) {
+        self.expects_halves = true;
+    }
+
+    /// Nothing has changed for a while, and this is what it looks like. If it is the place where the image ends, its end
+    /// becomes that of the picture: some systems show a page that has moved on before all of it is painted, and an image
+    /// on it may arrive late. Returns nothing if it is another place.
+    pub fn settle(&mut self, picture: &Image<'_>) -> Result<Option<StitchStep>, InvalidArgument> {
+        if (picture.width(), picture.height()) != self.size() {
+            return Err(InvalidArgument);
+        }
+        let marks = Arc::new(Marks::read(picture, &self.layout));
+        if std::mem::take(&mut self.is_held_back) {
+            // No page takes that long to be painted, so this one really looks like that.
+            let doubts = std::mem::take(&mut self.expects_halves);
+            let result = self.fit(picture, marks.clone());
+            self.expects_halves = doubts;
+            if result == StitchResult::Appended {
+                return Ok(Some(self.step(result)));
+            }
+        }
+        let is_there = |seen: &&Seen| self.is_in_place(&seen.marks, &marks);
+        let Some(position) = self.furthest.as_ref().filter(is_there).map(|seen| seen.position) else {
+            return Ok(None);
+        };
+        let middle = self.layout.lines / SETTLED;
+        self.write(picture, &marks, middle, position as usize + middle);
+        let seen = Seen { marks, position };
+        (self.last, self.furthest) = (Some(seen.clone()), Some(seen));
+        Ok(Some(self.step(StitchResult::Unchanged)))
+    }
+
+    /// Whether the page is exactly where it was. Only lines that have scrolled can tell, and only those before the one from
+    /// which on a picture replaces the last.
+    fn is_in_place(&self, before: &Marks, now: &Marks) -> bool {
+        let lines = self.page.start..self.page.end.min(self.layout.lines / SETTLED);
+        matching::is_in_place(before, now, &lines, &self.scrolls)
+    }
+
+    /// The width and the height of a picture.
+    fn size(&self) -> (usize, usize) {
+        let Layout { lines, breadth, .. } = self.layout;
+        if self.layout.is_horizontal { (lines, breadth) } else { (breadth, lines) }
     }
 
     /// The long image as it is now, which is complete at any time. Fails as long as there is no picture.
@@ -140,6 +198,12 @@ impl Stitcher {
                 return self.append(picture, marks.clone(), movement as usize, &before, &marks);
             }
             Movement::By(movement) => Seen { marks, position: furthest.position + movement },
+            // The last lines of the picture there may not have been painted yet.
+            Movement::Still if self.expects_halves && self.is_in_place(&furthest.marks, &marks) => {
+                let seen = Seen { marks, position: furthest.position };
+                self.furthest = Some(seen.clone());
+                seen
+            }
             // Without the new marks, so that movements too small to be noticed add up.
             Movement::Still => furthest.clone(),
             Movement::Unknown => match self.find(marks.clone()) {
@@ -211,11 +275,18 @@ impl Stitcher {
         if shared.is_empty() {
             return self.give_up();
         }
+        let scrolls = matching::scrolling(before, now, movement, &self.limits);
+        if self.expects_halves && matching::is_half_painted(before, now, &shared, movement, &scrolls, self.limits.tile)
+        {
+            self.is_held_back = true;
+            return StitchResult::Unchanged;
+        }
         let (lines, position) = (self.layout.lines, furthest.position as usize + movement);
         if position + lines > MAX_LENGTH || !self.image.secure(position + lines) {
             self.is_full = true;
             return StitchResult::Full;
         }
+        (self.scrolls, self.page) = (scrolls, shared.clone());
         let fringe = self.fringe.min(shared.len() / 2);
         let from = (lines / SETTLED).saturating_sub(movement).clamp(shared.start + fringe, shared.end - fringe);
         self.moving = moving;

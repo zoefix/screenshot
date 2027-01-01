@@ -27,15 +27,17 @@ use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    FindWindowExW, FindWindowW, GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
-    GetWindowThreadProcessId, MF_STRING, MSG, PostMessageW, PostThreadMessageW, RegisterClassW, SMTO_ABORTIFHUNG,
-    SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TPM_RETURNCMD,
-    TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
+    FindWindowExW, FindWindowW, GA_ROOT, GWLP_USERDATA, GetAncestor, GetClientRect, GetForegroundWindow,
+    GetMenuItemCount, GetMenuItemRect, GetMenuStringW, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, HMENU,
+    MF_BYPOSITION, MF_STRING, MN_GETHMENU, MSG, PostMessageW, PostThreadMessageW, RegisterClassW, SMTO_ABORTIFHUNG,
+    SW_SHOWNOACTIVATE, SendMessageTimeoutW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
     WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, WM_CLOSE};
 use windows::core::{Error, PCWSTR, Result, w};
 
+use super::hand::{click, move_to};
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::report::now;
@@ -118,12 +120,12 @@ pub fn take_keyboard() -> std::result::Result<(), String> {
     }
 }
 
-/// Waits until the keys go to a window of this class.
+/// Waits until the keys go to a window of this class, or to something in it.
 pub fn wait_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
     // SAFETY: The name of a class is a constant.
     let wanted = unsafe { class.to_string() }.map_err(|error| error.to_string())?;
     for _ in 0..200 {
-        if class_in_front() == wanted {
+        if class_in_front() == wanted && class_with_keyboard() == wanted {
             return Ok(());
         }
         sleep(Duration::from_millis(5));
@@ -146,6 +148,34 @@ pub fn open_menu(at: Point) -> std::result::Result<(), String> {
         }
     }
     Err("there is no page".into())
+}
+
+/// Clicks on an entry of the menu that is open. Keys go to whatever program is in front, and on some machines another one
+/// comes to the front while a menu is open. Whoever has a mouse does not even notice that.
+pub fn choose(entry: &str) -> std::result::Result<(), String> {
+    const FIRST: u32 = 0;
+    // SAFETY: Only looks at the menu, which stays open until something is chosen. Its name fits into the place for it.
+    let place = unsafe {
+        let window = FindWindowW(w!("#32768"), None).map_err(|_| "there is no menu".to_owned())?;
+        let menu = SendMessageW(window, MN_GETHMENU, None, None);
+        let menu = HMENU(std::ptr::with_exposed_provenance_mut(menu.0 as usize));
+        let count = u32::try_from(GetMenuItemCount(Some(menu))).map_err(|_| "the menu cannot be read")?;
+        let name = |index: u32| {
+            let mut name = [0; 128];
+            let length = GetMenuStringW(menu, index, Some(&mut name), MF_BYPOSITION);
+            String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0)])
+        };
+        let index = (FIRST..count)
+            .find(|&index| name(index).split('\t').next() == Some(entry))
+            .ok_or_else(|| format!("the menu has no \"{entry}\""))?;
+        let mut place = RECT::default();
+        GetMenuItemRect(None, menu, index, &mut place).map_err(|error| error.to_string())?;
+        Point::new((place.left + place.right) / 2, (place.top + place.bottom) / 2)
+    };
+    move_to(place);
+    sleep(Duration::from_millis(120));
+    click();
+    Ok(())
 }
 
 /// Waits for a file that is dropped on the page.
@@ -193,6 +223,12 @@ pub fn close_menu() {
 pub fn class_in_front() -> String {
     // SAFETY: Only asks.
     monitors::class(unsafe { GetForegroundWindow() })
+}
+
+/// Of the window that gets the keys. In the program in front there may be none.
+pub fn class_with_keyboard() -> String {
+    // SAFETY: Only asks.
+    monitors::class(unsafe { GetAncestor(monitors::keyboard().1, GA_ROOT) })
 }
 
 /// Where the window lies on a monitor.
@@ -378,7 +414,7 @@ unsafe fn paint_page(context: HDC, area: RECT, scale: f32) {
 }
 
 /// What can be seen in a part of the desktop, as BGRA without gaps.
-fn look_at(area: Area) -> Option<Vec<u8>> {
+pub fn look_at(area: Area) -> Option<Vec<u8>> {
     let copy = |pixels: &[u8]| {
         let mut pixels = pixels.to_vec();
         pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);

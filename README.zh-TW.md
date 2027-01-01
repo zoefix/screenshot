@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 瀏覽器和 Windows 都會警告你，因為安裝檔由我們自己簽章，沒有付費請別的公司擔保。請保留檔案，再依序點「其他資訊」和「仍要執行」。開啟了「智慧型應用程式控制」的電腦則無法安裝。
 
-這是第一個 Windows 版本，可以截圖、套用樣式、儲存和分享，快速鍵是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>。下面介紹的功能，有許多[還在路上](#接下來)。Windows 11 在真機上測試過，Windows 10 只在虛擬機上測試過。
+在 Windows 上可以截圖、標註、遮蔽、釘選圖片、取出文字，也能在歷史記錄裡找回之前的截圖，快速鍵是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>。螢幕錄影、翻譯，以及下面介紹的一些小功能[還在路上](#接下來)。Windows 11 在真機上測試過，Windows 10 只在虛擬機上測試過。
 
 ## 截圖
 
@@ -199,9 +199,9 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | | |
 | --- | --- |
 | **Mac 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影、HDR、「捷徑」、控制中心 |
-| **Windows 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖 |
-| **開發中** | Windows 版的標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖 |
-| **未來** | Windows 版的螢幕錄影與翻譯，然後是 Linux |
+| **Windows 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖 |
+| **開發中** | Windows 版的螢幕錄影 |
+| **未來** | Windows 版的翻譯，然後是 Linux |
 
 完整的設計文件在 [`spec/`](spec/DESIGN.md)（繁體中文）。
 
@@ -218,7 +218,7 @@ open dist/Screenshot.app
 
 介面以 Swift 撰寫：選單列 App 使用 AppKit，設定、歷史記錄與編輯器使用 SwiftUI。所有處理像素的邏輯都放在 [`core/`](core) 的 Rust 核心中，並在 macOS、Linux 與 Windows 上測試。執行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 會畫出 App 的每個畫面，不需要任何權限。
 
-Windows 版在 [`windows/`](windows)：常駐程式使用 Rust，設定使用 C# 與 WinUI 3。編譯的每個步驟都在[它的自動測試](.github/workflows/windows.yml)裡。
+Windows 版在 [`windows/`](windows)：常駐程式使用 Rust，設定、歷史記錄與編輯器使用 C# 與 WinUI 3。編譯的每個步驟都在[它的自動測試](.github/workflows/windows.yml)裡。
 
 ## 製作
 

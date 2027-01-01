@@ -53,9 +53,26 @@ public static class MessageWriter
                 writer.WriteString("type", "skip-version");
                 writer.WriteString("version", skip.Version);
                 break;
+            case FromStudio.Use use:
+                writer.WriteString("type", "use");
+                WriteTexts(writer, "captures", use.Captures);
+                writer.WriteString("action", CaptureActions.Names.Of(use.Action));
+                if (use.Scale != 1) writer.WriteNumber("scale", use.Scale);
+                break;
+            case FromStudio.Import import:
+                writer.WriteString("type", "import");
+                WriteTexts(writer, "paths", import.Paths);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(message), message, null);
         }
+    }
+
+    private static void WriteTexts(Utf8JsonWriter writer, string name, IReadOnlyList<string> texts)
+    {
+        writer.WriteStartArray(name);
+        foreach (var text in texts) writer.WriteStringValue(text);
+        writer.WriteEndArray();
     }
 
     private static void WriteValue(Utf8JsonWriter writer, object? value)

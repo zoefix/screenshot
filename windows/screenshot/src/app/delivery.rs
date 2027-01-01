@@ -2,16 +2,21 @@
 
 use std::thread;
 
-use screenshot_output::{self as output, Failure, Finished, Order, Shot, Source, Style, Surroundings};
-use screenshot_settings::{OutputStyle, Settings, key};
+use screenshot_codec::{PngOptions, encode_png};
+use screenshot_model::MarkDocument;
+use screenshot_output::{self as output, Failure, Finished, Order, Shot, Source, Style, Surroundings, Thumbnail};
+use screenshot_painter::{Easel as Painter, Picture};
+use screenshot_settings::{OutputStyle, Settings, StudioWindow, key};
 use windows::Win32::Foundation::{E_FAIL, HWND};
 use windows::Win32::UI::WindowsAndMessaging::SetTimer;
 use windows::core::{Error, Result};
 
 use super::arrivals::{Arrival, Image, Mailbox};
+use super::pinning::{Keep, Pinned};
 use super::{AGAIN, AGAIN_TIMER, App, MOST_TRIES, NOTICE_TIMER, Sendable};
 use crate::freeze::{Gpu, photograph_window};
-use crate::geometry::{Area, Size};
+use crate::geometry::Area;
+use crate::history::{Capture, Keeper, Kind};
 use crate::monitors::Monitor;
 use crate::notice::{Notice, reading_time};
 use crate::output::Parcel;
@@ -20,10 +25,33 @@ use crate::source;
 use crate::texts::{self, Text};
 use crate::thumbnail::{Action, Card, Kept, largest, open, reveal, shareable};
 
+/// How large the image in the history is at most, in pixels.
+const PREVIEW: (u32, u32) = (640, 640);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
     Copy,
     Save,
+    /// It stays in front of everything.
+    Pin,
+    /// What is written in it.
+    Read,
+    Edit,
+    /// A long image of what scrolls through the area.
+    Roll,
+}
+
+/// What was selected.
+#[derive(Debug)]
+pub struct Captured {
+    pub shot: Shot,
+    /// In points, from the top left corner of the shot.
+    pub marks: Option<MarkDocument>,
+    /// One that was selected as a whole.
+    pub window: Option<HWND>,
+    pub kind: Kind,
+    /// The look that the user has picked for this one.
+    pub style: Option<OutputStyle>,
 }
 
 /// An image on its way.
@@ -53,6 +81,11 @@ struct Work {
     look: OutputStyle,
     style: Style,
     thumbnails: std::path::PathBuf,
+    marks: Option<MarkDocument>,
+    kind: Kind,
+    keeper: Keeper,
+    /// The identifiers of all programs that can be seen.
+    programs: Vec<String>,
 }
 
 impl Work {
@@ -60,21 +93,89 @@ impl Work {
         if let Some(shot) = self.window.take().and_then(|window| self.capture(window.get())) {
             self.shot = shot;
         }
+        // The history keeps the picture and the marks apart, so that they can be changed later.
+        let original = self.marks.is_some().then(|| self.shot.clone());
+        if let Some(marks) = &self.marks
+            && let Err(error) = flatten(&mut self.shot, marks)
+        {
+            // Something may be covered by them, so nobody gets an image without them.
+            let failure = Failure { text: "error.capture", detail: error.to_string() };
+            return mail.post(Arrival::Image(Box::new(self.delivery), Err(failure)));
+        }
+        match self.delivery.wish {
+            Wish::Copy | Wish::Save => self.hand_out(original, mail),
+            Wish::Pin => {
+                let (origin, monitor) = (self.delivery.origin, self.delivery.monitor);
+                let image = Pinned { shot: self.shot.clone(), origin, monitor, capture: None };
+                let keep: Keep = Box::new(move || self.keep(original.as_ref().unwrap_or(&self.shot)));
+                mail.run(move |app| app.pin_and_keep(image, Some(keep)));
+            }
+            Wish::Read => {
+                let (origin, monitor) = (self.delivery.origin, self.delivery.monitor);
+                mail.run(move |app| app.read(self.shot, origin, monitor));
+            }
+            Wish::Edit => {
+                let monitor = self.delivery.monitor;
+                let capture = self.keep(original.as_ref().unwrap_or(&self.shot));
+                mail.run(move |app| match capture {
+                    Some(capture) => app.show_in_studio(StudioWindow::Editor, Some(capture)),
+                    None => app.tell(texts::HISTORY_OPEN_FAILED.get(), monitor),
+                });
+            }
+            // This needs no picture of what was there before.
+            Wish::Roll => {}
+        }
+    }
+
+    /// Keeps a capture as it was before anything was drawn on it.
+    fn keep(&self, original: &Shot) -> Option<String> {
+        let preview = self.preview();
+        let capture = Capture {
+            kind: self.kind,
+            shot: original,
+            marks: self.marks.as_ref(),
+            style: self.look,
+            source: &self.source,
+            programs: &self.programs,
+            preview: &preview,
+        };
+        self.keeper.keep(&capture, &self.settings)
+    }
+
+    fn hand_out(self, original: Option<Shot>, mail: &Mailbox) {
         let size = (self.shot.width, self.shot.height);
         let image = self.finish();
         let is_there = image.is_ok();
+        let kept = image.as_ref().ok().and_then(|image| image.kept.as_ref()).map(|kept| kept.image.clone());
         let (delivery, wish) = (Box::new(self.delivery.clone()), self.delivery.wish);
         mail.post(Arrival::Image(delivery.clone(), image.map(Box::new)));
         // The file comes last: whatever goes wrong with it, the image is on the clipboard and in the thumbnail.
         if is_there && wish == Wish::Save {
-            let order = output::destination(&self.settings, &self.surroundings, &self.source, size).map(|file| Order {
-                style: self.style,
-                for_clipboard: false,
-                file: Some(file),
-                thumbnail: None,
-            });
-            mail.post(Arrival::Saved(delivery, order.and_then(|order| output::finish(self.shot, &order))));
+            let style = self.style.clone();
+            let order = output::destination(&self.settings, &self.surroundings, &self.source, size);
+            let order = order.map(|file| Order { style, for_clipboard: false, file: Some(file), thumbnail: None });
+            let result = order.and_then(|order| output::finish(self.shot.clone(), &order));
+            mail.post(Arrival::Saved(delivery, result));
         }
+        // Nobody waits for the history.
+        if is_there && let Some(capture) = self.keep(original.as_ref().unwrap_or(&self.shot)) {
+            mail.run(move |app| {
+                let left = match kept {
+                    Some(image) => app.thumbnails.remember(&app.easel, &image, capture)?,
+                    None => Some(capture),
+                };
+                // There is no thumbnail, so nobody can open it, unless it is in the history for good.
+                left.iter().for_each(|capture| app.keeper.forget(capture));
+                Ok(())
+            });
+        }
+    }
+
+    /// The finished image in small, for the history.
+    fn preview(&self) -> Vec<u8> {
+        let order = Order { style: self.style.clone(), for_clipboard: false, file: None, thumbnail: Some(PREVIEW) };
+        let small = output::finish(self.shot.clone(), &order).ok().and_then(|finished| finished.thumbnail);
+        small.and_then(|small| png(&small)).unwrap_or_default()
     }
 
     /// The window by itself, if it is still the one that was selected.
@@ -97,7 +198,7 @@ impl Work {
             Order { style: self.style.clone(), for_clipboard: true, file: None, thumbnail: room.filter(|_| !is_bare) };
         let kept = if wants_thumbnail {
             let name = output::file_name(&self.settings, &self.surroundings, &self.source, size);
-            Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.source.clone()).ok()
+            Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.source.clone(), None).ok()
         } else {
             None
         };
@@ -113,6 +214,26 @@ impl Work {
     }
 }
 
+fn png(picture: &Thumbnail) -> Option<Vec<u8>> {
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    let image = screenshot_image::Image::new(&picture.pixels, width, height, width * 4).ok()?;
+    let options = PngOptions { color_profile: None, pixels_per_point: 0.0, effort: 3 };
+    encode_png(&image, None, &options).ok()
+}
+
+/// Paints the marks into a picture for good.
+fn flatten(shot: &mut Shot, marks: &MarkDocument) -> Result<()> {
+    let size = (shot.width as usize, shot.height as usize);
+    let pixels = std::mem::take(&mut shot.pixels);
+    let wrong = || Error::new(E_FAIL, "the picture has another size");
+    let mut picture = Picture::new(size.0, size.1, pixels).ok_or_else(wrong)?;
+    // The marks move to their place in a copy, because painting them asks for more than reading.
+    let mut marks = marks.placed(0.0, 0.0, size.0 as f64 / shot.scale, size.1 as f64 / shot.scale);
+    Painter::new()?.flatten(&mut marks, &mut picture, (0.0, 0.0), shot.scale)?;
+    shot.pixels = picture.pixels;
+    Ok(())
+}
+
 /// Even Windows 11 gives a window square corners when it fills the screen, and all of them when there is no graphics card.
 fn has_transparent_corner(pixels: &[u8], width: usize) -> bool {
     let last = (pixels.len() / 4).saturating_sub(1);
@@ -121,27 +242,23 @@ fn has_transparent_corner(pixels: &[u8], width: usize) -> bool {
 }
 
 impl App {
-    /// `window` is one that was selected as a whole.
-    pub(super) fn deliver(
-        &mut self,
-        delivery: Delivery,
-        pixels: Vec<u8>,
-        size: Size,
-        window: Option<HWND>,
-        style: Option<OutputStyle>,
-    ) {
-        let monitor = &self.slots[delivery.monitor].curtain.monitor;
-        let scale = monitor.scale;
+    pub(super) fn deliver(&mut self, delivery: Delivery, captured: Captured) {
+        let Captured { shot, marks, window, kind, style } = captured;
+        let scale = self.slots[delivery.monitor].curtain.monitor.scale;
         let surroundings = self.home.surroundings();
         // Before Windows 11 a window has square corners, and a yellow frame while it is captured by itself.
         let window = window.filter(|_| self.uses_sessions);
         let work = Work {
-            shot: Shot {
-                pixels,
-                width: size.width as u32,
-                height: size.height as u32,
-                scale: scale.into(),
-                is_shaped: false,
+            shot,
+            marks,
+            kind,
+            keeper: self.keeper.clone(),
+            programs: match window {
+                Some(window) => source::of(window).program.into_iter().collect(),
+                None => source::programs_in(
+                    delivery.origin,
+                    self.visit.as_ref().map(|visit| visit.windows.as_slice()).unwrap_or_default(),
+                ),
             },
             source: window.map(source::of).unwrap_or_else(|| self.source_at(delivery.origin)),
             window: window.map(Sendable),
@@ -235,6 +352,12 @@ impl App {
         let wish = match action {
             Action::Copy => Wish::Copy,
             Action::Save => Wish::Save,
+            Action::Pin | Action::Read => return self.use_thumbnail(window, action),
+            Action::Edit => {
+                let Some(capture) = panel.kept.capture.take() else { return Ok(()) };
+                self.close_thumbnail(window)?;
+                return self.show_in_studio(StudioWindow::Editor, Some(capture));
+            }
             Action::Open => {
                 open(kept.file());
                 return self.close_thumbnail(window);
@@ -253,27 +376,11 @@ impl App {
         let delivery = Box::new(Delivery { wish, monitor, origin: Area::default(), thumbnail: Some(window) });
         let (mail, settings, surroundings) = (self.mail.0.clone(), self.settings.clone(), self.home.surroundings());
         thread::spawn(move || {
-            let gone = |error: std::io::Error| Failure { text: "error.capture", detail: error.kind().to_string() };
-            let order =
-                |file| Order { style: kept.style.clone(), for_clipboard: wish == Wish::Copy, file, thumbnail: None };
-            match (wish, kept.shot().map_err(gone)) {
-                (Wish::Save, shot) => {
-                    let result = shot.and_then(|shot| {
-                        let size = (shot.width, shot.height);
-                        let file = output::destination(&settings, &surroundings, &kept.source, size)?;
-                        output::finish(shot, &order(Some(file)))
-                    });
-                    mail.post(Arrival::Saved(delivery, result));
-                }
-                (Wish::Copy, shot) => {
-                    let image = shot.and_then(|shot| output::finish(shot, &order(None))).and_then(|finished| {
-                        let failed = |error: Error| Failure { text: "error.capture", detail: error.to_string() };
-                        let parcel = Parcel::new(&finished.png, &finished.bitmap).map_err(failed)?;
-                        Ok(Image { parcel, finished, kept: None })
-                    });
-                    mail.post(Arrival::Image(delivery, image.map(Box::new)));
-                }
+            if wish == Wish::Save {
+                return mail.post(Arrival::Saved(delivery, kept.save(&settings, &surroundings)));
             }
+            let image = |parcel| Box::new(Image { parcel, finished: Finished::default(), kept: None });
+            mail.post(Arrival::Image(delivery, kept.parcel().map(image)));
         });
         Ok(())
     }

@@ -19,6 +19,29 @@ pub enum StudioWindow {
     /// The steps after the first start.
     Guide,
     Update,
+    History,
+    /// There can be one for each capture.
+    Editor,
+}
+
+/// What can be done with captures of the history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaptureAction {
+    /// The finished image goes to the clipboard.
+    Copy,
+    /// It goes to the folder for screenshots.
+    Save,
+    /// It goes in front of everything.
+    Pin,
+    /// What is written in them goes to the clipboard.
+    Text,
+    /// Files for dragging, which `Used` names.
+    Export,
+    /// A new capture with all of them next to each other.
+    CombineAcross,
+    /// The same, one below the other.
+    CombineDown,
 }
 
 /// The pages of the settings.
@@ -87,6 +110,8 @@ pub enum ToStudio {
         backdrops: String,
         /// The picture on the desktop, if there is one.
         wallpaper: Option<String>,
+        /// The folder with the captures that are kept.
+        history: String,
     },
     /// Every setting with its value: at the start, and whenever something has changed, whoever did it.
     Settings {
@@ -96,6 +121,8 @@ pub enum ToStudio {
     Show {
         window: StudioWindow,
         pane: Option<Pane>,
+        /// The one that the editor opens.
+        capture: Option<String>,
     },
     /// The names of the settings with hot keys that another program has already.
     TakenKeys {
@@ -112,6 +139,12 @@ pub enum ToStudio {
     },
     /// The user has captured something in the guide.
     Tried,
+    /// What `Use` has asked for is done. The files are those of `Save` and `Export`, in the order of the captures.
+    Used {
+        captures: Vec<String>,
+        action: CaptureAction,
+        files: Vec<String>,
+    },
     /// Ends the program.
     Close,
 }
@@ -140,6 +173,27 @@ pub enum FromStudio {
     SkipVersion {
         version: String,
     },
+    /// The answer is `Used` or `Problem`.
+    Use {
+        captures: Vec<String>,
+        action: CaptureAction,
+        /// How many times as many pixels the images get in both directions, if somebody wants them smaller.
+        #[serde(default = "as_it_is", skip_serializing_if = "is_as_it_is")]
+        scale: f64,
+    },
+    /// Files with pictures from elsewhere. Each becomes a capture and opens in the editor.
+    Import {
+        paths: Vec<String>,
+    },
+}
+
+fn as_it_is() -> f64 {
+    1.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "the signature is that of serde")]
+fn is_as_it_is(scale: &f64) -> bool {
+    *scale == 1.0
 }
 
 /// The next message, or None when the other side has ended. A line that makes no sense is an error, and the next one may be

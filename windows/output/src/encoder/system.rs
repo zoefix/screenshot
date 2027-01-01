@@ -100,8 +100,17 @@ pub struct Extent {
 }
 
 pub trait System {
+    /// Gives up every right that none of this needs, before anything from elsewhere is looked at.
+    fn confine(&self) -> Result<(), Problem> {
+        Ok(())
+    }
+
     /// The picture in a file: upright, in sRGB, and on white where one could see through it.
     fn read(&self, file: &[u8], fit: Fit) -> Result<Picture, Problem>;
+
+    /// The same in its own size, and as transparent as it is. How many pixels make an inch, across and down, comes with
+    /// it.
+    fn open(&self, file: &[u8]) -> Result<(Picture, (f64, f64)), Problem>;
 
     /// A file with a picture. The quality goes from 0 to 1, and `scale` is how many pixels make a point.
     fn write(&self, picture: &Picture, format: ImageFormat, quality: f64, scale: f64) -> Result<Vec<u8>, Problem>;
@@ -130,6 +139,10 @@ impl NoSystem {
 
 impl System for NoSystem {
     fn read(&self, _: &[u8], _: Fit) -> Result<Picture, Problem> {
+        Err(Problem::Image(Self::REASON.into()))
+    }
+
+    fn open(&self, _: &[u8]) -> Result<(Picture, (f64, f64)), Problem> {
         Err(Problem::Image(Self::REASON.into()))
     }
 

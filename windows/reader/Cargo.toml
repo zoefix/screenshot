@@ -1,0 +1,32 @@
+[package]
+name = "screenshot-reader"
+description = "Reads what is written in pictures, in a process of its own that gives all memory back when it ends."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rten = "0.28"
+rten-tensor = "0.28"
+rxing = { version = "0.9", default-features = false, features = [
+    "aztec",
+    "datamatrix",
+    "decoders",
+    "encoding_rs",
+    "multi_barcode_readers",
+    "oned",
+    "pdf417",
+    "qrcode",
+] }
+screenshot-confinement = { path = "../confinement" }
+screenshot-reading = { path = "../reading" }
+screenshot-settings = { path = "../settings" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = ["Win32_System_LibraryLoader", "Win32_System_Threading"] }
+
+[lints]
+workspace = true

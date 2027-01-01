@@ -3,6 +3,7 @@
 use std::thread;
 
 use screenshot_image::{ElementMap, Image};
+use screenshot_output::Shot;
 use screenshot_settings::{OutputStyle, key};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
@@ -15,7 +16,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Result;
 
 use super::arrivals::Arrival;
-use super::delivery::{Delivery, Wish};
+use super::delivery::{Captured, Delivery, Wish};
+use super::drawing::Drawing;
 use super::{
     App, COUNT_TIMER, FROST, KEYBOARD_TIMER, LATE, LATE_TIMER, LOOK, MOST_LOSSES, PICTURE, REST, REST_TIMER, RESTS,
     Sendable,
@@ -25,12 +27,14 @@ use crate::commands::Command;
 use crate::desktop_icons::HiddenIcons;
 use crate::freeze::{Session, photograph};
 use crate::geometry::{Area, Point};
+use crate::history::Kind;
 use crate::monitors::{self, Monitor, Window};
 use crate::notice::Notice;
-use crate::overlay::{Curtain, Sheet, pixels};
+use crate::overlay::{Curtain, Sheet, is_allowed, pixels};
 use crate::report::now;
 use crate::resident::{accent, is_calm};
 use crate::selection::Selection;
+use crate::texts;
 
 /// The first few times there are hints about the keys.
 const HINTS: u32 = 3;
@@ -49,6 +53,8 @@ pub struct Slot {
 pub enum Purpose {
     /// Whatever the user selects.
     Area,
+    /// Whatever the user selects, to be read at once.
+    Text,
     /// The window that is clicked, at once.
     Window,
     /// Without asking: a whole monitor, or a part of it.
@@ -86,6 +92,14 @@ pub struct Visit {
     /// The size that somebody is typing.
     pub typed: Option<String>,
     pub sheet: Option<Sheet>,
+    /// What was drawn on the selection.
+    pub drawing: Option<Drawing>,
+    /// A click takes a color from the screen.
+    pub is_picking: bool,
+    /// The ruler follows the pointer.
+    pub is_measuring: bool,
+    /// Areas that are captured as well, and the monitors that they are on.
+    pub others: Vec<(usize, Area)>,
     /// Shows the icons on the desktop again when everything is frozen.
     pub icons: Option<HiddenIcons>,
 }
@@ -223,6 +237,7 @@ impl App {
         if self.visit.is_some() {
             return self.end();
         }
+        self.stop_scrolling();
         if self.is_outdated {
             // It did not work the last time.
             self.set_up()?;
@@ -236,6 +251,7 @@ impl App {
             },
             Command::Screen => (Purpose::Monitor, None),
             Command::Window => (Purpose::Window, None),
+            Command::Text => (Purpose::Text, None),
             _ => (Purpose::Area, None),
         };
         let active = active.or_else(|| self.slots.iter().position(at_pointer)).unwrap_or(0);
@@ -288,6 +304,10 @@ impl App {
             style: None,
             typed: None,
             sheet: None,
+            drawing: None,
+            is_picking: false,
+            is_measuring: false,
+            others: Vec::new(),
             icons,
         });
         // Nothing else will bring pictures of the monitors without a session.
@@ -322,7 +342,7 @@ impl App {
         let curtain = &self.slots[index].curtain;
         let Some(visit) = &self.visit else { return };
         let is_wanted = match visit.purpose {
-            Purpose::Area | Purpose::Window => true,
+            Purpose::Area | Purpose::Text | Purpose::Window => true,
             Purpose::Monitor | Purpose::Again(_) => visit.active == index,
         };
         if !is_wanted || curtain.is_shown() {
@@ -356,7 +376,7 @@ impl App {
         let at_once = match visit.purpose {
             Purpose::Monitor => Some(whole),
             Purpose::Again(area) => Some(area),
-            Purpose::Area | Purpose::Window => None,
+            Purpose::Area | Purpose::Text | Purpose::Window => None,
         };
         if let Some(area) = at_once {
             let pixels = pixels(&self.easel.gpu, &picture, area);
@@ -368,7 +388,7 @@ impl App {
             visit.has_keyboard = slot.curtain.take_keyboard();
         }
         self.report.say("shown", &[index as i64, visit.pressed, frozen, now()]);
-        if visit.purpose == Purpose::Area {
+        if visit.purpose != Purpose::Window {
             self.look_for_elements(index, picture);
         }
         self.aim(monitors::pointer())?;
@@ -385,6 +405,11 @@ impl App {
 
     /// Tells those who are new which keys there are.
     fn welcome(&mut self) -> Result<()> {
+        if let Some(visit) = self.visit.as_ref().filter(|visit| visit.purpose == Purpose::Text) {
+            let active = visit.active;
+            self.desk.prepare();
+            return self.slots[active].curtain.say(&self.easel, Some((texts::READ_HINT.get(), "")));
+        }
         let shown = self.settings.get(&key::HINTS_SHOWN);
         if shown < HINTS {
             self.settings.set(&key::HINTS_SHOWN, shown + 1);
@@ -422,20 +447,22 @@ impl App {
 
     /// The keys that are pressed during a selection are meant for it. They must not end up in a program that nobody can see.
     pub(super) fn watch_keyboard(&mut self) -> Result<()> {
-        // SAFETY: Only asks.
-        let front = unsafe { GetForegroundWindow() };
-        let is_here = self.slots.iter().any(|slot| slot.curtain.window == front);
+        let (front, listener) = monitors::keyboard();
+        let is_front = self.slots.iter().any(|slot| slot.curtain.window == front);
         let Some(visit) = &mut self.visit else { return Ok(()) };
-        let was_here = std::mem::replace(&mut visit.has_keyboard, is_here);
-        if is_here {
+        let was_here = std::mem::replace(&mut visit.has_keyboard, is_front && listener == front);
+        if visit.has_keyboard {
             return Ok(());
         }
-        if was_here {
+        if is_front {
+            // The system sends the keys nowhere, and keeps doing so until somebody asks for the keyboard once more.
+            self.report.say("unheard", &[now()]);
+        } else if was_here {
             visit.losses += 1;
             self.report.note("lost", &monitors::class(front));
-        }
-        if visit.losses > MOST_LOSSES {
-            return self.end();
+            // Some programs share the input of this one for the moment in which they take the keyboard. Whoever takes it
+            // back during that moment ends up in front, but without any keys. So that waits for the next look.
+            return if visit.losses > MOST_LOSSES { self.end() } else { Ok(()) };
         }
         let curtain = &self.slots[visit.active].curtain;
         if curtain.is_shown() && curtain.take_keyboard() {
@@ -450,12 +477,38 @@ impl App {
     /// Hands on an area of a frozen monitor, and ends the selection.
     pub(super) fn hand_on(&mut self, index: usize, area: Area, pixels: Option<Vec<u8>>, wish: Wish) -> Result<()> {
         self.report.say("confirmed", &[now()]);
+        if wish == Wish::Roll {
+            // Everything has to move again for this.
+            self.end()?;
+            return self.begin_scrolling(index, area);
+        }
         if let (Some(pixels), Some(visit)) = (pixels, &self.visit) {
-            let place = self.slots[index].curtain.monitor.place;
+            let monitor = &self.slots[index].curtain.monitor;
+            let (place, scale) = (monitor.place, monitor.scale);
             let origin = area.moved(place.left, place.top);
-            let (window, style) = (visit.taken, visit.style);
+            let (window, style, others) = (visit.taken, visit.style, visit.others.clone());
+            let kind = match window {
+                Some(_) => Kind::Window,
+                None if area == monitor.bounds() => Kind::Display,
+                None => Kind::Selection,
+            };
+            // Several areas are several images, in the order in which they were drawn.
+            if matches!(wish, Wish::Copy | Wish::Save) {
+                for (monitor, other) in others {
+                    if let Some(shot) = self.shot(monitor, other) {
+                        let place = self.slots[monitor].curtain.monitor.place;
+                        let origin = other.moved(place.left, place.top);
+                        let marks = self.drawn_marks(other).filter(|_| monitor == index);
+                        let delivery = Delivery { wish, monitor, origin, thumbnail: None };
+                        self.deliver(delivery, Captured { shot, marks, window: None, kind: Kind::Selection, style });
+                    }
+                }
+            }
+            let (width, height) = (area.width() as u32, area.height() as u32);
+            let shot = Shot { pixels, width, height, scale: scale.into(), is_shaped: false };
+            let marks = self.drawn_marks(area);
             let delivery = Delivery { wish, monitor: index, origin, thumbnail: None };
-            self.deliver(delivery, pixels, area.size(), window, style);
+            self.deliver(delivery, Captured { shot, marks, window, kind, style });
             self.settings.set(&key::LAST_AREA, Some([origin.left, origin.top, origin.width(), origin.height()]));
             self.save_settings();
             self.tell_studio_of_capture();
@@ -477,6 +530,7 @@ impl App {
         }
         self.rests = RESTS;
         for slot in &mut self.slots {
+            is_allowed(slot.curtain.window, false);
             slot.curtain.hide()?;
             slot.session = None;
             slot.selection = Selection::new(slot.curtain.monitor.bounds(), (3.0 * slot.curtain.monitor.scale) as i32);

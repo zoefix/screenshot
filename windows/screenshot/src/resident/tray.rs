@@ -31,6 +31,10 @@ pub struct Menu {
     pub can_repeat: bool,
     /// The version that can be installed.
     pub update: Option<String>,
+    /// The names of the last captures, the newest first.
+    pub recent: Vec<String>,
+    /// Whether pinned images can be seen, if there are any.
+    pub shows_pins: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -115,6 +119,7 @@ impl Tray {
             (Command::Window, texts::WINDOW),
             (Command::Screen, texts::SCREEN),
             (Command::Repeat, texts::REPEAT),
+            (Command::Text, texts::MENU_TEXT),
         ];
         // SAFETY: The menus live until the choice is known, and the outer one takes the inner one along.
         unsafe {
@@ -129,14 +134,38 @@ impl Tray {
                 let _ = AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null());
             };
             usual.into_iter().for_each(|(command, text)| add(list, command, text.get()));
-            let later = CreatePopupMenu().ok()?;
-            for seconds in [3, 5, 10] {
-                add(later, Command::Delayed(seconds), &texts::DELAYED_SECONDS.with(&seconds.to_string()));
-            }
-            let _ = AppendMenuW(list, MF_POPUP, later.0.expose_provenance(), &HSTRING::from(texts::DELAYED.get()));
+            let more = |title: &str, commands: &[(Command, String)]| -> Option<()> {
+                let inner = CreatePopupMenu().ok()?;
+                commands.iter().for_each(|(command, text)| add(inner, *command, text));
+                let state = if commands.is_empty() { MF_GRAYED } else { MF_ENABLED };
+                let _ = AppendMenuW(list, MF_POPUP | state, inner.0.expose_provenance(), &HSTRING::from(title));
+                Some(())
+            };
+            let seconds =
+                [3, 5, 10].map(|time| (Command::Delayed(time), texts::DELAYED_SECONDS.with(&time.to_string())));
+            more(texts::DELAYED.get(), &seconds)?;
             divide();
+            let clipboard = [
+                (Command::ClipboardEdit, texts::SELECTION_EDIT),
+                (Command::ClipboardPin, texts::SELECTION_PIN),
+                (Command::ClipboardText, texts::SELECTION_READ),
+            ];
+            more(texts::MENU_CLIPBOARD.get(), &clipboard.map(|(command, text)| (command, text.get().to_owned())))?;
+            let recent: Vec<_> = (0..).map(Command::Recent).zip(menu.recent.iter().map(|name| shown(name))).collect();
+            more(texts::MENU_RECENT.get(), &recent)?;
+            add(list, Command::History, texts::MENU_HISTORY.get());
             add(list, Command::OpenFolder, texts::FOLDER.get());
             divide();
+            if let Some(is_shown) = menu.shows_pins {
+                let change = if is_shown {
+                    (Command::HidePins, texts::MENU_PINS_HIDE)
+                } else {
+                    (Command::ShowPins, texts::MENU_PINS_SHOW)
+                };
+                add(list, change.0, change.1.get());
+                add(list, Command::ClosePins, texts::PIN_CLOSE_ALL.get());
+                divide();
+            }
             if let Some(version) = &menu.update {
                 add(list, Command::Update, &texts::UPDATE.with(version));
             }
@@ -154,6 +183,11 @@ impl Tray {
             Command::from_number(usize::try_from(chosen.0).unwrap_or(0))
         }
     }
+}
+
+/// In a menu one of these signs stands for a line below the next letter, and two of them for the sign itself.
+fn shown(name: &str) -> String {
+    name.replace('&', "&&")
 }
 
 /// As much of a text as there is room for, with a zero at the end.

@@ -1,5 +1,6 @@
 //! What Windows can do for an image.
 
+use screenshot_confinement::confine;
 use screenshot_output::encoder::{Extent, Fit, Line, Picture, Problem, System};
 use screenshot_settings::ImageFormat;
 use windows::Win32::Graphics::Imaging::{CLSID_WICImagingFactory, IWICImagingFactory, IWICPixelFormatInfo2};
@@ -40,8 +41,16 @@ fn no_image(error: Error) -> Problem {
 }
 
 impl System for Windows {
+    fn confine(&self) -> std::result::Result<(), Problem> {
+        confine().map_err(|error| Problem::Image(error.to_string()))
+    }
+
     fn read(&self, file: &[u8], fit: Fit) -> std::result::Result<Picture, Problem> {
         reading::read(file, fit).map_err(no_image)
+    }
+
+    fn open(&self, file: &[u8]) -> std::result::Result<(Picture, (f64, f64)), Problem> {
+        reading::open(file).map_err(no_image)
     }
 
     fn write(

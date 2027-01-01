@@ -55,7 +55,9 @@ final class EditorModel {
         self.preferences = preferences
         self.pasteboard = pasteboard
         text = PictureReader(reader)
-        controller = MarkController(document: StoredCapture.marks(of: entry, in: store), styles: MarkStyles(preferences))
+        // Loading fails as well if nobody can read them.
+        let marks = (try? StoredCapture.marks(of: entry, in: store)) ?? MarkDocument.forPicture(width: 1, height: 1)
+        controller = MarkController(document: marks, styles: MarkStyles(preferences))
         controller.onChange = { [weak self] in self?.changed() }
         controller.textLine = { [weak self] in self?.textLine(at: $0) }
     }

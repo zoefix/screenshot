@@ -30,7 +30,8 @@ pub enum Touch {
 }
 
 impl Floating {
-    /// `is_secret` keeps it out of the captures of all programs.
+    /// `is_secret` keeps it out of the captures of all programs. `title` is for screen readers, and must not be the name of
+    /// the app: with that, another start of it finds the window that listens.
     pub fn new(easel: &Easel, title: &str, place: Area, touch: Touch, is_secret: bool) -> Result<Self> {
         let through = if touch == Touch::None { WS_EX_LAYERED | WS_EX_TRANSPARENT } else { Default::default() };
         // SAFETY: The window belongs to this thread and is destroyed by `drop`.
