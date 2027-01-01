@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use screenshot_settings::{HotKey, Modifiers, Settings, key};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY, VK_CONTROL, VK_F15, VK_F16, VK_SHIFT,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_DELETE, VK_DOWN, VK_F15, VK_F16, VK_INSERT, VK_PRIOR, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
 
@@ -31,6 +31,9 @@ fn send(inputs: &[INPUT]) {
 }
 
 fn stroke(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    // Without this they are those of the number pad, which belong to a screen reader.
+    let is_apart = (VK_PRIOR.0..=VK_DOWN.0).contains(&key.0) || [VK_INSERT, VK_DELETE].contains(&key);
+    let flags = if is_apart { flags | KEYEVENTF_EXTENDEDKEY } else { flags };
     let input = KEYBDINPUT { wVk: key, dwFlags: flags, ..Default::default() };
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
 }
