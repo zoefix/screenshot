@@ -15,4 +15,4 @@ mod service;
 mod source;
 
 #[cfg(windows)]
-pub use source::{Screen, Shot, display_of};
+pub use source::{Screen, Shot, display_of, do_without_service};

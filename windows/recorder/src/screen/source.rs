@@ -1,11 +1,12 @@
 //! Where the pictures of a recording come from, whatever way the system has for that.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use screenshot_media::clock::SECOND;
 use screenshot_media::{Area, Graphics, Outcome};
 use screenshot_recording::{Problem, Source};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{E_NOTIMPL, HWND};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
@@ -21,6 +22,14 @@ use crate::pace::distance;
 const PATIENCE: i64 = 4 * SECOND;
 /// How often to look whether a display has another brightness now, and whether a window is still there.
 const PAUSE: i64 = SECOND;
+
+/// Whether to act as if there was no capture service.
+static IS_PLAIN: AtomicBool = AtomicBool::new(false);
+
+/// For checks of what systems do that have no capture service, or do not let anybody use it.
+pub fn do_without_service() {
+    IS_PLAIN.store(true, Ordering::Relaxed);
+}
 
 /// One picture of the screen. Its memory belongs to others again when this goes.
 #[derive(Debug)]
@@ -110,6 +119,9 @@ impl Screen {
             Some(Box::new(Dimmer { painter, canvases: Canvases::new(&self.graphics), white }))
         });
         let open = |accepts_border: bool| {
+            if IS_PLAIN.load(Ordering::Relaxed) {
+                return Err(E_NOTIMPL.into());
+            }
             let (shows_pointer, is_bright) = (self.shows_pointer, dimmer.is_some());
             let wishes = Wishes { shows_pointer, distance, is_bright, accepts_border };
             Service::open(&self.graphics, target, wishes, &self.bell)

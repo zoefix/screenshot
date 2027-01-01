@@ -2,160 +2,30 @@
 //! keys and the mouse go through the system, and the pictures come from the screen. Nobody is heard or seen in it,
 //! because neither the microphone nor the camera is switched on.
 
+mod film;
+mod page;
+pub mod replay;
+pub mod sudden;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc;
-use std::thread::{self, JoinHandle, sleep};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, PAINTSTRUCT, RDW_INVALIDATE, RDW_UPDATENOW,
-    RedrawWindow,
-};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F13, VK_RETURN, VK_SHIFT};
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, MSG, PostMessageW,
-    PostThreadMessageW, RegisterClassW, SW_SHOWNOACTIVATE, ShowWindow, WM_APP, WM_ERASEBKGND, WM_PAINT, WM_QUIT,
-    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-};
-use windows::core::{PCWSTR, Result as Outcome, w};
 
+use self::page::{AFTER, BEFORE, COLORS, LAST, PAUSED, Page};
 use super::hand::{chord, click, drag, move_to, press};
-use super::stage;
 use super::tour::{Done, Tour};
+use super::{stage, studio};
 use crate::app::CLASS;
 use crate::geometry::{Area, Point, Size};
-use crate::recorder::{self, Insight};
-use crate::texts;
+use crate::{recorder, texts};
 
-const PAGE: PCWSTR = w!("ScreenshotRecordedPage");
-const REPAINT: u32 = WM_APP + 1;
-/// Red, green and blue of what the page shows, one after the other. The second one is there only during a pause.
-const COLORS: [[u8; 3]; 4] = [[206, 48, 44], [236, 204, 40], [44, 158, 78], [40, 84, 214]];
-const BEFORE: usize = 0;
-const PAUSED: usize = 1;
-const AFTER: usize = 2;
-const LAST: usize = 3;
-/// Between the edges of the page and the area that is recorded.
-const MARGIN: i32 = 20;
 /// How long each color can be seen.
 const TIME: Duration = Duration::from_millis(1000);
 /// So many pictures of the movie are looked at.
 const PICTURES: u32 = 16;
-
-/// The color of the moment. There is only one page at a time.
-static COLOR: AtomicU32 = AtomicU32::new(0);
-
-/// A window with nothing but a color, on a thread of its own.
-struct Page {
-    window: usize,
-    thread: u32,
-    worker: Option<JoinHandle<()>>,
-}
-
-impl Page {
-    fn new(place: Area) -> Done<Self> {
-        COLOR.store(BEFORE as u32, Ordering::Relaxed);
-        let (ready, is_ready) = mpsc::channel();
-        let worker = thread::spawn(move || {
-            let window = open(place);
-            let number = window.as_ref().map(|window| window.0.expose_provenance()).map_err(ToString::to_string);
-            // SAFETY: Only asks for a number.
-            let _ = ready.send(number.map(|number| (number, unsafe { GetCurrentThreadId() })));
-            let Ok(window) = window else { return };
-            let mut message = MSG::default();
-            // SAFETY: The window belongs to this thread, which takes its messages until it is told to end.
-            unsafe {
-                while GetMessageW(&mut message, None, 0, 0).as_bool() {
-                    DispatchMessageW(&message);
-                }
-                let _ = DestroyWindow(window);
-            }
-        });
-        let (window, thread) = is_ready.recv().map_err(|error| error.to_string())??;
-        Ok(Self { window, thread, worker: Some(worker) })
-    }
-
-    /// Shows one of the colors, and waits until it can be seen.
-    fn show(&self, color: usize) -> Done {
-        COLOR.store(color as u32, Ordering::Relaxed);
-        let window = HWND(std::ptr::with_exposed_provenance_mut(self.window));
-        // SAFETY: Only posts a message to the window of the page.
-        unsafe { PostMessageW(Some(window), REPAINT, WPARAM(0), LPARAM(0)) }.map_err(|error| error.to_string())?;
-        sleep(Duration::from_millis(150));
-        Ok(())
-    }
-}
-
-impl Drop for Page {
-    fn drop(&mut self) {
-        // SAFETY: Only asks the thread to end.
-        unsafe {
-            let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0));
-        }
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
-}
-
-fn open(place: Area) -> Outcome<HWND> {
-    // SAFETY: The window belongs to this thread.
-    unsafe {
-        let instance = GetModuleHandleW(None)?;
-        RegisterClassW(&WNDCLASSW {
-            lpfnWndProc: Some(procedure),
-            hInstance: instance.into(),
-            lpszClassName: PAGE,
-            ..Default::default()
-        });
-        let window = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            PAGE,
-            w!("Page"),
-            WS_POPUP,
-            place.left,
-            place.top,
-            place.width(),
-            place.height(),
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        )?;
-        let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
-        Ok(window)
-    }
-}
-
-unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
-    // SAFETY: The system calls this with a window of this class, on its own thread. The brush is given back.
-    unsafe {
-        match message {
-            WM_ERASEBKGND => LRESULT(1),
-            REPAINT => {
-                let _ = RedrawWindow(Some(window), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
-                LRESULT(0)
-            }
-            WM_PAINT => {
-                let (mut picture, mut area) = (PAINTSTRUCT::default(), RECT::default());
-                let context = BeginPaint(window, &mut picture);
-                let _ = GetClientRect(window, &mut area);
-                let [red, green, blue] = COLORS[COLOR.load(Ordering::Relaxed) as usize % COLORS.len()];
-                let brush = CreateSolidBrush(COLORREF(u32::from_be_bytes([0, blue, green, red])));
-                FillRect(context, &area, brush);
-                let _ = DeleteObject(brush.into());
-                let _ = EndPaint(window, &picture);
-                LRESULT(0)
-            }
-            _ => DefWindowProcW(window, message, first, second),
-        }
-    }
-}
 
 /// Whether anything can be recorded here at all.
 pub fn is_possible() -> bool {
@@ -167,13 +37,8 @@ pub fn is_possible() -> bool {
 }
 
 pub fn check(tour: &Tour<'_>) -> Done {
-    // In the upper left part of the stage, so that there is room for the bar below.
-    let around = stage::page(tour.monitor.place);
-    let half = Size { width: around.width() / 2, height: around.height() / 2 };
-    let place = Area::new(around.origin().moved(40, 40), half);
-    let page = Page::new(place)?;
-    let area = place.grown(-MARGIN);
-    sleep(Duration::from_millis(300));
+    let page = Page::on(tour)?;
+    let area = page.area();
     let before = tour.app.memory()?;
 
     if !select(tour, Some(area))? {
@@ -185,6 +50,9 @@ pub fn check(tour: &Tour<'_>) -> Done {
     println!("monitor {}: memory before {before}, and after a recording {}", tour.index + 1, tour.app.memory()?);
     compare(&movie, area.size(), seconds)?;
     println!("monitor {}: the movie shows {seconds:.1} seconds of its page", tour.index + 1);
+    if tour.index == 0 {
+        open_window(tour)?;
+    }
 
     let folder = movie.parent().ok_or("the movie has no folder")?;
     let files = names_in(folder)?;
@@ -280,41 +148,13 @@ fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, f64)> {
     tour.app.wait("film finishing")?;
     seconds += start.elapsed().as_secs_f64();
     tour.app.wait("film over")?;
-    let movie = PathBuf::from(tour.app.wait_for_words("movie ")?);
+    let movie = film::finished(tour, "recording")?;
     tour.keep("recording finished")?;
     Ok((movie, seconds))
 }
 
-fn look_into(movie: &Path, strip: (u32, u32, u32)) -> Done<Insight> {
-    recorder::look_into(movie, strip).map_err(|problem| format!("the movie cannot be opened: {problem:?}"))
-}
-
-/// The average color of a part of one of the pictures, as red, green and blue. The part goes from 0 to 1.
-fn color(insight: &Insight, picture: u32, [left, top, right, bottom]: [f64; 4]) -> [u8; 3] {
-    let (_, width, height) = insight.strip;
-    let start = (picture * width * height) as usize;
-    let range = |from: f64, to: f64, side: u32| {
-        let first = ((from * f64::from(side)) as u32).min(side.saturating_sub(1));
-        first..((to * f64::from(side)).ceil() as u32).clamp(first + 1, side.max(first + 1))
-    };
-    let (mut sums, mut count) = ([0_u64; 3], 0);
-    for y in range(top, bottom, height) {
-        for x in range(left, right, width) {
-            let at = (start + (y * width + x) as usize) * 4;
-            let pixel = insight.pixels.get(at..at + 3).unwrap_or(&[0; 3]);
-            (0..3).for_each(|part| sums[part] += u64::from(pixel[2 - part]));
-            count += 1;
-        }
-    }
-    sums.map(|sum| (sum / count.max(1)) as u8)
-}
-
-fn distance(one: [u8; 3], other: [u8; 3]) -> u32 {
-    one.iter().zip(other).map(|(&a, b)| u32::from(a.abs_diff(b))).sum()
-}
-
 fn compare(movie: &Path, area: Size, seconds: f64) -> Done {
-    let insight = look_into(movie, (PICTURES, 160, 160))?;
+    let insight = film::open(movie, (PICTURES, 160, 160))?;
     let about = &insight.about;
     let is_near = |found: u32, wanted: i32| (found as i32 - wanted).abs() <= 3;
     if !is_near(about.width, area.width) || !is_near(about.height, area.height) {
@@ -325,19 +165,33 @@ fn compare(movie: &Path, area: Size, seconds: f64) -> Done {
         return Err(format!("the movie is {:.2} seconds long instead of {seconds:.2}", about.seconds));
     }
     // Away from the ring and the keys.
-    let corner = [0.1, 0.1, 0.3, 0.3];
-    let nearest = |color: [u8; 3]| (0..COLORS.len()).min_by_key(|&index| distance(color, COLORS[index]));
-    let mut seen: Vec<usize> = (0..insight.strip.0).filter_map(|at| nearest(color(&insight, at, corner))).collect();
-    seen.dedup();
+    let seen = film::colors(&insight, [0.1, 0.1, 0.3, 0.3]);
     if seen != [BEFORE, AFTER, LAST] {
         return Err(format!("the movie shows the colors {seen:?} instead of what was there without the pause"));
     }
     // The countdown was in the middle, right before the first picture.
-    let middle = color(&insight, 0, [0.45, 0.45, 0.55, 0.55]);
-    if distance(middle, COLORS[BEFORE]) > 60 {
+    let middle = film::color(&insight, 0, [0.45, 0.45, 0.55, 0.55]);
+    if film::distance(middle, COLORS[BEFORE]) > 60 {
         return Err(format!("something is in the middle of the first picture, which is {middle:?}"));
     }
     Ok(())
+}
+
+/// The window in which a movie is cut, from the card of the newest one.
+fn open_window(tour: &Tour<'_>) -> Done {
+    let Some(program) = studio::program() else {
+        println!("there is no window for movies next to this program");
+        return Ok(());
+    };
+    let [left, top, right, bottom] = tour.app.wait("card ")?[..] else { return Err("the card has no place".into()) };
+    let picture = tour.pictures.map(|folder| folder.join("movie window.png"));
+    studio::open(&program, "the window for a movie", tour.app, picture, || {
+        // The lower one of the two buttons in the middle.
+        move_to(Point::new((left + right) as i32 / 2, (top + bottom) as i32 / 2 + tour.pixels(20.0)));
+        sleep(Duration::from_millis(300));
+        click();
+        Ok(())
+    })
 }
 
 /// Escape on the bar, before anything has begun.
@@ -402,18 +256,11 @@ fn screen(tour: &Tour<'_>) -> Done {
     sleep(TIME / 2);
     press_record_key();
     tour.app.wait("film over")?;
-    let movie = PathBuf::from(tour.app.wait_for_words("movie ")?);
-    let insight = look_into(&movie, (3, 480, 480))?;
-    let Size { width, height } = place.size();
-    let share = |at: i32, from: i32, side: i32| f64::from(at - from) / f64::from(side.max(1));
-    let part = [
-        share(bar.left, place.left, width),
-        share(bar.top, place.top, height),
-        share(bar.right, place.left, width),
-        share(bar.bottom, place.top, height),
-    ];
-    let found = color(&insight, insight.strip.0.saturating_sub(1), part);
-    if distance(found, wanted) > 60 {
+    let movie = film::finished(tour, "recording of a display")?;
+    let insight = film::open(&movie, (3, 480, 480))?;
+    let part = film::share(bar, place);
+    let found = film::color(&insight, insight.strip.0.saturating_sub(1), part);
+    if film::distance(found, wanted) > 60 {
         return Err(format!("the bar is in the movie: its place is {found:?} instead of {wanted:?}"));
     }
     println!("a movie of a whole display is right");

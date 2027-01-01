@@ -8,6 +8,7 @@ mod once;
 
 use std::io::{self, ErrorKind};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -19,6 +20,14 @@ pub use self::export::{Insight, convert, look_into};
 pub use self::once::{devices, repair};
 use crate::studio::program;
 
+/// Whether it gets to do without the capture service.
+static IS_PLAIN: AtomicBool = AtomicBool::new(false);
+
+/// For checks of what systems do that have no capture service.
+pub fn do_without_service() {
+    IS_PLAIN.store(true, Ordering::Relaxed);
+}
+
 /// Whether the program is where it should be.
 pub fn is_there() -> bool {
     std::env::current_exe().is_ok_and(|own| own.with_file_name(RECORDER).is_file())
@@ -27,6 +36,7 @@ pub fn is_there() -> bool {
 fn start(arguments: &[String]) -> io::Result<(Child, ChildStdin, ChildStdout)> {
     let mut child = program(RECORDER)?
         .args(arguments)
+        .args(IS_PLAIN.load(Ordering::Relaxed).then_some("--plain"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -26,15 +26,18 @@ pub(super) struct Tour<'a> {
 }
 
 type Step<'a> = fn(&Tour<'a>) -> Done;
-/// Needs another program, which may not be there.
+/// All of these need another program, which may not be there.
 const RECORDING: &str = "a recording";
+/// Once is enough, whatever the monitors are like.
+const SUDDEN_END: &str = "a recording after a sudden end";
+const LAST_SECONDS: &str = "a recording of the last seconds";
 /// The class of the window with the share panel.
 const PANEL: &str = "ApplicationFrameWindow";
 
 /// `index` is the number of the monitor. Takes only the steps with `only` in their name.
 pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>, only: &str) -> Done {
     let tour = Tour { index, monitor, app, pictures };
-    let steps: [(&str, Step<'a>); 20] = [
+    let steps: [(&str, Step<'a>); 22] = [
         ("a part of a window", Tour::element),
         ("a window", Tour::window),
         ("the whole monitor", Tour::screen),
@@ -53,10 +56,16 @@ pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: 
         ("a pinned image", |tour| super::pins::check(tour.index, tour.monitor, tour.app, tour.pictures)),
         ("a long image", |tour| super::long::check(tour.index, tour.monitor, tour.app, tour.pictures)),
         (RECORDING, |tour| super::recording::check(tour)),
+        (SUDDEN_END, |tour| super::recording::sudden::check(tour)),
+        (LAST_SECONDS, |tour| super::recording::replay::check(tour)),
         ("an open menu", Tour::menu),
         ("a few seconds later", Tour::later),
     ];
-    let is_possible = |name: &str| name != RECORDING || super::recording::is_possible();
+    let can_record = super::recording::is_possible();
+    let is_possible = |name: &str| {
+        let is_wanted = index == 0 || ![SUDDEN_END, LAST_SECONDS].contains(&name);
+        is_wanted && (can_record || !name.starts_with(RECORDING))
+    };
     steps
         .into_iter()
         .filter(|(name, _)| name.contains(only) && is_possible(name))

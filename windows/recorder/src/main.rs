@@ -8,6 +8,8 @@
 //! - `--devices` prints the microphones and cameras.
 //! - `--repair` and a file make a movie whole that was left behind.
 //!
+//! With `--plain` at the end it does without the capture service, as on systems that do not have it.
+//!
 //! What goes in and comes out is in `screenshot-recording`.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -50,7 +52,10 @@ fn main() -> std::process::ExitCode {
     limit_libraries();
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     // The file may have any name, but everything else is text.
-    let words: Vec<_> = arguments.iter().map(|argument| argument.to_str().unwrap_or_default()).collect();
+    let mut words: Vec<_> = arguments.iter().map(|argument| argument.to_str().unwrap_or_default()).collect();
+    if words.pop_if(|word| *word == "--plain").is_some() {
+        screen::do_without_service();
+    }
     let done = match words[..] {
         ["--record"] => serving::record(camera::Texts::default()),
         ["--record", "--texts", texts] => serving::record(camera::Texts::read(texts)),

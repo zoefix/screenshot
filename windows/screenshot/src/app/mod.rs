@@ -252,6 +252,9 @@ pub fn run(start: Start) -> Result<()> {
 impl App {
     fn new(start: Start) -> Result<Self> {
         let Start { report, home, is_plain, is_check, leaves_clipboard, setup, .. } = start;
+        if is_plain {
+            crate::recorder::do_without_service();
+        }
         let settings = home.load();
         texts::use_language(settings.get(&key::LANGUAGE));
         use_dark_menus();

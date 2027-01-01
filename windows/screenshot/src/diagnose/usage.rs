@@ -1,13 +1,18 @@
-//! How much memory another process has, and how much it works.
+//! How much memory another process has, how much it works, and which ones it has started.
 
 use std::fmt;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::ProcessStatus::{
     K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
 };
-use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
+};
 
 /// In megabytes.
 #[derive(Debug, Clone, Copy)]
@@ -55,4 +60,36 @@ pub fn work(process: u32) -> Option<Duration> {
     // In steps of 100 nanoseconds.
     let steps = |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
     Some(Duration::from_nanos((steps(times[2]) + steps(times[3])) * 100))
+}
+
+/// The processes with this name that another one has started.
+pub fn children(parent: u32, name: &str) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    // SAFETY: The structure has the size that it says, and the list is closed afterwards.
+    unsafe {
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return found };
+        let mut is_one = Process32FirstW(list, &mut entry).is_ok();
+        while is_one {
+            let length = entry.szExeFile.iter().position(|&unit| unit == 0).unwrap_or(entry.szExeFile.len());
+            let own = String::from_utf16_lossy(&entry.szExeFile[..length]);
+            if entry.th32ParentProcessID == parent && own.eq_ignore_ascii_case(name) {
+                found.push(entry.th32ProcessID);
+            }
+            is_one = Process32NextW(list, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(list);
+    }
+    found
+}
+
+/// Ends a process without asking it.
+pub fn end(process: u32) -> Result<(), String> {
+    // SAFETY: The handle is closed afterwards.
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, false, process).map_err(|error| error.to_string())?;
+        let result = TerminateProcess(handle, 1);
+        let _ = CloseHandle(handle);
+        result.map_err(|error| error.to_string())
+    }
 }

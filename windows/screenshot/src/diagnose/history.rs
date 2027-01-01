@@ -47,13 +47,11 @@ pub fn check(
     Picture::read(&preview).map_err(|error| format!("the preview cannot be read: {error}"))?;
 
     match studio::program() {
-        Some(program) => studio::open(
-            &program,
-            Command::Recent(0),
-            "the editor",
-            app,
-            pictures.map(|folder| folder.join("editor.png")),
-        )?,
+        Some(program) => {
+            studio::open(&program, "the editor", app, pictures.map(|folder| folder.join("editor.png")), || {
+                app.ask(Command::Recent(0))
+            })?
+        }
         None => println!("there is no editor to open next to this program"),
     }
     if history.entry(&entry.id).as_ref() != Some(&entry) {
