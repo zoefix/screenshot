@@ -95,6 +95,13 @@ Source: "{#Programs}\{#List}"; DestDir: "{code:AppUnlessFailed}"; Flags: onlyifd
 [Icons]
 Name: "{autoprograms}\Screenshot"; Filename: "{app}\{#Program}"; WorkingDir: "{app}"; AppUserModelID: "{#Name}"
 
+[Registry]
+; Addresses for scripts and other programs. windows/screenshot/src/address.rs knows the few that do anything.
+Root: HKCU; Subkey: "Software\Classes\screenshot"; ValueType: string; ValueData: "URL:Screenshot"
+Root: HKCU; Subkey: "Software\Classes\screenshot"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\screenshot\DefaultIcon"; ValueType: string; ValueData: """{app}\{#Program}"",0"
+Root: HKCU; Subkey: "Software\Classes\screenshot\shell\open\command"; ValueType: string; ValueData: """{app}\{#Program}"" --address ""%1"""
+
 [Run]
 Filename: "{app}\{#Program}"; Parameters: "{code:Greeting}"; WorkingDir: "{app}"; Description: "{cm:OpenApp}"; Flags: nowait postinstall skipifsilent
 
@@ -109,6 +116,7 @@ const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   // Where Windows remembers that somebody has turned it off in the Task Manager.
   ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+  AddressKey = 'Software\Classes\screenshot';
 
 var
   App, Helper: String;
@@ -327,6 +335,9 @@ begin
     RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'Screenshot');
     RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey, 'Screenshot');
   end;
+  if RegQueryStringValue(HKEY_CURRENT_USER, AddressKey + '\shell\open\command', '', Command) and
+    (Pos(LowerCase(App + '\'), LowerCase(Command)) > 0) then
+    RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, AddressKey);
   // Only the history is meant to last.
   Folder := ExpandConstant('{localappdata}\Screenshot');
   DelTree(Folder + '\Thumbnails', True, True, True);
