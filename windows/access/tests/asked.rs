@@ -14,7 +14,8 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PostMessageW, RegisterClassW,
-    SW_SHOWNOACTIVATE, ShowWindow, WM_APP, WM_CLOSE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SW_SHOWNOACTIVATE, ShowWindow, WM_APP, WM_CLOSE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WindowFromPoint,
 };
 use windows::core::w;
 
@@ -44,10 +45,8 @@ fn open() -> (isize, Receiver<(u32, Deed)>) {
             let class =
                 WNDCLASSW { lpfnWndProc: Some(procedure), lpszClassName: w!("AccessTest"), ..Default::default() };
             RegisterClassW(&class);
-            let (name, style) = (w!("AccessTest"), WS_POPUP);
-            let window =
-                CreateWindowExW(WS_EX_TOOLWINDOW, name, name, style, 100, 100, 200, 50, None, None, None, None)
-                    .unwrap();
+            let (name, style, more) = (w!("AccessTest"), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+            let window = CreateWindowExW(more, name, name, style, 100, 100, 200, 50, None, None, None, None).unwrap();
             let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
             let speaker = Speaker::new(window, DONE, "Tools");
             // Nobody has asked so far, so this is not worth anything yet.
@@ -115,8 +114,12 @@ fn a_screen_reader_finds_everything() {
         assert_eq!(copy.CurrentHelpText().unwrap(), "Goes to the clipboard");
         let place = copy.CurrentBoundingRectangle().unwrap();
         assert_eq!((place.left, place.top, place.right, place.bottom), (COPY.left, COPY.top, COPY.right, COPY.bottom));
-        let pointed = automation.ElementFromPoint(POINT { x: 120, y: 120 }).unwrap();
-        assert!(automation.CompareElements(&pointed, copy).unwrap().as_bool());
+        // A test machine may show something of the system in front of everything else.
+        let point = POINT { x: 120, y: 120 };
+        if WindowFromPoint(point) == window {
+            let pointed = automation.ElementFromPoint(point).unwrap();
+            assert!(automation.CompareElements(&pointed, copy).unwrap().as_bool());
+        }
 
         let press: IUIAutomationInvokePattern = copy.GetCurrentPatternAs(UIA_InvokePatternId).unwrap();
         press.Invoke().unwrap();
