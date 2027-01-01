@@ -48,9 +48,8 @@ pub fn check(
 
     match studio::program() {
         Some(program) => {
-            studio::open(&program, "the editor", app, pictures.map(|folder| folder.join("editor.png")), || {
-                app.ask(Command::Recent(0))
-            })?
+            let picture = pictures.map(|folder| folder.join("editor.png"));
+            studio::open(&program, "the editor", app, picture, || app.ask(Command::Recent(0)), |_| Ok(()))?;
         }
         None => println!("there is no editor to open next to this program"),
     }

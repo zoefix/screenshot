@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F13, VK_RETURN, VK_SHIFT};
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use self::page::{AFTER, BEFORE, COLORS, LAST, PAUSED, Page};
 use super::hand::{chord, click, drag, move_to, press};
@@ -74,7 +76,7 @@ pub fn check(tour: &Tour<'_>) -> Done {
     println!("monitor {}: the movie shows {seconds:.1} seconds of its page", tour.index + 1);
     tour.app.wait("prepared")?;
     if tour.index == 0 {
-        open_window(tour)?;
+        open_window(tour, seconds)?;
     }
 
     let folder = movie.parent().ok_or("the movie has no folder")?;
@@ -203,21 +205,47 @@ fn compare(movie: &Path, area: Size, recorded: Recorded) -> Done<f64> {
     Ok(about.seconds)
 }
 
-/// The window in which a movie is cut, from the card of the newest one.
-fn open_window(tour: &Tour<'_>) -> Done {
+/// The window in which a movie is cut, from the card of the newest one. It makes another file of the movie, which has so
+/// many seconds.
+fn open_window(tour: &Tour<'_>, seconds: f64) -> Done {
     let Some(program) = studio::program() else {
         println!("there is no window for movies next to this program");
         return Ok(());
     };
     let [left, top, right, bottom] = tour.app.wait("card ")?[..] else { return Err("the card has no place".into()) };
     let picture = tour.pictures.map(|folder| folder.join("movie window.png"));
-    studio::open(&program, "the window for a movie", tour.app, picture, || {
+    let open = || {
         // The lower one of the two buttons in the middle.
         move_to(Point::new((left + right) as i32 / 2, (top + bottom) as i32 / 2 + tour.pixels(20.0)));
         sleep(Duration::from_millis(300));
         click();
         Ok(())
-    })
+    };
+    studio::open(&program, "the window for a movie", tour.app, picture, open, |window| save(tour, window, seconds))
+}
+
+/// As with the button for it. The result has to look like the movie.
+fn save(tour: &Tour<'_>, window: HWND, seconds: f64) -> Done {
+    // SAFETY: Only asks.
+    let is_in_front = || unsafe { GetForegroundWindow() } == window;
+    for _ in 0..15 {
+        if is_in_front() {
+            chord(&[VK_CONTROL, VIRTUAL_KEY(b'S'.into())]);
+        }
+        // It takes no keys as long as it reads the movie, or makes one.
+        for _ in 0..20 {
+            if tour.app.has_said("made ") {
+                let file = PathBuf::from(tour.app.wait_for_words("made ")?);
+                let insight = film::open(&file, (PICTURES, 160, 160))?;
+                let (found, seen) = (insight.about.seconds, film::colors(&insight, [0.1, 0.1, 0.3, 0.3]));
+                let is_same = (found - seconds).abs() < 0.2 && seen == [BEFORE, AFTER, LAST];
+                println!("another movie was made of it, with {found:.1} seconds");
+                return if is_same { Ok(()) } else { Err(format!("it shows the colors {seen:?} instead")) };
+            }
+            sleep(Duration::from_millis(100));
+        }
+    }
+    Err(format!("no movie is made in its window, which is in front: {}", is_in_front()))
 }
 
 /// Escape on the bar, before anything has begun.

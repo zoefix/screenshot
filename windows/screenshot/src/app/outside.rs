@@ -187,6 +187,7 @@ impl App {
             }
             FromStudio::Use { captures, action, scale } => self.use_captures(captures, action, scale)?,
             FromStudio::Made { path } => {
+                self.report.note("made", &path);
                 let path = PathBuf::from(path);
                 if self.settings.get(&key::COPY_RECORDING) && path.is_absolute() && path.is_file() {
                     self.copy_movie(path)?;
