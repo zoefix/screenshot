@@ -23,7 +23,7 @@ use super::super::stage;
 use super::super::tour::{Done, Tour};
 use crate::geometry::{Area, Size};
 
-const PAGE: PCWSTR = w!("ScreenshotRecordedPage");
+const PAGE: PCWSTR = w!("RecordedPage");
 const REPAINT: u32 = WM_APP + 1;
 /// Red, green and blue of what the page shows, one after the other. The second one is there only during a pause.
 pub const COLORS: [[u8; 3]; 4] = [[206, 48, 44], [236, 204, 40], [44, 158, 78], [40, 84, 214]];

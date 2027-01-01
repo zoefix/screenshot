@@ -2,16 +2,16 @@
 //! move it, turn the wheel to resize it, double-click for the other shape. It never leaves the recorded area.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use screenshot_recording::{CameraLook, Device, FromRecorder};
 use screenshot_settings::CameraShape;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, TRUE, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetCursorPos, KillTimer, PostMessageW,
-    SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetTimer, SystemParametersInfoW,
+    BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetClassNameW, GetCursorPos, HWND_TOPMOST, KillTimer,
+    PostMessageW, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowPos, SystemParametersInfoW, WindowFromPoint,
 };
 use windows::core::{BOOL, PCWSTR, Result};
 
@@ -33,6 +33,11 @@ const STEP: f64 = 1.08;
 /// The hand has come to rest when the wheel has not moved for this long, in milliseconds.
 const REST: u32 = 400;
 const RESTING: usize = 1;
+/// How often to look whether something lies over it.
+const LOOK: Duration = Duration::from_secs(1);
+/// What the windows of this app and the menus of the system are called.
+const OWN: &str = "Screenshot";
+const MENU: &str = "#32768";
 
 #[derive(Debug)]
 pub struct Panel {
@@ -53,6 +58,7 @@ pub struct Panel {
     motion: Option<(Spring, Instant)>,
     appearing: Option<Instant>,
     start: Instant,
+    looked: Instant,
     feed: Feed,
     news: u32,
     teller: Arc<Teller>,
@@ -79,6 +85,7 @@ impl Panel {
             motion: None,
             appearing: (!is_calm()).then(Instant::now),
             start: Instant::now(),
+            looked: Instant::now(),
             feed,
             news,
             teller,
@@ -176,6 +183,27 @@ impl Panel {
                     self.teller.tell(FromRecorder::Denied { device: Device::Camera, is_forbidden });
                 }
             }
+        }
+        if self.looked.elapsed() > LOOK {
+            self.looked = Instant::now();
+            self.come_back();
+        }
+    }
+
+    /// Windows of others that always stay in front may have come over it. Those of this app lie there on purpose.
+    fn come_back(&self) {
+        let ((left, top), half) = (self.corner(), self.mask.outline.side as i32 / 2);
+        let mut name = [0; 32];
+        // SAFETY: Only asks. The length goes along with the place for the name.
+        let length = unsafe { GetClassNameW(WindowFromPoint(POINT { x: left + half, y: top + half }), &mut name) };
+        let front = String::from_utf16_lossy(&name[..length.max(0) as usize]);
+        if front.starts_with(OWN) || front == MENU {
+            return;
+        }
+        for window in [self.halo.window, self.face.window] {
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+            // SAFETY: Both windows belong to this thread, and only their order changes.
+            let _ = unsafe { SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
         }
     }
 
