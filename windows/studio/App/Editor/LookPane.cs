@@ -22,6 +22,7 @@ internal sealed partial class LookPane : LookPage
 
     private readonly EditorModel _model;
     private OutputStyle? _shown;
+    private ChoiceRow? _sizes;
 
     public LookPane(Desk desk, WindowFrame frame, EditorModel model)
         : base(desk, frame)
@@ -55,9 +56,10 @@ internal sealed partial class LookPane : LookPage
 
     protected override bool IsNarrow => true;
 
-    /// <summary>Something about the image has changed, which may be its style.</summary>
+    /// <summary>Something about the image has changed, which may be its style or its size.</summary>
     public void Show()
     {
+        ShowSize();
         if (_shown == ImageStyle) return;
         _shown = ImageStyle;
         ShowStyle();
@@ -78,8 +80,15 @@ internal sealed partial class LookPane : LookPage
         var sizes = new ChoiceRow { Style = Look("SegmentTrackStyle") };
         foreach (var scale in EditorModel.Scales) sizes.Add(EditorZoom.Percent(scale), Look("SegmentStyle"));
         foreach (var button in sizes.Buttons) (button.MinWidth, button.Padding) = (56, new Thickness(10, 4, 10, 5));
-        sizes.Index = EditorModel.Scales.TakeWhile(scale => scale != _model.Scale).Count();
         sizes.Chosen += index => _model.Scale = EditorModel.Scales[index];
+        _sizes = sizes;
+        ShowSize();
         Card("editor.size", "", sizes);
+    }
+
+    private void ShowSize()
+    {
+        var index = EditorModel.Scales.TakeWhile(scale => scale != _model.Scale).Count();
+        if (_sizes is not null && _sizes.Index != index) _sizes.Index = index;
     }
 }
