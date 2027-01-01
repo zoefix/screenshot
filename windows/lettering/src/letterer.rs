@@ -9,7 +9,7 @@ use screenshot_translation::{GoOn, Layout, Letterer, Scribe, TranslationPage};
 use crate::erased::erase;
 use crate::fonts::Fonts;
 use crate::hand::Hands;
-use crate::page::{MeasuredPage, measure};
+use crate::page::{Block, MeasuredPage, measure};
 use crate::scribe::PageScribe;
 use crate::system::SystemFonts;
 
@@ -21,10 +21,31 @@ pub struct DirectWrite {
     hands: Arc<Hands>,
 }
 
+/// How large and how heavy the letters of a block seem to be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlockLook {
+    pub id: u32,
+    /// Of the font, in points.
+    pub size: f64,
+    /// 400 for ordinary letters and 700 for bold ones.
+    pub weight: f64,
+}
+
 impl DirectWrite {
     /// Writes with other fonts.
     pub fn with(fonts: Arc<dyn Fonts>) -> Self {
         Self { hands: Arc::new(Hands::new(fonts)) }
+    }
+
+    /// What is measured in a page, for checks that know how its texts were written.
+    pub fn looks(&self, picture: &Picture, page: &TranslationPage) -> Result<Vec<BlockLook>, Problem> {
+        let page = measure(&self.hands, picture, page, None, &|| Ok(()))?;
+        let looks = page.blocks.iter().map(|(id, Block { style, .. })| BlockLook {
+            id: *id,
+            size: style.size,
+            weight: style.weight,
+        });
+        Ok(looks.collect())
     }
 }
 

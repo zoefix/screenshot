@@ -40,5 +40,5 @@ mod waiting;
 
 pub use self::fonts::{Cluster, Family, Font, Fonts, Line, Piece, Strip};
 pub use self::frame::{Frame, Part};
-pub use self::letterer::DirectWrite;
+pub use self::letterer::{BlockLook, DirectWrite};
 pub use self::system::SystemFonts;

@@ -26,5 +26,18 @@ windows = { version = "0.101", features = [
 windows-core = "0.101"
 windows-numerics = "0.101"
 
+# For the check with 60 pictures.
+[dev-dependencies]
+png = "0.18"
+screenshot-translate = { path = "../../core/screenshot-translate" }
+serde_json = "1"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.101", features = [
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+
 [lints]
 workspace = true

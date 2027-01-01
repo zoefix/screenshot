@@ -93,6 +93,17 @@ fn words_of_the_user_are_written_alone() {
     assert!(found.is_empty() && atlases.is_empty());
 }
 
+#[test]
+fn tells_what_the_originals_look_like() {
+    let fonts = stand_in::fonts();
+    let made = made(&fonts);
+    let looks = DirectWrite::with(fonts.clone()).looks(&made.picture(), &made.page).unwrap();
+    // The address stays, so nobody has looked at it.
+    assert_eq!(looks.iter().map(|look| look.id).collect::<Vec<_>>(), [1, 3]);
+    assert!((looks[0].size - 16.0).abs() < 0.6 && (looks[1].size - 14.0).abs() < 0.6, "{looks:?}");
+    assert!(looks.iter().all(|look| (look.weight - 400.0).abs() < 100.0), "{looks:?}");
+}
+
 /// Something that is kept can still be written when somebody asks for it.
 #[test]
 fn a_kept_text_can_be_written_as_well() {
