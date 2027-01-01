@@ -2,6 +2,7 @@
 //! and an encoder that has shown what it can do.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -65,6 +66,8 @@ pub struct Engine {
     interval: i64,
     between_keys: i64,
     last_key: Option<i64>,
+    /// A picture of the movie that stands for itself has come out. Nobody can show any before that.
+    has_begun: Arc<AtomicBool>,
     converter: Converter,
     frames: Frames,
     outlet: Outlet,
@@ -119,32 +122,43 @@ impl Engine {
         let usual = || bit_rate(codec, size, plan.rate);
         let bit_rate = plan.bit_rate.unwrap_or_else(usual);
         let format = Format { codec, size, rate: plan.rate, bit_rate, between_keys };
-        let encoder = Encoder::open(source, &format, (route == Route::Card).then_some(&graphics.manager))?;
+        let open = || Encoder::open(source, &format, (route == Route::Card).then_some(&graphics.manager));
+        let encoder = open()?;
         let (outlet, header) = (Outlet::default(), encoder.header());
         let (sender, trials) = mpsc::channel();
+        let has_begun = Arc::new(AtomicBool::new(false));
         let deliver = {
-            let outlet = outlet.clone();
+            let (outlet, has_begun, parameters) = (outlet.clone(), has_begun.clone(), Parameters::new(codec));
             move |picture: Encoded<'_>| {
                 if picture.time < BEGINNING / 2 {
                     // Nobody listens any more after the first one.
                     let _ = sender.send(());
                     return Ok(());
                 }
+                if !has_begun.load(Ordering::Relaxed) && parameters.is_key(picture.data) {
+                    has_begun.store(true, Ordering::Relaxed);
+                }
                 outlet.deliver(picture)
             }
         };
-        let engine = Self {
+        let mut engine = Self {
             attempt,
             header,
             interval: SECOND / i64::from(plan.rate),
             between_keys: i64::from(between_keys) * SECOND,
             last_key: None,
+            has_begun,
             converter: Converter::new(graphics, route, plan.source, size, plan.rate)?,
             frames: Frames::new(graphics, route, size)?,
             outlet,
-            running: Running::start(encoder, Box::new(deliver))?,
+            running: Running::start(encoder, Box::new(deliver.clone()))?,
         };
         engine.prove(&trials)?;
+        if attempt.place == Place::Processor {
+            // That of the system does not begin anew when it is asked to, but only some pictures later, and nobody could
+            // show those. Another one costs next to nothing.
+            engine.running = Running::start(open()?, Box::new(deliver))?;
+        }
         Ok(engine)
     }
 
@@ -207,7 +221,8 @@ impl Engine {
             };
         };
         self.converter.convert(picture, part, self.frames.picture(number))?;
-        let is_key = is_key || self.last_key.is_none_or(|last| time - last >= self.between_keys);
+        let is_time = self.last_key.is_none_or(|last| time - last >= self.between_keys);
+        let is_key = is_key || is_time || !self.has_begun.load(Ordering::Relaxed);
         let sample = self.frames.sample(number, BEGINNING + time, self.interval)?;
         self.running.add(sample, is_key)?;
         if is_key {

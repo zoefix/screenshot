@@ -15,7 +15,7 @@ use crate::failure::{Failure, Outcome};
 const SENSIBLE: std::ops::RangeInclusive<usize> = 4..=u16::MAX as usize;
 
 /// What a decoder has to know before the first picture, gathered from the stream.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Parameters {
     codec: Codec,
     sets: Vec<Vec<u8>>,
