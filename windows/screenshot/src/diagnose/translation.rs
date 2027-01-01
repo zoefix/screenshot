@@ -124,9 +124,16 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
         println!("there is nothing that could translate next to this program");
         return Ok(());
     }
-    // At the end the keyboard goes back to whoever had it, and that window comes to the front. It must not be one that
-    // covers the page then.
-    stage::take_keyboard()?;
+    // At the end the system gives the keyboard to some other window, which comes to the front then. Once that has
+    // happened, the screen looks the same before and after.
+    move_to(monitor.place.middle());
+    app.forget();
+    press_hot_key();
+    app.wait(&format!("shown {index} "))?;
+    press(VK_ESCAPE);
+    app.wait("hidden")?;
+    app.wait("prepared")?;
+    sleep(MOMENT);
     let round = Round { index, monitor, page: Page::open(monitor)?, app, copies, pictures };
     let (selected, line) = (round.on_page(SELECTED), round.on_page(LINE));
     let surroundings = selected.grown(round.pixels(30.0));
