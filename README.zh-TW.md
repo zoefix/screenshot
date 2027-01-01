@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 - **翻譯需要模型或 Agent**，因為 Windows 沒有內建的翻譯。請先在設定裡選一個。只有簡體與繁體中文互換不用設定。
 - **「捷徑」與控制中心是 macOS 才有的**。其他程式可以改用 App 的[網址](#從哪裡都能開始)。
 - **沒有 MOV、ProRes 和透明的 MP4**，因為 Windows 做不出這些格式。背景透明的影片請存成 WebP 或 APNG。
-- **Windows 11 在真機上測試過**，Windows 10 只在虛擬機上測試過。
+- **Windows 11 在實機上測試過**，Windows 10 只在虛擬機上測試過。
 
 ## 截圖
 
@@ -166,7 +166,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 - **不需要滑鼠**。框出範圍、放上箭頭、擷取文字、翻譯、錄影，每項功能都有按鍵，按 <kbd>?</kbd> 就能看到全部。
 - **「旁白」與 Windows 的「朗讀程式」找得到一切**：視窗與範圍、每個標註、每句譯文、縮圖與釘選的圖片，以及能對它們做的所有事。
-- **跟著你的電腦走**。增加對比、減少透明度、減少動態效果、不以顏色區分，以及 Windows 的對比主題，在系統裡設定過一次，這裡就一樣有效。
+- **跟著你的電腦走**。增加對比、減少透明度、減少動態效果、不以顏色區分，以及 Windows 的對比佈景主題，在系統裡設定過一次，這裡就一樣有效。
 
 ## 刻意做輕
 

@@ -150,6 +150,14 @@ public sealed partial class TextTests
         Used().Where(key => !key.StartsWith("update.failed.", StringComparison.Ordinal)),
         key => Assert.DoesNotMatch("Mac|Finder|選單列|menu bar|⌘|⌥|⌃|Return", s_texts[language][key]));
 
+    /// <summary>Windows writes some words in another way than macOS, or has other ones.</summary>
+    [Theory]
+    [InlineData(Languages.TraditionalChinese, "通知區(?!域)")]
+    [InlineData(Languages.SimplifiedChinese, "点按")]
+    [InlineData(Languages.Japanese, "ウインドウ|サムネール|パソコン|ログイン|(ポインタ|フォルダ|エディタ|ブラウザ|コンピュータ|プロセッサ)(?!ー)")]
+    public void The_words_are_those_of_Windows(string language, string others) =>
+        Assert.All(Used(), key => Assert.DoesNotMatch(others, s_texts[language][key]));
+
     [Fact]
     public void Every_text_that_the_program_asks_for_exists() =>
         Assert.All(Used(), key => Assert.True(s_texts[Languages.English].ContainsKey(key), $"there is no text {key}"));

@@ -1,0 +1,6 @@
+{
+  "editor.failed.note": { "zh-Hant": "檔案可能已經被移走或刪除。可以關閉視窗，再從歷史記錄選擇其他圖片。", "zh-Hans": "文件可能已被移动或删除。请关闭窗口，再从历史记录中选择其他图片。", "en": "The file may have been moved or deleted. Close the window and choose another one from the history.", "ja": "ファイルが移動または削除された可能性があります。ウィンドウを閉じて、履歴から別の画像を選択してください。" },
+  "editor.save.failed.note": { "zh-Hant": "無法儲存到「%@」。圖片還在這裡，請確認資料夾可以寫入、空間足夠，或在設定中換個位置。", "zh-Hans": "无法保存到“%@”。图片仍在当前窗口中，请确认文件夹可写入且空间充足，或在设置中换个文件夹。", "en": "It could not be saved to “%@”. The image is still here. Make sure that the folder can be written to and has enough space, or choose another one in Settings.", "ja": "「%@」に保存できませんでした。画像はそのまま残っています。フォルダーへの書き込み権限と空き容量を確認するか、設定で別の保存先を選択してください。" },
+  "editor.title": { "zh-Hant": "編輯器", "zh-Hans": "编辑器", "en": "Editor", "ja": "エディター" },
+  "editor.zoom.fit": { "zh-Hant": "符合視窗大小", "zh-Hans": "适合窗口", "en": "Fit in Window", "ja": "ウィンドウに合わせる" }
+}
