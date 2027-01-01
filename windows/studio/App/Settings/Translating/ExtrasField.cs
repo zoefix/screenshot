@@ -15,10 +15,13 @@ namespace Screenshot.Studio.Settings.Translating;
 /// </summary>
 internal sealed partial class ExtrasField : Compound
 {
+    /// <summary>In characters. The other program takes 4,096 bytes, and a character has up to three of them.</summary>
+    private const int Longest = 1_360;
+
     private readonly Action<string> _keep;
     private readonly TextBox _field = new()
     {
-        AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsSpellCheckEnabled = false, MaxLength = 4_000, MaxHeight = 200,
+        AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsSpellCheckEnabled = false, MaxLength = Longest, MaxHeight = 200,
         PlaceholderText = """{ "service_tier": "flex" }""", FontFamily = new FontFamily("Cascadia Mono, Consolas"),
     };
 
