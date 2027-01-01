@@ -22,7 +22,8 @@ public sealed partial class SearchTests
     public void Everything_that_the_user_can_change_can_be_found()
     {
         var found = Catalogue.All.SelectMany(entry => entry.Settings).ToHashSet();
-        Assert.All(Key.All, setting => Assert.Contains(setting, found));
+        // The editor remembers by itself how its tools were used last.
+        Assert.All(Key.All.Where(setting => setting != Key.EditorMarkStyles), setting => Assert.Contains(setting, found));
     }
 
     [Theory]
@@ -42,6 +43,12 @@ public sealed partial class SearchTests
     [InlineData("oklch", "studio.capture.color")]
     [InlineData("16:9", "studio.style.ratio")]
     [InlineData("授權", "studio.about.license")]
+    [InlineData("擷取文字", "studio.shortcut.text")]
+    [InlineData("保留截圖", "history.pane.keep")]
+    [InlineData("永遠", "history.pane.days")]
+    [InlineData("網路銀行", "history.pane.excluded")]
+    [InlineData("全部刪除", "history.pane.used")]
+    [InlineData("刪除前", "history.pane.asks")]
     public void Finds_what_people_look_for(string query, string name) => Assert.Equal(name, Names(query).First());
 
     [Fact]
