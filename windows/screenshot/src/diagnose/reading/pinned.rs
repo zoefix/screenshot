@@ -64,12 +64,7 @@ impl Round<'_> {
     /// Takes a close look only the first time.
     fn go(&self, is_close: bool) -> Done {
         let place = self.pin()?;
-        // Nothing is written there. Whoever clicks on an image gives the keyboard to it.
-        move_to(self.point(place, WIDTH - 60.0, 60.0));
-        sleep(MOMENT);
-        click();
-        sleep(Duration::from_millis(60));
-        stage::wait_for_keyboard(CLASS)?;
+        self.take_keyboard(place)?;
         press(VK_O);
         self.app.wait("reading ")?;
         self.app.wait("read ").or_else(|_| self.app.wait("read "))?;
@@ -84,7 +79,10 @@ impl Round<'_> {
         self.select(place)?;
         if is_close {
             (self.keep)("text of an image, selected")?;
-            stage::wait_for_keyboard(CLASS)?;
+            if stage::wait_for_keyboard(CLASS).is_err() {
+                println!("a {} took the keyboard of a pinned image", stage::class_in_front());
+                self.take_keyboard(place)?;
+            }
             // Larger, it would not fit on a small screen any more.
             chord(&[VK_CONTROL, VK_OEM_MINUS]);
             let smaller = area(&self.app.wait("sharp ")?)?;
@@ -102,6 +100,15 @@ impl Round<'_> {
             sleep(Duration::from_millis(60));
         }
         self.app.wait("unpinned 0").map(|_| ())
+    }
+
+    /// Whoever clicks on an image gives the keyboard to it. Nothing is written there.
+    fn take_keyboard(&self, place: Area) -> Done {
+        move_to(self.point(place, WIDTH - 60.0, 60.0));
+        sleep(MOMENT);
+        click();
+        sleep(Duration::from_millis(60));
+        stage::wait_for_keyboard(CLASS)
     }
 
     /// Returns where the image is then.

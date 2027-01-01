@@ -248,6 +248,9 @@ fn save(tour: &Tour<'_>, window: HWND, seconds: f64) -> Done {
     // SAFETY: Only asks.
     let is_in_front = || unsafe { GetForegroundWindow() } == window;
     for _ in 0..15 {
+        if !is_in_front() {
+            stage::click_on_title(window, tour.pixels(14.0))?;
+        }
         if is_in_front() {
             for _ in 0..STEPS {
                 press(VK_RIGHT);
