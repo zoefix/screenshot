@@ -155,7 +155,7 @@ fn columns_are_measured_across() {
     let look = |area: &Frame| {
         let ink = Part::around(area.scaled(2.0), Part::new(0, 0, 400, 400)).into();
         let (color, background) = ([0; 3], [255; 3]);
-        Some(TextLook { color, background, weight: 650.0, height: 180.0, is_monospaced: false, ink })
+        Some(TextLook { color, background, weight: 650.0, height: 180.0, base: None, is_monospaced: false, ink })
     };
     let looks: Vec<Option<TextLook>> = boxes.iter().map(look).collect();
     let original = Original {

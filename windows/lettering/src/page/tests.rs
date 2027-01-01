@@ -85,7 +85,8 @@ fn a_mark_is_no_part_of_the_line_behind_it() {
     let ink = |x: i32, width: i32| {
         let ink = Rect { x, y: 10, width, height: 20 };
         let (color, background) = ([0; 3], [255; 3]);
-        let mut look = TextLook { color, background, weight: 400.0, height: 20.0, is_monospaced: false, ink };
+        let mut look =
+            TextLook { color, background, weight: 400.0, height: 20.0, base: None, is_monospaced: false, ink };
         leave_mark_out(&mut look, Frame::new(60.5, 8.0, 100.0, 24.0));
         (look.ink.x, look.ink.width)
     };

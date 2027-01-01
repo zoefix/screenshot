@@ -167,7 +167,7 @@ mod tests {
 
     fn look(color: [u8; 3], background: [u8; 3]) -> TextLook {
         let ink = Rect { x: 0, y: 0, width: 1, height: 1 };
-        TextLook { color, background, weight: 400.0, height: 10.0, is_monospaced: false, ink }
+        TextLook { color, background, weight: 400.0, height: 10.0, base: None, is_monospaced: false, ink }
     }
 
     #[test]

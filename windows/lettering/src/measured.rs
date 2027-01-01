@@ -132,7 +132,8 @@ impl MeasuredBlock {
 
         let capitals = (proportions.capitals, proportions.ascenders);
         let outline = outline.map(|outline| outline.scaled(growth));
-        let middle = middle_of(&lines, first_box, outline.as_ref(), &style, capitals);
+        let bases: Vec<Option<f64>> = looks.iter().map(|look| Some(look.as_ref()?.base? / scale)).collect();
+        let middle = middle_of(&lines, &bases, first_box, outline.as_ref(), &style, capitals);
         let (area, indent) = placed(&lines, whole, middle, outline.as_ref(), &style, hand.is_leftward);
         style.indent = indent;
         Some(Self { style, lines, area, middle, is_vertical })
@@ -207,9 +208,11 @@ impl Sizing<'_> {
     }
 }
 
-/// The middle of the first line. `proportions` are those of capital and of high small letters.
+/// The middle of the first line. `bases` is where the letters of each line stand, as far as the core has seen that, and
+/// `proportions` are those of capital and of high small letters.
 fn middle_of(
     lines: &[Frame],
+    bases: &[Option<f64>],
     first_box: Frame,
     outline: Option<&Outline>,
     style: &BlockStyle,
@@ -219,19 +222,26 @@ fn middle_of(
     let (top, bottom) = (-outline.ink.top, -outline.ink.bottom);
     let (low, high) = outline.characters;
     let rise = if style.is_dense { (low + high) / 2.0 } else { capitals / 2.0 * style.size };
+    let line_height = style.line_height.unwrap_or_default();
+    let known: Vec<f64> = (bases.iter().enumerate())
+        .filter_map(|(index, base)| base.map(|base| base - index as f64 * line_height))
+        .collect();
     let base = if let [line] = lines {
         let bases = [line.top + top, line.bottom + bottom];
         // On a photo something above or below the letters may look as if it was one of them.
-        if (bases[0] - bases[1]).abs() > OTHER_INK * style.size {
-            let distance = |base: &f64| (base - rise - first_box.middle_y()).abs();
-            if distance(&bases[0]) <= distance(&bases[1]) { bases[0] } else { bases[1] }
-        } else {
+        if (bases[0] - bases[1]).abs() <= OTHER_INK * style.size {
             (bases[0] + bases[1]) / 2.0
+        } else if let [base] = known[..] {
+            base
+        } else {
+            let distance = |base: f64| (base - (top + bottom) / 2.0 - first_box.middle_y()).abs();
+            if distance(bases[0]) <= distance(bases[1]) { bases[0] } else { bases[1] }
         }
+    } else if !known.is_empty() {
+        middle(known.into_iter())
     } else {
         // Nobody knows which letters are in which line, but nearly every one has a high letter.
         let usual = if style.is_dense { high } else { top.min(ascenders * style.size) };
-        let line_height = style.line_height.unwrap_or_default();
         middle(lines.iter().enumerate().map(|(index, line)| line.top + usual - index as f64 * line_height))
     };
     let middle = base - rise;

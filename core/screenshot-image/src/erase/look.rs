@@ -42,6 +42,8 @@ pub struct TextLook {
     pub weight: f64,
     /// Of capital letters, or from the top to the bottom of the characters in Chinese, Japanese and Korean, in pixels.
     pub height: f64,
+    /// The line that the letters stand on, in pixels from the top of the image. None in Chinese, Japanese and Korean.
+    pub base: Option<f64>,
     /// Whether all letters take up the same space. Only if there is no doubt.
     pub is_monospaced: bool,
     /// The smallest box around everything that is drawn.
@@ -69,6 +71,7 @@ pub fn text_look(screen: &Image<'_>, line: Rect, scale: f64, is_dense: bool) -> 
         background: letters.background.map(|channel| channel as u8),
         weight,
         height,
+        base: (!is_dense).then(|| letters.area.top as f64 + font::base(&ends)),
         is_monospaced,
         ink: letters.ink()?,
     })

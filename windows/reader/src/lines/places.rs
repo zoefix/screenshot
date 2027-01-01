@@ -9,6 +9,7 @@ use screenshot_reading::is_dense;
 
 use super::decoder::Seen;
 use super::ink::Ink;
+use super::korean::is_korean;
 
 /// The least gap between two words in font sizes. Letters of the same word are less than half as far apart.
 const GAP: f32 = 0.2;
@@ -72,11 +73,11 @@ impl Strip<'_> {
         letters
     }
 
-    /// The middle of the room between a sign and a character. It may be a space that the model has missed.
+    /// The middle of the room between a sign and the character behind it. It may be a space that the model has missed.
     fn between(&self, one: &Seen<'_>, other: &Seen<'_>, size: f32) -> Option<f32> {
         let is_sign = |seen: &Seen<'_>| seen.text.chars().all(|letter| letter.is_ascii_punctuation());
         let is_character = |seen: &Seen<'_>| seen.text.chars().all(|letter| is_dense(letter) && letter.is_alphabetic());
-        if !(is_sign(one) && is_character(other) || is_character(one) && is_sign(other)) {
+        if !is_sign(one) || !is_character(other) {
             return None;
         }
         let (start, end) = self.ink.gap(self.middle(one), self.middle(other))?;
@@ -104,11 +105,12 @@ impl Strip<'_> {
     /// gap in the picture at that place that is wider than those between the other letters.
     fn gaps(&self, size: f32) -> Vec<Option<(f32, f32)>> {
         let gap = |pair: &[Seen<'_>]| {
-            let is_inside = is_latin(&pair[0]) && is_latin(&pair[1]);
-            is_inside.then(|| self.ink.gap(self.middle(&pair[0]), self.middle(&pair[1])).unwrap_or_default())
+            let may_be_apart = is_spaced(&pair[1]) && (is_spaced(&pair[0]) || ends_before(&pair[0], &pair[1]));
+            may_be_apart.then(|| self.ink.gap(self.middle(&pair[0]), self.middle(&pair[1])).unwrap_or_default())
         };
         let gaps: Vec<Option<(f32, f32)>> = self.seen.windows(2).map(gap).collect();
-        let mut widths: Vec<f32> = gaps.iter().flatten().map(|(start, end)| end - start).collect();
+        let inside = self.seen.windows(2).zip(&gaps).filter(|(pair, _)| is_spaced(&pair[0]));
+        let mut widths: Vec<f32> = inside.filter_map(|(_, gap)| gap.map(|(start, end)| end - start)).collect();
         widths.sort_by(f32::total_cmp);
         let usual = widths.get(widths.len().saturating_sub(1) / 2).copied().unwrap_or(0.0);
         let is_space = |pair: &[Seen<'_>], (start, end): (f32, f32)| {
@@ -129,8 +131,13 @@ impl Strip<'_> {
 }
 
 /// Of a word that stands between spaces.
-fn is_latin(seen: &Seen<'_>) -> bool {
-    seen.text.chars().all(|letter| letter.is_alphanumeric() && !is_dense(letter))
+fn is_spaced(seen: &Seen<'_>) -> bool {
+    seen.text.chars().all(|letter| letter.is_alphanumeric() && (!is_dense(letter) || is_korean(letter)))
+}
+
+/// Whether a sentence in Korean, or a part of it, ends before another one.
+fn ends_before(sign: &Seen<'_>, next: &Seen<'_>) -> bool {
+    matches!(sign.text, "." | "," | "?" | "!") && next.text.starts_with(is_korean)
 }
 
 fn is_digit(seen: &Seen<'_>) -> bool {
@@ -227,6 +234,8 @@ mod tests {
             ("使用Visual Studio_Code編輯", "使用Visual Studio Code編輯"),
             ("安裝Windows_11更新", "安裝Windows 11更新"),
             ("the_quick_brown_fox", "the quick brown fox"),
+            ("강을_따라 더_긴 길로", "강을 따라 더 긴 길로"),
+            ("좋아요.__텐트를 가져갈게요", "좋아요. 텐트를 가져갈게요"),
         ] {
             assert_eq!(Page::new(page, 0).text(), expected);
         }
@@ -235,7 +244,9 @@ mod tests {
     #[test]
     fn a_narrow_one_is_none() {
         // Ones have room around them, letters may be far apart, and between two characters there is no space.
-        for page in ["版本v1.11已更新", "H1N1與x86", "設定iPhone", "illustrated", "螢幕_截圖"] {
+        for page in
+            ["版本v1.11已更新", "H1N1與x86", "設定iPhone", "illustrated", "螢幕_截圖", "설정을열기", "설정,열기"]
+        {
             assert_eq!(Page::new(page, 0).text(), page.replace('_', ""), "{page}");
         }
         assert_eq!(Page::new("SETTINGS", 14).text(), "SETTINGS");

@@ -91,9 +91,11 @@ fn replace(
     Ok(has_replaced)
 }
 
+pub fn is_korean(letter: char) -> bool {
+    matches!(letter, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7A3}')
+}
+
 fn is_better(line: &Line, before: Option<&Line>) -> bool {
-    let is_korean =
-        |letter| matches!(letter, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7A3}');
     line.confidence >= LEAST
         && line.text.contains(is_korean)
         && before.is_none_or(|before| before.confidence < line.confidence)

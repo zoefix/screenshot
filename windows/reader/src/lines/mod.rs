@@ -4,7 +4,7 @@ mod decoder;
 mod ink;
 mod korean;
 mod places;
-mod slashes;
+mod signs;
 
 use std::cmp::Reverse;
 use std::fs;
@@ -98,7 +98,8 @@ impl Reader {
         }
         let (ink, step) = (Ink::of(&strip), length as f32 / steps as f32);
         let strip = Strip { seen: &seen, step, width: own as f32, height: HEIGHT as f32, ink: &ink };
-        let seen = slashes::completed(&seen, &ink, step, strip.size());
+        let size = strip.size();
+        let seen = signs::corrected(seen.clone(), &ink, step, size);
         let letters = Strip { seen: &seen, ..strip }.letters();
         Ok(line(&letters, area, area.width / own as f32, confidence))
     }

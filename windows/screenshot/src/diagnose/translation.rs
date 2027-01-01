@@ -124,6 +124,9 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
         println!("there is nothing that could translate next to this program");
         return Ok(());
     }
+    // At the end the keyboard goes back to whoever had it, and that window comes to the front. It must not be one that
+    // covers the page then.
+    stage::take_keyboard()?;
     let round = Round { index, monitor, page: Page::open(monitor)?, app, copies, pictures };
     let (selected, line) = (round.on_page(SELECTED), round.on_page(LINE));
     let surroundings = selected.grown(round.pixels(30.0));
