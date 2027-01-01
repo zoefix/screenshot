@@ -13,13 +13,11 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F13, VK_RETURN, VK_RIGHT, VK_SHIFT,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F13, VK_RETURN, VK_RIGHT};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use self::page::{AFTER, BEFORE, COLORS, LAST, PAUSED, Page};
-use super::hand::{chord, click, drag, move_to, press};
+use super::hand::{chord, click, drag, move_to, press, press_record_key};
 use super::tour::{Done, Tour};
 use super::{stage, studio};
 use crate::app::CLASS;
@@ -124,10 +122,6 @@ fn select(tour: &Tour<'_>, area: Option<Area>) -> Done<bool> {
         sleep(Duration::from_millis(25));
     }
     Err("nobody gets ready for the recording".into())
-}
-
-fn press_record_key() {
-    chord(&[VK_CONTROL, VK_SHIFT, VIRTUAL_KEY(b'2'.into())]);
 }
 
 /// Return counts the seconds, and then the movie begins.

@@ -25,7 +25,7 @@ pub use answer::{Answer, Item};
 pub use chinese::{to_simplified, to_traditional, unmixed};
 pub use complaint::complaint;
 pub use effort::Effort;
-pub use endpoint::EndpointError;
+pub use endpoint::{EndpointError, Place, place_of};
 pub use failure::Failure;
 pub use job::{Block, Image, Job, Kind, Term};
 pub use languages::{Language, is_same, languages, main_language};

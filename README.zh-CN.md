@@ -50,7 +50,12 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 浏览器和 Windows 都会警告你，因为安装程序由我们自己签名，没有付费请别的公司担保。请保留文件，再依次点击“更多信息”和“仍要运行”。开启了“智能应用控制”的电脑则无法安装。
 
-在 Windows 上可以截屏、标注、遮盖、把图片贴在屏幕上、提取文字、录屏，也能在历史记录里找回之前的截屏。截屏的快捷键是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>，录屏是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>2</kbd>。翻译，以及下面介绍的一些小功能[还在路上](#接下来)。Windows 11 在真机上测试过，Windows 10 只在虚拟机上测试过。
+截屏的快捷键是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>，录屏是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>2</kbd>。下面介绍的功能，几乎全部都能在 Windows 上用。不同的只有这些：
+
+- **翻译需要模型或 Agent**，因为 Windows 没有内置的翻译。请先在设置里选一个。只有简体与繁体中文互换无需设置。
+- **“快捷指令”与控制中心是 macOS 独有的**。其他程序可以改用 App 的[网址](#从哪里都能开始)。
+- **没有 MOV、ProRes 和透明的 MP4**，因为 Windows 做不出这些格式。背景透明的视频请保存为 WebP 或 APNG。
+- **Windows 11 在真机上测试过**，Windows 10 只在虚拟机上测试过。
 
 ## 截屏
 
@@ -95,9 +100,9 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 框选之前或之后按 <kbd>T</kbd>，选区里的文字就在原地换成你的语言：同样的位置、大小和颜色，就像页面本来就是这样做的。
 
-- **免费、离线、不外传**。你的 Mac 自己就能翻译 20 种语言，通常不到一秒，内容不会离开 Mac。
+- **免费、离线、不外传**。你的 Mac 自己就能翻译 20 种语言，通常不到一秒，内容不会离开 Mac。Windows 没有这个能力，请从下面两种里选一种。
 - **搭配模型更准**。填入 OpenAI、Anthropic、Google、DeepSeek、Kimi、Qwen、GLM、MiniMax、Grok、Mistral、OpenRouter 或其他兼容服务的密钥。Mac 的译文会立刻出现，能看到整个画面的模型接着逐句改得更好。用哪个模型、思考多久、能看到什么，都由你决定。
-- **也能用你已有的**。Codex、Antigravity、DeepSeek Harness 与 Qwen Code 直接用你现有的套餐翻译，不需要密钥。Ollama 与 LM Studio 里的模型则完全不会离开你的 Mac。
+- **也能用你已有的**。Codex、Antigravity、DeepSeek Harness 与 Qwen Code 直接用你现有的套餐翻译，不需要密钥。使用 Ollama 与 LM Studio 里的模型，内容则完全不会离开你的电脑。
 - **不该动的不会动**。代码、网址、数字、快捷键、图标，以及你词汇表里的名称都会保持原样。
 - **随时看原文**。按住 <kbd>⌥</kbd> 可查看原文，或把两者并排对照。点按任意一句，就能复制或修改。
 - **谨慎对待机密**。卡号与密钥只有经你同意才会发给模型，而且会先遮盖。网上银行这类 App 可以完全排除。
@@ -141,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 - **“快捷指令”、聚焦与 Siri**。截屏、提取文字、翻译、录屏、保存刚才的画面，都能成为任何快捷指令的一个步骤。
 - **控制中心**。把截屏、录屏、提取文字与翻译的按钮加进去，或直接放在菜单栏上。
-- **脚本和其他 App**。打开网址即可，例如 `open -g "screenshot://capture/area?delay=3"`。
+- **脚本和其他 App**。打开网址即可，例如在 Mac 上用 `open -g "screenshot://capture/area?delay=3"`，在 Windows 上用 `start screenshot://capture/area?delay=3`。
 
 <details>
 <summary>所有网址</summary>
@@ -160,8 +165,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 ## 每个人都能用
 
 - **不需要鼠标**。框出区域、放上箭头、提取文字、翻译、录屏，每项功能都有按键，按 <kbd>?</kbd> 就能看到全部。
-- **“旁白”找得到一切**：窗口与区域、每个标注、每句译文、缩略图与贴在屏幕上的图片，以及能对它们做的所有事。
-- **跟随你的 Mac**。增强对比度、降低透明度、减弱动态效果、不以颜色区分，在系统里设置过一次，这里就同样有效。
+- **“旁白”与 Windows 的“讲述人”找得到一切**：窗口与区域、每个标注、每句译文、缩略图与贴在屏幕上的图片，以及能对它们做的所有事。
+- **跟随你的电脑**。增强对比度、降低透明度、减弱动态效果、不以颜色区分，以及 Windows 的对比度主题，在系统里设置过一次，这里就同样有效。
 
 ## 刻意保持轻量
 
@@ -182,7 +187,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 - **只需一个权限：录屏与系统录音**。仅在你按下快捷键时使用。麦克风、摄像头，以及用于显示按键的“输入监控”，只有你在录屏时开启才会询问。控制 Mac 的权限，只有在你开启长截图自动滚动时才会询问。
 - **保留什么由你决定**。可以关闭历史记录、设置上限，或排除网上银行这类不想留下记录的 App。
-- **除非你要求，否则什么都不会离开你的 Mac**。没有账号，没有统计分析，没有服务器。App 会向 GitHub 检查是否有新版本，且可以关闭；只有在你选择了翻译用的模型时，才会连接该模型。你的密钥保存在钥匙串里，每一把只会发给对应的服务，不会发往别处。
+- **除非你要求，否则什么都不会离开你的 Mac**。没有账号，没有统计分析，没有服务器。App 会向 GitHub 检查是否有新版本，且可以关闭；只有在你选择了翻译用的模型时，才会连接该模型。你的密钥保存在钥匙串里（Windows 是凭据管理器），每一把只会发给对应的服务，不会发往别处。
 - **更新会先经过验证**，在替换任何文件之前，都会核对该版本的文件大小、SHA-256，以及已安装 App 的 Apple 开发者签名。在 Windows 上，则改为核对只有发布者才能生成的签名。
 
 ## 设置
@@ -199,8 +204,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | | |
 | --- | --- |
 | **Mac 版** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图、标注、遮盖、提取文字、翻译、贴在屏幕上的图片、历史记录、长截图、录屏、HDR、“快捷指令”、控制中心 |
-| **Windows 版** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图、标注、遮盖、提取文字、贴在屏幕上的图片、历史记录、长截图、录屏 |
-| **开发中** | Windows 版的翻译 |
+| **Windows 版** | 区域、窗口、屏幕、元素、取色、样式、格式、缩略图、标注、遮盖、提取文字、翻译、贴在屏幕上的图片、历史记录、长截图、录屏 |
 | **未来** | Linux |
 
 完整的设计文档见 [`spec/`](spec/DESIGN.md)（繁体中文）。

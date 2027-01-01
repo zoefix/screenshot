@@ -7,13 +7,13 @@ use screenshot_output::Shot;
 use screenshot_reading::{Problem, Reading, for_clipboard};
 use screenshot_settings::key;
 use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::UI::WindowsAndMessaging::{
-    MSG, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-};
-use windows::core::{BOOL, Error, Result};
+use windows::Win32::UI::WindowsAndMessaging::MSG;
+use windows::core::{Error, Result};
 
 use super::{AGAIN, App, MOST_TRIES};
+use crate::access::patience;
 use crate::geometry::Area;
+use crate::keyboard;
 use crate::notice::Notice;
 use crate::output::copy_text;
 use crate::reading::{Action, Card, Manner, open_page};
@@ -22,8 +22,6 @@ use crate::texts;
 
 /// Whoever waits longer than this wants to know why.
 const PATIENCE: Duration = Duration::from_millis(400);
-/// Somebody who listens to the computer needs the card for at least so many seconds.
-const LISTENING: u32 = 60;
 
 impl App {
     /// Reads an image, copies what is written in it, and shows the card with the text next to where it was.
@@ -45,7 +43,9 @@ impl App {
             let is_secret = self.settings.get(&key::EXCLUDE_OWN_WINDOWS);
             let text = texts::READ_READING.get();
             // It stays until there is an answer, and there always is one.
-            self.desk.notice = Some(Notice::words(&self.easel, &slot.curtain.monitor, text, is_secret, self.is_calm)?);
+            let notice = Notice::words(&self.easel, &slot.curtain.monitor, text, is_secret, self.is_calm)?;
+            notice.announce();
+            self.desk.notice = Some(notice);
         }
         Ok(())
     }
@@ -86,13 +86,14 @@ impl App {
         let Some(slot) = self.slots.get(monitor).or(self.slots.first()) else { return Ok(()) };
         let seconds = self.settings.get(&key::THUMBNAIL_SECONDS).clamp(2, 60);
         let manner = Manner {
-            seconds: if is_listening() { seconds.max(LISTENING) } else { seconds },
+            seconds: patience(seconds),
             is_secret: self.settings.get(&key::EXCLUDE_OWN_WINDOWS),
             is_calm: self.is_calm,
         };
         let card = Card::new(&self.easel, reading, origin, &slot.curtain.monitor, manner)?;
         // Somebody may have begun to select something else, and nothing comes between them and the frozen screen.
         card.show(self.visit.as_ref().map(|_| slot.curtain.window));
+        card.announce();
         let Area { left, top, right, bottom } = card.place();
         self.report.say("text-card", &[left.into(), top.into(), right.into(), bottom.into()]);
         self.desk.card = Some(card);
@@ -109,6 +110,7 @@ impl App {
                 Ok(())
             }
             Some(Action::Close) => {
+                keyboard::give_back(card.window());
                 self.desk.put_away();
                 self.report.say("text-closed", &[now()]);
                 Ok(())
@@ -145,12 +147,4 @@ impl App {
         });
         Ok(())
     }
-}
-
-/// Whether a program reads the screen to the user.
-fn is_listening() -> bool {
-    let mut is_listening = BOOL(0);
-    let (place, flags) = (Some((&raw mut is_listening).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-    // SAFETY: The system writes a BOOL.
-    unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, place, flags).is_ok() && is_listening.as_bool() }
 }

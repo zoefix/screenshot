@@ -14,7 +14,10 @@ using static Screenshot.Studio.Controls.Parts;
 
 namespace Screenshot.Studio.Settings.Keeping;
 
-/// <summary>The programs whose captures are not kept, and the ways to add one: from those that are open, and from a file.</summary>
+/// <summary>
+/// Programs that are left out of something, such as those whose captures are not kept, and the ways to add one: from those that are open,
+/// and from a file.
+/// </summary>
 internal sealed class ProgramRows
 {
     /// <summary>In points, like the signs of the cards.</summary>
@@ -22,13 +25,17 @@ internal sealed class ProgramRows
 
     private readonly Desk _desk;
     private readonly WindowFrame _frame;
+    private readonly Setting<string> _setting;
+    private readonly string _message;
     private readonly MenuFlyout _menu = new() { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
     private SettingGroup? _group;
     private IReadOnlyList<InstalledProgram> _running = [];
 
-    public ProgramRows(Desk desk, WindowFrame frame)
+    /// <param name="setting">Keeps them, for <see cref="ExcludedPrograms"/>.</param>
+    /// <param name="message">The key of what the window says in which people choose a file.</param>
+    public ProgramRows(Desk desk, WindowFrame frame, Setting<string> setting, string message)
     {
-        (_desk, _frame) = (desk, frame);
+        (_desk, _frame, _setting, _message) = (desk, frame, setting, message);
         _menu.Opening += (_, _) => Fill();
         Button = new DropDownButton { Content = T("history.pane.excluded.add"), Flyout = _menu };
     }
@@ -36,13 +43,13 @@ internal sealed class ProgramRows
     /// <summary>Adds one.</summary>
     public DropDownButton Button { get; }
 
-    private ExcludedPrograms List => new(_desk.Preferences.Get(Key.HistoryExcludedApps));
+    private ExcludedPrograms List => new(_desk.Preferences.Get(_setting));
 
     /// <summary>From now on the rows are in this group.</summary>
     public void Connect(SettingGroup group, Binder binder)
     {
         _group = group;
-        binder.Follow(Show, Key.HistoryExcludedApps);
+        binder.Follow(Show, _setting);
     }
 
     /// <summary>Finds out which programs are open. Whoever misses one in the menu opens it and comes back.</summary>
@@ -76,24 +83,13 @@ internal sealed class ProgramRows
 
     private FrameworkElement Row(string identifier)
     {
-        var icon = new Border { Width = IconSide, Height = IconSide, Child = Sign("\uECAA"), VerticalAlignment = VerticalAlignment.Center };
+        var icon = new Border { Width = IconSide, Height = IconSide, Child = Sign("\uECAA") };
         var name = Words(identifier);
-        name.VerticalAlignment = VerticalAlignment.Center;
         var remove = SignButton("\uE711", "", () => Change(list => list.Remove(identifier)));
-        var line = new Grid { ColumnSpacing = 18 };
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        line.ColumnDefinitions.Add(new ColumnDefinition());
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        FrameworkElement[] parts = [icon, name, remove];
-        for (var index = 0; index < parts.Length; index++)
-        {
-            line.Children.Add(parts[index]);
-            Grid.SetColumn(parts[index], index);
-        }
         ToolTipService.SetToolTip(name, identifier);
         Introduce(identifier);
         Complete();
-        return new Border { Style = Controls.Parts.Look("GroupLineStyle"), Child = line };
+        return SettingGroup.Line(icon, name, remove);
 
         void Introduce(string called)
         {
@@ -131,7 +127,7 @@ internal sealed class ProgramRows
     {
         var list = List;
         work(list);
-        _desk.Preferences.Set(Key.HistoryExcludedApps, list.Text);
+        _desk.Preferences.Set(_setting, list.Text);
     }
 
     // Another one
@@ -166,7 +162,7 @@ internal sealed class ProgramRows
         {
             var picker = new FileOpenPicker(_frame.Window.AppWindow.Id)
             {
-                Title = T("history.pane.excluded.message"), CommitButtonText = T("history.pane.excluded.add.confirm"),
+                Title = T(_message), CommitButtonText = T("history.pane.excluded.add.confirm"),
                 SuggestedStartFolder = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), ViewMode = PickerViewMode.List,
             };
             picker.FileTypeFilter.Add(".exe");

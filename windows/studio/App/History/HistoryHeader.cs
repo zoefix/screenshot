@@ -13,7 +13,10 @@ internal sealed partial class HistoryHeader : Compound
 {
     /// <summary>What people do with captures most of the time. Everything else is in the menu.</summary>
     private static readonly HistoryAction[] s_usual =
-        [HistoryAction.Edit, HistoryAction.Copy, HistoryAction.Read, HistoryAction.Pin, HistoryAction.Save, HistoryAction.Delete];
+    [
+        HistoryAction.Edit, HistoryAction.Copy, HistoryAction.Read, HistoryAction.Translate, HistoryAction.Pin, HistoryAction.Save,
+        HistoryAction.Delete,
+    ];
 
     private readonly HistoryModel _model;
     private readonly TextBlock _title = Words("", "HeadingStyle");

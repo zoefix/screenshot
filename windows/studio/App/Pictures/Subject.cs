@@ -67,6 +67,7 @@ internal sealed partial class Subject : IDisposable
         Desk.Recorder.Stop();
         Clear();
         _resident.Reset([(Key.Language, language), .. changes]);
+        Desk.ForgetConnections("TW");
         Desk.Receive(_resident.Settings);
         Desk.Receive(new ToStudio.TakenKeys([]));
         Desk.Receive(new ToStudio.Update(new UpdateState.Current()));

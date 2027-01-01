@@ -6,6 +6,7 @@ mod layout;
 mod rows;
 mod stay;
 mod text_box;
+mod text_menu;
 
 use screenshot_output::Shot;
 use screenshot_reading::{Client, Picture, Problem, Reading, Ticket, Urgency};
@@ -15,7 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 pub use self::card::{Action, Card, Manner};
-pub use self::frame::CLASS as CARD;
+pub use self::frame::{CLASS as CARD, Frame, GROUND};
+pub use self::layout::Form;
+pub use self::text_box::{Look, Role, TYPED, TextBox};
+pub use self::text_menu::ask_about;
 use crate::app::{App, Mailbox};
 use crate::notice::Notice;
 
@@ -153,6 +157,12 @@ impl Desk {
 
     pub fn owns(&self, window: HWND) -> bool {
         self.card.as_ref().is_some_and(|card| card.owns(window))
+    }
+
+    /// Tells whoever listens what is on the card.
+    pub fn describe(&self) {
+        self.card.iter().for_each(Card::describe);
+        self.notice.iter().for_each(Notice::describe);
     }
 
     /// Takes the card off the screen, and nobody waits for another one.

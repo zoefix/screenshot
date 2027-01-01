@@ -27,6 +27,8 @@ pub enum Event {
     },
     /// A second has gone by.
     Tick,
+    /// Nobody wants to wait for the rest of the seconds.
+    Skip,
     /// The cross, or Escape.
     Cancel,
     /// The other program has begun.
@@ -88,7 +90,8 @@ impl State {
         use Phase::{Counting, Finishing, Paused, Ready, Running, Starting};
         let (phase, deed) = match (self.phase, event) {
             (Ready, Event::HotKey { countdown: 0 } | Event::Begin { countdown: 0 })
-            | (Counting(0 | 1), Event::Tick) => (Starting, Deed::Start),
+            | (Counting(0 | 1), Event::Tick)
+            | (Counting(_), Event::Skip) => (Starting, Deed::Start),
             (Ready, Event::HotKey { countdown } | Event::Begin { countdown }) => {
                 (Counting(countdown), Deed::Count(countdown))
             }
@@ -117,10 +120,11 @@ impl State {
 mod tests {
     use super::*;
 
-    const ALL: [Event; 9] = [
+    const ALL: [Event; 10] = [
         Event::HotKey { countdown: 3 },
         Event::Begin { countdown: 3 },
         Event::Tick,
+        Event::Skip,
         Event::Cancel,
         Event::Started,
         Event::Pause,
@@ -159,6 +163,13 @@ mod tests {
     }
 
     #[test]
+    fn nobody_has_to_wait_for_the_end_of_the_countdown() {
+        let mut state = at(Phase::Counting(5));
+        assert_eq!((state.step(Event::Skip), state.phase()), (Some(Deed::Start), Phase::Starting));
+        assert_eq!(state.step(Event::Tick), None, "the last second has nothing to do any more");
+    }
+
+    #[test]
     fn whatever_has_begun_it_stops_the_countdown() {
         for event in [Event::HotKey { countdown: 3 }, Event::Begin { countdown: 3 }, Event::Cancel] {
             let mut state = at(Phase::Counting(2));
@@ -188,7 +199,7 @@ mod tests {
             let (key, begin) = (HotKey { countdown: 3 }, Begin { countdown: 3 });
             match phase {
                 Phase::Ready => vec![key, begin, Cancel],
-                Phase::Counting(_) => vec![key, begin, Tick, Cancel],
+                Phase::Counting(_) => vec![key, begin, Tick, Skip, Cancel],
                 Phase::Starting => vec![Started],
                 Phase::Running | Phase::Paused => vec![key, Pause, Restart, Discard, Stop],
                 Phase::Finishing => vec![],

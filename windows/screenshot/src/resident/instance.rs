@@ -25,14 +25,15 @@ pub fn message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("io.github.zoefix.screenshot.command")) }
 }
 
-pub fn hand_over(command: Command) {
+/// `parameter` comes along with the command, and is 0 for everything that the user wants.
+pub fn hand_over(command: Command, parameter: isize) {
     // SAFETY: Only posts a message without pointers to the window of the first one, which may come to the front.
     unsafe {
         if let Ok(window) = FindWindowW(CLASS, w!("Screenshot")) {
             let mut process = 0;
             GetWindowThreadProcessId(window, Some(&mut process));
             let _ = AllowSetForegroundWindow(process);
-            let _ = PostMessageW(Some(window), message(), WPARAM(command.number()), LPARAM(0));
+            let _ = PostMessageW(Some(window), message(), WPARAM(command.number()), LPARAM(parameter));
         }
     }
 }

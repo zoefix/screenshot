@@ -62,7 +62,7 @@ impl Sketch {
     }
 
     /// The mark that the keyboard is not done with.
-    fn held(&self) -> Option<u64> {
+    pub fn held(&self) -> Option<u64> {
         self.controller.document.selection().filter(|_| self.is_arranging).map(|selection| selection.id)
     }
 
@@ -183,6 +183,14 @@ impl Sketch {
             Command::Walk { .. } if !has_done_something => self.rest(),
             _ if has_done_something => self.is_arranging = self.document().selection().is_some(),
             _ => {}
+        }
+    }
+
+    /// From now on the keys are for this mark.
+    pub fn hold(&mut self, id: u64) {
+        if !self.controller.is_pressed() {
+            self.controller.document.select(Some(id));
+            self.is_arranging = self.document().selection().is_some();
         }
     }
 

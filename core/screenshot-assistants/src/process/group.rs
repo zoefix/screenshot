@@ -57,9 +57,6 @@ pub(super) fn apart(command: &mut std::process::Command) {
     unsafe { std::os::unix::process::CommandExt::pre_exec(command, leave) };
 }
 
-#[cfg(not(unix))]
-pub(super) fn apart(_command: &mut std::process::Command) {}
-
 #[cfg(all(test, unix))]
 pub(super) fn is_there(process: &str) -> bool {
     let mut look = std::process::Command::new("/bin/ps");

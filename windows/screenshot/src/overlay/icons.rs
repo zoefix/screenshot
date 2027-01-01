@@ -21,6 +21,8 @@ pub enum Icon {
     Option(&'static str),
     /// Takes the text out of the picture.
     Text,
+    /// Puts it into another language.
+    Translate,
     /// A long image.
     Roll,
     /// A movie.
@@ -81,6 +83,22 @@ const READING: [Stroke; 18] = [
     Line(10.6, 8.0),
     Move(5.4, 10.1),
     Line(8.6, 10.1),
+];
+/// A Chinese character and a Latin letter.
+const LANGUAGES: [Stroke; 13] = [
+    Move(5.4, 1.8),
+    Line(5.4, 3.6),
+    Move(1.8, 3.6),
+    Line(9.0, 3.6),
+    Move(7.4, 3.6),
+    Curve([6.9, 6.2, 4.8, 8.2, 2.0, 9.4]),
+    Move(3.5, 3.6),
+    Curve([4.1, 5.6, 5.4, 7.2, 7.0, 8.2]),
+    Move(7.9, 14.2),
+    Line(10.9, 6.9),
+    Line(13.9, 14.2),
+    Move(8.9, 11.8),
+    Line(12.9, 11.8),
 ];
 const UP_AND_DOWN: [Stroke; 8] = [
     Move(8.0, 5.0),
@@ -180,6 +198,7 @@ impl Icon {
             Self::Option("bar") => fill([1.8, 5.2, 12.4, 5.6], 1.2, ink),
             Self::Option(_) => Ok(()),
             Self::Text => line(&READING),
+            Self::Translate => line(&LANGUAGES),
             Self::Roll => {
                 frame([2.9, 1.9, 10.2, 12.2], 2.4)?;
                 line(&UP_AND_DOWN)

@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using Screenshot.Studio.Desktop;
 using Screenshot.Studio.Looks;
 using Screenshot.Studio.Messages;
 using Screenshot.Studio.Painting;
@@ -48,13 +49,30 @@ internal sealed class PretendResident : ILink
         {
             case FromStudio.Change change:
                 _values[change.Name] = change.Value ?? Key.All.First(setting => setting.Name == change.Name).RawStandard;
-                var answer = Settings;
-                _queue.TryEnqueue(() => Said?.Invoke(answer));
+                var settings = Settings;
+                _queue.TryEnqueue(() => Said?.Invoke(settings));
                 break;
             case FromStudio.Use use:
                 Use(use);
                 break;
+            case FromStudio.ModelKey order when SampleModels.Answer(order) is { } answer:
+                Say(answer);
+                break;
+            case FromStudio.LookAtAssistants:
+                Say(new ToStudio.Assistants(SampleModels.Assistants));
+                break;
         }
+    }
+
+    /// <summary>Somebody is waiting for this, so there is no picture before it is there.</summary>
+    private void Say(ToStudio answer)
+    {
+        var busy = PictureLoader.Expect();
+        _queue.TryEnqueue(() =>
+        {
+            Said?.Invoke(answer);
+            busy.Dispose();
+        });
     }
 
     /// <summary>Back to what the app came with, apart from what makes a picture more telling.</summary>

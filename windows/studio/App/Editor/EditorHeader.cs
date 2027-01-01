@@ -60,6 +60,8 @@ internal sealed partial class EditorHeader : Compound
         _read = Tool(CaptureButtons.Glyph(HistoryAction.Read), HistoryAction.Read.Title(), EditorAction.Read);
         ShowReading(_isReading);
         _ways.Children.Add(_read);
+        _ways.Children.Add(
+            Tool(CaptureButtons.Glyph(HistoryAction.Translate), HistoryAction.Translate.Title(), EditorAction.Translate));
         _ways.Children.Add(Tool("\uE718", "selection.pin", EditorAction.Pin));
         _ways.Children.Add(Tool("\uE72D", "editor.share", EditorAction.Share));
         _ways.Children.Add(Tool("\uE74E", "action.save", EditorAction.Save));

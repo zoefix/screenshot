@@ -7,15 +7,17 @@ mod choices;
 mod hot_key;
 mod keys;
 mod messages;
+mod secret;
 mod store;
 
 pub use choices::{
     BackdropChoice, CameraCorner, CameraShape, ColorFormat, ImageFormat, ImageScale, Language, OutputRatio,
-    OutputStyle, RecordFormat, ShadowChoice, ShownKeys, ThumbnailSide,
+    OutputStyle, RecordFormat, ShadowChoice, ShownKeys, ThumbnailSide, TranslationEngine, TranslationView,
 };
 pub use hot_key::{HotKey, Modifiers};
-pub use keys::{AnyKey, Key, all_keys, key};
+pub use keys::{AnyKey, Key, SERVICES, all_keys, key};
 pub use messages::{
-    CaptureAction, FromStudio, News, Pane, StudioWindow, ToStudio, UpdateState, read_message, write_message,
+    CaptureAction, FromStudio, KeyAction, News, Pane, StudioWindow, ToStudio, UpdateState, read_message, write_message,
 };
+pub use secret::{wipe, wipe_bytes};
 pub use store::{Refused, Settings};

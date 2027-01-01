@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use screenshot_output::{self as output, Failure};
-use screenshot_settings::{BackdropChoice, FromStudio, StudioWindow, ToStudio, UpdateState, key};
+use screenshot_settings::{BackdropChoice, FromStudio, Pane, StudioWindow, ToStudio, UpdateState, key};
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::Result;
 
@@ -25,6 +25,8 @@ const SOONEST_END: f64 = 1000.0;
 #[derive(Debug, Clone)]
 pub struct Wanted {
     window: StudioWindow,
+    /// Of the settings. None for the one that they have shown last.
+    pane: Option<Pane>,
     /// The one that the editor opens.
     capture: Option<String>,
     /// The path of the one to cut.
@@ -74,13 +76,18 @@ impl App {
 
     /// `capture` is the one that the editor opens.
     pub(super) fn show_in_studio(&mut self, window: StudioWindow, capture: Option<String>) -> Result<()> {
-        self.ask_studio(Wanted { window, capture, movie: None })
+        self.ask_studio(Wanted { window, pane: None, capture, movie: None })
+    }
+
+    /// Opens the settings at one of their pages.
+    pub(super) fn show_settings(&mut self, pane: Pane) -> Result<()> {
+        self.ask_studio(Wanted { window: StudioWindow::Settings, pane: Some(pane), capture: None, movie: None })
     }
 
     /// Opens a movie to be cut, or to make another file of it.
     pub(super) fn show_movie_in_studio(&mut self, movie: &Path) -> Result<()> {
         let movie = Some(movie.to_string_lossy().into_owned());
-        self.ask_studio(Wanted { window: StudioWindow::Movie, capture: None, movie })
+        self.ask_studio(Wanted { window: StudioWindow::Movie, pane: None, capture: None, movie })
     }
 
     fn ask_studio(&mut self, wanted: Wanted) -> Result<()> {
@@ -118,8 +125,8 @@ impl App {
             // Otherwise its window would stay behind the one that is in front.
             // SAFETY: Only names the process.
             let _ = unsafe { AllowSetForegroundWindow(studio.process()) };
-            let Wanted { window, capture, movie } = wanted;
-            studio.say(ToStudio::Show { window, pane: None, capture, movie });
+            let Wanted { window, pane, capture, movie } = wanted;
+            studio.say(ToStudio::Show { window, pane, capture, movie });
             self.report.say("studio", &[now()]);
         }
         Ok(())
@@ -145,12 +152,14 @@ impl App {
         let Some(message) = message else {
             self.studio = None;
             self.report.say("studio-closed", &[now()]);
+            // Nobody waits for an answer any more.
+            self.trial = None;
             // Somebody may have been typing a new hot key.
             self.register_keys();
             // It was about to end when it was asked for another window, and has never heard of it.
             return match self.asked.take() {
                 Some((wanted, time)) if milliseconds(time, now()) < SOONEST_END => self.ask_studio(wanted),
-                _ => Ok(()),
+                _ => self.return_to_translation(),
             };
         };
         match message {
@@ -194,6 +203,8 @@ impl App {
                 }
             }
             FromStudio::Import { paths } => self.import_files(paths.into_iter().map(PathBuf::from).collect())?,
+            FromStudio::ModelKey { id, action, access } => self.use_model_key(id, action, access),
+            FromStudio::LookAtAssistants => self.look_at_assistants(),
         }
         Ok(())
     }

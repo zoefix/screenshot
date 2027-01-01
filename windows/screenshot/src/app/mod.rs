@@ -8,22 +8,29 @@ mod delivery;
 mod directing;
 mod drawing;
 mod filming;
+mod guests;
 mod icon;
 mod keeping;
+mod models;
 mod movies;
 mod outside;
 mod pinning;
 mod reading;
 mod recorded;
 mod replaying;
+mod rounds;
 mod scrolling;
 mod selecting;
+mod telling;
+mod translating;
 mod visit;
+mod walking;
 
 use std::fmt;
 use std::sync::LazyLock;
 use std::sync::mpsc::Receiver;
 
+use screenshot_access::is_wanted;
 use screenshot_settings::{Settings, StudioWindow, ToStudio, UpdateState, key};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -32,19 +39,26 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GetMessageW, HTCLIENT, KillTimer, MSG, MSGF_MENU, MSGFLT_ALLOW, PostMessageW, RegisterClassW,
     RegisterWindowMessageW, SetTimer, TranslateMessage, WM_APP, WM_CLOSE, WM_DISPLAYCHANGE, WM_ENDSESSION,
-    WM_ENTERIDLE, WM_HOTKEY, WM_MOUSEMOVE, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
-    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    WM_ENTERIDLE, WM_HOTKEY, WM_KILLFOCUS, WM_MOUSEMOVE, WM_SETCURSOR, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_THEMECHANGED, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
 use self::arrivals::Arrival;
 pub use self::arrivals::Mailbox;
 use self::filming::Filming;
+pub use self::guests::parameter_for;
+use self::guests::wait_of_guest;
+use self::models::Trial;
 use self::outside::Wanted;
 use self::replaying::Replay;
-use self::visit::{Slot, Visit};
+use self::visit::{Countdown, Slot, Visit};
+use crate::access::Voice;
+use crate::address::Door;
 use crate::canvas::Easel;
 use crate::commands::Command;
+use crate::contrast::Contrast;
 use crate::freeze::{Gpu, is_discreet};
 use crate::history::Keeper;
 use crate::home::Home;
@@ -60,6 +74,7 @@ use crate::scrolling::Roll;
 use crate::studio::Studio;
 use crate::texts;
 use crate::thumbnail::{self, Stack};
+use crate::translation;
 
 pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot");
 
@@ -82,6 +97,8 @@ const FROST: u32 = WM_APP + 5;
 const COMPOSED: u32 = WM_APP + 6;
 /// The screen was locked if the first parameter says so, and otherwise somebody is there again.
 const LOCKED: u32 = WM_APP + 7;
+/// The window has got the keyboard if the first parameter says so, and otherwise it has lost it.
+pub const KEYBOARD: u32 = WM_APP + 10;
 
 /// Changes come in bunches, so wait until it has been quiet for a while.
 const SETTLE_TIMER: usize = 1;
@@ -118,6 +135,9 @@ const HOUR: u32 = 60 * 60 * 1000;
 /// The taskbar has not taken the icon.
 const ICON_TIMER: usize = 11;
 const UNTIL_TASKBAR: u32 = 3000;
+/// The keys and the pointer have rested for a while, so there is time to hear what has become of everything.
+const WORDS_TIMER: usize = 12;
+const WORDS: u32 = 450;
 
 /// How the system says that there is a new taskbar.
 static TASKBAR_CREATED: LazyLock<u32> = LazyLock::new(|| {
@@ -134,9 +154,13 @@ pub struct Start {
     pub is_plain: bool,
     /// Belongs to a check: nothing of the user's changes.
     pub is_check: bool,
+    /// How well everything has to be told apart, whatever the system says.
+    pub pretended: Option<Contrast>,
     /// Only says that something was copied.
     pub leaves_clipboard: bool,
     pub first: Option<Command>,
+    /// It comes from an address, which any web page can open, and is wanted after so many seconds.
+    pub guest: Option<u32>,
     /// Somebody has opened it, and not Windows or the setup.
     pub is_by_hand: bool,
     pub setup: Option<Setup>,
@@ -161,6 +185,9 @@ impl Setup {
 
 pub struct App {
     window: HWND,
+    /// Says what no other window is there for.
+    voice: Voice,
+    door: Door,
     tray: Tray,
     easel: Easel,
     home: Home,
@@ -173,6 +200,7 @@ pub struct App {
     is_check: bool,
     leaves_clipboard: bool,
     is_calm: bool,
+    pretended: Option<Contrast>,
     slots: Vec<Slot>,
     /// How often the slots have been made.
     setup: u32,
@@ -183,8 +211,7 @@ pub struct App {
     visits: u32,
     /// How often the pictures of the last one still have to be given back.
     rests: u32,
-    /// The seconds until a delayed capture, and where they are shown.
-    countdown: Option<(u32, Notice)>,
+    countdown: Option<Countdown>,
     notice: Option<Notice>,
     thumbnails: Stack,
     /// The captures that are kept.
@@ -193,6 +220,10 @@ pub struct App {
     pins: Board,
     /// Has pictures read, and shows what was written in them.
     desk: Desk,
+    /// Shows the same in another language, where the picture was.
+    translation: translation::Desk,
+    /// Somebody in the settings waits to hear whether a service can be reached.
+    trial: Option<Trial>,
     /// A long image that is being made.
     roll: Option<Roll>,
     /// A recording, from the choice of what is in it until its movie is finished.
@@ -230,14 +261,14 @@ impl<T> Sendable<T> {
 }
 
 pub fn run(start: Start) -> Result<()> {
-    let (first, is_by_hand) = (start.first, start.is_by_hand);
+    let (first, guest, is_by_hand) = (start.first, start.guest, start.is_by_hand);
     let mut app = App::new(start)?;
     app.report.say("ready", &[now()]);
     // Whoever opens the app wants to see more of it than an icon that Windows may even hide. The first time that is the
     // guide, which is open by now.
     let first = first.or((is_by_hand && app.studio.is_none()).then_some(Command::Settings));
     if let Some(command) = first
-        && let Err(error) = app.perform(command)
+        && let Err(error) = app.welcome_command(command, guest)
     {
         app.give_up(&error);
     }
@@ -260,7 +291,7 @@ pub fn run(start: Start) -> Result<()> {
 
 impl App {
     fn new(start: Start) -> Result<Self> {
-        let Start { report, home, is_plain, is_check, leaves_clipboard, setup, .. } = start;
+        let Start { report, home, is_plain, is_check, pretended, leaves_clipboard, setup, .. } = start;
         if is_plain {
             crate::recorder::do_without_service();
         }
@@ -305,6 +336,8 @@ impl App {
         let mail = Mailbox::new(window);
         let mut app = Self {
             window,
+            voice: Voice::new(window, "Screenshot"),
+            door: Door::default(),
             tray: Tray::new(window, TRAY)?,
             easel: Easel::new(Gpu::new()?)?,
             settings,
@@ -314,6 +347,7 @@ impl App {
             is_check,
             leaves_clipboard,
             is_calm: is_calm(),
+            pretended,
             slots: Vec::new(),
             setup: 0,
             is_outdated: true,
@@ -326,6 +360,8 @@ impl App {
             keeper: Keeper::new(home.history.clone()),
             pins: Board::default(),
             desk: Desk::new(mail.0.clone()),
+            translation: translation::Desk::new(mail.0.clone()),
+            trial: None,
             roll: None,
             filming: None,
             replay: Replay::default(),
@@ -415,12 +451,23 @@ impl App {
         Ok(())
     }
 
+    /// The user and everybody else do not come in through the same door.
+    fn welcome_command(&mut self, command: Command, guest: Option<u32>) -> Result<()> {
+        match guest {
+            Some(seconds) => self.let_in(command, seconds),
+            None => self.perform(command),
+        }
+    }
+
     pub fn perform(&mut self, command: Command) -> Result<()> {
         match command {
-            Command::Capture | Command::Window | Command::Screen | Command::Repeat | Command::Text => {
-                self.begin(command, now())
-            }
-            Command::Delayed(seconds) => self.count_down(seconds),
+            Command::Capture
+            | Command::Window
+            | Command::Screen
+            | Command::Repeat
+            | Command::Text
+            | Command::Translate => self.begin(command, now()),
+            Command::Delayed(seconds) => self.count_down(seconds, Command::Capture),
             Command::OpenFolder => {
                 let folder = self.settings.get(&key::SAVE_FOLDER);
                 let folder = if folder.is_empty() { self.home.surroundings().save_folder } else { folder.into() };
@@ -430,7 +477,10 @@ impl App {
             }
             Command::History => self.show_studio(StudioWindow::History),
             Command::Recent(index) => self.edit_recent(index as usize),
-            Command::ClipboardEdit | Command::ClipboardPin | Command::ClipboardText => self.use_clipboard(command),
+            Command::ClipboardEdit | Command::ClipboardPin | Command::ClipboardText | Command::ClipboardTranslate => {
+                self.use_clipboard(command)
+            }
+            Command::FloatingWindow => self.go_to_floating_windows(),
             Command::HidePins | Command::ShowPins => self.show_pins(command == Command::ShowPins),
             Command::ClosePins => self.close_pins(),
             Command::Record if self.filming.is_some() => {
@@ -454,8 +504,20 @@ impl App {
 
     /// Returns false when the program ends.
     fn handle(&mut self, message: &MSG) -> Result<bool> {
+        let goes_on = self.take(message)?;
+        let is_look = message.hwnd == self.window && message.message == WM_TIMER && message.wParam.0 == KEYBOARD_TIMER;
+        if is_wanted() && !is_look {
+            if message.message == WM_MOUSEMOVE { self.wait_for_rest() } else { self.describe() }
+        }
+        Ok(goes_on)
+    }
+
+    fn take(&mut self, message: &MSG) -> Result<bool> {
         let (first, second) = (message.wParam.0, message.lParam.0);
         if message.hwnd != self.window {
+            if self.walks_on(message)? {
+                return Ok(true);
+            }
             if let Some(index) = self.slots.iter().position(|slot| slot.curtain.window == message.hwnd) {
                 self.input(index, message)?;
             } else if self.thumbnails.owns(message.hwnd) {
@@ -468,15 +530,14 @@ impl App {
                 self.pin_input(message)?;
             } else if self.desk.owns(message.hwnd) {
                 self.desk_input(message)?;
+            } else if self.translation.owns(message.hwnd) {
+                self.translation_input(message)?;
             } else if self.roll.as_ref().is_some_and(|roll| roll.owns(message.hwnd)) {
                 self.roll_input(message)?;
             } else if self.filming.as_ref().is_some_and(|filming| filming.film.owns(message.hwnd)) {
                 self.film_input(message)?;
-            } else if let Some(notice) = self.notice.as_ref().filter(|notice| notice.owns(message.hwnd))
-                && let Some(page) = notice.input(message)
-            {
-                self.notice = None;
-                thumbnail::open(page.address().as_ref());
+            } else if self.notice.as_ref().is_some_and(|notice| notice.owns(message.hwnd)) {
+                self.notice_input(message)?;
             }
             return Ok(true);
         }
@@ -507,7 +568,7 @@ impl App {
             WM_CLOSE => return Ok(false),
             other if other == self.command => {
                 if let Some(command) = Command::from_number(first) {
-                    self.perform(command)?;
+                    self.welcome_command(command, wait_of_guest(second))?;
                 }
             }
             _ => {}
@@ -543,8 +604,18 @@ impl App {
                 }
                 self.easel.rest()
             }
+            // Nobody takes away what the keys are for.
+            NOTICE_TIMER if self.notice.as_ref().is_some_and(Notice::has_keyboard) => {
+                // SAFETY: A timer of this window.
+                unsafe { SetTimer(Some(self.window), NOTICE_TIMER, REST, None) };
+                Ok(())
+            }
             NOTICE_TIMER => {
                 self.notice = None;
+                Ok(())
+            }
+            WORDS_TIMER => {
+                self.tell_rest();
                 Ok(())
             }
             COUNT_TIMER => self.count(),
@@ -604,6 +675,8 @@ impl Drop for App {
         self.leave_film();
         self.replay = Replay::default();
         self.desk.close();
+        self.translation.clear();
+        self.trial = None;
         self.pins.clear();
         self.countdown = None;
         self.notice = None;
@@ -612,6 +685,7 @@ impl Drop for App {
         self.keys.release();
         give_back_print_screen(&mut self.settings);
         self.save_settings();
+        self.voice.end();
         // SAFETY: The window belongs to this thread.
         unsafe {
             let _ = DestroyWindow(self.window);
@@ -621,6 +695,9 @@ impl Drop for App {
 
 /// Only for messages that the system sends directly. All others are handled where they are taken from the queue.
 unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if let Some(answer) = screenshot_access::hear(window, message, first, second) {
+        return answer;
+    }
     if let Some((answer, has_said)) = overlay::hear(window, message, first, second) {
         if has_said {
             // SAFETY: Posts to the window that has got the message.
@@ -635,8 +712,12 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
             TRAY if second.0 as u32 & 0xFFFF != WM_MOUSEMOVE => {
                 let _ = PostMessageW(Some(window), TOUCHED, first, second);
             }
-            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_THEMECHANGED => {
                 let _ = PostMessageW(Some(window), CHANGED, WPARAM(0), LPARAM(0));
+            }
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                let is_here = WPARAM((message == WM_SETFOCUS).into());
+                let _ = PostMessageW(Some(window), KEYBOARD, is_here, LPARAM(0));
             }
             WM_ENDSESSION if first.0 != 0 => {
                 let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));

@@ -11,12 +11,16 @@ use windows_numerics::{Vector2, Vector3};
 use windows_time::TimeSpan;
 
 use crate::canvas::{Easel, Pen, white};
+use crate::contrast::Contrast;
 use crate::geometry::{Point, Size};
 
 /// How dark the glass is. White words on it can be read whatever is behind.
 const TINT: [f32; 4] = [0.09, 0.09, 0.1, 0.66];
 /// Without a picture behind it, before there is one.
 const SOLID: [f32; 4] = [0.13, 0.13, 0.14, 0.96];
+/// For those who do not want anything to shine through.
+const OPAQUE: [f32; 4] = [0.13, 0.13, 0.14, 1.0];
+const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 pub struct Glass {
     pub visual: ContainerVisual,
@@ -62,6 +66,7 @@ impl Glass {
 
     /// What is seen through it: the picture of the whole monitor, soft and small.
     pub fn lie_on(&mut self, mist: Option<&CompositionSurfaceBrush>) -> Result<()> {
+        let mist = mist.filter(|_| Contrast::current() == Contrast::Usual);
         match mist {
             Some(brush) => self.mist.SetBrush(brush)?,
             None => self.mist.SetBrush(None)?,
@@ -90,11 +95,22 @@ impl Glass {
     ) -> Result<()> {
         let (width, height) = (size.width as f32 / self.scale, size.height as f32 / self.scale);
         let whole = [0.0, 0.0, width, height];
-        let tint = if self.mist_brush.is_some() { TINT } else { SOLID };
+        let contrast = Contrast::current();
+        let tint = match contrast {
+            Contrast::Usual if self.mist_brush.is_some() => TINT,
+            Contrast::Usual => SOLID,
+            Contrast::Solid => OPAQUE,
+            Contrast::High => BLACK,
+        };
         let face = |pen: &Pen<'_>| {
             pen.fill(whole, radius, tint)?;
-            pen.outline(whole, radius, 1.0, white(0.14))?;
-            paint(pen)
+            if contrast != Contrast::High {
+                pen.outline(whole, radius, 1.0, white(0.14))?;
+                return paint(&pen.on_glass());
+            }
+            // Buttons may reach up to the edge, and this line has to be seen all the way around.
+            paint(&pen.on_glass())?;
+            pen.outline(whole, radius, 1.5, white(1.0))
         };
         match &self.surface {
             Some((current, surface)) if *current == size => return easel.redraw(surface, self.scale, face),

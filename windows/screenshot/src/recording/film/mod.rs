@@ -6,6 +6,7 @@ mod input;
 
 use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use screenshot_recording::Sound;
 use screenshot_settings::{HotKey, Settings, ShownKeys, key};
@@ -22,6 +23,7 @@ use super::plan::Target;
 use super::state::{Phase, State};
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point};
+use crate::keyboard;
 use crate::monitors::{self, Monitor};
 use crate::notice::Notice;
 use crate::texts;
@@ -68,10 +70,13 @@ pub struct Film {
     /// Around an area. A whole screen has nothing around it.
     frame: Option<Frame>,
     board: Board,
+    /// The bar had the keyboard when somebody began to draw, and gets it back afterwards.
+    has_lent: bool,
     /// Somebody has drawn until the countdown began, and wants to go on.
     draws_again: bool,
     companions: Companions,
-    countdown: Option<Notice>,
+    /// The seconds on the screen, and since when they are there.
+    countdown: Option<(Notice, Instant)>,
     progress: Progress,
     /// The user has put the bar somewhere.
     is_moved: bool,
@@ -85,10 +90,11 @@ impl fmt::Debug for Film {
     }
 }
 
-/// Everything else may end before it, but the timers and the hot key belong to the window of the bar.
+/// Everything else may end before it, but the timers and the hot keys belong to the window of the bar.
 impl Drop for Film {
     fn drop(&mut self) {
         self.stop_counting();
+        keyboard::give_back(self.bar.window());
     }
 }
 
@@ -126,6 +132,7 @@ impl Film {
             tools: None,
             frame,
             board: Board::new(area, scale, settings.get(&key::DRAWING_FADES), is_calm),
+            has_lent: false,
             draws_again: false,
             companions: Companions::new(Scene { area, stage, scale, is_calm, hot_key }),
             countdown: None,
@@ -179,6 +186,20 @@ impl Film {
     pub fn is_in_place(&self) -> bool {
         let about = |monitor: &Monitor| (monitor.name.clone(), monitor.place, monitor.scale);
         monitors::all().iter().any(|monitor| about(monitor) == about(&self.monitor))
+    }
+
+    // MARK: For those who cannot see it
+
+    /// Tells whoever listens what is in all of its windows.
+    pub fn describe(&self) {
+        [Some(&self.bar), self.tools.as_ref()].into_iter().flatten().for_each(Bar::describe);
+        self.board.describe();
+        self.countdown.iter().for_each(|(notice, _)| notice.describe());
+    }
+
+    /// Has something read aloud that people can only see.
+    pub fn announce(&self, words: &str) {
+        self.bar.announce(words);
     }
 
     // MARK: What can be seen
@@ -277,6 +298,7 @@ impl Film {
 
     pub fn draw(&mut self, easel: &Easel, settings: &Settings, is_drawing: bool) -> Result<()> {
         if is_drawing && !self.board.is_drawing() {
+            self.has_lent = keyboard::is_in_front(self.bar.window());
             self.board.start(easel)?;
             let mut tools = Bar::new(easel, texts::RECORD_DRAW.get(), self.bar.stand(), String::new())?;
             tools.show(easel, bar::tools(self.board.palette()))?;
@@ -286,6 +308,10 @@ impl Film {
             self.raise();
         } else if !is_drawing {
             self.tools = None;
+            let is_wanted = std::mem::take(&mut self.has_lent) && self.state.phase() != Phase::Finishing;
+            if is_wanted && self.board.has_keyboard() {
+                self.bar.take_keyboard();
+            }
             self.board.stop(easel)?;
         }
         self.show(easel, settings)

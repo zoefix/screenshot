@@ -13,17 +13,20 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MENU, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, IDC_CROSS, KillTimer, LoadCursorW, MSG, SetCursor, SetForegroundWindow, SetTimer, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER,
+    IDC_CROSS, KillTimer, LoadCursorW, MSG, SetCursor, SetTimer, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER,
 };
 use windows::core::Result;
 
+use super::access::WORDS_TIMER;
 use super::ink::Ink;
 use super::sketch::{Key, Sketch, Wish};
 use super::tools::Choice;
+use crate::access::asked;
 use crate::canvas::Easel;
 use crate::floating::{Floating, Touch};
 use crate::geometry::Area;
+use crate::keyboard;
 use crate::recording::bar::{Button, Palette};
 use crate::texts;
 
@@ -32,16 +35,16 @@ const TIMER: usize = 1;
 const LOOK: u32 = 100;
 
 pub struct Board {
-    sketch: Sketch,
+    pub(super) sketch: Sketch,
     /// What is recorded, on the desktop.
-    area: Area,
-    scale: f32,
+    pub(super) area: Area,
+    pub(super) scale: f32,
     is_calm: bool,
     /// Marks go away by themselves.
     is_fading: bool,
     begun: Instant,
-    /// There as long as somebody draws: what takes the pointer, and the window that had the keyboard before.
-    hand: Option<(Floating, Option<HWND>)>,
+    /// There as long as somebody draws. Takes the pointer and the keyboard.
+    pub(super) hand: Option<Floating>,
     /// There as long as somebody draws, or there is anything to see.
     ink: Option<Ink>,
 }
@@ -65,12 +68,16 @@ impl Board {
     }
 
     pub fn owns(&self, window: HWND) -> bool {
-        self.hand.as_ref().is_some_and(|(hand, _)| hand.window == window)
+        self.hand.as_ref().is_some_and(|hand| hand.window == window)
             || self.ink.as_ref().is_some_and(|ink| ink.window() == window)
     }
 
     pub fn is_drawing(&self) -> bool {
         self.hand.is_some()
+    }
+
+    pub fn has_keyboard(&self) -> bool {
+        self.hand.as_ref().is_some_and(Floating::has_keyboard)
     }
 
     pub fn palette(&self) -> Palette {
@@ -88,26 +95,18 @@ impl Board {
         let hand = Floating::new(easel, texts::RECORD_DRAW.get(), self.area, Touch::Takes, false)?;
         hand.show();
         // SAFETY: The window belongs to this thread. Letters are commands here, so no input method may keep them.
-        let before = unsafe {
-            ImmAssociateContext(hand.window, HIMC::default());
-            let before = GetForegroundWindow();
-            let _ = SetForegroundWindow(hand.window);
-            before
-        };
-        self.hand = Some((hand, Some(before).filter(|window| !window.is_invalid())));
+        unsafe { ImmAssociateContext(hand.window, HIMC::default()) };
+        keyboard::borrow(hand.window);
+        self.hand = Some(hand);
         Ok(())
     }
 
     /// The marks stay until somebody clears them, and clicks reach what is below them again.
     pub fn stop(&mut self, easel: &Easel) -> Result<()> {
-        let Some((hand, before)) = self.hand.take() else { return Ok(()) };
+        let Some(hand) = self.hand.take() else { return Ok(()) };
         self.sketch.stop();
-        // SAFETY: A window that is gone by now is an error and nothing else.
-        unsafe {
-            if let Some(before) = before.filter(|_| GetForegroundWindow() == hand.window) {
-                let _ = SetForegroundWindow(before);
-            }
-        }
+        // Nothing happens if the bar has it again.
+        keyboard::give_back(hand.window);
         drop(hand);
         self.refresh(easel)
     }
@@ -123,6 +122,7 @@ impl Board {
             return Ok(());
         }
         self.is_fading = is_fading;
+        self.tell_fading(is_fading);
         self.refresh(easel)
     }
 
@@ -138,9 +138,8 @@ impl Board {
             _ => {}
         }
         // The next key belongs to the board again.
-        if let Some((hand, _)) = &self.hand {
-            // SAFETY: The window belongs to this thread.
-            let _ = unsafe { SetForegroundWindow(hand.window) };
+        if let Some(hand) = &self.hand {
+            keyboard::borrow(hand.window);
         }
         self.refresh(easel).map(|()| None)
     }
@@ -155,7 +154,12 @@ impl Board {
 
     /// Returns what somebody else has to do.
     pub fn input(&mut self, easel: &Easel, message: &MSG) -> Result<Option<Wish>> {
+        if let Some(asked) = asked(message) {
+            self.answer(asked);
+            return self.refresh(easel).map(|()| None);
+        }
         match message.message {
+            WM_TIMER if message.wParam.0 == WORDS_TIMER => self.tell_place(),
             WM_TIMER => {
                 let has_changed = self.sketch.tick(self.begun.elapsed().as_secs_f64());
                 if let Some(ink) = &mut self.ink {
@@ -191,7 +195,10 @@ impl Board {
                 let (width, height) = (self.area.width(), self.area.height());
                 let [width, height] = [width, height].map(|side| f64::from(side) / f64::from(self.scale));
                 let room = MarkArea { x: 0.0, y: 0.0, width, height };
-                let wish = key.and_then(|key| self.sketch.press_key(key, room));
+                let Some(key) = key else { return Ok(None) };
+                let before = self.state_before(key);
+                let wish = self.sketch.press_key(key, room);
+                self.tell_key(key, before);
                 self.refresh(easel)?;
                 return Ok(wish);
             }

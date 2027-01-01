@@ -4,6 +4,8 @@
 //! made of them whenever its size has changed.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod board;
 mod dark;
 #[cfg(windows)]
@@ -22,4 +24,10 @@ mod words;
 #[cfg(windows)]
 pub use self::board::{Board, Deed, New};
 #[cfg(windows)]
+pub use self::looks::{Wanted, has_margin};
+#[cfg(windows)]
 pub use self::pose::{Screen, fitting};
+#[cfg(windows)]
+pub use self::window::stretched;
+#[cfg(windows)]
+pub use self::words::beam;

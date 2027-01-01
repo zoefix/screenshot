@@ -30,9 +30,9 @@ use crate::geometry::{Area, Point};
 use crate::history::Kind;
 use crate::monitors::{self, Monitor, Window};
 use crate::notice::Notice;
-use crate::overlay::{Curtain, Sheet, is_allowed, pixels};
+use crate::overlay::{Curtain, Seen, Sheet, is_allowed, pixels};
 use crate::report::now;
-use crate::resident::{accent, is_calm};
+use crate::resident::{accent, is_calm, is_listening, wanted_contrast};
 use crate::selection::Selection;
 use crate::texts::{self, Text};
 
@@ -55,6 +55,8 @@ pub enum Purpose {
     Area,
     /// Whatever the user selects, to be read at once.
     Text,
+    /// The same, to be translated.
+    Translation,
     /// The same, to be recorded.
     Record,
     /// The window that is clicked, at once.
@@ -65,14 +67,43 @@ pub enum Purpose {
 }
 
 impl Purpose {
+    /// What becomes of whatever is selected, without another question.
+    pub fn wish(self) -> Option<Wish> {
+        match self {
+            Self::Window => Some(Wish::Copy),
+            Self::Text => Some(Wish::Read),
+            Self::Translation => Some(Wish::Translate),
+            Self::Record => Some(Wish::Record),
+            Self::Area | Self::Monitor | Self::Again(_) => None,
+        }
+    }
+
     /// What the user is told if this is not just a screenshot.
     pub fn hint(self) -> Option<Text> {
         match self {
             Self::Text => Some(texts::READ_HINT),
+            Self::Translation => Some(texts::TRANSLATE_HINT),
             Self::Record => Some(texts::RECORD_HINT),
             _ => None,
         }
     }
+}
+
+/// The seconds until something begins, and where they are shown.
+pub struct Countdown {
+    seconds: u32,
+    pub notice: Notice,
+    then: Command,
+}
+
+/// What the keys have changed, and what is read aloud as soon as they rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rest {
+    /// What lies under the pointer, or how large the area is by now.
+    Pointer,
+    Size,
+    Place,
+    Mark,
 }
 
 /// What is going on between the command and the end of the selection.
@@ -115,6 +146,12 @@ pub struct Visit {
     pub others: Vec<(usize, Area)>,
     /// Shows the icons on the desktop again when everything is frozen.
     pub icons: Option<HiddenIcons>,
+    /// The windows on each monitor that an aid can choose from. Nobody looks for them before there is one.
+    pub seen: Vec<Vec<Seen>>,
+    pub knows_windows: bool,
+    /// What is going to be read aloud, and whether it interrupts everything else.
+    pub words: Option<(String, bool)>,
+    pub rest: Option<Rest>,
 }
 
 impl App {
@@ -123,6 +160,11 @@ impl App {
         self.slots.clear();
         self.setup += 1;
         self.is_calm = is_calm();
+        self.pretended.unwrap_or_else(wanted_contrast).follow();
+        if is_listening() {
+            // What is said before the first question would be lost otherwise.
+            screenshot_access::prepare();
+        }
         let accent = accent();
         for monitor in monitors::all() {
             let selection = Selection::new(monitor.bounds(), (3.0 * monitor.scale) as i32);
@@ -198,8 +240,8 @@ impl App {
 
     // MARK: Later
 
-    /// Shows the seconds, and then lets the user select. Escape stops it.
-    pub(super) fn count_down(&mut self, seconds: u32) -> Result<()> {
+    /// Shows the seconds, and then does what somebody wants. Escape stops it.
+    pub(super) fn count_down(&mut self, seconds: u32, then: Command) -> Result<()> {
         self.stop_counting();
         if self.visit.is_some() {
             self.end()?;
@@ -209,7 +251,9 @@ impl App {
         let Some(slot) = slot else { return Ok(()) };
         let (monitor, is_secret) = (&slot.curtain.monitor, self.settings.get(&key::EXCLUDE_OWN_WINDOWS));
         let within = monitor.work.moved(monitor.place.left, monitor.place.top);
-        self.countdown = Some((seconds, Notice::seconds(&self.easel, monitor.scale, within, seconds, is_secret)?));
+        let notice = Notice::seconds(&self.easel, monitor.scale, within, seconds, is_secret)?;
+        notice.announce_seconds(seconds);
+        self.countdown = Some(Countdown { seconds, notice, then });
         self.report.say("counting", &[i64::from(seconds)]);
         // SAFETY: A timer and a hot key of this window.
         unsafe {
@@ -221,14 +265,15 @@ impl App {
 
     pub(super) fn count(&mut self) -> Result<()> {
         match &mut self.countdown {
-            Some((seconds, notice)) if *seconds > 1 => {
+            Some(Countdown { seconds, notice, .. }) if *seconds > 1 => {
                 *seconds -= 1;
                 self.report.say("counting", &[i64::from(*seconds)]);
                 notice.count(&self.easel, *seconds)
             }
-            Some(_) => {
+            Some(Countdown { then, .. }) => {
+                let then = *then;
                 self.stop_counting();
-                self.begin(Command::Capture, now())
+                self.begin(then, now())
             }
             None => Ok(()),
         }
@@ -266,6 +311,7 @@ impl App {
             Command::Screen => (Purpose::Monitor, None),
             Command::Window => (Purpose::Window, None),
             Command::Text => (Purpose::Text, None),
+            Command::Translate => (Purpose::Translation, None),
             Command::Record => (Purpose::Record, None),
             _ => (Purpose::Area, None),
         };
@@ -324,6 +370,10 @@ impl App {
             is_measuring: false,
             others: Vec::new(),
             icons,
+            seen: Vec::new(),
+            knows_windows: false,
+            words: None,
+            rest: None,
         });
         // Nothing else will bring pictures of the monitors without a session.
         order.retain(|&index| self.slots[index].session.is_none());
@@ -357,7 +407,7 @@ impl App {
         let curtain = &self.slots[index].curtain;
         let Some(visit) = &self.visit else { return };
         let is_wanted = match visit.purpose {
-            Purpose::Area | Purpose::Text | Purpose::Record | Purpose::Window => true,
+            Purpose::Area | Purpose::Text | Purpose::Translation | Purpose::Record | Purpose::Window => true,
             Purpose::Monitor | Purpose::Again(_) => visit.active == index,
         };
         if !is_wanted || curtain.is_shown() {
@@ -391,7 +441,7 @@ impl App {
         let at_once = match visit.purpose {
             Purpose::Monitor => Some(whole),
             Purpose::Again(area) => Some(area),
-            Purpose::Area | Purpose::Text | Purpose::Record | Purpose::Window => None,
+            Purpose::Area | Purpose::Text | Purpose::Translation | Purpose::Record | Purpose::Window => None,
         };
         if let Some(area) = at_once {
             let pixels = pixels(&self.easel.gpu, &picture, area);
@@ -422,10 +472,8 @@ impl App {
     fn welcome(&mut self) -> Result<()> {
         let wanted = self.visit.as_ref().and_then(|visit| Some((visit.active, visit.purpose, visit.purpose.hint()?)));
         if let Some((active, purpose, hint)) = wanted {
-            if purpose == Purpose::Text {
-                self.desk.prepare();
-            }
-            return self.slots[active].curtain.say(&self.easel, Some((hint.get(), "")));
+            self.prepare_for(purpose);
+            return self.remark(active, hint.get(), "");
         }
         let shown = self.settings.get(&key::HINTS_SHOWN);
         if shown < HINTS {
@@ -433,6 +481,15 @@ impl App {
             self.show_sheet(Some(Sheet::Few))?;
         }
         Ok(())
+    }
+
+    /// Whoever is going to work on what is selected can get ready meanwhile.
+    pub(super) fn prepare_for(&self, purpose: Purpose) {
+        match purpose {
+            Purpose::Text => self.desk.prepare(),
+            Purpose::Translation => self.translation.prepare(&self.settings),
+            _ => {}
+        }
     }
 
     /// Finds the boxes in a frozen picture. Until that is done, only windows light up under the pointer.
@@ -523,7 +580,7 @@ impl App {
                         let place = self.slots[monitor].curtain.monitor.place;
                         let origin = other.moved(place.left, place.top);
                         let marks = self.drawn_marks(other).filter(|_| monitor == index);
-                        let delivery = Delivery { wish, monitor, origin, thumbnail: None };
+                        let delivery = Delivery::new(wish, monitor, origin);
                         self.deliver(delivery, Captured { shot, marks, window: None, kind: Kind::Selection, style });
                     }
                 }
@@ -531,7 +588,7 @@ impl App {
             let (width, height) = (area.width() as u32, area.height() as u32);
             let shot = Shot { pixels, width, height, scale: scale.into(), is_shaped: false };
             let marks = self.drawn_marks(area);
-            let delivery = Delivery { wish, monitor: index, origin, thumbnail: None };
+            let delivery = Delivery::new(wish, index, origin);
             self.deliver(delivery, Captured { shot, marks, window, kind, style });
             self.settings.set(&key::LAST_AREA, Some([origin.left, origin.top, origin.width(), origin.height()]));
             self.save_settings();
@@ -556,6 +613,7 @@ impl App {
         for slot in &mut self.slots {
             is_allowed(slot.curtain.window, false);
             slot.curtain.hide()?;
+            slot.curtain.fall_silent();
             slot.session = None;
             slot.selection = Selection::new(slot.curtain.monitor.bounds(), (3.0 * slot.curtain.monitor.scale) as i32);
         }

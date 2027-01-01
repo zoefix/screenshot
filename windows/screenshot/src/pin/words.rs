@@ -75,8 +75,13 @@ pub struct About {
     pub is_calm: bool,
 }
 
-/// A light in a color, because images are white more often than not. It is tilted a little.
-fn beam(easel: &Easel, parent: &ContainerVisual, [red, green, blue]: [u8; 3], is_calm: bool) -> Result<SpriteVisual> {
+/// A light in a color, because images are white more often than not. It is tilted a little, and as large as its parent.
+pub fn beam(
+    easel: &Easel,
+    parent: &ContainerVisual,
+    [red, green, blue]: [u8; 3],
+    is_calm: bool,
+) -> Result<SpriteVisual> {
     /// A point on the way of the light, which leads from one side of the image to the other.
     fn on_the_way(share: f32) -> Vector2 {
         vector(share, 0.35 + 0.3 * share)

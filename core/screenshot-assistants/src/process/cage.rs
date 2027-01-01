@@ -1,13 +1,28 @@
 //! What an assistant does on its own, without anybody having asked it for that, must not reach what belongs to the user.
 
+#[cfg(not(windows))]
+use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::{env, io};
 
 /// What to start so that `program` can change nothing but what is in `ours`, and what it puts aside where the system
 /// has a place for that. Neither may lead to the home of the user, nor to `file`, which belongs to them as well. It can
 /// still read.
 pub(crate) fn command(program: &Path, args: &[&str], ours: &Path, file: &Path) -> io::Result<(PathBuf, Vec<OsString>)> {
+    #[cfg(windows)]
+    {
+        let args: Vec<_> = args.iter().map(std::ffi::OsStr::new).collect();
+        let _ = file;
+        super::keeper::open_to_all(ours, true)?;
+        super::keeper::kept(program, &args, true)
+    }
+    #[cfg(not(windows))]
+    shut_in(program, args, ours, file)
+}
+
+#[cfg(not(windows))]
+fn shut_in(program: &Path, args: &[&str], ours: &Path, file: &Path) -> io::Result<(PathBuf, Vec<OsString>)> {
     let args = args.iter().map(OsString::from);
     if !cfg!(target_os = "macos") {
         return Ok((program.into(), args.collect()));
@@ -18,6 +33,7 @@ pub(crate) fn command(program: &Path, args: &[&str], ours: &Path, file: &Path) -
 }
 
 /// The rules are about real places: a link in one of these paths would make them mean nothing.
+#[cfg(not(windows))]
 fn rules(ours: &Path, user: &Path, file: &Path, temp: &Path) -> io::Result<Vec<OsString>> {
     let kept = file.canonicalize().unwrap_or_else(|_| file.into());
     let theirs = kept.parent().ok_or(io::ErrorKind::NotFound)?;

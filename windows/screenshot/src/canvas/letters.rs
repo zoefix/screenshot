@@ -4,11 +4,13 @@ use std::fmt;
 
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection,
-    IDWriteTextLayout,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWriteCreateFactory, IDWriteFactory,
+    IDWriteFontCollection, IDWriteTextLayout,
 };
 use windows::core::{BOOL, PCWSTR, Result, w};
+
+use crate::contrast::Contrast;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Weight {
@@ -71,6 +73,10 @@ impl Letters {
         let (family, size, weight) = match font {
             Font::Words(size, Weight::Regular) => (self.words, size, DWRITE_FONT_WEIGHT_NORMAL),
             Font::Words(size, Weight::Strong) => (self.words, size, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+            // The system makes the lines of a font thicker that has no bold letters.
+            Font::Symbols(size) if Contrast::current() == Contrast::High => {
+                (self.symbols, size, DWRITE_FONT_WEIGHT_BOLD)
+            }
             Font::Symbols(size) => (self.symbols, size, DWRITE_FONT_WEIGHT_NORMAL),
         };
         let (style, stretch) = (DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL);

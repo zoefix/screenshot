@@ -5,9 +5,8 @@ use std::ops::ControlFlow;
 use screenshot_reading::Pointed;
 use windows::Win32::Foundation::{HWND, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    ReleaseCapture, SendInput, SetCapture, VIRTUAL_KEY, VK_0, VK_ADD, VK_C, VK_CONTROL, VK_DOWN, VK_E, VK_ESCAPE,
-    VK_LEFT, VK_MENU, VK_NUMPAD0, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_RIGHT, VK_SHIFT, VK_SUBTRACT, VK_UP, VK_W,
+    ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_0, VK_ADD, VK_C, VK_CONTROL, VK_DOWN, VK_E, VK_ESCAPE, VK_LEFT,
+    VK_MENU, VK_NUMPAD0, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_RIGHT, VK_S, VK_SHIFT, VK_SUBTRACT, VK_T, VK_UP, VK_W,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, LoadCursorW, MSG, SetCursor, WHEEL_DELTA,
@@ -17,46 +16,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Result;
 
 use super::board::{
-    Board, Deed, GONE_TIMER, GRIP, GRIP_TIMER, LIFT_TIMER, LIGHT_TIMER, MONITOR_TIMER, SHARP, SHARP_TIMER, set_timer,
-    stop_timer,
+    Board, Deed, GONE_TIMER, GRIP, GRIP_TIMER, LIFT_TIMER, LIGHT_TIMER, MONITOR_TIMER, SHARP, SHARP_TIMER, WORDS_TIMER,
+    set_timer, stop_timer,
 };
-use super::menu::{self, Entry};
+use super::menu::Entry;
 use super::pose::nearest;
 use super::reading::place_of;
+use crate::access::asked;
+use crate::app::KEYBOARD;
 use crate::canvas::Easel;
 use crate::geometry::Point;
+use crate::keyboard::{asks_for_menu, hush_alt, is_down, is_held_down};
 use crate::monitors;
+use crate::texts;
 
 /// What a notch of the wheel does to the size, and to how transparent it is.
 const LARGER: f64 = 1.1;
 const FAINTER: f32 = 0.1;
 /// The left button is down, among the other things that a message about the mouse tells.
 const LEFT: usize = 1;
-/// A key that no keyboard has.
-const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
-
-pub fn is_down(key: VIRTUAL_KEY) -> bool {
-    // SAFETY: Only asks.
-    unsafe { GetKeyState(key.0.into()) < 0 }
-}
-
-/// Whether a key is down right now, whatever program has the keyboard.
-fn is_held_down(key: VIRTUAL_KEY) -> bool {
-    // SAFETY: Only asks.
-    unsafe { GetAsyncKeyState(key.0.into()) < 0 }
-}
-
-/// Alt alone opens the menu of the program in front as soon as it is let go. Another key in between says that it was
-/// meant for something else.
-fn hush_alt() {
-    let stroke = |flags: KEYBD_EVENT_FLAGS| {
-        let input = KEYBDINPUT { wVk: NO_KEY, dwFlags: flags, ..Default::default() };
-        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
-    };
-    let strokes = [stroke(KEYBD_EVENT_FLAGS(0)), stroke(KEYEVENTF_KEYUP)];
-    // SAFETY: The structures are complete.
-    unsafe { SendInput(&strokes, size_of::<INPUT>() as i32) };
-}
 
 impl Board {
     /// Returns what somebody else has to do.
@@ -67,24 +45,31 @@ impl Board {
             return Ok(Some(Deed::Closed));
         }
         let Some(index) = self.index(window) else { return Ok(None) };
+        if let Some(asked) = asked(message) {
+            let entry = self.answer(easel, index, asked)?;
+            return entry.map_or(Ok(None), |entry| self.perform(easel, index, entry));
+        }
+        if asks_for_menu(message) {
+            let entry = self.ask(index, true);
+            return entry.map_or(Ok(None), |entry| self.perform(easel, index, entry));
+        }
         match message.message {
             WM_TIMER => self.ring(easel, index, window, message.wParam.0),
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.press(easel, index, message),
             WM_MOUSEMOVE => self.point(easel, index, message).map(|()| None),
             WM_LBUTTONUP => self.release(easel, index, message),
             WM_RBUTTONUP => {
-                let pin = &mut self.pins[index];
+                let pin = &self.pins[index];
                 pin.take_keyboard();
                 if pin.pointed(place_of(message)) != Pointed::Nothing {
                     return self.ask_about_text(easel, index, message);
                 }
-                match menu::ask(window, pin.lets_through, pin.words.is_some()) {
-                    Some(entry) => self.perform(easel, index, entry),
-                    None => Ok(None),
-                }
+                let entry = self.ask(index, false);
+                entry.map_or(Ok(None), |entry| self.perform(easel, index, entry))
             }
             WM_MOUSEWHEEL => self.wheel(index, message.wParam),
             WM_KEYDOWN | WM_SYSKEYDOWN => self.key(easel, index, VIRTUAL_KEY(message.wParam.0 as u16)),
+            KEYBOARD if message.wParam.0 == 0 => self.pins[index].focus(easel, false).map(|()| None),
             _ => Ok(None),
         }
     }
@@ -119,6 +104,11 @@ impl Board {
                 stop_timer(window, MONITOR_TIMER);
                 Ok(self.follow(index))
             }
+            WORDS_TIMER => {
+                stop_timer(window, WORDS_TIMER);
+                self.tell_look(index);
+                Ok(None)
+            }
             _ => Ok(None),
         }
     }
@@ -126,18 +116,30 @@ impl Board {
     fn perform(&mut self, easel: &Easel, index: usize, entry: Entry) -> Result<Option<Deed>> {
         match entry {
             Entry::Copy => Ok(Some(Deed::Copy)),
+            Entry::Save => Ok(Some(Deed::Save)),
             // Once more ends it.
             Entry::Read if self.pins[index].words.take().is_some() => Ok(None),
             Entry::Read => Ok(Some(Deed::Read)),
+            Entry::Translate => Ok(Some(Deed::Translate)),
             Entry::Edit => Ok(Some(Deed::Edit)),
+            Entry::Larger => self.zoom_to(easel, index, self.pins[index].pose.zoom() * LARGER * LARGER),
+            Entry::Smaller => self.zoom_to(easel, index, self.pins[index].pose.zoom() / LARGER / LARGER),
             Entry::Reset => {
                 self.pins[index].set_opacity(1.0)?;
-                self.zoom(index, 1.0, None);
+                self.zoom_to(easel, index, 1.0)
+            }
+            Entry::Opacity(percent) => {
+                self.pins[index].set_opacity(f32::from(percent) / 100.0)?;
+                self.tell_later(index);
                 Ok(None)
             }
+            // Only there to be listed, because it has a menu of its own.
+            Entry::Opacities => Ok(None),
             Entry::LetThrough => {
-                let lets_through = self.pins[index].lets_through;
-                self.let_through(easel, index, !lets_through)?;
+                let lets_through = !self.pins[index].lets_through;
+                self.let_through(easel, index, lets_through)?;
+                let words = if lets_through { texts::ACCESS_ON } else { texts::ACCESS_OFF };
+                self.pins[index].announce(&words.with(texts::PIN_CLICK_THROUGH.get()));
                 Ok(None)
             }
             Entry::Close => self.close(easel, index),
@@ -278,6 +280,14 @@ impl Board {
 
     // MARK: The keyboard
 
+    /// Around its middle, which everybody hears about once the keys rest.
+    fn zoom_to(&mut self, easel: &Easel, index: usize, wanted: f64) -> Result<Option<Deed>> {
+        self.zoom(index, wanted, None);
+        self.tell_later(index);
+        let pin = &mut self.pins[index];
+        if pin.is_focused() { pin.focus(easel, true).map(|()| None) } else { Ok(None) }
+    }
+
     fn key(&mut self, easel: &Easel, index: usize, key: VIRTUAL_KEY) -> Result<Option<Deed>> {
         if let ControlFlow::Break(deed) = self.key_for_text(easel, index, key)? {
             return Ok(deed);
@@ -303,21 +313,16 @@ impl Board {
     }
 
     fn command(&mut self, easel: &Easel, index: usize, key: VIRTUAL_KEY) -> Result<Option<Deed>> {
-        let zoom = self.pins[index].pose.zoom();
         let entry = match (key, is_down(VK_CONTROL)) {
             (VK_C, true) => Entry::Copy,
+            (VK_S, true) => Entry::Save,
             (VK_O, false) => Entry::Read,
+            (VK_T, false) => Entry::Translate,
             (VK_E, false) => Entry::Edit,
             (VK_0 | VK_NUMPAD0, true) => Entry::Reset,
             (VK_ESCAPE, _) | (VK_W, true) => Entry::Close,
-            (VK_OEM_PLUS | VK_ADD, true) => {
-                self.zoom(index, zoom * LARGER * LARGER, None);
-                return Ok(None);
-            }
-            (VK_OEM_MINUS | VK_SUBTRACT, true) => {
-                self.zoom(index, zoom / LARGER / LARGER, None);
-                return Ok(None);
-            }
+            (VK_OEM_PLUS | VK_ADD, true) => Entry::Larger,
+            (VK_OEM_MINUS | VK_SUBTRACT, true) => Entry::Smaller,
             _ => return Ok(None),
         };
         self.perform(easel, index, entry)

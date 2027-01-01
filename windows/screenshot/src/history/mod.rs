@@ -2,6 +2,7 @@
 
 #[cfg(windows)]
 mod clock;
+mod details;
 mod excluded;
 #[cfg(windows)]
 mod file_list;
@@ -19,6 +20,8 @@ use screenshot_model::MarkDocument;
 use screenshot_output::{Shot, Source};
 use screenshot_settings::OutputStyle;
 
+pub use self::details::Details;
+pub use self::excluded::contains as is_listed;
 #[cfg(windows)]
 pub use self::file_list::copy_files;
 #[cfg(windows)]
@@ -40,6 +43,8 @@ pub enum Kind {
 }
 
 impl Kind {
+    const ALL: [Self; 5] = [Self::Selection, Self::Window, Self::Display, Self::Long, Self::Imported];
+
     pub fn text(self) -> &'static str {
         match self {
             Self::Selection => "selection",
@@ -48,6 +53,11 @@ impl Kind {
             Self::Long => "long",
             Self::Imported => "imported",
         }
+    }
+
+    /// None for one of a later version.
+    fn named(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.text() == text)
     }
 }
 
@@ -61,8 +71,8 @@ pub struct Capture<'a> {
     pub marks: Option<&'a MarkDocument>,
     pub style: OutputStyle,
     pub source: &'a Source,
-    /// The identifiers of all programs that can be seen.
-    pub programs: &'a [String],
+    /// The identifiers of all programs that can be seen. None when nobody knows.
+    pub programs: Option<&'a [String]>,
     /// The finished image in small, as a PNG.
     pub preview: &'a [u8],
 }

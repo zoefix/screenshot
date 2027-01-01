@@ -223,9 +223,12 @@ jobs:
         run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-reader --package screenshot-recorder --package screenshot-updater --package screenshot-bridge
       - name: Get the models that read text
         run: python scripts\models.py target\release\Models
-      - name: Build the core for the settings
+      - name: Build the core for the settings, and the program that asks assistants
         working-directory: core
-        run: cargo build --locked --release --package screenshot-ffi
+        run: |
+          cargo build --locked --release --package screenshot-ffi --package screenshot-assistants
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target\release\screenshot-assistants.exe ..\windows\target\release
       - name: Test the settings
         working-directory: windows/studio
         run: dotnet run --project Tests --configuration Release

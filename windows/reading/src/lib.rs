@@ -27,7 +27,7 @@ pub use self::letters::is_dense;
 pub use self::lights::Light;
 pub use self::links::{Link, links, page};
 pub use self::picture_text::PictureText;
-pub use self::reader::{Client, Picture, Ticket, Urgency};
+pub use self::reader::{Client, Picture, Ticket, Urgency, picture_length};
 pub use self::reading::{Code, Line, Problem, Reading};
 pub use self::secrets::Secret;
 pub use self::selection::Selection;

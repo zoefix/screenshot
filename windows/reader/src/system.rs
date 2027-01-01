@@ -17,16 +17,17 @@ pub fn is_prepared() -> bool {
     true
 }
 
-/// Reading takes all processors, so every program that the user works with comes first. What nobody waits for gets only
+/// Reading takes all processors. Whoever waits for it gets their share like every other program, and what nobody waits for gets only
 /// what all others leave.
 #[cfg(windows)]
 pub fn give_way(urgency: Urgency) {
     use windows::Win32::System::Threading::{
-        BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, IDLE_PRIORITY_CLASS, SetPriorityClass,
+        GetCurrentProcess, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, SetPriorityClass,
     };
 
     let class = match urgency {
-        Urgency::Wish => BELOW_NORMAL_PRIORITY_CLASS,
+        // Below that it would take minutes on a computer that is busy with something else.
+        Urgency::Wish => NORMAL_PRIORITY_CLASS,
         Urgency::Background => IDLE_PRIORITY_CLASS,
     };
     // SAFETY: The handle stands for this process and needs no closing. It works as well at its usual priority.

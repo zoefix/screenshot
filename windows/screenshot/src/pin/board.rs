@@ -11,6 +11,7 @@ use crate::canvas::Easel;
 use crate::geometry::{Area, Point};
 use crate::monitors::{self, Monitor};
 use crate::output::Original;
+use crate::texts;
 
 pub use super::window::New;
 
@@ -25,17 +26,25 @@ pub const GRIP_TIMER: usize = 4;
 pub const MONITOR_TIMER: usize = 5;
 /// The dark around its text is gone.
 pub const LIGHT_TIMER: usize = 6;
+/// The keys have rested for a while, and somebody wants to hear what has become of it.
+pub const WORDS_TIMER: usize = 7;
 const FRAME: u32 = 10;
 pub const SHARP: u32 = 120;
 pub const GRIP: u32 = 80;
 const SETTLE: u32 = 500;
+/// Of the keys, until somebody hears what they have changed.
+pub const PAUSE: u32 = 450;
 
 /// What somebody else has to do with an image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Deed {
     Copy,
+    /// In the folder of the user.
+    Save,
     /// Has to have it read. `Board::light` gets the answer.
     Read,
+    /// In place of its text, right on top of it.
+    Translate,
     /// What was selected of its text.
     CopyText(String),
     /// A web page that its text or a code leads to.
@@ -146,6 +155,7 @@ impl Board {
             set_timer(pin.window(), LIFT_TIMER, FRAME);
         }
         let place = pin.goal();
+        pin.announce(texts::PIN_NAME.get());
         self.pins.push(pin);
         Ok(Some((self.last_id, place)))
     }

@@ -41,11 +41,7 @@ internal abstract partial class SettingsPage : Compound
         whole.Children.Add(Scroller);
         Grid.SetRow(Scroller, 1);
         Content = whole;
-        _column.GotFocus += (_, args) =>
-        {
-            var card = CardAround(args.OriginalSource as DependencyObject);
-            _used = _places.FindIndex(place => place.Card == card);
-        };
+        _column.GotFocus += (_, args) => _used = PlaceAround(args.OriginalSource as DependencyObject);
     }
 
     /// <summary>What moves when there is more on the page than fits.</summary>
@@ -59,18 +55,20 @@ internal abstract partial class SettingsPage : Compound
         {
             UpdateLayout();
             Scroller.ChangeView(null, value.Offset, null, disableAnimation: true);
-            if (value.Card >= 0 && value.Card < _places.Count) TakeKeyboard(_places[value.Card].Card);
+            if (value.Card >= 0 && value.Card < _places.Count) TakeKeyboard(_places[value.Card].Element);
         }
     }
 
     /// <summary>What stays where it is above everything that scrolls.</summary>
     protected StackPanel Head { get; } = new() { MaxWidth = Widest, Spacing = Gap };
 
-    protected Desk Desk { get; }
+    // Classes that look after some of the cards use everything that is about cards as well.
 
-    protected Binder Binder { get; }
+    protected internal Desk Desk { get; }
 
-    protected PreferenceModel Preferences => Desk.Preferences;
+    protected internal Binder Binder { get; }
+
+    protected internal PreferenceModel Preferences => Desk.Preferences;
 
     /// <summary>The page does not show any more.</summary>
     internal virtual void Leave() => Binder.Dispose();
@@ -94,9 +92,9 @@ internal abstract partial class SettingsPage : Compound
         UpdateLayout();
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            place.Card.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.3, AnimationDesired = !Motion.IsCalm });
-            place.Card.Flash();
-            TakeKeyboard(place.Card);
+            place.Element.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.3, AnimationDesired = !Motion.IsCalm });
+            (place.Element as SettingCard)?.Flash();
+            TakeKeyboard(place.Element);
         });
         return true;
     }
@@ -108,7 +106,7 @@ internal abstract partial class SettingsPage : Compound
     }
 
     /// <summary>Everything from here on appears and disappears together.</summary>
-    protected StackPanel Part()
+    protected internal StackPanel Part()
     {
         _part = new StackPanel { Spacing = Gap };
         _column.Children.Add(_part);
@@ -116,7 +114,7 @@ internal abstract partial class SettingsPage : Compound
     }
 
     /// <summary>A name above the cards that follow.</summary>
-    protected TextBlock Section(string key)
+    protected internal TextBlock Section(string key)
     {
         var words = Words(T(key), "SectionStyle");
         Add(words);
@@ -126,7 +124,7 @@ internal abstract partial class SettingsPage : Compound
     /// <summary>A card at the end of the page.</summary>
     /// <param name="name">The key of its name.</param>
     /// <param name="note">The key of a line that explains it.</param>
-    protected SettingCard Card(string name, string glyph, FrameworkElement? control = null, string? note = null)
+    protected internal SettingCard Card(string name, string glyph, FrameworkElement? control = null, string? note = null)
     {
         var card = Make(name, glyph, control, note);
         Add(card);
@@ -135,18 +133,20 @@ internal abstract partial class SettingsPage : Compound
     }
 
     /// <summary>A group at the end of the page, with a card at its top.</summary>
-    protected SettingGroup Group(string name, string glyph, FrameworkElement? control = null, string? note = null)
+    /// <param name="opens">Whoever looks for it wants to see what is in it.</param>
+    protected internal SettingGroup Group(
+        string name, string glyph, FrameworkElement? control = null, string? note = null, bool opens = false)
     {
         var card = Make(name, glyph, control, note);
         var group = new SettingGroup(card);
         _groups.Add(group);
         Add(group.Expander);
-        Register(name, card);
+        Register(name, card, opens ? group : null);
         return group;
     }
 
     /// <summary>A card in a group. It has no sign, because the group has one.</summary>
-    protected SettingCard Card(SettingGroup group, string name, FrameworkElement control, string? note = null)
+    protected internal SettingCard Card(SettingGroup group, string name, FrameworkElement? control = null, string? note = null)
     {
         var card = Make(name, "", control, note);
         group.Add(card);
@@ -155,30 +155,39 @@ internal abstract partial class SettingsPage : Compound
     }
 
     /// <summary>Something that is no card.</summary>
-    protected void Add(FrameworkElement element) => _part.Children.Add(element);
+    protected internal void Add(FrameworkElement element) => _part.Children.Add(element);
 
-    /// <summary>Lets people look for a card, wherever on the page it is.</summary>
-    protected void Register(string name, SettingCard card, SettingGroup? group = null) => _places.Add(new Place(name, card, group, _part));
+    /// <summary>Lets people look for a card, or for something that takes the place of one, wherever on the page it is.</summary>
+    protected internal void Register(string name, FrameworkElement element, SettingGroup? group = null) =>
+        _places.Add(new Place(name, element, group, _part));
 
     private static SettingCard Make(string name, string glyph, FrameworkElement? control, string? note) =>
         new() { Header = T(name), Description = note is null ? "" : T(note), Glyph = glyph, Content = control };
 
-    private static void TakeKeyboard(SettingCard card)
+    private static void TakeKeyboard(FrameworkElement element)
     {
-        if (FocusManager.FindFirstFocusableElement(card) is Control control) control.Focus(FocusState.Programmatic);
+        // Among choices it belongs to the one that is chosen.
+        var control = element is ChoiceRow { Index: >= 0 and var index } row
+            ? row.Buttons[index]
+            : FocusManager.FindFirstFocusableElement(element) as Control;
+        control?.Focus(FocusState.Programmatic);
     }
 
-    private static SettingCard? CardAround(DependencyObject? element)
+    /// <summary>The number of the card that something belongs to, or -1.</summary>
+    private int PlaceAround(DependencyObject? part)
     {
-        while (element is not null and not SettingCard) element = VisualTreeHelper.GetParent(element);
-        return element as SettingCard;
+        for (; part is not null; part = VisualTreeHelper.GetParent(part))
+        {
+            if (_places.FindIndex(place => ReferenceEquals(place.Element, part)) is >= 0 and var index) return index;
+        }
+        return -1;
     }
 
     /// <summary>Where to find a setting. Two may have the same name, but only one of them shows at a time.</summary>
     /// <param name="Name">The key of its name.</param>
     /// <param name="Group">What has to be open first.</param>
-    private sealed record Place(string Name, SettingCard Card, SettingGroup? Group, StackPanel Part)
+    private sealed record Place(string Name, FrameworkElement Element, SettingGroup? Group, StackPanel Part)
     {
-        public bool IsVisible => Card.Visibility == Visibility.Visible && Part.Visibility == Visibility.Visible;
+        public bool IsVisible => Element.Visibility == Visibility.Visible && Part.Visibility == Visibility.Visible;
     }
 }

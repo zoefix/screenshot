@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use screenshot_output::Source;
 use screenshot_recording::{Devices, ToRecorder};
-use screenshot_settings::key;
+use screenshot_settings::{Settings, key};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::core::Result;
 
@@ -20,6 +20,7 @@ use crate::recorder::{self, Client, Purpose};
 use crate::recording::{Crew, Deed, Event, Film, Phase, Start, Target, Workshop, camera_texts, sounds};
 use crate::report::now;
 use crate::resident::{accent, hot_keys};
+use crate::texts;
 
 /// So many pictures of the screen after something was taken off it, it is in none of them any more.
 const FLUSHES: u32 = 3;
@@ -44,6 +45,13 @@ pub struct Filming {
     pub has_failed: bool,
     /// It has to do without the help of a graphics card.
     pub is_slow: bool,
+}
+
+/// What is said when a recording has begun: also how to end it, because nobody finds the bar at once who cannot see it.
+fn beginning(settings: &Settings) -> String {
+    let key = settings.get(&key::RECORD_KEY).map(hot_keys::label);
+    let stop = key.map(|key| format!("{}: {key}", texts::RECORD_STOP.get()));
+    [texts::ACCESS_RECORD_RUNNING.get().to_owned()].into_iter().chain(stop).collect::<Vec<_>>().join(". ")
 }
 
 impl App {
@@ -183,11 +191,14 @@ impl App {
             Deed::Start => self.start_film()?,
             Deed::Run => {
                 film.run(easel, settings)?;
+                film.announce(&beginning(settings));
                 self.accompany_film()?;
             }
             Deed::Pause { is_paused } => {
                 crew.say(ToRecorder::Pause { is_paused });
                 film.show(easel, settings)?;
+                let words = if is_paused { texts::ACCESS_RECORD_PAUSED } else { texts::ACCESS_RECORD_RUNNING };
+                film.announce(words.get());
                 self.accompany_film()?;
             }
             Deed::Restart => {
@@ -199,12 +210,14 @@ impl App {
                 crew.say(ToRecorder::Discard);
                 filming.is_unwanted = true;
                 film.finish(easel, settings)?;
+                film.announce(texts::ACCESS_RECORD_DISCARDED.get());
                 self.accompany_film()?;
             }
             Deed::Stop => {
                 // The other program hears of it first, or the end of the movie would show how the windows go away.
                 crew.say(ToRecorder::Stop);
                 film.finish(easel, settings)?;
+                film.announce(texts::RECORD_FINISHING.get());
                 self.accompany_film()?;
             }
             Deed::Close => {

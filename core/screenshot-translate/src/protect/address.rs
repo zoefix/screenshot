@@ -143,7 +143,7 @@ mod tests {
             ("https://example.com，然後", "https://example.com"),
             ("http://localhost:3000/", "http://localhost:3000/"),
             ("ftp://user@host/file", "ftp://user@host/file"),
-            ("mailto:zoe@example.com?subject=Hi", "mailto:zoe@example.com?subject=Hi"),
+            ("mailto:anna@example.com?subject=Hi", "mailto:anna@example.com?subject=Hi"),
             ("www.example.museum/visit", "www.example.museum/visit"),
             ("example.com", "example.com"),
             ("docs.example.co.uk/guide。", "docs.example.co.uk/guide"),
@@ -152,7 +152,7 @@ mod tests {
             ("example.com/", "example.com/"),
             ("GitHub.com/zoefix/screenshot", "GitHub.com/zoefix/screenshot"),
             ("EXAMPLE.COM", "EXAMPLE.COM"),
-            ("t.me/zoe", "t.me/zoe"),
+            ("t.me/anna", "t.me/anna"),
             ("a.b.it", "a.b.it"),
         ] {
             assert_eq!(kept(text), address, "{text}");
@@ -162,11 +162,11 @@ mod tests {
     #[test]
     fn finds_people() {
         for (text, address) in [
-            ("zoe@example.com, please", "zoe@example.com"),
+            ("anna@example.com, please", "anna@example.com"),
             ("first.last+tag@mail.example.co.uk.", "first.last+tag@mail.example.co.uk"),
-            ("@zoefix 說", "@zoefix"),
+            ("@annafix 說", "@annafix"),
             ("@types/node is", "@types/node"),
-            ("@zoe.", "@zoe"),
+            ("@anna.", "@anna"),
         ] {
             assert_eq!(kept(text), address, "{text}");
         }

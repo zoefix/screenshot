@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use crate::process::{Surroundings, caged, private, remove, write};
+use crate::process::{Surroundings, caged, private, remove, with_room, write};
 
 /// No tools, and nothing besides the answer to a question: no memories, no titles, no reports, and above all no second
 /// question to the model after every answer. An empty `eager` holds back all tools that there are or will be; those in
@@ -68,7 +68,8 @@ impl Home {
         caged(program, &ARGS, &self.folder, &theirs())
     }
 
-    pub fn surroundings(&self, mut all: Surroundings) -> Surroundings {
+    pub fn surroundings(&self, all: Surroundings) -> Surroundings {
+        let mut all = with_room(all, &self.folder);
         all.extend(self.switches().into_iter().map(|(name, value)| (name.into(), value.into())));
         all.push(("QWEN_HOME".into(), self.folder.clone().into()));
         all.push(("QWEN_RUNTIME_DIR".into(), self.folder.clone().into()));
@@ -76,12 +77,16 @@ impl Home {
         // One process instead of two.
         all.push(("QWEN_CODE_NO_RELAUNCH".into(), "true".into()));
         all.push(("QWEN_CODE_MODELS_DEV_REFRESH".into(), "off".into()));
-        all.push(("BROWSER".into(), "/usr/bin/false".into()));
+        if cfg!(unix) {
+            all.push(("BROWSER".into(), "/usr/bin/false".into()));
+        }
         all
     }
 
     fn switches(&self) -> Vec<(&'static str, String)> {
-        let system = ("QWEN_SYSTEM_MD", self.prompt().to_string_lossy().into_owned());
+        // Everybody on Windows understands the other slash as well, and that one means nothing else in a file of settings.
+        let prompt = self.prompt().to_string_lossy().into_owned();
+        let system = ("QWEN_SYSTEM_MD", if cfg!(windows) { prompt.replace('\\', "/") } else { prompt });
         SWITCHES.iter().map(|(name, value)| (*name, (*value).to_owned())).chain([system]).collect()
     }
 

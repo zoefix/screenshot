@@ -14,10 +14,10 @@ const STARTS: &str = "let const var val func fn fun def class struct enum interf
 const TYPES: &str = "void int float double char bool boolean string byte long short unsigned final override extends \
     implements default mut pub null nil true false";
 const COMMANDS: &str = "git npm npx yarn pnpm pip pip3 brew cargo rustup docker kubectl sudo curl wget mkdir chmod \
-    chown ssh scp rsync xcodebuild xcrun apt apt-get systemctl python3 defaults";
+    chown ssh scp rsync xcodebuild xcrun apt apt-get systemctl python3 defaults winget choco";
 /// Commands that are words as well, so they only count behind a prompt.
 const PROMPTED: &str = "cd ls cat echo rm cp mv touch open source export vim nano less tail head grep find make node \
-    python ruby go swift java";
+    python ruby go swift java scoop dir";
 
 /// The same for lines that are only near each other, such as those of an editor with empty ones between them. A doubtful
 /// one has to look at least a little like code, because there may also be a button beside it.
@@ -90,7 +90,7 @@ fn is_code(line: &str) -> bool {
     if !is_latin(&bare) {
         return false;
     }
-    if first.starts_with('}') || last.ends_with('{') || is_import(&words) || is_command(&words) {
+    if first.starts_with('}') || last.ends_with('{') || is_import(&words) || is_command(&words) || has_prompt(&bare) {
         return true;
     }
     let is_key = bare.starts_with('"') && bare.contains("\":");
@@ -142,6 +142,14 @@ fn is_command(words: &[&str]) -> bool {
         arguments.len() < 4 && !arguments.iter().any(|word| word.contains(|letter: char| letter.is_ascii_uppercase()));
     let is_known = contains(COMMANDS, name) || (is_prompted && contains(PROMPTED, name));
     is_known && !arguments.is_empty() && (has_option || is_short)
+}
+
+/// Whether a line starts like those of a terminal on Windows, such as `PS C:\src>` or `C:\src>`.
+fn has_prompt(bare: &str) -> bool {
+    let bare = bare.trim_start();
+    let folder = bare.strip_prefix("PS ").unwrap_or(bare);
+    let is_path = matches!(folder.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic());
+    is_path && folder.split_once('>').is_some_and(|(folder, _)| !folder.ends_with(' '))
 }
 
 /// Whether something like `user.name` is in a word, which is neither an address nor a path.
@@ -225,6 +233,10 @@ mod tests {
             "git commit -m \"Fix typo\"",
             "sudo rm -rf /",
             "$ cd src",
+            "winget install --id Git.Git",
+            "PS C:\\Users\\anna> Get-ChildItem",
+            "PS C:\\Program Files> .\\build.ps1 -Release",
+            "C:\\src>dir",
         ] {
             assert_eq!(code(line), [line], "{line}");
         }
@@ -251,6 +263,9 @@ mod tests {
             "Hello, {name}! You have {count} files.",
             "Run git status to see the changes",
             "$ per month",
+            "C:\\ > Users > anna",
+            "PS I have left you some cake",
+            "winget is a tool that installs programs",
             "<b>Note</b> that this works",
             "名稱 = 值;",
         ] {

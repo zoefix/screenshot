@@ -1,7 +1,7 @@
-//! The text on the card. It is a control of the system, because people type with the input methods that they know, and
-//! expect everything from it that they can do in other programs.
+//! A text on a card. It is a control of the system, because people type with the input methods that they know, and expect
+//! everything from it that they can do in other programs.
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DeleteObject, HFONT, OUT_DEFAULT_PRECIS,
 };
@@ -9,26 +9,66 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARC
 use windows::Win32::UI::Controls::RichEdit::{
     CFM_COLOR, CHARFORMAT2W, CHARFORMATW, CHARRANGE, EM_EXGETSEL, EM_EXLIMITTEXT, EM_EXSETSEL, EM_GETLANGOPTIONS,
     EM_GETSELTEXT, EM_REQUESTRESIZE, EM_SETBKGNDCOLOR, EM_SETCHARFORMAT, EM_SETEVENTMASK, EM_SETLANGOPTIONS,
-    EM_SETTARGETDEVICE, EM_SETTEXTMODE, EN_MSGFILTER, EN_REQUESTRESIZE, ENM_KEYEVENTS, ENM_REQUESTRESIZE, IMF_UIFONTS,
-    MSFTEDIT_CLASS, MSGFILTER, REQRESIZE, SCF_ALL, SCF_DEFAULT, TM_MULTICODEPAGE, TM_MULTILEVELUNDO, TM_PLAINTEXT,
+    EM_SETSCROLLPOS, EM_SETTARGETDEVICE, EM_SETTEXTMODE, EM_SETUIANAME, EN_MSGFILTER, EN_REQUESTRESIZE, ENM_CHANGE,
+    ENM_KEYEVENTS, ENM_REQUESTRESIZE, IMF_UIFONTS, MSFTEDIT_CLASS, MSGFILTER, REQRESIZE, SCF_ALL, SCF_DEFAULT,
+    TM_MULTICODEPAGE, TM_MULTILEVELUNDO, TM_PLAINTEXT,
 };
-use windows::Win32::UI::Controls::{EM_EMPTYUNDOBUFFER, NMHDR, SetWindowTheme};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_TAB};
+use windows::Win32::UI::Controls::{EM_EMPTYUNDOBUFFER, EM_SETREADONLY, NMHDR, SetWindowTheme};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_RETURN, VK_SHIFT, VK_TAB,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN, GWLP_USERDATA,
-    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WINDOW_STYLE, WM_CHAR, WM_KEYDOWN, WM_SETFONT, WS_CHILD,
-    WS_HSCROLL, WS_VISIBLE, WS_VSCROLL,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE,
+    SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE, WM_APP,
+    WM_CHAR, WM_KEYDOWN, WM_SETFONT, WS_CHILD, WS_HSCROLL, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use super::frame::GROUND;
+use super::frame::{BLACK, GROUND, WHITE};
 use super::layout::{Form, PLAIN};
-use crate::geometry::Area;
+use crate::contrast::Contrast;
+use crate::geometry::{Area, Point};
 use crate::overlay::placement::pixels;
 
-/// Almost white.
-const INK: COLORREF = COLORREF(0xF0_F0_F0);
+/// What a text looks like, and what it is there for. Colors are blue, green and red.
+#[derive(Debug, Clone, Copy)]
+pub struct Look {
+    /// What it lies on.
+    pub ground: COLORREF,
+    pub ink: COLORREF,
+    /// Of paragraphs, in points.
+    pub points: f32,
+    pub role: Role,
+}
+
+/// What a text is there for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// It stands by itself, and everything can be done with it.
+    Page,
+    /// Nobody can change it.
+    Quote,
+    /// Somebody types into it, and the card wants to know about every change. Return does something else there: only
+    /// together with Shift it is a new line.
+    Draft,
+    /// The same with a single line.
+    Line,
+}
+
+impl Look {
+    /// Almost white, on the card itself.
+    pub const PLAIN: Self = Self { ground: GROUND, ink: COLORREF(0xF0_F0_F0), points: 13.0, role: Role::Page };
+
+    /// What becomes of it for those who want to have everything told apart.
+    fn in_contrast(self) -> Self {
+        if Contrast::current() == Contrast::High { Self { ground: BLACK, ink: WHITE, ..self } } else { self }
+    }
+}
+
+/// What the card gets when somebody has changed a draft.
+pub const TYPED: u32 = WM_APP + 1;
+
 /// In UTF-16 units. Nobody types more than this into a card.
 const LONGEST: isize = 4 << 20;
 /// No text is measured any further, in pixels.
@@ -39,6 +79,7 @@ pub struct TextBox {
     pub window: HWND,
     parent: HWND,
     font: HFONT,
+    look: Look,
     scale: f32,
 }
 
@@ -60,9 +101,15 @@ fn give_back(font: HFONT) {
 
 impl TextBox {
     /// The window goes with its parent, which has to go first.
-    pub fn new(parent: HWND, scale: f32) -> Result<Self> {
-        let style = ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_NOHIDESEL | ES_WANTRETURN;
-        let style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WINDOW_STYLE(style as u32);
+    pub fn new(parent: HWND, scale: f32, look: Look) -> Result<Self> {
+        let look = look.in_contrast();
+        let paragraphs = ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
+        let (bars, kind) = match look.role {
+            Role::Page => (WS_VSCROLL | WS_HSCROLL, paragraphs | ES_AUTOHSCROLL),
+            Role::Quote | Role::Draft => (WS_VSCROLL, paragraphs),
+            Role::Line => (WINDOW_STYLE(0), ES_AUTOHSCROLL),
+        };
+        let style = WS_CHILD | WS_VISIBLE | bars | WINDOW_STYLE((kind | ES_NOHIDESEL) as u32);
         // SAFETY: The library stays for as long as the program, because parts of the system go on using it. The window
         // belongs to this thread.
         let window = unsafe {
@@ -71,19 +118,32 @@ impl TextBox {
             let none = Default::default();
             CreateWindowExW(none, MSFTEDIT_CLASS, w!(""), style, 0, 0, 0, 0, Some(parent), None, instance, None)?
         };
-        let text_box = Self { window, parent, font: HFONT::default(), scale };
+        let text_box = Self { window, parent, font: HFONT::default(), look, scale };
         // Nobody can paste anything but text, and nothing in a text is taken for a format. This has to come before any
         // text.
         text_box.tell(EM_SETTEXTMODE, (TM_PLAINTEXT.0 | TM_MULTILEVELUNDO.0 | TM_MULTICODEPAGE.0) as usize, 0);
         text_box.tell(EM_EXLIMITTEXT, 0, LONGEST);
-        text_box.tell(EM_SETBKGNDCOLOR, 0, GROUND.0 as isize);
-        text_box.tell(EM_SETEVENTMASK, 0, (ENM_REQUESTRESIZE | ENM_KEYEVENTS) as isize);
+        text_box.tell(EM_SETBKGNDCOLOR, 0, look.ground.0 as isize);
+        let is_watched = matches!(look.role, Role::Draft | Role::Line);
+        let events = ENM_REQUESTRESIZE | ENM_KEYEVENTS | if is_watched { ENM_CHANGE } else { 0 };
+        text_box.tell(EM_SETEVENTMASK, 0, events as isize);
         // Chinese and Japanese characters come in the fonts of the interface, and not in those of old documents.
         let options = text_box.tell(EM_GETLANGOPTIONS, 0, 0);
         text_box.tell(EM_SETLANGOPTIONS, 0, options | IMF_UIFONTS as isize);
         // SAFETY: Only names the look of the scroll bars. Without it they are light.
         let _ = unsafe { SetWindowTheme(window, w!("DarkMode_Explorer"), PCWSTR::null()) };
+        if look.role == Role::Quote {
+            text_box.tell(EM_SETREADONLY, 1, 0);
+        }
+        // SAFETY: Nobody else keeps anything with this window, and `answer` reads it.
+        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, (look.role != Role::Page).into()) };
         Ok(text_box)
+    }
+
+    /// What programs call it that read the screen to people. Otherwise it has no name.
+    pub fn set_name(&self, name: &str) {
+        let name = HSTRING::from(name);
+        self.tell(EM_SETUIANAME, 0, name.as_ptr().expose_provenance() as isize);
     }
 
     fn tell(&self, message: u32, first: usize, second: isize) -> isize {
@@ -95,7 +155,7 @@ impl TextBox {
     /// are.
     pub fn show(&mut self, text: &str, form: Form) -> Result<()> {
         let (family, points, width) = match form {
-            Form::Paragraphs => (w!("Segoe UI"), 13.0, 0),
+            Form::Paragraphs => (w!("Segoe UI"), self.look.points, 0),
             Form::AsShown => (w!("Consolas"), PLAIN, 1),
         };
         self.tell(EM_SETTARGETDEVICE, 0, width);
@@ -129,7 +189,7 @@ impl TextBox {
             Base: CHARFORMATW {
                 cbSize: size_of::<CHARFORMAT2W>() as u32,
                 dwMask: CFM_COLOR,
-                crTextColor: INK,
+                crTextColor: self.look.ink,
                 ..Default::default()
             },
             ..Default::default()
@@ -154,6 +214,11 @@ impl TextBox {
     /// How high all of the text is at this width, in pixels. Nothing when the control does not tell.
     pub fn height(&self, width: i32) -> Option<i32> {
         self.move_to(Area { left: 0, top: 0, right: width, bottom: TALL });
+        self.height_here()
+    }
+
+    /// The same at the width that it has.
+    pub fn height_here(&self) -> Option<i32> {
         // SAFETY: The parent keeps nothing but this number there, which `answer` writes during the call.
         let height = unsafe {
             SetWindowLongPtrW(self.parent, GWLP_USERDATA, 0);
@@ -163,9 +228,33 @@ impl TextBox {
         i32::try_from(height).ok().filter(|&height| height > 0)
     }
 
+    /// Where a menu opens that somebody has asked for with a key, on the desktop.
+    pub fn corner(&self) -> Point {
+        let mut place = RECT::default();
+        // SAFETY: The window belongs to this thread, and the place is only filled in.
+        let _ = unsafe { GetWindowRect(self.window, &mut place) };
+        Point::new(place.left, place.top)
+    }
+
     pub fn focus(&self) {
         // SAFETY: The window belongs to this thread.
         let _ = unsafe { SetFocus(Some(self.window)) };
+    }
+
+    /// Whoever types goes on behind the last letter.
+    pub fn go_to_end(&self) {
+        self.select(i32::MAX, i32::MAX);
+    }
+
+    /// There is room for all of the text again, so its beginning must not stay above the edge.
+    pub fn scroll_to_top(&self) {
+        let corner = POINT::default();
+        self.tell(EM_SETSCROLLPOS, 0, (&raw const corner).expose_provenance() as isize);
+    }
+
+    pub fn set_visible(&self, is_visible: bool) {
+        // SAFETY: The window belongs to this thread.
+        let _ = unsafe { ShowWindow(self.window, if is_visible { SW_SHOWNA } else { SW_HIDE }) };
     }
 
     fn select(&self, from: i32, to: i32) {
@@ -216,7 +305,8 @@ impl TextBox {
 }
 
 /// What the parent does when the control tells it something: it remembers how high the text is, and keeps Tab away from
-/// the text, because that leads to the buttons. With Control it is still a tab.
+/// the text, because that leads to the buttons. With Control it is still a tab. Return stays away from texts that leave it
+/// to the card.
 ///
 /// # Safety
 ///
@@ -234,9 +324,12 @@ pub unsafe fn answer(parent: HWND, second: LPARAM) -> LRESULT {
             }
             EN_MSGFILTER => {
                 let event = header.cast::<MSGFILTER>().read_unaligned();
-                let (message, key) = (event.msg, event.wParam.0);
-                let is_tab = matches!(message, WM_KEYDOWN | WM_CHAR) && key == usize::from(VK_TAB.0);
-                LRESULT((is_tab && GetKeyState(VK_CONTROL.0.into()) >= 0).into())
+                let (from, message, key) = (event.nmhdr.hwndFrom, event.msg, event.wParam.0);
+                let is_up = |key: VIRTUAL_KEY| GetKeyState(key.0.into()) >= 0;
+                let is_tab = key == usize::from(VK_TAB.0) && is_up(VK_CONTROL);
+                let leaves_return = GetWindowLongPtrW(from, GWLP_USERDATA) != 0;
+                let is_return = key == usize::from(VK_RETURN.0) && leaves_return && is_up(VK_SHIFT);
+                LRESULT((matches!(message, WM_KEYDOWN | WM_CHAR) && (is_tab || is_return)).into())
             }
             _ => LRESULT(0),
         }

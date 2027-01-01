@@ -20,6 +20,24 @@ use crate::monitors::Window;
 
 /// Apps from the store share this program, which has no name of its own.
 const FRAME_HOST: &str = "ApplicationFrameHost";
+/// Shows folders, and the passwords of the Credential Manager as well.
+const EXPLORER: &str = "explorer.exe";
+/// What that is called in the languages of Windows, and the program that stands for it.
+const VAULTS: [&str; 12] = [
+    "Credential Manager",
+    "認證管理員",
+    "凭据管理器",
+    "資格情報マネージャー",
+    "자격 증명 관리자",
+    "Anmeldeinformationsverwaltung",
+    "Gestionnaire d’identification",
+    "Administrador de credenciales",
+    "Gestione credenziali",
+    "Gerenciador de Credenciais",
+    "Referentiebeheer",
+    "Диспетчер учетных данных",
+];
+const VAULT: &str = "credwiz.exe";
 
 pub fn of(window: HWND) -> Source {
     let title = title(window);
@@ -36,19 +54,36 @@ pub fn of(window: HWND) -> Source {
 /// The identifiers of all programs that can be seen in an area, each of them once, and the one that shows most first.
 /// `windows` are those on the desktop, the one in front first.
 pub fn programs_in(area: Area, windows: &[Window]) -> Vec<String> {
-    let pane = |window: &Window| {
-        // SAFETY: Only asks. The window may be gone by now, and then it has no style.
-        let style = unsafe { GetWindowLongPtrW(window.handle, GWL_EXSTYLE) } as u32;
-        Pane { place: window.place, is_clear: style & WS_EX_LAYERED.0 != 0 }
-    };
-    let panes: Vec<Pane> = windows.iter().map(pane).collect();
     let mut programs: Vec<String> = Vec::new();
-    for program in visible(area, &panes).into_iter().filter_map(|index| identifier(windows[index].handle)) {
+    for program in seen_in(area, windows).into_iter().flat_map(|index| programs_of(windows[index].handle)) {
         if !programs.contains(&program) {
             programs.push(program);
         }
     }
     programs
+}
+
+/// The places in the list of those windows that can be seen in an area.
+pub fn seen_in(area: Area, windows: &[Window]) -> Vec<usize> {
+    let pane = |window: &Window| {
+        // SAFETY: Only asks. The window may be gone by now, and then it has no style.
+        let style = unsafe { GetWindowLongPtrW(window.handle, GWL_EXSTYLE) } as u32;
+        Pane { place: window.place, is_clear: style & WS_EX_LAYERED.0 != 0 }
+    };
+    visible(area, &windows.iter().map(pane).collect::<Vec<_>>())
+}
+
+/// The same for a single window. One that shows passwords counts as the program for them as well.
+pub fn programs_of(window: HWND) -> Vec<String> {
+    let Some(program) = identifier(window) else { return Vec::new() };
+    let has_passwords = program == EXPLORER && title(window).is_some_and(|title| is_vault(&title));
+    [program].into_iter().chain(has_passwords.then(|| VAULT.to_owned())).collect()
+}
+
+/// The title may have the whole path in it, or other tabs.
+fn is_vault(title: &str) -> bool {
+    let title = title.replace('\'', "’");
+    VAULTS.iter().any(|name| title.contains(name))
 }
 
 /// What a program is called for the list of those whose captures are not kept. It stays the same with every version: the
@@ -166,5 +201,14 @@ mod tests {
         let path = own.path().unwrap();
         assert_eq!(std::env::current_exe().unwrap().file_name(), Path::new(&path).file_name());
         assert!(!is_frame(Some(&path)) && is_frame(Some(r"C:\Windows\System32\ApplicationFrameHost.exe")));
+    }
+
+    #[test]
+    fn passwords_are_known_by_the_title_of_their_window() {
+        for title in ["Credential Manager", r"控制台\使用者帳戶\認證管理員", "Gestionnaire d'identification - Explorer"]
+        {
+            assert!(is_vault(title), "{title}");
+        }
+        assert!(!is_vault("Documents") && !is_vault(""));
     }
 }

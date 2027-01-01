@@ -55,6 +55,7 @@ $temporary = Join-Path $env:LOCALAPPDATA 'Screenshot'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Screenshot.lnk'
 $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.zoefix.screenshot_is1'
 $atLogin = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
+$address = 'HKEY_CURRENT_USER\Software\Classes\screenshot'
 # Somebody has put it into the folder of the app, where it has no business to be.
 $foreign = "Studio\Somebody's file.txt"
 
@@ -217,7 +218,8 @@ function Build-Versions {
 
         $parts = Join-Path $Work "parts-$version"
         New-Item -ItemType Directory $parts | Out-Null
-        foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe', 'screenshot-recorder.exe') {
+        $names = 'Screenshot.exe', 'screenshot-assistants.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe', 'screenshot-recorder.exe'
+        foreach ($name in $names) {
             Copy-Item (Join-Path $Programs $name) $parts
         }
         Copy-Item (Join-Path $Programs 'Models') (Join-Path $parts 'Models') -Recurse
@@ -293,6 +295,10 @@ function Test-Install {
         -not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Screenshot.lnk'))
     }
     Confirm-That 'it does not start with Windows' { $null -eq [Microsoft.Win32.Registry]::GetValue($atLogin, 'Screenshot', $null) }
+    Confirm-That 'addresses lead to it, and bring nothing but one argument' {
+        $null -ne [Microsoft.Win32.Registry]::GetValue($address, 'URL Protocol', $null) -and
+            [Microsoft.Win32.Registry]::GetValue("$address\shell\open\command", '', $null) -eq "`"$app\Screenshot.exe`" --address `"%1`""
+    }
     Test-FirstStart
     Write-Settings
 }
@@ -460,6 +466,7 @@ function Test-Remove {
     }
     Confirm-That 'it is no longer in the start menu' { -not (Test-Path $shortcut) }
     Confirm-That 'it no longer starts with Windows' { $null -eq [Microsoft.Win32.Registry]::GetValue($atLogin, 'Screenshot', $null) }
+    Confirm-That 'addresses no longer lead to it' { $null -eq [Microsoft.Win32.Registry]::GetValue($address, '', $null) }
     Confirm-That 'what was only there for a while is gone' { -not (Test-Path "$temporary\Thumbnails") }
     Confirm-That 'the history is still there' { Test-Path "$capture\image.png" }
     Confirm-That 'the settings are still there' {

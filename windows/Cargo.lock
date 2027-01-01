@@ -752,6 +752,7 @@ name = "screenshot"
 version = "0.1.0"
 dependencies = [
  "png",
+ "screenshot-access",
  "screenshot-codec",
  "screenshot-editor",
  "screenshot-image",
@@ -763,12 +764,23 @@ dependencies = [
  "screenshot-recording",
  "screenshot-settings",
  "screenshot-store",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde_json",
  "windows",
  "windows-collections",
+ "windows-core 0.101.0",
  "windows-numerics",
  "windows-reference",
  "windows-time",
+]
+
+[[package]]
+name = "screenshot-access"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-core 0.101.0",
 ]
 
 [[package]]
@@ -779,7 +791,10 @@ dependencies = [
  "screenshot-marks",
  "screenshot-model",
  "screenshot-reading",
+ "screenshot-settings",
  "screenshot-store",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde",
  "serde_json",
  "windows",
@@ -839,6 +854,21 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "memmap2",
+]
+
+[[package]]
+name = "screenshot-lettering"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "screenshot-image",
+ "screenshot-reading",
+ "screenshot-translate",
+ "screenshot-translation",
+ "serde_json",
+ "windows",
+ "windows-core 0.101.0",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -916,8 +946,11 @@ dependencies = [
  "rten-tensor",
  "rxing",
  "screenshot-confinement",
+ "screenshot-lettering",
  "screenshot-reading",
  "screenshot-settings",
+ "screenshot-translation",
+ "screenshot-translator",
  "windows",
 ]
 
@@ -973,6 +1006,39 @@ dependencies = [
 [[package]]
 name = "screenshot-text"
 version = "0.1.0"
+
+[[package]]
+name = "screenshot-translate"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "screenshot-translation"
+version = "0.1.0"
+dependencies = [
+ "screenshot-reading",
+ "screenshot-settings",
+ "screenshot-translate",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "screenshot-translator"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "screenshot-codec",
+ "screenshot-image",
+ "screenshot-reading",
+ "screenshot-translate",
+ "screenshot-translation",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "screenshot-update"

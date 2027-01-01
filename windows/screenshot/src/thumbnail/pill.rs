@@ -3,6 +3,7 @@
 use windows::core::Result;
 
 use crate::canvas::{Easel, Font, Paint, Pen, Weight, white};
+use crate::contrast::ink_on;
 
 const WORDS: Font = Font::Words(13.0, Weight::Strong);
 const SYMBOL: Font = Font::Symbols(12.0);
@@ -60,24 +61,4 @@ pub fn draw(easel: &Easel, pen: &Pen<'_>, place: [f32; 4], tone: Tone, label: La
         pen.write(symbol, SYMBOL, start, middle + 0.5, ink)?;
     }
     pen.write(label.word, WORDS, start + symbol, middle - 0.5, ink).map(|_| ())
-}
-
-/// White or black, whichever can be read better on a color. White is preferred as long as large text can be read well,
-/// as on the bar next to a selection.
-fn ink_on(color: [f32; 3]) -> Paint {
-    let [red, green, blue] =
-        color.map(|part| if part <= 0.040_45 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) });
-    let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-    if 1.05 / (light + 0.05) >= 3.0 { white(1.0) } else { [0.0, 0.0, 0.0, 0.9] }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn words_can_be_read_on_any_accent() {
-        assert_eq!(ink_on([0.0, 0.47, 0.83]), white(1.0));
-        assert_eq!(ink_on([1.0, 0.72, 0.0])[0], 0.0);
-    }
 }

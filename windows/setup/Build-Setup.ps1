@@ -49,7 +49,8 @@ function Get-Machine([string] $file) {
     [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
 }
 
-$own = 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe', 'screenshot-recorder.exe', 'screenshot-updater.exe'
+$own = 'Screenshot.exe', 'screenshot-assistants.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe', 'screenshot-recorder.exe',
+    'screenshot-updater.exe'
 
 function Copy-Programs {
     foreach ($name in $own) { Copy-Item -LiteralPath (Join-Path $Programs $name) $stage }

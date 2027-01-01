@@ -19,6 +19,7 @@ use windows::core::Result;
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{Font, Letters, Weight};
+use crate::contrast::Contrast;
 
 /// The system's corner of macOS, which the finished image gets as well: cubics from one edge to the other, as distances
 /// from the corner along both edges, for a radius of 1.
@@ -54,6 +55,7 @@ pub enum Stroke {
 pub struct Pen<'a> {
     context: &'a ID2D1DeviceContext,
     letters: &'a Letters,
+    contrast: Contrast,
 }
 
 impl fmt::Debug for Pen<'_> {
@@ -97,11 +99,16 @@ impl<'a> Pen<'a> {
             });
             context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             context.Clear(None);
-            let result = paint(&Self { context, letters });
+            let result = paint(&Self { context, letters, contrast: Contrast::Usual });
             let ended = context.EndDraw(None, None);
             context.SetTarget(None);
             result.and(ended)
         }
+    }
+
+    /// The same pen for what lies on glass, where its colors and lines follow the contrast that the user wants.
+    pub fn on_glass(&self) -> Self {
+        Self { context: self.context, letters: self.letters, contrast: Contrast::current() }
     }
 
     fn brush(&self, [r, g, b, a]: Paint) -> Result<ID2D1SolidColorBrush> {
@@ -114,16 +121,31 @@ impl<'a> Pen<'a> {
         D2D1_ROUNDED_RECT { rect, radiusX: radius, radiusY: radius }
     }
 
-    pub fn fill(&self, [left, top, width, height]: [f32; 4], radius: f32, paint: Paint) -> Result<()> {
+    pub fn fill(&self, place: [f32; 4], radius: f32, paint: Paint) -> Result<()> {
+        let [left, top, width, height] = place;
+        // What is no wider than a line is one.
+        let (paint, edge) =
+            if width.min(height) < 2.0 { (self.contrast.ink(paint), None) } else { self.contrast.ground(paint) };
         // SAFETY: As above.
         unsafe {
             self.context.FillRoundedRectangle(&Self::rounded(left, top, width, height, radius), &self.brush(paint)?)
         };
-        Ok(())
+        edge.map_or(Ok(()), |edge| self.frame(place, radius, 1.0, edge))
     }
 
     /// A line inside of the edge.
-    pub fn outline(&self, [left, top, width, height]: [f32; 4], radius: f32, line: f32, paint: Paint) -> Result<()> {
+    pub fn outline(&self, place: [f32; 4], radius: f32, line: f32, paint: Paint) -> Result<()> {
+        self.frame(place, radius, self.contrast.line(line), self.contrast.ink(paint))
+    }
+
+    /// Shows that the keyboard is here. The dark line can be seen where the ground is bright.
+    pub fn ring(&self, [left, top, width, height]: [f32; 4], radius: f32) -> Result<()> {
+        let inner = [left + 2.0, top + 2.0, width - 4.0, height - 4.0];
+        self.frame(inner, (radius - 2.0).max(0.0), 1.0, self.contrast.ink([0.0, 0.0, 0.0, 0.5]))?;
+        self.frame([left, top, width, height], radius, 2.0, white(1.0))
+    }
+
+    fn frame(&self, [left, top, width, height]: [f32; 4], radius: f32, line: f32, paint: Paint) -> Result<()> {
         let half = line / 2.0;
         let shape = Self::rounded(left + half, top + half, width - line, height - line, (radius - half).max(0.0));
         // SAFETY: As above.
@@ -170,6 +192,7 @@ impl<'a> Pen<'a> {
     }
 
     pub fn dot(&self, x: f32, y: f32, radius: f32, paint: Paint) -> Result<()> {
+        let paint = self.contrast.spot(paint);
         let ellipse = D2D1_ELLIPSE { point: Vector2 { x, y }, radiusX: radius, radiusY: radius };
         // SAFETY: As above.
         unsafe { self.context.FillEllipse(&ellipse, &self.brush(paint)?) };
@@ -178,6 +201,7 @@ impl<'a> Pen<'a> {
 
     pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, paint: Paint) -> Result<()> {
         let (from, to) = (Vector2 { x: from.0, y: from.1 }, Vector2 { x: to.0, y: to.1 });
+        let (width, paint) = (self.contrast.line(width), self.contrast.ink(paint));
         // SAFETY: As above.
         unsafe { self.context.DrawLine(from, to, &self.brush(paint)?, width, None) };
         Ok(())
@@ -221,6 +245,15 @@ impl<'a> Pen<'a> {
 
     /// Follows strokes with a pen that has round ends.
     pub fn trace(&self, strokes: &[Stroke], origin: (f32, f32), width: f32, paint: Paint) -> Result<()> {
+        self.follow(strokes, origin, self.contrast.line(width), self.contrast.ink(paint))
+    }
+
+    /// The same with the color of what is below, so that something else stands out.
+    pub fn trace_ground(&self, strokes: &[Stroke], origin: (f32, f32), width: f32, paint: Paint) -> Result<()> {
+        self.follow(strokes, origin, self.contrast.line(width), self.contrast.ground(paint).0)
+    }
+
+    fn follow(&self, strokes: &[Stroke], origin: (f32, f32), width: f32, paint: Paint) -> Result<()> {
         let round = D2D1_STROKE_STYLE_PROPERTIES {
             startCap: D2D1_CAP_STYLE_ROUND,
             endCap: D2D1_CAP_STYLE_ROUND,
@@ -250,7 +283,7 @@ impl<'a> Pen<'a> {
     /// Writes from `left` on, with the middle of the line at `middle`. Returns how wide the words are.
     pub fn write(&self, text: &str, font: Font, left: f32, middle: f32, paint: Paint) -> Result<f32> {
         let (layout, width, height) = self.letters.lay_out(text, font)?;
-        let origin = Vector2 { x: left, y: middle - height / 2.0 };
+        let (origin, paint) = (Vector2 { x: left, y: middle - height / 2.0 }, self.contrast.ink(paint));
         // SAFETY: As above.
         unsafe { self.context.DrawTextLayout(origin, &layout, &self.brush(paint)?, D2D1_DRAW_TEXT_OPTIONS_NONE) };
         Ok(width)
@@ -259,7 +292,7 @@ impl<'a> Pen<'a> {
     /// Writes in as many lines as it takes, from the top left corner on.
     pub fn write_block(&self, text: &str, font: Font, [left, top, width]: [f32; 3], paint: Paint) -> Result<()> {
         let (layout, ..) = self.letters.lay_out_within(text, font, width)?;
-        let origin = Vector2 { x: left, y: top };
+        let (origin, paint) = (Vector2 { x: left, y: top }, self.contrast.ink(paint));
         // SAFETY: As above.
         unsafe { self.context.DrawTextLayout(origin, &layout, &self.brush(paint)?, D2D1_DRAW_TEXT_OPTIONS_NONE) };
         Ok(())

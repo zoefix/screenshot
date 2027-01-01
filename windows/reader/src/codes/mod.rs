@@ -9,8 +9,8 @@ use rxing::qrcode::cpp_port::QrReader;
 use rxing::{
     BarcodeFormat, BinaryBitmap, DecodeHints, Luma8Source, LuminanceSource, MultiFormatReader, RXingResult, Reader,
 };
-use screenshot_reading::reader::Waiting;
 use screenshot_reading::{Area, Code, Line};
+use screenshot_translation::GoOn;
 
 use self::luma::Luma;
 use crate::pixels::Pixels;
@@ -35,18 +35,18 @@ const WITH_BARS: [BarcodeFormat; 6] = [
 const WITH_DOTS: [BarcodeFormat; 3] = [BarcodeFormat::DATA_MATRIX, BarcodeFormat::AZTEC, BarcodeFormat::PDF_417];
 
 /// QR codes first, and then from top to bottom.
-pub fn find(picture: &Pixels, waiting: &Waiting<'_>) -> Result<Vec<Code>, Trouble> {
+pub fn find(picture: &Pixels<'_>, go_on: GoOn<'_>) -> Result<Vec<Code>, Trouble> {
     let parts = tiles(picture.width, picture.height, TILE, 1);
     let mut codes = Vec::new();
     for part in &parts {
-        waiting.check()?;
+        go_on()?;
         let side = |start: f32, length: f32| start as usize..(start + length) as usize;
         let (columns, rows) = (side(part.area.x, part.area.width), side(part.area.y, part.area.height));
         codes.extend(placed(find_in(Luma::of(picture, &columns, &rows)), (part.area.x, part.area.y), 1.0));
     }
     // One may be larger than what two parts have in common.
     if parts.len() > 1 {
-        waiting.check()?;
+        go_on()?;
         let zoom = picture.width.max(picture.height) as f32 / TILE as f32;
         let side = |length: usize| ((length as f32 / zoom).round() as usize).max(1);
         let overview = Luma::overview(picture, side(picture.width), side(picture.height));
@@ -216,7 +216,7 @@ mod tests {
         let dark = inverted(&QR);
         let dark: Vec<&str> = dark.iter().map(String::as_str).collect();
         for page in [enlarged(&QR, 5), enlarged(&dark, 5)] {
-            let codes = find(&page, &Waiting::patiently()).unwrap();
+            let codes = find(&page, &|| Ok(())).unwrap();
             let [Code { text, is_qr: true, area }] = &codes[..] else { panic!("{codes:?}") };
             assert_eq!(text, "https://a.example");
             // 21 modules, each of 5 pixels, behind 4 of them.
@@ -235,7 +235,7 @@ mod tests {
         let mut rows = vec![empty.as_str(); 8];
         rows.extend(vec![bars.as_str(); 20]);
         rows.extend(vec![empty.as_str(); 8]);
-        let codes = find(&enlarged(&rows, 3), &Waiting::patiently()).unwrap();
+        let codes = find(&enlarged(&rows, 3), &|| Ok(())).unwrap();
         let [Code { text, is_qr: false, area }] = &codes[..] else { panic!("{codes:?}") };
         assert_eq!(text, "96385074");
         assert!((area.y - 24.0).abs() <= 1.0 && (area.height - 60.0).abs() <= 1.0, "{area:?}");
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn an_empty_page_has_none() {
         for page in [enlarged(&["........"; 8], 8), drawn(&["#......."; 8]), drawn(&["#"])] {
-            assert!(find(&page, &Waiting::patiently()).unwrap().is_empty());
+            assert!(find(&page, &|| Ok(())).unwrap().is_empty());
         }
     }
 

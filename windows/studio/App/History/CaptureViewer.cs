@@ -103,7 +103,11 @@ internal sealed partial class CaptureViewer : Compound
     public void Speak()
     {
         _tools.Children.Clear();
-        foreach (var action in new[] { HistoryAction.Edit, HistoryAction.Read, HistoryAction.Pin, HistoryAction.Save, HistoryAction.Delete })
+        HistoryAction[] all =
+        [
+            HistoryAction.Edit, HistoryAction.Read, HistoryAction.Translate, HistoryAction.Pin, HistoryAction.Save, HistoryAction.Delete,
+        ];
+        foreach (var action in all)
         {
             var tool = CaptureButtons.Sign(action, one => Wanted?.Invoke(one));
             if (action == HistoryAction.Read) _read = tool;

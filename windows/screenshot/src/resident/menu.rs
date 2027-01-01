@@ -33,6 +33,8 @@ pub struct Menu {
     pub update: Option<String>,
     /// The names of the last captures, the newest first.
     pub recent: Vec<String>,
+    /// There is a window of this program that the keyboard can go to.
+    pub has_windows: bool,
     /// Whether pinned images can be seen, if there are any.
     pub shows_pins: Option<bool>,
     pub filming: Option<Filming>,
@@ -76,6 +78,7 @@ impl Menu {
         list.nest(texts::DELAYED.get(), &seconds)?;
         list.divide();
         list.add(Command::Text, texts::MENU_TEXT.get());
+        list.add(Command::Translate, texts::SELECTION_TRANSLATE.get());
         if self.filming.is_none() {
             list.add(Command::Record, texts::MENU_RECORD.get());
         }
@@ -84,6 +87,9 @@ impl Menu {
             list.add(Command::SaveReplay, &texts::REPLAY_SAVE.with(&self.replay_seconds.to_string()));
         }
         list.divide();
+        if self.has_windows {
+            list.add(Command::FloatingWindow, texts::ACCESS_WINDOWS.get());
+        }
         if let Some(is_shown) = self.shows_pins {
             let (command, text) = if is_shown {
                 (Command::HidePins, texts::MENU_PINS_HIDE)
@@ -92,11 +98,14 @@ impl Menu {
             };
             list.add(command, text.get());
             list.add(Command::ClosePins, texts::PIN_CLOSE_ALL.get());
+        }
+        if self.has_windows || self.shows_pins.is_some() {
             list.divide();
         }
         let clipboard = [
             (Command::ClipboardEdit, texts::SELECTION_EDIT),
             (Command::ClipboardText, texts::SELECTION_READ),
+            (Command::ClipboardTranslate, texts::SELECTION_TRANSLATE),
             (Command::ClipboardPin, texts::SELECTION_PIN),
         ];
         list.nest(texts::MENU_CLIPBOARD.get(), &clipboard.map(|(command, text)| (command, text.get().to_owned())))?;

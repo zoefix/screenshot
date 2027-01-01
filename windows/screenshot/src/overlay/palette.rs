@@ -46,9 +46,21 @@ pub struct Palette {
     width: f32,
     known: Option<(MarkTool, MarkStyle)>,
     hovered: Option<usize>,
+    /// The one with the keyboard.
+    focused: Option<usize>,
     pub place: Area,
     visible: Area,
     scale: f32,
+}
+
+/// One of the options, the way somebody would tell about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    pub name: String,
+    /// One of several, as most of them are. The others do something.
+    pub is_choice: bool,
+    pub is_chosen: bool,
+    pub place: Area,
 }
 
 fn width_of(shown: &Shown) -> f32 {
@@ -56,6 +68,13 @@ fn width_of(shown: &Shown) -> f32 {
         Shown::Text(text) if text.chars().count() > 2 => BUTTON + 6.0,
         Shown::Color(_) => 24.0,
         _ => BUTTON,
+    }
+}
+
+fn name(pick: &Pick) -> String {
+    match pick {
+        Pick::Choice(choice) => name_of(&choice.name),
+        Pick::Secrets => texts::SECRETS_FIND.get().to_owned(),
     }
 }
 
@@ -78,6 +97,7 @@ impl Palette {
             width: 0.0,
             known: None,
             hovered: None,
+            focused: None,
             place: Area::default(),
             visible: Area::default(),
             scale,
@@ -107,6 +127,7 @@ impl Palette {
             self.arrange(chosen.0, &chosen.1, &controller.options());
             self.known = Some(chosen);
             self.hovered = None;
+            self.focused = self.focused.filter(|index| *index < self.items.len());
             self.tip.show(false)?;
             self.draw(easel)?;
         }
@@ -160,12 +181,14 @@ impl Palette {
 
     fn draw(&mut self, easel: &Easel) -> Result<()> {
         let size = self.size();
-        let (items, dividers, hovered) = (&self.items, &self.dividers, self.hovered);
+        let (items, dividers, hovered, focused) = (&self.items, &self.dividers, self.hovered, self.focused);
         self.glass.draw(easel, size, HEIGHT / 2.0, |pen| {
             for &left in dividers {
                 pen.fill([left, 10.0, 1.0, HEIGHT - 20.0], 0.0, white(0.2))?;
             }
-            items.iter().enumerate().try_for_each(|(index, item)| draw_item(pen, item, hovered == Some(index)))
+            items.iter().enumerate().try_for_each(|(index, item)| draw_item(pen, item, hovered == Some(index)))?;
+            let Some(item) = focused.and_then(|index| items.get(index)) else { return Ok(()) };
+            pen.ring([item.left, INSET, item.width, BUTTON], BUTTON / 2.0)
         })
     }
 
@@ -178,7 +201,32 @@ impl Palette {
     }
 
     pub fn pick_at(&self, at: Point) -> Option<Pick> {
-        self.index_at(at).map(|index| self.items[index].pick.clone())
+        self.pick(self.index_at(at)?)
+    }
+
+    pub fn pick(&self, index: usize) -> Option<Pick> {
+        self.items.get(index).map(|item| item.pick.clone())
+    }
+
+    /// All of them, in their order.
+    pub fn told(&self) -> Vec<Told> {
+        let items = if self.known.is_some() { self.items.as_slice() } else { &[] };
+        let told = |item: &Item| Told {
+            name: match &item.pick {
+                // Nobody has to explain an emoji to those who see it.
+                Pick::Choice(Choice { name: Name::Plain(text), .. }) => text.clone(),
+                pick => name(pick),
+            },
+            is_choice: matches!(item.pick, Pick::Choice(_)),
+            is_chosen: item.is_chosen,
+            place: self.place_of(item),
+        };
+        items.iter().map(told).collect()
+    }
+
+    fn place_of(&self, item: &Item) -> Area {
+        let left = self.place.left + pixels(item.left, self.scale);
+        Area { left, right: left + pixels(item.width, self.scale), ..self.place }
     }
 
     pub fn contains(&self, at: Point) -> bool {
@@ -191,23 +239,56 @@ impl Palette {
             return Ok(());
         }
         self.hovered = index;
+        self.explain(easel)
+    }
+
+    pub fn focused(&self) -> Option<usize> {
+        self.focused
+    }
+
+    /// Puts the keyboard on an option, or takes it away.
+    pub fn focus(&mut self, easel: &Easel, index: Option<usize>) -> Result<()> {
+        let index = index.filter(|index| *index < self.items.len());
+        if self.known.is_none() || self.focused == index {
+            return Ok(());
+        }
+        self.focused = index;
+        self.explain(easel)
+    }
+
+    /// Where the keyboard goes first.
+    pub fn enter(&mut self, easel: &Easel) -> Result<()> {
+        let chosen = self.items.iter().position(|item| item.is_chosen);
+        self.focus(easel, chosen.or(Some(0)))
+    }
+
+    /// From the option with the keyboard to the next one, around both ends.
+    pub fn step(&mut self, easel: &Easel, is_forward: bool) -> Result<()> {
+        let count = self.items.len();
+        let next = self.focused.map(|index| (index + if is_forward { 1 } else { count - 1 }) % count.max(1));
+        self.focus(easel, next)
+    }
+
+    /// Shows what the option under the pointer does, or otherwise the one with the keyboard.
+    fn explain(&mut self, easel: &Easel) -> Result<()> {
         self.draw(easel)?;
-        let Some(item) = index.map(|index| &self.items[index]) else { return self.tip.show(false) };
-        let name = match &item.pick {
-            Pick::Choice(choice) => name_of(&choice.name),
-            Pick::Secrets => texts::SECRETS_FIND.get().to_owned(),
+        let item = self.hovered.or(self.focused).and_then(|index| self.items.get(index));
+        let Some((name, button)) = item.map(|item| (name(&item.pick), self.place_of(item))) else {
+            return self.tip.show(false);
         };
         if name.is_empty() {
             return self.tip.show(false);
         }
-        let left = self.place.left + pixels(item.left, self.scale);
-        let button = Area { left, right: left + pixels(item.width, self.scale), ..self.place };
         show_tip(&mut self.tip, easel, (&name, ""), button, self.visible, self.scale)
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.known.is_some()
     }
 
     pub fn hide(&mut self) -> Result<()> {
         if self.known.take().is_some() {
-            self.hovered = None;
+            (self.hovered, self.focused) = (None, None);
             self.glass.show(false)?;
             self.tip.show(false)?;
         }
@@ -216,7 +297,7 @@ impl Palette {
 
     pub fn clear(&mut self) -> Result<()> {
         self.known = None;
-        self.hovered = None;
+        (self.hovered, self.focused) = (None, None);
         self.items.clear();
         self.glass.clear()?;
         self.tip.clear()

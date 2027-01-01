@@ -14,16 +14,19 @@ use windows::core::{Error, Result};
 use super::arrivals::{Arrival, Image, Mailbox};
 use super::pinning::{Keep, Pinned};
 use super::{AGAIN, AGAIN_TIMER, App, MOST_TRIES, NOTICE_TIMER, Sendable};
+use crate::access::patience;
 use crate::freeze::{Gpu, photograph_window};
 use crate::geometry::Area;
-use crate::history::{Capture, Keeper, Kind};
+use crate::history::{Capture, Details, Keeper, Kind};
+use crate::keyboard;
 use crate::monitors::Monitor;
-use crate::notice::{Notice, Page, reading_time};
+use crate::notice::{Notice, Offer, Page, reading_time};
 use crate::output::Parcel;
 use crate::report::now;
 use crate::source;
 use crate::texts::{self, Text};
 use crate::thumbnail::{Action, Card, Kept, largest, open, recycle, reveal, shareable};
+use crate::translation::{Content, Spot};
 
 /// How large the image in the history is at most, in pixels.
 const PREVIEW: (u32, u32) = (640, 640);
@@ -38,6 +41,8 @@ pub enum Wish {
     Pin,
     /// What is written in it.
     Read,
+    /// In another language, right where it is.
+    Translate,
     Edit,
     /// A long image of what scrolls through the area.
     Roll,
@@ -67,6 +72,15 @@ pub struct Delivery {
     pub origin: Area,
     /// The thumbnail that has asked for it, instead of a selection.
     pub thumbnail: Option<HWND>,
+    /// The number of the translation that it is from. That goes as soon as the image is somewhere else.
+    pub translation: Option<u32>,
+}
+
+impl Delivery {
+    /// Of something that was selected.
+    pub fn new(wish: Wish, monitor: usize, origin: Area) -> Self {
+        Self { wish, monitor, origin, thumbnail: None, translation: None }
+    }
 }
 // SAFETY: A window is a number that any thread may use.
 unsafe impl Send for Delivery {}
@@ -81,21 +95,25 @@ struct Work {
     scale: f32,
     settings: Settings,
     surroundings: Surroundings,
-    source: Source,
     look: OutputStyle,
     style: Style,
     thumbnails: std::path::PathBuf,
     marks: Option<MarkDocument>,
-    kind: Kind,
+    details: Details,
+    /// The identifiers of all programs that can be seen there, in case that the window cannot be captured by itself.
+    others: Vec<String>,
     keeper: Keeper,
-    /// The identifiers of all programs that can be seen.
-    programs: Vec<String>,
+    /// The history does not have it yet.
+    is_new: bool,
 }
 
 impl Work {
     fn run(mut self, mail: &Mailbox) {
-        if let Some(shot) = self.window.take().and_then(|window| self.capture(window.get())) {
-            self.shot = shot;
+        if let Some(window) = self.window.take() {
+            match self.capture(window.get()) {
+                Some(shot) => self.shot = shot,
+                None => self.details.programs = Some(std::mem::take(&mut self.others)),
+            }
         }
         // The history keeps the picture and the marks apart, so that they can be changed later.
         let original = self.marks.is_some().then(|| self.shot.clone());
@@ -109,20 +127,34 @@ impl Work {
         match self.delivery.wish {
             Wish::Copy | Wish::Save => self.hand_out(original, mail),
             Wish::Pin => {
-                let (origin, monitor) = (self.delivery.origin, self.delivery.monitor);
-                let image = Pinned { shot: self.shot.clone(), origin, monitor, capture: None };
+                let Delivery { origin, monitor, translation, .. } = self.delivery;
+                let (shot, details) = (self.shot.clone(), self.details.clone());
+                let image = Pinned { shot, origin, monitor, details, capture: None };
                 let keep: Keep = Box::new(move || self.keep(original.as_ref().unwrap_or(&self.shot)));
-                mail.run(move |app| app.pin_and_keep(image, Some(keep)));
+                mail.run(move |app| {
+                    app.pin_and_keep(image, Some(keep))?;
+                    translation.map_or(Ok(()), |number| app.end_translation(number))
+                });
             }
             Wish::Read => {
                 let (origin, monitor) = (self.delivery.origin, self.delivery.monitor);
                 mail.run(move |app| app.read(self.shot, origin, monitor));
             }
+            Wish::Translate => {
+                let (place, monitor) = (Spot::Home(self.delivery.origin), self.delivery.monitor);
+                let (content, details) = (Content::new(self.shot), self.details);
+                mail.run(move |app| app.translate(content, details, place, monitor));
+            }
             Wish::Edit => {
-                let monitor = self.delivery.monitor;
+                let Delivery { monitor, translation, .. } = self.delivery;
+                // The editor gets a capture of its own in any case.
+                self.is_new = true;
                 let capture = self.keep(original.as_ref().unwrap_or(&self.shot));
                 mail.run(move |app| match capture {
-                    Some(capture) => app.show_in_studio(StudioWindow::Editor, Some(capture)),
+                    Some(capture) => {
+                        app.show_in_studio(StudioWindow::Editor, Some(capture))?;
+                        translation.map_or(Ok(()), |number| app.end_translation(number))
+                    }
                     None => app.tell(texts::HISTORY_OPEN_FAILED.get(), monitor),
                 });
             }
@@ -131,16 +163,19 @@ impl Work {
         }
     }
 
-    /// Keeps a capture as it was before anything was drawn on it.
+    /// Keeps a capture as it was before anything was drawn on it, unless it is there already.
     fn keep(&self, original: &Shot) -> Option<String> {
+        if !self.is_new {
+            return None;
+        }
         let preview = self.preview();
         let capture = Capture {
-            kind: self.kind,
+            kind: self.details.kind,
             shot: original,
             marks: self.marks.as_ref(),
             style: self.look,
-            source: &self.source,
-            programs: &self.programs,
+            source: &self.details.source,
+            programs: self.details.programs.as_deref(),
             preview: &preview,
         };
         self.keeper.keep(&capture, &self.settings)
@@ -156,7 +191,7 @@ impl Work {
         // The file comes last: whatever goes wrong with it, the image is on the clipboard and in the thumbnail.
         if is_there && wish == Wish::Save {
             let style = self.style.clone();
-            let order = output::destination(&self.settings, &self.surroundings, &self.source, size);
+            let order = output::destination(&self.settings, &self.surroundings, &self.details.source, size);
             let order = order.map(|file| Order { style, for_clipboard: false, file: Some(file), thumbnail: None });
             let result = order.and_then(|order| output::finish(self.shot.clone(), &order));
             mail.post(Arrival::Saved(delivery, result));
@@ -201,8 +236,8 @@ impl Work {
         let order =
             Order { style: self.style.clone(), for_clipboard: true, file: None, thumbnail: room.filter(|_| !is_bare) };
         let kept = if wants_thumbnail {
-            let name = output::file_name(&self.settings, &self.surroundings, &self.source, size);
-            Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.source.clone(), None).ok()
+            let name = output::file_name(&self.settings, &self.surroundings, &self.details.source, size);
+            Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.details.clone(), None).ok()
         } else {
             None
         };
@@ -248,33 +283,44 @@ fn has_transparent_corner(pixels: &[u8], width: usize) -> bool {
 impl App {
     pub(super) fn deliver(&mut self, delivery: Delivery, captured: Captured) {
         let Captured { shot, marks, window, kind, style } = captured;
-        let scale = self.slots[delivery.monitor].curtain.monitor.scale;
-        let surroundings = self.home.surroundings();
         // Before Windows 11 a window has square corners, and a yellow frame while it is captured by itself.
         let window = window.filter(|_| self.uses_sessions);
-        let work = Work {
+        let windows = self.visit.as_ref().map(|visit| visit.windows.as_slice()).unwrap_or_default();
+        let others = source::programs_in(delivery.origin, windows);
+        let source = window.map(source::of).unwrap_or_else(|| self.source_at(delivery.origin));
+        let programs = window.map_or_else(|| others.clone(), source::programs_of);
+        let details = Details { kind, source, programs: Some(programs), style };
+        let window = window.map(Sendable);
+        self.work_on(Work { marks, window, others, ..self.work(delivery, shot, details) });
+    }
+
+    /// The same for a picture about which everything is known already. `is_new` says that the history does not have it.
+    pub(super) fn deliver_known(&mut self, delivery: Delivery, shot: Shot, details: Details, is_new: bool) {
+        self.work_on(Work { is_new, ..self.work(delivery, shot, details) });
+    }
+
+    fn work(&self, delivery: Delivery, shot: Shot, details: Details) -> Work {
+        let surroundings = self.home.surroundings();
+        Work {
             shot,
-            marks,
-            kind,
-            keeper: self.keeper.clone(),
-            programs: match window {
-                Some(window) => source::of(window).program.into_iter().collect(),
-                None => source::programs_in(
-                    delivery.origin,
-                    self.visit.as_ref().map(|visit| visit.windows.as_slice()).unwrap_or_default(),
-                ),
-            },
-            source: window.map(source::of).unwrap_or_else(|| self.source_at(delivery.origin)),
-            window: window.map(Sendable),
+            window: None,
             gpu: self.easel.gpu.clone(),
-            scale,
-            look: style.unwrap_or_else(|| self.settings.get(&key::STYLE)),
-            style: Style::new(&self.settings, &surroundings, style),
+            scale: self.slots.get(delivery.monitor).map_or(1.0, |slot| slot.curtain.monitor.scale),
+            look: details.style.unwrap_or_else(|| self.settings.get(&key::STYLE)),
+            style: Style::new(&self.settings, &surroundings, details.style),
             settings: self.settings.clone(),
             surroundings,
             thumbnails: self.home.thumbnails.clone(),
+            marks: None,
+            details,
+            others: Vec::new(),
+            keeper: self.keeper.clone(),
+            is_new: true,
             delivery,
-        };
+        }
+    }
+
+    fn work_on(&self, work: Work) {
         let mail = self.mail.0.clone();
         thread::spawn(move || work.run(&mail));
     }
@@ -302,7 +348,12 @@ impl App {
         if let Some(window) = delivery.thumbnail {
             return self.thumbnails.finish(&self.easel, window, texts::COPIED.get());
         }
-        let (Some(kept), Some(picture)) = (image.kept, image.finished.thumbnail) else { return Ok(()) };
+        // A file takes a moment longer, and then that is what there is to hear.
+        let words = if delivery.wish == Wish::Save { "" } else { texts::COPIED.get() };
+        let (Some(kept), Some(picture)) = (image.kept, image.finished.thumbnail) else {
+            self.say_aloud(words);
+            return Ok(());
+        };
         let monitors = self.monitors();
         let Some(monitor) = monitors.get(delivery.monitor) else { return Ok(()) };
         let image = kept.image.display().to_string();
@@ -316,6 +367,7 @@ impl App {
             is_calm: self.is_calm,
         };
         self.thumbnails.add(&self.easel, card, delivery.origin, &monitors)?;
+        self.thumbnails.announce(words);
         self.report.note("kept", &image);
         if let Some(panel) = self.thumbnails.newest().and_then(|window| self.thumbnails.panel(window)) {
             let Area { left, top, right, bottom } = panel.place;
@@ -341,16 +393,23 @@ impl App {
         match window.and_then(|window| self.thumbnails.panel(window)) {
             Some(panel) => {
                 panel.kept.saved = file;
-                if let Some(window) = delivery.thumbnail {
-                    self.thumbnails.finish(&self.easel, window, texts::SAVED.get())?;
+                match delivery.thumbnail {
+                    Some(window) => self.thumbnails.finish(&self.easel, window, texts::SAVED.get()),
+                    None => {
+                        self.thumbnails.announce(texts::SAVED.get());
+                        Ok(())
+                    }
                 }
-                Ok(())
             }
             None => self.tell(texts::SAVED.get(), delivery.monitor),
         }
     }
 
     pub(super) fn act_on_thumbnail(&mut self, window: HWND, action: Action) -> Result<()> {
+        // All others show something else, which gets the keyboard by itself.
+        if matches!(action, Action::Close | Action::Delete | Action::Pin | Action::Read | Action::Translate) {
+            keyboard::give_back(window);
+        }
         let Some(panel) = self.thumbnails.panel(window) else { return Ok(()) };
         let kept = panel.kept.clone();
         let monitor = panel.monitor;
@@ -369,7 +428,7 @@ impl App {
             }
             Action::Copy => Wish::Copy,
             Action::Save => Wish::Save,
-            Action::Pin | Action::Read => return self.use_thumbnail(window, action),
+            Action::Pin | Action::Read | Action::Translate => return self.use_thumbnail(window, action),
             Action::Edit => {
                 let Some(capture) = panel.kept.capture.take() else { return Ok(()) };
                 self.close_thumbnail(window)?;
@@ -390,7 +449,8 @@ impl App {
             }
             Action::Close => return self.close_thumbnail(window),
         };
-        let delivery = Box::new(Delivery { wish, monitor, origin: Area::default(), thumbnail: Some(window) });
+        let delivery = Delivery { thumbnail: Some(window), ..Delivery::new(wish, monitor, Area::default()) };
+        let delivery = Box::new(delivery);
         let (mail, settings, surroundings) = (self.mail.0.clone(), self.settings.clone(), self.home.surroundings());
         thread::spawn(move || {
             if wish == Wish::Save {
@@ -452,21 +512,28 @@ impl App {
 
     /// The same with a button, if there is a page in the settings of Windows that helps.
     pub(super) fn tell_more(&mut self, (text, page): (Text, Option<Page>), monitor: usize) -> Result<()> {
-        self.say_on(text.get(), page, monitor)
+        self.say_on(text.get(), page.map(Offer::Page), monitor)
     }
 
-    fn say_on(&mut self, text: &str, page: Option<Page>, monitor: usize) -> Result<()> {
+    pub(super) fn say_on(&mut self, text: &str, offer: Option<Offer>, monitor: usize) -> Result<()> {
         let Some(slot) = self.slots.get(monitor).or(self.slots.first()) else { return Ok(()) };
         let (monitor, is_secret) = (&slot.curtain.monitor, self.settings.get(&key::EXCLUDE_OWN_WINDOWS));
-        self.notice = Some(match page {
-            Some(page) => Notice::offer(&self.easel, monitor, (text, page), is_secret, self.is_calm)?,
+        let notice = match offer {
+            Some(offer) => Notice::offer(&self.easel, monitor, (text, offer), is_secret, self.is_calm)?,
             None => Notice::words(&self.easel, monitor, text, is_secret, self.is_calm)?,
-        });
+        };
+        notice.announce();
+        self.notice = Some(notice);
         self.report.note("told", text);
-        // Whoever wants to use the button has to get there first.
-        let extra = if page.is_some() { TO_BUTTON } else { 0 };
-        // SAFETY: A timer of this window.
-        unsafe { SetTimer(Some(self.window), NOTICE_TIMER, reading_time(text) + extra, None) };
+        self.wait_for_reader(offer.is_some(), text);
         Ok(())
+    }
+
+    /// The notice goes as soon as it can be read, and whoever wants to use its button has to get there first.
+    fn wait_for_reader(&self, has_button: bool, text: &str) {
+        let time = reading_time(text) + if has_button { TO_BUTTON } else { 0 };
+        let time = if has_button { time.max(patience(0) * 1000) } else { time };
+        // SAFETY: A timer of this window.
+        unsafe { SetTimer(Some(self.window), NOTICE_TIMER, time, None) };
     }
 }

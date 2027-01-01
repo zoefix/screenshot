@@ -7,6 +7,7 @@
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
 //! every monitor, opens the settings, and clicks on the icon. With `--plain` the program captures as it does on Windows 10.
 
+mod access;
 mod hand;
 mod history;
 mod icon;
@@ -19,6 +20,7 @@ mod recording;
 mod stage;
 mod studio;
 mod tour;
+mod translation;
 mod usage;
 mod watched;
 
@@ -67,6 +69,15 @@ struct Wishes {
     /// Takes only the steps of the tour that have these words in their name, for whoever works on one of them.
     only: Option<String>,
     folder: Option<PathBuf>,
+}
+
+impl Wishes {
+    /// What the program that is checked has to be started with, together with what is only for one of the steps.
+    fn options(&self, others: &[&'static str]) -> Vec<&'static str> {
+        let plain = self.is_plain.then_some("--plain");
+        let silent = (!self.copies).then_some("--without-clipboard");
+        plain.into_iter().chain(silent).chain(others.iter().copied()).collect()
+    }
 }
 
 fn wishes(arguments: &[&str]) -> Wishes {
@@ -121,6 +132,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     let folder = format!("screenshot-check-{}", std::process::id());
     let folder = wishes.folder.clone().unwrap_or_else(std::env::temp_dir).join(folder);
     let mut settings = Settings::default();
+    hand::listen(&mut settings);
     // Its own thumbnails have to be seen by what looks at the screen here, and there is nobody to read hints.
     settings.set(&key::EXCLUDE_OWN_WINDOWS, false);
     settings.set(&key::HINTS_SHOWN, 3);
@@ -131,9 +143,10 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     settings.set(&key::SHOWN_KEYS, ShownKeys::Shortcuts);
     settings.set(&key::REPLACE_SYSTEM_KEYS, wishes.changes_windows);
     settings.set(&key::HIDE_DESKTOP_ICONS, wishes.changes_windows);
+    translation::prepare(&mut settings).map_err(|error| format!("nobody can translate: {error}"))?;
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
     let print_screen = print_screen_setting();
-    let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
+    let app = Watched::start(&folder, wishes.options(&[]))?;
     let explain = |problem: String, app: &Watched| {
         // What somebody would see who stood there now.
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
@@ -151,11 +164,12 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         let now = print_screen_setting();
         if now == print_screen { Ok(()) } else { Err(format!("Print Screen was {print_screen}, and now it is {now}")) }
     });
+    let result = result.and_then(|()| access::check(&wishes, &monitors, &folder));
     drop(stage);
     // The stage would hide the taskbar.
     let result = result.and_then(|()| {
         if wishes.tours && "the icon".contains(wishes.only.as_deref().unwrap_or_default()) {
-            let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
+            let app = Watched::start(&folder, wishes.options(&[]))?;
             icon::check(&app, wishes.pictures.as_deref()).map_err(|problem| explain(problem, &app))
         } else {
             Ok(())
@@ -258,6 +272,9 @@ fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Pat
     let Some(first) = monitors.first() else { return Ok(()) };
     if "the text of a page".contains(only) {
         reading::check(0, first, app, pictures, wishes.copies)?;
+    }
+    if "the translation of a page".contains(only) {
+        translation::check(0, first, app, pictures, wishes.copies)?;
     }
     if "the history".contains(only) { history::check(folder, 0, first, app, pictures) } else { Ok(()) }
 }

@@ -1,5 +1,5 @@
-//! Stands in for the assistants in the tests. It is started through a link in a fresh folder, reads what to do from
-//! `script.json` next to that link, and writes down everything that it was told.
+//! Stands in for the assistants in the tests. It is started through a link in a fresh folder, or as a copy there, reads what to
+//! do from `script.json` next to it, and writes down everything that it was told.
 
 mod agy;
 mod codex;
@@ -75,6 +75,15 @@ fn rights() {
 }
 
 /// Whether nothing can be changed in the user's own home, wherever `HOME` points.
+#[cfg(windows)]
+fn is_home_closed() -> bool {
+    let file = PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(format!("pretend-{}", process::id()));
+    let is_closed = fs::write(&file, "x").is_err();
+    let _ = fs::remove_file(file);
+    is_closed
+}
+
+#[cfg(not(windows))]
 fn is_home_closed() -> bool {
     let test = "eval \"test -w ~$(/usr/bin/id -un)\"";
     process::Command::new("/bin/sh").args(["-c", test]).status().is_ok_and(|status| !status.success())

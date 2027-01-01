@@ -1,21 +1,21 @@
 //! What the pointer and the keyboard do to the bar. It can be dragged anywhere, by its buttons as well.
 
-use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
     VK_LEFT, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, IDC_ARROW, LoadCursorW, MSG, SetCursor, SetForegroundWindow, SetWindowTextW, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    IDC_ARROW, LoadCursorW, MSG, SetCursor, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_RBUTTONUP, WM_SYSKEYDOWN,
 };
-use windows::core::{HSTRING, Result};
+use windows::core::Result;
 
-use super::face;
 use super::items::Button;
 use super::window::{Bar, Stand};
+use crate::access::asked;
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point};
+use crate::keyboard::{self, asks_for_menu};
 use crate::monitors;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -34,10 +34,6 @@ pub struct Hands {
     is_tracked: bool,
     /// Where the bar can be dragged to.
     screens: Vec<Screen>,
-    /// The window that had the keyboard before.
-    before: Option<HWND>,
-    /// What programs say right now that read the screen to people.
-    said: String,
 }
 
 /// What the button of the mouse went down on, and where the pointer and the bar were on the desktop then.
@@ -96,6 +92,12 @@ impl Bar {
     pub fn input(&mut self, easel: &Easel, message: &MSG) -> Result<Option<Deed>> {
         let position = message.lParam.0;
         let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
+        if let Some(asked) = asked(message) {
+            return self.answer(easel, asked);
+        }
+        if asks_for_menu(message) {
+            return Ok(self.hands.focused.filter(|button| button.has_menu()).map(Deed::Open));
+        }
         match message.message {
             WM_MOUSEMOVE => self.point(easel, at, message.wParam.0 & LEFT != 0),
             WM_MOUSELEAVE => {
@@ -198,53 +200,27 @@ impl Bar {
 
     // MARK: The keyboard
 
-    /// So that the keys work. Whoever had the keyboard before gets it back in the end. Returns false if that was the
-    /// bar.
-    pub fn take_keyboard(&mut self) -> bool {
-        // SAFETY: The window belongs to this thread.
-        unsafe {
-            let front = GetForegroundWindow();
-            if front == self.touch.window {
-                return false;
-            }
-            self.hands.before = Some(front).filter(|window| !window.is_invalid());
-            let _ = SetForegroundWindow(self.touch.window);
-            true
-        }
+    /// So that the keys work. Returns false if they have done so before.
+    pub fn take_keyboard(&self) -> bool {
+        let is_new = !keyboard::is_in_front(self.touch.window);
+        keyboard::borrow(self.touch.window);
+        is_new
     }
 
-    /// To whoever had it before, unless somebody has taken it by now.
+    /// To where it came from, unless somebody has taken it by now.
     pub fn give_keyboard_back(&mut self, easel: &Easel) -> Result<()> {
-        // SAFETY: A window that is gone by now is an error and nothing else.
-        unsafe {
-            if let Some(before) = self.hands.before.take().filter(|_| GetForegroundWindow() == self.touch.window) {
-                let _ = SetForegroundWindow(before);
-            }
-        }
+        keyboard::give_back(self.touch.window);
         self.focus(easel, None)
     }
 
     /// The button that Space presses from now on.
-    fn focus(&mut self, easel: &Easel, button: Option<Button>) -> Result<()> {
+    pub(super) fn focus(&mut self, easel: &Easel, button: Option<Button>) -> Result<()> {
         if self.hands.focused == button {
             return Ok(());
         }
         self.hands.focused = button;
-        self.announce();
         self.draw(easel)?;
         self.explain(easel)
-    }
-
-    /// Programs that read the screen to people have no other way to get to know which button it is, and whether it is
-    /// on.
-    pub(super) fn announce(&mut self) {
-        let knob = self.hands.focused.and_then(|button| self.layout.find(button)).map(|(knob, _)| knob);
-        let said = knob.map_or_else(|| self.title.to_owned(), |knob| face::spoken(&knob, &self.hot_key));
-        if said != self.hands.said {
-            // SAFETY: The window belongs to this thread, and the text lives until the call returns.
-            let _ = unsafe { SetWindowTextW(self.touch.window, &HSTRING::from(&said)) };
-            self.hands.said = said;
-        }
     }
 
     fn key(&mut self, easel: &Easel, key: VIRTUAL_KEY) -> Result<Option<Deed>> {
@@ -254,7 +230,7 @@ impl Bar {
             VK_LEFT => false,
             VK_SPACE => {
                 let deed = |button: Button| if button.is_menu() { Deed::Open(button) } else { Deed::Press(button) };
-                return Ok(self.hands.focused.map(deed));
+                return Ok(Some(self.hands.focused.map_or(Deed::Key(key), deed)));
             }
             VK_DOWN => return Ok(self.hands.focused.filter(|button| button.has_menu()).map(Deed::Open)),
             _ => return Ok(Some(Deed::Key(key))),

@@ -66,8 +66,8 @@ impl Wanted {
         Ok(Looks { pixels, size, halo })
     }
 
-    /// As small as it can be. It gets its size when it is shown.
-    fn halo(&self, radius: f64) -> Result<Halo, InvalidArgument> {
+    /// The shadow for corners with a radius of so many pixels, as small as it can be. It gets its size when it is shown.
+    pub fn halo(&self, radius: f64) -> Result<Halo, InvalidArgument> {
         let (shadow, scale) = (self.edge.shadow, self.scale);
         let reach = (CORNER * radius).ceil() as i32 + (BLUR * shadow.sigma * scale).ceil() as i32;
         // One pixel between the ends can be stretched.
@@ -121,7 +121,7 @@ fn rounded(pixels: &[u8], size: Size, radius: f64) -> Result<Vec<u8>, InvalidArg
 
 /// Whether there is nothing at the edges, as in an image with a shadow of its own. Another one around that would look
 /// like a frame.
-fn has_margin(pixels: &[u8], size: Size) -> bool {
+pub fn has_margin(pixels: &[u8], size: Size) -> bool {
     let (width, height) = (size.width as usize, size.height as usize);
     let middles = [(width / 2, 0), (width / 2, height - 1), (0, height / 2), (width - 1, height / 2)];
     let is_clear = |&(x, y): &(usize, usize)| pixels.get((y * width + x) * 4 + 3).is_some_and(|&alpha| alpha < 128);

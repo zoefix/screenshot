@@ -73,6 +73,25 @@ impl Endpoint {
     }
 }
 
+/// A computer, and the program on it if the address names one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// In lowercase. An address of six parts is in brackets.
+    pub host: String,
+    pub port: Option<u16>,
+    /// It is this very computer.
+    pub is_local: bool,
+}
+
+/// Where an address leads, whether or not anything may be sent there.
+pub fn place_of(address: &str) -> Option<Place> {
+    let (_, rest) = address.trim_ascii().split_once("://")?;
+    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+    let (host, is_local) = host(authority)?;
+    let port = authority[host.len()..].strip_prefix(':').and_then(|port| port.parse().ok());
+    Some(Place { host, port, is_local })
+}
+
 /// The path that all addresses of an interface have in common.
 fn complete(protocol: Protocol, path: &str) -> String {
     // Some copy the whole address from an example.
@@ -154,6 +173,16 @@ mod tests {
     }
 
     #[test]
+    fn knows_where_an_address_leads() {
+        let place = |address| place_of(address).map(|place| (place.host, place.port, place.is_local));
+        assert_eq!(place(" https://API.Example.com/v1 "), Some(("api.example.com".into(), None, false)));
+        assert_eq!(place("http://LocalHost:1234"), Some(("localhost".into(), Some(1234), true)));
+        assert_eq!(place("http://[::1]:80/v1"), Some(("[::1]".into(), Some(80), true)));
+        assert_eq!(place("http://192.168.1.5:11434"), Some(("192.168.1.5".into(), Some(11434), false)));
+        assert_eq!((place("example.com"), place("https://"), place("https://me@example.com")), (None, None, None));
+    }
+
+    #[test]
     fn accepts_every_host_with_encryption() {
         for address in [
             "https://example.com",
@@ -231,8 +260,8 @@ mod tests {
     #[test]
     fn rejects_credentials() {
         for address in [
-            "https://zoe@example.com",
-            "https://zoe:secret@example.com/v1",
+            "https://anna@example.com",
+            "https://anna:secret@example.com/v1",
             "http://localhost@example.com",
             "https://@a.com",
         ] {

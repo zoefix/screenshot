@@ -13,6 +13,7 @@ mod service;
 mod tests;
 
 pub use self::client::{Client, Ticket};
+pub use self::limits::length as picture_length;
 pub use self::message::Urgency;
 pub use self::picture::Picture;
 pub use self::service::{Engine, Waiting, serve};

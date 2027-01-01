@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI.Dispatching;
 using Screenshot.Studio.Desktop;
 using Screenshot.Studio.History;
@@ -7,6 +8,7 @@ using Screenshot.Studio.Movies;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Reading;
 using Screenshot.Studio.Resident;
+using Screenshot.Studio.Translation;
 using Screenshot.Studio.Wording;
 
 namespace Screenshot.Studio;
@@ -33,6 +35,7 @@ internal sealed class Desk
         Jobs = new CaptureJobs(Send, s_patience);
         Captures = new CaptureStore("");
         Reader = new CaptureReader("", AppPlaces.Reader);
+        Translation = new TranslationSetup(Preferences, Send, RegionInfo.CurrentRegion.TwoLetterISORegionName);
         Preferences.Changed += Follow;
         FollowLanguage();
     }
@@ -81,6 +84,9 @@ internal sealed class Desk
     /// <summary>Whoever plays movies, makes other files of them, and knows the microphones and cameras.</summary>
     public MovieTools Movies { get; set; } = MovieTools.Usual;
 
+    /// <summary>Who translates, and what has become of connecting them.</summary>
+    public TranslationSetup Translation { get; private set; }
+
     public UpdateState Update { get; private set; } = new UpdateState.Unknown();
 
     /// <summary>What this computer can write. Null as long as nobody knows.</summary>
@@ -101,6 +107,10 @@ internal sealed class Desk
     public void AskFor(WindowKind window, string? capture = null, Pane? pane = null) => Wanted?.Invoke(window, pane, capture);
 
     public void TellOfDeleted(IReadOnlyCollection<string> captures) => Deleted?.Invoke(captures);
+
+    /// <summary>As if nobody had connected anything yet, because a picture must not depend on the one before it.</summary>
+    /// <param name="country">The code of the user's, such as <c>TW</c>.</param>
+    public void ForgetConnections(string country) => Translation = new TranslationSetup(Preferences, Send, country);
 
     /// <summary>Everything but what is about the windows themselves.</summary>
     public void Receive(ToStudio message)
@@ -141,6 +151,12 @@ internal sealed class Desk
                 break;
             case ToStudio.Tried:
                 Tried?.Invoke();
+                break;
+            case ToStudio.ModelKey answer:
+                Translation.Take(answer);
+                break;
+            case ToStudio.Assistants answer:
+                Translation.Take(answer);
                 break;
         }
     }

@@ -123,7 +123,7 @@ impl Tour<'_> {
     }
 
     /// The size of an image in the style that the app comes with.
-    fn with_room(&self, size: Size) -> Size {
+    pub fn with_room(&self, size: Size) -> Size {
         let [top, side, bottom] = ROOM.map(|points| self.pixels(points));
         Size { width: size.width + 2 * side, height: size.height + top + bottom }
     }
@@ -181,7 +181,7 @@ impl Tour<'_> {
     }
 
     /// `from` and `to` are parts of the monitor.
-    fn select(&self, from: (f32, f32), to: (f32, f32)) -> Done<Size> {
+    pub fn select(&self, from: (f32, f32), to: (f32, f32)) -> Done<Size> {
         let place = self.monitor.place;
         let at = |(x, y): (f32, f32)| {
             Point::new(place.left + (place.width() as f32 * x) as i32, place.top + (place.height() as f32 * y) as i32)

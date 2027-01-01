@@ -50,7 +50,12 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 瀏覽器和 Windows 都會警告你，因為安裝檔由我們自己簽章，沒有付費請別的公司擔保。請保留檔案，再依序點「其他資訊」和「仍要執行」。開啟了「智慧型應用程式控制」的電腦則無法安裝。
 
-在 Windows 上可以截圖、標註、遮蔽、釘選圖片、取出文字、螢幕錄影，也能在歷史記錄裡找回之前的截圖。截圖的快速鍵是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>，錄影是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>2</kbd>。翻譯，以及下面介紹的一些小功能[還在路上](#接下來)。Windows 11 在真機上測試過，Windows 10 只在虛擬機上測試過。
+截圖的快速鍵是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>，錄影是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>2</kbd>。下面介紹的功能，幾乎全部都能在 Windows 上用。不同的只有這些：
+
+- **翻譯需要模型或 Agent**，因為 Windows 沒有內建的翻譯。請先在設定裡選一個。只有簡體與繁體中文互換不用設定。
+- **「捷徑」與控制中心是 macOS 才有的**。其他程式可以改用 App 的[網址](#從哪裡都能開始)。
+- **沒有 MOV、ProRes 和透明的 MP4**，因為 Windows 做不出這些格式。背景透明的影片請存成 WebP 或 APNG。
+- **Windows 11 在實機上測試過**，Windows 10 只在虛擬機上測試過。
 
 ## 截圖
 
@@ -95,9 +100,9 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 框選之前或之後按 <kbd>T</kbd>，範圍裡的字就在原地換成你的語言：同樣的位置、大小和顏色，像是那個頁面本來就這樣做的。
 
-- **免費、離線、不外傳**。你的 Mac 自己就能翻譯 20 種語言，通常不到一秒，內容不會離開。
+- **免費、離線、不外傳**。你的 Mac 自己就能翻譯 20 種語言，通常不到一秒，內容不會離開。Windows 沒有這個能力，請從下面兩種裡選一種。
 - **搭配模型更準**。填入 OpenAI、Anthropic、Google、DeepSeek、Kimi、Qwen、GLM、MiniMax、Grok、Mistral、OpenRouter 或其他相容服務的金鑰。先看到這台 Mac 的譯文，看得懂整個畫面的模型再逐句改得更好。用哪個模型、想多久、看得到什麼，都由你決定。
-- **也能用你已經有的**。Codex、Antigravity、DeepSeek Harness 與 Qwen Code 直接用你原有的方案翻譯，不需要金鑰。Ollama 與 LM Studio 裡的模型則完全不離開你的 Mac。
+- **也能用你已經有的**。Codex、Antigravity、DeepSeek Harness 與 Qwen Code 直接用你原有的方案翻譯，不需要金鑰。用 Ollama 與 LM Studio 裡的模型，內容則完全不離開你的電腦。
 - **不該動的不會動**。程式碼、網址、數字、快速鍵、圖示，以及你詞彙表裡的名稱都保持原樣。
 - **隨時看原文**。按住 <kbd>⌥</kbd> 看原文，或把兩邊並排對照。點一句話，就能複製或修改。
 - **對機密謹慎**。卡號與金鑰要你同意才會送給模型，而且會先遮住。網路銀行這類 App 可以完全排除。
@@ -141,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 - **「捷徑」、Spotlight 與 Siri**。截圖、擷取文字、翻譯、錄影、儲存剛才的畫面，都能成為任何捷徑的一個步驟。
 - **控制中心**。把截圖、錄影、擷取文字與翻譯的按鈕加進去，或直接放在選單列上。
-- **腳本和其他 App**。開啟網址即可，例如 `open -g "screenshot://capture/area?delay=3"`。
+- **腳本和其他 App**。開啟網址即可，例如在 Mac 上用 `open -g "screenshot://capture/area?delay=3"`，在 Windows 上用 `start screenshot://capture/area?delay=3`。
 
 <details>
 <summary>所有網址</summary>
@@ -160,8 +165,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 ## 每個人都能用
 
 - **不需要滑鼠**。框出範圍、放上箭頭、擷取文字、翻譯、錄影，每項功能都有按鍵，按 <kbd>?</kbd> 就能看到全部。
-- **「旁白」找得到一切**：視窗與範圍、每個標註、每句譯文、縮圖與釘選的圖片，以及能對它們做的所有事。
-- **跟著你的 Mac 走**。增加對比、減少透明度、減少動態效果、不以顏色區分，在系統裡設定過一次，這裡就一樣有效。
+- **「旁白」與 Windows 的「朗讀程式」找得到一切**：視窗與範圍、每個標註、每句譯文、縮圖與釘選的圖片，以及能對它們做的所有事。
+- **跟著你的電腦走**。增加對比、減少透明度、減少動態效果、不以顏色區分，以及 Windows 的對比佈景主題，在系統裡設定過一次，這裡就一樣有效。
 
 ## 刻意做輕
 
@@ -182,7 +187,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 - **只需要一個權限：螢幕與系統錄音**。只在你按下快速鍵時使用。麥克風、相機，以及顯示按鍵用的「輸入監控」，都等你在錄影時打開才會詢問。控制 Mac 的權限，只在你打開長截圖自動捲動時才會詢問。
 - **留下什麼由你決定**。可以關閉歷史記錄、設定上限，或是排除網路銀行這類不想留下紀錄的 App。
-- **除非你要求，否則什麼都不會離開你的 Mac**。沒有帳號、沒有分析追蹤、沒有伺服器。App 會向 GitHub 查詢有沒有新版本，可以關閉；只有在你選了翻譯用的模型時，才會連到那個模型。金鑰存在鑰匙圈裡，每一把只會送到它自己的服務。
+- **除非你要求，否則什麼都不會離開你的 Mac**。沒有帳號、沒有分析追蹤、沒有伺服器。App 會向 GitHub 查詢有沒有新版本，可以關閉；只有在你選了翻譯用的模型時，才會連到那個模型。金鑰存在鑰匙圈裡（Windows 是認證管理員），每一把只會送到它自己的服務。
 - **更新前會先驗證**，替換任何檔案之前，都會先比對該版本的檔案大小、SHA-256，以及已安裝 App 的 Apple 開發者簽章。在 Windows 上，則改為比對只有發布者簽得出來的簽章。
 
 ## 設定
@@ -199,8 +204,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | | |
 | --- | --- |
 | **Mac 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影、HDR、「捷徑」、控制中心 |
-| **Windows 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖、螢幕錄影 |
-| **開發中** | Windows 版的翻譯 |
+| **Windows 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影 |
 | **未來** | Linux |
 
 完整的設計文件在 [`spec/`](spec/DESIGN.md)（繁體中文）。

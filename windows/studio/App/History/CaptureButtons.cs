@@ -15,6 +15,7 @@ internal static class CaptureButtons
         HistoryAction.Edit => "\uE70F",
         HistoryAction.Copy => "\uE8C8",
         HistoryAction.Read => "\uE8D2",
+        HistoryAction.Translate => "\uE8C1",
         HistoryAction.Pin => "\uE718",
         HistoryAction.Save => "\uE74E",
         HistoryAction.Reveal => "\uE838",
@@ -46,6 +47,7 @@ internal static class CaptureButtons
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(HistoryAction.Copy);
         Add(HistoryAction.Read);
+        Add(HistoryAction.Translate);
         Add(HistoryAction.Pin);
         Add(HistoryAction.Save);
         menu.Items.Add(new MenuFlyoutSeparator());

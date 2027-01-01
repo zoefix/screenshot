@@ -150,6 +150,89 @@
       ],
       "action": "copy",
       "files": []
+    },
+    {
+      "type": "show",
+      "window": "settings",
+      "pane": "translation",
+      "capture": null,
+      "movie": null
+    },
+    {
+      "type": "model-key",
+      "id": 7,
+      "isKept": true,
+      "check": {
+        "models": [
+          {
+            "id": "deepseek-flash",
+            "name": "DeepSeek Flash",
+            "traits": {
+              "sees": false,
+              "efforts": [
+                "off",
+                "low"
+              ],
+              "without": []
+            }
+          }
+        ],
+        "problem": null,
+        "traits": null,
+        "seconds": 0.8
+      }
+    },
+    {
+      "type": "model-key",
+      "id": 8,
+      "isKept": false,
+      "check": {
+        "models": [],
+        "problem": {
+          "type": "too-many-requests",
+          "seconds": 30
+        },
+        "traits": null,
+        "seconds": null
+      }
+    },
+    {
+      "type": "model-key",
+      "id": 9,
+      "isKept": false,
+      "check": null
+    },
+    {
+      "type": "assistants",
+      "reports": [
+        {
+          "assistant": "codex",
+          "trouble": null,
+          "models": [
+            {
+              "id": "gpt",
+              "name": "GPT",
+              "efforts": [
+                "low",
+                "high"
+              ],
+              "effort": "low",
+              "by": null,
+              "paid": null
+            }
+          ],
+          "usual": {
+            "model": "gpt",
+            "effort": "low"
+          }
+        },
+        {
+          "assistant": "qwen",
+          "trouble": "missing",
+          "models": [],
+          "usual": null
+        }
+      ]
     }
   ],
   "fromStudio": [
@@ -227,6 +310,76 @@
       "paths": [
         "C:\\Users\\somebody\\Desktop\\Picture.png"
       ]
+    },
+    {
+      "type": "use",
+      "captures": [
+        "0A1B2C3D-0000-4000-8000-000000000001"
+      ],
+      "action": "translate"
+    },
+    {
+      "type": "model-key",
+      "id": 7,
+      "action": "check",
+      "access": {
+        "service": "deepseek",
+        "protocol": "chat",
+        "endpoint": "https://api.deepseek.com/v1",
+        "model": {
+          "id": "deepseek-flash",
+          "name": "DeepSeek Flash",
+          "traits": {
+            "sees": false,
+            "efforts": [
+              "off",
+              "low"
+            ],
+            "without": []
+          }
+        },
+        "options": {
+          "effort": null,
+          "temperature": null,
+          "limit": null,
+          "sendsPicture": true,
+          "extras": ""
+        },
+        "key": "sk-example"
+      }
+    },
+    {
+      "type": "model-key",
+      "id": 9,
+      "action": "forget",
+      "access": {
+        "service": "deepseek",
+        "protocol": "chat",
+        "endpoint": "https://api.deepseek.com/v1",
+        "model": {
+          "id": "deepseek-flash",
+          "name": "DeepSeek Flash",
+          "traits": {
+            "sees": false,
+            "efforts": [
+              "off",
+              "low"
+            ],
+            "without": []
+          }
+        },
+        "options": {
+          "effort": null,
+          "temperature": null,
+          "limit": null,
+          "sendsPicture": true,
+          "extras": ""
+        },
+        "key": "sk-example"
+      }
+    },
+    {
+      "type": "look-at-assistants"
     }
   ]
 }

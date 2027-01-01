@@ -1,0 +1,8 @@
+{
+  "scroll.auto.begin": { "zh-Hant": "在框裡慢慢捲動，或按播放讓它自己捲", "zh-Hans": "在框内慢慢滚动，或点击播放自动滚动", "en": "Scroll slowly inside the frame, or press play", "ja": "枠内をゆっくりスクロールするか、再生を押してください" },
+  "scroll.auto.going": { "zh-Hant": "正在自動捲動。自己捲動或按一下滑鼠，就會停下來。", "zh-Hans": "正在自动滚动。手动滚动或点击鼠标即可停止。", "en": "Scrolling by itself. Scroll or click to stop it.", "ja": "自動でスクロールしています。スクロールするかクリックすると止まります。" },
+  "scroll.stopped.covered": { "zh-Hant": "有視窗擋住了頁面。移開之後，再按一次播放。", "zh-Hans": "有窗口挡住了页面。移开后，请再次点击播放。", "en": "Something is in front of the page. Move it away, then press play again.", "ja": "ページの前に別のウィンドウがあります。移動してから、もう一度再生を押してください。" },
+  "scroll.stopped.end": { "zh-Hant": "已經捲到盡頭，按「完成」取得圖片。", "zh-Hans": "已滚动到尽头，请点击“完成”获取图片。", "en": "This is the end. Press Done to get the image.", "ja": "最後までスクロールしました。「完了」で画像を取得できます。" },
+  "scroll.stopped.lost": { "zh-Hant": "畫面接不起來了。往回捲一點，再按一次播放。", "zh-Hans": "画面衔接不上了。请往回滚一点，再次点击播放。", "en": "The pictures no longer fit together. Scroll back a little, then press play again.", "ja": "画面がつながらなくなりました。少し戻してから、もう一度再生を押してください。" },
+  "scroll.stopped.paused": { "zh-Hant": "已暫停。可以自己捲動，或按播放繼續。", "zh-Hans": "已暂停。可以手动滚动，或点击播放继续。", "en": "Paused. Scroll by hand, or press play to go on.", "ja": "一時停止しました。手動でスクロールするか、再生を押すと続けられます。" }
+}

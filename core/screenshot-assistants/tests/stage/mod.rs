@@ -14,6 +14,26 @@ pub struct Stage {
     pub folder: PathBuf,
 }
 
+const NAME: &str = if cfg!(windows) { "assistant.exe" } else { "assistant" };
+
+/// Next to this test when it runs on another computer than the one that has built it.
+fn stand_in() -> PathBuf {
+    let built = PathBuf::from(env!("CARGO_BIN_EXE_pretend"));
+    if built.is_file() { built } else { std::env::current_exe().unwrap().with_file_name(built.file_name().unwrap()) }
+}
+
+/// On Windows even those that are shut in have to be allowed to write down what they hear. Real places have a prefix there that most
+/// programs do not understand.
+fn open_to_all(folder: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return folder;
+    }
+    let plain = PathBuf::from(folder.to_str().unwrap().trim_start_matches(r"\\?\"));
+    let mut command = std::process::Command::new("icacls");
+    assert!(command.arg(&plain).args(["/setintegritylevel", "(OI)(CI)L"]).output().unwrap().status.success());
+    plain
+}
+
 impl Stage {
     pub fn new(script: &Value) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -21,13 +41,17 @@ impl Stage {
         let place = std::env::temp_dir().canonicalize().unwrap();
         let folder = place.join(format!("stage-{}-{}", std::process::id(), NEXT.fetch_add(1, SeqCst)));
         fs::create_dir_all(&folder).unwrap();
-        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_pretend"), folder.join("assistant")).unwrap();
+        let folder = open_to_all(folder);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(stand_in(), folder.join(NAME)).unwrap();
+        #[cfg(windows)]
+        fs::copy(stand_in(), folder.join(NAME)).unwrap();
         fs::write(folder.join("script.json"), script.to_string()).unwrap();
         Self { folder }
     }
 
     pub fn setup(&self, assistant: Assistant) -> Setup {
-        let (work, program) = (self.folder.join("work"), Some(self.folder.join("assistant")));
+        let (work, program) = (self.folder.join("work"), Some(self.folder.join(NAME)));
         Setup { assistant, pick: None, work, program }
     }
 
@@ -59,9 +83,16 @@ impl Stage {
     }
 
     pub fn running(&self) -> usize {
+        #[cfg(unix)]
         let is_alive = |process: &Value| {
             let mut command = std::process::Command::new("/bin/ps");
             command.args(["-p", &process.to_string()]).output().unwrap().status.success()
+        };
+        #[cfg(windows)]
+        let is_alive = |process: &Value| {
+            let mut command = std::process::Command::new("tasklist");
+            let list = command.args(["/nh", "/fi", &format!("PID eq {process}")]).output().unwrap();
+            String::from_utf8_lossy(&list.stdout).contains(&process.to_string())
         };
         self.starts().iter().filter(|start| is_alive(&start["pid"])).count()
     }
@@ -69,6 +100,7 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
+        #[cfg(unix)]
         let _ = std::process::Command::new("/bin/chmod").args(["-R", "u+w"]).arg(&self.folder).status();
         let _ = fs::remove_dir_all(&self.folder);
     }
