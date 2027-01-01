@@ -60,7 +60,7 @@ internal sealed class PretendResident : ILink
     public void Reset(params ReadOnlySpan<(Setting Setting, object? Value)> changes)
     {
         foreach (var setting in Key.All) _values[setting.Name] = setting.RawStandard;
-        _values[Key.WindowKey.Name] = "ctrl+shift+50";
+        _values[Key.WindowKey.Name] = "ctrl+shift+51";
         _values[Key.BackdropPicture.Name] = OwnPicture;
         _values[Key.LastUpdateCheck.Name] = 1_798_700_000.0;
         foreach (var (setting, value) in changes) _values[setting.Name] = value;

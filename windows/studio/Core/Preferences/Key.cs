@@ -19,6 +19,8 @@ public static class Key
     public static Setting<HotKey?> RepeatKey { get; } = Keys("shortcut.repeat", null);
     public static Setting<HotKey?> DelayedKey { get; } = Keys("shortcut.delayed", null);
     public static Setting<HotKey?> TextKey { get; } = Keys("shortcut.text", null);
+    public static Setting<HotKey?> RecordKey { get; } = Keys("shortcut.record", new HotKey(Modifiers.Control | Modifiers.Shift, '2'));
+    public static Setting<HotKey?> ReplayKey { get; } = Keys("shortcut.replay", null);
 
     /// <summary>Print Screen belongs to this app instead of the Snipping Tool.</summary>
     public static Setting<bool> ReplaceSystemKeys { get; } = Flag("shortcut.replaceSystem", false);
@@ -60,6 +62,41 @@ public static class Key
     public static Setting<ImageScale> Scale { get; } = Choice("output.scale", Choices.Scales);
     public static Setting<bool> CopyWhenSaving { get; } = Flag("output.copyWhenSaving", true);
 
+    // Recording
+    public static Setting<RecordFormat> RecordFormat { get; } = Choice("record.format", Choices.RecordFormats);
+
+    /// <summary>Pictures in each second, at most.</summary>
+    public static Setting<int> RecordRate { get; } = Whole("record.framesPerSecond", 60, 5, 120);
+    public static Setting<ImageScale> RecordScale { get; } = Choice("record.scale", Choices.Scales);
+
+    /// <summary>Seconds before a recording begins, 0 for none.</summary>
+    public static Setting<int> Countdown { get; } = Whole("record.countdown", 3, 0, 10);
+    public static Setting<bool> RecordsSystemSound { get; } = Flag("record.systemSound", true);
+    public static Setting<bool> RecordsMicrophone { get; } = Flag("record.microphone", false);
+
+    /// <summary>Empty for the one that Windows prefers, as for the camera.</summary>
+    public static Setting<string> Microphone { get; } = Text("record.microphoneID", "");
+    public static Setting<bool> RecordsPointer { get; } = Flag("record.pointer", true);
+    public static Setting<bool> ShowsClicks { get; } = Flag("record.clicks", false);
+    public static Setting<bool> ShowsCamera { get; } = Flag("record.camera", false);
+    public static Setting<string> Camera { get; } = Text("record.cameraID", "");
+    public static Setting<CameraShape> CameraShape { get; } = Choice("record.cameraShape", Choices.CameraShapes);
+    public static Setting<bool> CameraIsMirrored { get; } = Flag("record.cameraMirrored", true);
+
+    /// <summary>The diameter in points.</summary>
+    public static Setting<double> CameraSize { get; } = Number("record.cameraSize", 144, 72, 480);
+    public static Setting<CameraCorner> CameraCorner { get; } = Choice("record.cameraCorner", Choices.CameraCorners);
+    public static Setting<ShownKeys> ShownKeys { get; } = Choice("record.keys", Choices.ShownKeys);
+
+    /// <summary>What is drawn during a recording goes away by itself. Chosen where people draw.</summary>
+    public static Setting<bool> DrawingFades { get; } = Flag("record.drawingFades", false);
+    public static Setting<bool> CopyRecording { get; } = Flag("record.copy", true);
+
+    /// <summary>The last seconds of a display are kept all the time.</summary>
+    public static Setting<bool> Replay { get; } = Flag("replay", false);
+    public static Setting<int> ReplaySeconds { get; } = new(
+        "replay.seconds", 30, raw => raw is double number ? ReplayLength(number) : 30, value => (double)ReplayLength(value));
+
     /// <summary>How each tool of the editor was used last, as JSON in a text. Nobody changes it by hand, so no page shows it.</summary>
     public static Setting<string> EditorMarkStyles { get; } = Text("editor.marks.styles", "");
 
@@ -89,13 +126,19 @@ public static class Key
     public static IReadOnlyList<Setting> All { get; } =
     [
         Language, LaunchAtLogin, ShowThumbnail, ThumbnailSide, ThumbnailSeconds,
-        CaptureKey, ScreenKey, WindowKey, RepeatKey, DelayedKey, TextKey, ReplaceSystemKeys,
+        CaptureKey, ScreenKey, WindowKey, RepeatKey, DelayedKey, TextKey, RecordKey, ReplayKey, ReplaceSystemKeys,
         DetectElements, ExcludeOwnWindows, HideDesktopIcons, ShowCursor, Delay, ColorFormat, SaveFolder, FileName, FolderPerApp,
         Style, FollowSystemCorners, CornerRadius, Shadow, ShadowRoom, Backdrop, BackdropColor, BackdropPicture, BackdropPadding, Ratio,
-        Watermark, Presets, Format, Quality, Scale, CopyWhenSaving, EditorMarkStyles,
+        Watermark, Presets, Format, Quality, Scale, CopyWhenSaving,
+        RecordFormat, RecordRate, RecordScale, Countdown, RecordsSystemSound, RecordsMicrophone, Microphone, RecordsPointer, ShowsClicks,
+        ShowsCamera, Camera, CameraShape, CameraIsMirrored, CameraSize, CameraCorner, ShownKeys, DrawingFades, CopyRecording,
+        Replay, ReplaySeconds, EditorMarkStyles,
         KeepsHistory, HistoryDays, HistoryGigabytes, HistoryReadsText, HistoryExcludedApps, HistoryAsks,
         CheckForUpdates, LastUpdateCheck,
     ];
+
+    /// <summary>The nearest of the three lengths that there are.</summary>
+    private static int ReplayLength(double seconds) => seconds < 23 ? 15 : seconds < 46 ? 30 : 60;
 
     private static Setting<bool> Flag(string name, bool standard) => new(name, standard, raw => raw as bool? ?? standard, value => value);
 

@@ -35,6 +35,7 @@ public static class Search
         Pane.Shortcuts => "studio.pane.shortcuts",
         Pane.Capture => "studio.pane.capture",
         Pane.Style => "studio.pane.style",
+        Pane.Recording => "studio.pane.recording",
         Pane.Privacy => "studio.pane.privacy",
         Pane.About => "studio.pane.about",
         _ => throw new ArgumentOutOfRangeException(nameof(pane), pane, null),
