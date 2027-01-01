@@ -14,6 +14,7 @@ internal sealed partial class OptionPalette : Compound
     private readonly StackPanel _row = Row(0);
     private readonly List<ChoiceRow> _choices = [];
     private IReadOnlyList<EditorOption> _shown = [];
+    private bool _hidesSecrets;
 
     public OptionPalette()
     {
@@ -24,6 +25,9 @@ internal sealed partial class OptionPalette : Compound
     /// <summary>Somebody has chosen something. Gets the names of the option and of the choice.</summary>
     public event Action<string, string>? Chosen;
 
+    /// <summary>Somebody wants to have everything covered that looks private.</summary>
+    public event Action? SecretsWanted;
+
     /// <summary>In the language that it is now.</summary>
     public void Speak()
     {
@@ -31,11 +35,14 @@ internal sealed partial class OptionPalette : Compound
         Fill(_shown);
     }
 
-    public void Show(IReadOnlyList<EditorOption> options)
+    /// <param name="hidesSecrets">It is about the tool that covers things.</param>
+    public void Show(IReadOnlyList<EditorOption> options, bool hidesSecrets)
     {
         Visibility = options.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         // The buttons stay as long as they can, because one of them may have the keyboard.
-        if (!IsSame(options, _shown)) Fill(options);
+        var isSame = hidesSecrets == _hidesSecrets && IsSame(options, _shown);
+        _hidesSecrets = hidesSecrets;
+        if (!isSame) Fill(options);
         _shown = options;
         foreach (var (row, option) in _choices.Zip(options)) row.Index = option.Choices.TakeWhile(choice => !choice.IsChosen).Count();
     }
@@ -58,10 +65,24 @@ internal sealed partial class OptionPalette : Compound
             }
             row.Index = option.Choices.TakeWhile(choice => !choice.IsChosen).Count();
             row.Chosen += index => Chosen?.Invoke(option.Id, option.Choices[index].Id);
-            if (_choices.Count > 0) _row.Children.Add(new Border { Style = Look("DividerStyle") });
+            if (_choices.Count > 0) _row.Children.Add(Divider());
             _choices.Add(row);
             _row.Children.Add(row);
         }
+        if (!_hidesSecrets) return;
+        _row.Children.Add(Divider());
+        _row.Children.Add(SecretsButton());
+    }
+
+    private static Border Divider() => new() { Style = Look("DividerStyle") };
+
+    private Button SecretsButton()
+    {
+        var button = TextButton("", () => SecretsWanted?.Invoke(), "SubtleButtonStyle");
+        (button.Content, button.Padding) = (MarkPictures.Of(MarkIcons.Symbol("secrets")), default);
+        (button.Width, button.Height, button.AllowFocusOnInteraction) = (30, 28, false);
+        Tips.Set(button, T("secrets.find"), null);
+        return button;
     }
 
     private static FrameworkElement PictureOf(EditorChoice choice)

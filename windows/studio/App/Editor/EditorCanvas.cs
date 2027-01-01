@@ -7,25 +7,24 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Screenshot.Studio.Controls;
+using Windows.Foundation;
 using WinRT;
 using static Screenshot.Studio.Controls.Parts;
 
 namespace Screenshot.Studio.Editor;
 
-/// <summary>How the image lies on the canvas, in lengths of the window.</summary>
-/// <param name="Content">The captured part of it, without what the look adds.</param>
-/// <param name="Zoom">Compared with its size on the screen.</param>
-/// <param name="Offset">How far it has been scrolled, which <paramref name="Content"/> takes into account.</param>
-internal readonly record struct EditorPlace(EditorSpot Content, double Zoom, (double X, double Y) Offset);
-
 /// <summary>
 /// The image with everything that is drawn on it. The engine paints it into a panel, at most once for each frame, and only when something
-/// has changed. What the pointer does with it, and the field in which a text is typed, are in the other parts.
+/// has changed. What the pointer does with it, the field in which a text is typed, and the text that is in the image already are in the
+/// other parts.
 /// </summary>
 internal sealed partial class EditorCanvas : Compound
 {
     private readonly SwapChainPanel _panel = new();
-    private readonly Border _layer = new();
+
+    /// <summary>What lies over the image. A part of it may be beyond the edge, where nobody is to see it.</summary>
+    private readonly Grid _front = new();
+    private readonly RectangleGeometry _edge = new();
     private readonly ScrollBar _across = Bar(Orientation.Horizontal);
     private readonly ScrollBar _down = Bar(Orientation.Vertical);
     private readonly Glide _glide = new();
@@ -42,10 +41,17 @@ internal sealed partial class EditorCanvas : Compound
     public EditorCanvas()
     {
         var root = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-        foreach (var part in new UIElement[] { _panel, _layer, _field, _across, _down }) root.Children.Add(part);
+        _front.Clip = _edge;
+        _front.Children.Add(_text);
+        _front.Children.Add(_field);
+        foreach (var part in new UIElement[] { _panel, _front, _across, _down }) root.Children.Add(part);
         Content = root;
         (IsTabStop, UseSystemFocusVisuals, FocusVisualMargin) = (true, true, new Thickness(2));
-        _panel.SizeChanged += (_, _) => Fit();
+        _panel.SizeChanged += (_, args) =>
+        {
+            _edge.Rect = new Rect(0, 0, args.NewSize.Width, args.NewSize.Height);
+            Fit();
+        };
         _panel.CompositionScaleChanged += (_, _) => Fit();
         _across.Scroll += (_, args) => Scroll((args.NewValue, _model?.State.Offset.Y ?? 0));
         _down.Scroll += (_, args) => Scroll((_model?.State.Offset.X ?? 0, args.NewValue));
@@ -57,23 +63,11 @@ internal sealed partial class EditorCanvas : Compound
         }
         ListenToField();
         ListenToRest();
+        ListenToText();
     }
-
-    /// <summary>The image lies somewhere else now, or has another size.</summary>
-    public event Action? Placed;
 
     /// <summary>The graphics card is gone. Only opening the capture again helps.</summary>
     public event Action? Lost;
-
-    /// <summary>Null as long as there is no image.</summary>
-    public EditorPlace? Place => _model?.State is { } state ? new EditorPlace(state.Content, state.Zoom, state.Offset) : null;
-
-    /// <summary>Lies over the image and below the tools, as large as the canvas. What it does not take reaches the image.</summary>
-    public UIElement? Layer
-    {
-        get => _layer.Child;
-        set => _layer.Child = value;
-    }
 
     /// <summary>In the language that it is now.</summary>
     public void Speak()
@@ -81,12 +75,14 @@ internal sealed partial class EditorCanvas : Compound
         AutomationProperties.SetName(this, T("editor.canvas"));
         AutomationProperties.SetHelpText(this, T("access.draw.help"));
         AutomationProperties.SetName(_field, T("marks.tool.text"));
+        _text.Speak();
     }
 
-    /// <summary>Shows a capture from now on.</summary>
-    public void Open(EditorEngine engine, EditorModel model)
+    /// <summary>Shows a capture from now on, with the text that is in it.</summary>
+    public void Open(EditorEngine engine, EditorModel model, EditorText words)
     {
-        (_engine, _model, _isAttached) = (engine, model, false);
+        (_engine, _model, _words, _isAttached) = (engine, model, words, false);
+        words.Reader.Changed += ShowText;
         model.Changed += Show;
         Fit();
     }
@@ -98,8 +94,10 @@ internal sealed partial class EditorCanvas : Compound
         _glide.Stop();
         _clock.Stop();
         if (_model is { } model) model.Changed -= Show;
-        (_engine, _model, _gesture) = (null, null, Gesture.None);
+        if (_words is { } words) words.Reader.Changed -= ShowText;
+        (_engine, _model, _words, _gesture) = (null, null, null, Gesture.None);
         ShowField(null);
+        ShowText();
     }
 
     // Nobody has walked there, so there is no frame around it.
@@ -153,10 +151,11 @@ internal sealed partial class EditorCanvas : Compound
         ShowBar(_across, state.Extent.Width, _panel.ActualWidth, state.Offset.X);
         ShowBar(_down, state.Extent.Height, _panel.ActualHeight, state.Offset.Y);
         ShowField(state.Typing);
+        PlaceText(state);
+        ShowText();
         // Another tool needs another pointer, even if nobody moves it.
         _isPointerOld = true;
         Invalidate();
-        Placed?.Invoke();
     }
 
     private static void ShowBar(ScrollBar bar, double extent, double room, double offset)

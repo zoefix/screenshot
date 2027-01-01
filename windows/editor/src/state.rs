@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use screenshot_marks::{Choice, Controller, Name, Shown, key, options};
-use screenshot_model::MarkAlignment;
+use screenshot_model::{MarkAlignment, MarkArea};
 use screenshot_settings::OutputStyle;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -57,6 +57,11 @@ pub enum Request {
     Point {
         x: f64,
         y: f64,
+    },
+    /// Covers places that somebody else has found, in the way the user covers things, and all of them in one step. They are
+    /// in pixels of the finished picture, which is turned and cropped already.
+    Cover {
+        places: Vec<MarkArea>,
     },
     /// The same tool once more puts it away.
     Tool {
@@ -138,6 +143,11 @@ pub struct State {
     pub content: Spot,
     pub typing: Option<TypingState>,
     pub pointer: Option<&'static str>,
+    /// Goes up whenever something else is in the image: with every change of the marks, and when it is turned or cropped.
+    /// The look around it does not count.
+    pub version: u64,
+    /// How many places were covered, if that was asked for.
+    pub covered: Option<usize>,
     /// What was done last has not been kept, because the disk is full or something else was in the way.
     pub is_unsaved: bool,
 }
@@ -246,6 +256,9 @@ mod tests {
         let drag = json!({ "call": "drag", "x": 0, "y": 0, "keepsShape": true, "isCentered": false });
         assert_eq!(read(drag), Request::Drag { x: 0.0, y: 0.0, keeps_shape: true, is_centered: false });
         assert_eq!(read(json!({ "call": "ratio", "ratio": "four-three" })), Request::Ratio { ratio: Ratio::FourThree });
+        let places = json!([{ "x": 1, "y": 2, "width": 3, "height": 4 }]);
+        let place = MarkArea { x: 1.0, y: 2.0, width: 3.0, height: 4.0 };
+        assert_eq!(read(json!({ "call": "cover", "places": places })), Request::Cover { places: vec![place] });
         assert!(serde_json::from_value::<Request>(json!({ "call": "format-the-disk" })).is_err());
     }
 

@@ -68,6 +68,19 @@ public sealed class PicturePlanTests
     }
 
     [Fact]
+    public void A_window_keeps_its_own_corners_until_somebody_cuts_them_off()
+    {
+        var look = new OutputLook { CornerRadius = 16 };
+        Assert.Equal(32, PicturePlan.CornersOf(s_wide, 1920, 1080, look));
+        Assert.Equal(0, PicturePlan.CornersOf(s_wide, 1920, 1080, new OutputLook()));
+        var window = s_wide with { IsShaped = true };
+        Assert.Equal(16, PicturePlan.CornersOf(window, 1920, 1080, look));
+        Assert.Equal(32, PicturePlan.CornersOf(window, 1080, 1920, look));
+        // A small one is no pill.
+        Assert.Equal(13, PicturePlan.CornersOf(window, 100, 200, look), 6);
+    }
+
+    [Fact]
     public void It_fits_into_the_window_and_never_grows()
     {
         Assert.Equal(0.5, Plan(s_wide).Fitting((480, 1000)));

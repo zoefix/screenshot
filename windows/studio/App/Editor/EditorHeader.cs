@@ -3,11 +3,13 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Screenshot.Studio.Controls;
+using Screenshot.Studio.History;
+using Screenshot.Studio.Wording;
 using static Screenshot.Studio.Controls.Parts;
 
 namespace Screenshot.Studio.Editor;
 
-/// <summary>Above the image: what it shows, turning and cropping, how close to look, and where the finished image goes.</summary>
+/// <summary>Above the image: what it shows, turning and cropping, how close to look, its text, and where the finished image goes.</summary>
 internal sealed partial class EditorHeader : Compound
 {
     private readonly TextBlock _name = Words("", "SubtitleStyle");
@@ -19,6 +21,8 @@ internal sealed partial class EditorHeader : Compound
     private readonly DropDownButton _closeness;
     private readonly Button _look;
     private readonly Button _copy;
+    private Button? _read;
+    private bool _isReading;
 
     /// <summary>Those that do something with a whole image. Whoever crops first says what is left.</summary>
     private readonly List<Button> _buttons = [];
@@ -53,6 +57,9 @@ internal sealed partial class EditorHeader : Compound
         _shape.Children.Add(flip);
 
         _ways.Children.Clear();
+        _read = Tool(CaptureButtons.Glyph(HistoryAction.Read), HistoryAction.Read.Title(), EditorAction.Read);
+        ShowReading(_isReading);
+        _ways.Children.Add(_read);
         _ways.Children.Add(Tool("\uE718", "selection.pin", EditorAction.Pin));
         _ways.Children.Add(Tool("\uE72D", "editor.share", EditorAction.Share));
         _ways.Children.Add(Tool("\uE74E", "action.save", EditorAction.Save));
@@ -86,6 +93,16 @@ internal sealed partial class EditorHeader : Compound
         _look.IsEnabled = _closeness.IsEnabled = state is not null;
         _zoom.Text = state is null ? "" : EditorZoom.Percent(state.Zoom);
         AutomationProperties.SetItemStatus(_closeness, _zoom.Text);
+    }
+
+    /// <summary>The tool that lights up the text is on.</summary>
+    public void ShowReading(bool isOn)
+    {
+        _isReading = isOn;
+        if (_read is null) return;
+        _read.Style = Look(isOn ? "AccentButtonStyle" : "SubtleButtonStyle");
+        var name = T(HistoryAction.Read.Title());
+        AutomationProperties.SetName(_read, isOn ? Texts.Of("access.on", name) : name);
     }
 
     private void Perform(EditorAction action) => Wanted?.Invoke(new EditorCommand(action));

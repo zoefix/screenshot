@@ -17,6 +17,9 @@ internal enum Coverage
 
     /// <summary>Only its colors can be different.</summary>
     Colors,
+
+    /// <summary>Everything about it that could be different is in other pictures already.</summary>
+    Single,
 }
 
 /// <summary>Something to take a picture of.</summary>

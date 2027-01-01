@@ -57,6 +57,7 @@ public static class MessageWriter
                 writer.WriteString("type", "use");
                 WriteTexts(writer, "captures", use.Captures);
                 writer.WriteString("action", CaptureActions.Names.Of(use.Action));
+                if (use.Scale != 1) writer.WriteNumber("scale", use.Scale);
                 break;
             case FromStudio.Import import:
                 writer.WriteString("type", "import");

@@ -10,7 +10,8 @@ using static Screenshot.Studio.Controls.Parts;
 namespace Screenshot.Studio.Editor;
 
 /// <summary>
-/// The look of one image: the same cards as in the settings. Only the style belongs to the image, and everything else to all of them.
+/// The look of one image: the same cards as in the settings. Only the style and the size belong to the image, and everything else to all of
+/// them.
 /// </summary>
 internal sealed partial class LookPane : LookPage
 {
@@ -64,4 +65,21 @@ internal sealed partial class LookPane : LookPage
 
     /// <summary>Uses the height that there is.</summary>
     public void Fit(double height) => Fit(Edge, height);
+
+    /// <summary>Scrolls to the last cards.</summary>
+    internal void ShowEnd()
+    {
+        Scroller.UpdateLayout();
+        Scroller.ChangeView(null, Scroller.ScrollableHeight, null, disableAnimation: true);
+    }
+
+    protected override void AddSize()
+    {
+        var sizes = new ChoiceRow { Style = Look("SegmentTrackStyle") };
+        foreach (var scale in EditorModel.Scales) sizes.Add(EditorZoom.Percent(scale), Look("SegmentStyle"));
+        foreach (var button in sizes.Buttons) (button.MinWidth, button.Padding) = (56, new Thickness(10, 4, 10, 5));
+        sizes.Index = EditorModel.Scales.TakeWhile(scale => scale != _model.Scale).Count();
+        sizes.Chosen += index => _model.Scale = EditorModel.Scales[index];
+        Card("editor.size", "", sizes);
+    }
 }

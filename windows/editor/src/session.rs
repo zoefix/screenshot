@@ -156,6 +156,21 @@ impl Session {
         self.changed(effect)
     }
 
+    /// Covers places of the finished picture, which are in its pixels. That one begins where this one was cropped.
+    pub fn cover(&mut self, places: &[MarkArea]) -> Effect {
+        let (area, scale) = (self.area(), self.original.scale);
+        // There is no half of a pixel, so the finished picture begins with a whole one.
+        let (left, top) = ((area.x * scale).round(), (area.y * scale).round());
+        let place = |place: &MarkArea| MarkArea {
+            x: (left + place.x) / scale,
+            y: (top + place.y) / scale,
+            width: place.width / scale,
+            height: place.height / scale,
+        };
+        let places: Vec<MarkArea> = places.iter().map(place).collect();
+        self.change(|controller| controller.cover(&places))
+    }
+
     pub fn perform(&mut self, command: Command, measure: &impl Measure) -> Option<Effect> {
         let room = self.area();
         let effect = self.controller.perform(command, room, measure)?;
@@ -314,6 +329,31 @@ mod tests {
 
         let again = self::session(Some(&kept));
         assert_eq!((again.pixels(), again.version()), ((100, 100), 1));
+    }
+
+    #[test]
+    fn covers_places_of_what_is_left() {
+        let mut session = session(None);
+        session.begin_cropping();
+        session.choose_ratio(Ratio::Square);
+        session.end_cropping(true);
+        let before = session.marks();
+
+        // The finished picture begins 50 pixels further to the right, which are 25 points.
+        let place = |x: f64, y: f64| MarkArea { x, y, width: 30.0, height: 8.0 };
+        session.take_changes();
+        session.cover(&[place(10.0, 20.0), place(10.0, 60.0)]);
+        assert!(session.take_changes());
+        let kept: serde_json::Value = serde_json::from_str(&session.marks().unwrap()).unwrap();
+        let marks = kept["marks"].as_array().unwrap();
+        let side = |index: usize, name: &str| marks[index]["area"][name].as_f64().unwrap();
+        let area = |index: usize| ["x", "y", "width", "height"].map(|name| side(index, name));
+        assert_eq!((marks.len(), area(0), area(1)), (2, [30.0, 10.0, 15.0, 4.0], [30.0, 30.0, 15.0, 4.0]));
+
+        session.perform(Command::Undo, &Ruler).unwrap();
+        assert_eq!(session.marks(), before, "one step for all of them");
+        session.cover(&[]);
+        assert!(session.controller.document.can_redo(), "nothing was found, and nothing has happened");
     }
 
     #[test]

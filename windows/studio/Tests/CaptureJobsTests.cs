@@ -28,6 +28,15 @@ public sealed class CaptureJobsTests
     }
 
     [Fact]
+    public async Task Somebody_may_want_fewer_pixels()
+    {
+        var job = _jobs.Run(new FromStudio.Use(["a"], CaptureAction.Copy, 0.5), Token);
+        Assert.Equal((CaptureAction.Copy, 0.5), (_sent[0].Action, _sent[0].Scale));
+        Answer();
+        Assert.Null((await job).Problem);
+    }
+
+    [Fact]
     public async Task Says_what_went_wrong()
     {
         var job = _jobs.Run(["a"], CaptureAction.Copy, Token);

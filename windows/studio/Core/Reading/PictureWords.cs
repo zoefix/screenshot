@@ -73,6 +73,12 @@ public sealed class PictureWords : IDisposable
     /// <summary>The selected text, or what the chosen code says. Null when there is neither.</summary>
     public string? Chosen => Selected.Count > 0 ? Bridge.AskText(_text, "text").GetString() : null;
 
+    /// <summary>
+    /// Where something is that should not leave the computer by accident, one place for each line of it. It rather finds too much than too
+    /// little, and still it may miss something.
+    /// </summary>
+    public IReadOnlyList<Box> Secrets() => Boxes(Bridge.AskText(_text, "secrets"));
+
     /// <summary>A capture as somebody has left it: what is covered or cropped away has no text. Takes a while.</summary>
     /// <param name="root">The folder of the history.</param>
     /// <param name="program">The one that reads pictures.</param>

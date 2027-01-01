@@ -76,6 +76,8 @@ enum Call {
     Clear,
     /// The selected text, or what the chosen code says. Null when there is neither.
     Text,
+    /// Where something is that should not leave the computer by accident, one area for each line of it.
+    Secrets,
 }
 
 /// What there is in a picture.
@@ -128,8 +130,14 @@ struct Shared {
 enum State {
     #[default]
     Waiting,
-    Read(Box<Session>),
+    Read(Box<Known>),
     Failed,
+}
+
+/// What was found in a picture, and what somebody does with it.
+struct Known {
+    reading: Reading,
+    session: Session,
 }
 
 impl Shared {
@@ -137,9 +145,12 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn settle(&self, reading: Option<&Reading>) {
-        let session = reading.map(|reading| Box::new(Session::new(PictureText::new(reading))));
-        *self.state() = session.map_or(State::Failed, State::Read);
+    fn settle(&self, reading: Option<Reading>) {
+        let known = reading.map(|reading| {
+            let session = Session::new(PictureText::new(&reading));
+            Box::new(Known { reading, session })
+        });
+        *self.state() = known.map_or(State::Failed, State::Read);
         self.bell.notify_all();
     }
 
@@ -200,12 +211,12 @@ impl Text {
                     return Err(Problem::Invalid);
                 }
                 let (client, known) = (client(&program), Arc::clone(&shared));
-                let then = move |result: Result<Reading, _>| known.settle(result.ok().as_ref());
+                let then = move |result: Result<Reading, _>| known.settle(result.ok());
                 let ticket = client.read(picture(&root, &id)?, Urgency::Wish, then);
                 Some((client, ticket))
             }
             Opening::Reading(reading) => {
-                shared.settle(Some(reading).filter(Reading::is_sound).as_ref());
+                shared.settle(Some(reading).filter(Reading::is_sound));
                 None
             }
         };
@@ -221,12 +232,14 @@ impl Text {
 
     fn answer(&self, call: Call) -> Answer {
         let mut state = if matches!(call, Call::Wait) { self.shared.wait() } else { self.shared.state() };
-        let State::Read(session) = &mut *state else { return Err(Problem::Failed) };
+        let State::Read(known) = &mut *state else { return Err(Problem::Failed) };
+        let Known { reading, session } = &mut **known;
         let (mut offer, mut has_moved) = (None, true);
         match call {
             Call::Wait => return answer(found(session.text())),
             Call::Point { x, y } => return answer(session.pointed((x, y))),
             Call::Text => return answer(session.chosen()),
+            Call::Secrets => return answer(secrets(reading)),
             Call::Press(press) => session.press(press, WORDS),
             Call::Drag { x, y } => session.drag((x, y), WORDS),
             Call::Release { x, y } => offer = session.release((x, y)),
@@ -253,6 +266,10 @@ fn found(text: &PictureText) -> Found {
     let (width, height) = text.size();
     let (lights, reach, everything) = (text.lights(), text.reach(), text.copied());
     Found { width, height, lights, reach, has_text: !text.is_empty(), everything }
+}
+
+fn secrets(reading: &Reading) -> Vec<Area> {
+    reading.secrets().into_iter().flat_map(|secret| secret.areas).collect()
 }
 
 // MARK: For C#
@@ -427,14 +444,16 @@ mod tests {
         }
     }
 
-    /// Two lines, in which every letter is 10 pixels wide, and a code.
+    /// Every letter is 10 pixels wide.
+    fn line(text: &str, y: f32) -> Value {
+        let letters: Vec<[f32; 2]> =
+            (0..text.len()).map(|index| [index as f32 * 10.0, index as f32 * 10.0 + 10.0]).collect();
+        let area = json!({ "x": 0.0, "y": y, "width": text.len() as f32 * 10.0, "height": 20.0 });
+        json!({ "text": text, "area": area, "confidence": 1.0, "letters": letters })
+    }
+
+    /// Two lines and a code.
     fn page() -> Value {
-        let line = |text: &str, y: f32| {
-            let letters: Vec<[f32; 2]> =
-                (0..text.len()).map(|index| [index as f32 * 10.0, index as f32 * 10.0 + 10.0]).collect();
-            let area = json!({ "x": 0.0, "y": y, "width": text.len() as f32 * 10.0, "height": 20.0 });
-            json!({ "text": text, "area": area, "confidence": 1.0, "letters": letters })
-        };
         let area = json!({ "x": 500.0, "y": 0.0, "width": 90.0, "height": 90.0 });
         let code = json!({ "text": "https://a.example", "isQr": true, "area": area });
         let lines = [line("The first words", 0.0), line("see www.example.com", 400.0)];
@@ -491,6 +510,23 @@ mod tests {
     }
 
     #[test]
+    fn tells_where_something_private_is_and_not_what() {
+        let lines = [line("Write to anna@example.com today", 100.0), line("and nothing else", 300.0)];
+        let page = json!({ "width": 800, "height": 600, "scale": 1.0, "lines": lines, "codes": [] });
+        let (text, _) = open(&json!({ "reading": page }));
+        // Two pixels more than the address has on each side.
+        let area = json!({ "x": 88.0, "y": 98.0, "width": 164.0, "height": 24.0 });
+        assert_eq!(ask(text, &json!({ "call": "secrets" })), json!({ "answer": [area] }));
+        // SAFETY: Nobody uses it afterwards.
+        unsafe { screenshot_text_close(text) };
+
+        let (text, _) = open(&self::page());
+        assert_eq!(ask(text, &json!({ "call": "secrets" })), json!({ "answer": [] }));
+        // SAFETY: As above.
+        unsafe { screenshot_text_close(text) };
+    }
+
+    #[test]
     fn says_why_there_is_no_text() {
         let folder = std::env::temp_dir();
         let capture = |root: &Path| {
@@ -520,7 +556,7 @@ mod tests {
         let (shared, client) = (Arc::new(Shared::default()), Client::at(&std::env::temp_dir().join("nobody")));
         let known = Arc::clone(&shared);
         let picture = Picture::new(1, 1, 1.0, vec![0; 4]).unwrap();
-        let ticket = client.read(picture, Urgency::Wish, move |result| known.settle(result.ok().as_ref()));
+        let ticket = client.read(picture, Urgency::Wish, move |result| known.settle(result.ok()));
         let text = Text { shared, errand: Some((client, ticket)) };
         assert_eq!(text.answer(Call::Wait).unwrap_err(), Problem::Failed);
     }
