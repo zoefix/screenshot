@@ -10,5 +10,5 @@ mod track;
 mod write;
 
 pub use self::read::read;
-pub use self::track::{Content, Edit, Sample, Track};
+pub use self::track::{Content, Track};
 pub use self::write::{Strand, write};

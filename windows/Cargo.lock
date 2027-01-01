@@ -938,6 +938,8 @@ dependencies = [
  "screenshot-movie",
  "screenshot-recording",
  "screenshot-settings",
+ "windows",
+ "windows-core 0.101.0",
 ]
 
 [[package]]

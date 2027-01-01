@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
 use super::testing::{movie, sound};
+use super::track::Edit;
 use super::*;
 use crate::span::SECOND;
 use crate::trouble::Trouble;

@@ -1,6 +1,7 @@
 //! Made-up tracks.
 
-use super::{Content, Edit, Sample, Track};
+use super::track::{Edit, Sample};
+use super::{Content, Track};
 
 /// Upright, and 16 by 16 pixels.
 fn shape() -> [u8; 44] {

@@ -179,7 +179,8 @@ mod tests {
         let bits = f64::from(plan.bit_rate()) * 60.0 + 160_000.0 * 60.0;
         assert!(bits / 8.0 <= 6_000_000.0, "{plan:?}");
         // That is not much for so many pixels.
-        assert!(plan.rate == 30 && plan.size.0 < 1920 && plan.size.0 % 2 == 0 && plan.size.1 % 2 == 0, "{plan:?}");
+        let is_even = plan.size.0.is_multiple_of(2) && plan.size.1.is_multiple_of(2);
+        assert!(plan.rate == 30 && plan.size.0 < 1920 && is_even, "{plan:?}");
         let generous = MovieJob { largest_size: Some(1_000_000_000), ..job };
         assert_eq!(self::plan(&footage(), &generous).bit_rate(), 12_000_000);
     }
