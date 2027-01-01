@@ -12,6 +12,7 @@
 [![リリース](https://img.shields.io/github/v/release/zoefix/screenshot?style=flat-square)](https://github.com/zoefix/screenshot/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/zoefix/screenshot/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/zoefix/screenshot/actions/workflows/ci.yml)
 ![macOS 26以降](https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple)
+![Windows 10 22H2以降](https://img.shields.io/badge/Windows-10%2022H2%2B-black?style=flat-square)
 [![ライセンス：MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
 <img src="docs/images/select.webp" width="900" alt="画面の一部を選択している様子：周囲は暗くなり、選択範囲の下にツールが浮かぶ">
@@ -19,6 +20,8 @@
 </div>
 
 ## インストール
+
+### Mac
 
 **macOS 26以降**、AppleシリコンおよびIntel対応。ターミナルに貼り付けて実行します。
 
@@ -37,6 +40,17 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 `--purge`を付けると、設定とキャッシュも削除されます。
 </details>
+
+### Windows
+
+**Windows 11、またはWindows 10 22H2。** インストーラをダウンロードして開きます。管理者権限は必要ありません。
+
+- ほとんどのパソコン：[Screenshot-Windows-x64.exe](https://github.com/zoefix/screenshot/releases/latest/download/Screenshot-Windows-x64.exe)
+- SnapdragonなどのARMプロセッサを搭載したパソコン：[Screenshot-Windows-arm64.exe](https://github.com/zoefix/screenshot/releases/latest/download/Screenshot-Windows-arm64.exe)
+
+ブラウザとWindowsが警告を表示します。インストーラには、ほかの会社に費用を払って保証してもらうのではなく、私たち自身が署名しているためです。ファイルを残し、「詳細情報」、「実行」の順にクリックしてください。スマート アプリ コントロールが有効なパソコンでは開けません。
+
+これは最初のWindows版です。撮影、スタイルの適用、保存、共有ができます。ショートカットは<kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>です。以下で紹介する機能の多くは[これから](#今後の予定)追加されます。Windows 11は実機で、Windows 10は仮想マシンでのみ動作を確認しています。
 
 ## スクリーンショットを撮る
 
@@ -169,7 +183,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 - **権限は1つだけ：画面収録とシステムオーディオ録音**。ショートカットを押したときにのみ使用されます。マイク、カメラ、キー表示のための「入力監視」は、収録でオンにしたときだけ許可を求めます。Macを制御する許可を求めるのは、スクロールキャプチャの自動スクロールをオンにしたときだけです。
 - **何を残すかは自分で決められます**。履歴をオフにしたり、上限を設定したり、ネットバンキングなど残したくないアプリを除外したりできます。
 - **指示しない限り、Macの外には何も出ません**。アカウントも、解析も、サーバーもありません。アプリはGitHubで新しいバージョンを確認しますが、オフにすることもできます。モデルと通信するのは、翻訳用のモデルを選んだときだけです。キーはキーチェーンに保存され、それぞれ対応するサービス以外には送られません。
-- **アップデートは検証されます**。ファイルを置き換える前に、リリースのサイズ、SHA-256、インストール済みアプリのApple開発者署名を照合します。
+- **アップデートは検証されます**。ファイルを置き換える前に、リリースのサイズ、SHA-256、インストール済みアプリのApple開発者署名を照合します。Windowsでは、代わりに公開者だけが作れる署名を照合します。
 
 ## 設定
 
@@ -184,8 +198,10 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 | | |
 | --- | --- |
-| **現在** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル、注釈、マスキング、テキスト取得、翻訳、画像の固定、履歴、スクロールキャプチャ、画面収録、HDR、「ショートカット」、コントロールセンター |
-| **将来** | WindowsおよびLinux対応（同じコアを使用） |
+| **Mac版** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル、注釈、マスキング、テキスト取得、翻訳、画像の固定、履歴、スクロールキャプチャ、画面収録、HDR、「ショートカット」、コントロールセンター |
+| **Windows版** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル |
+| **開発中** | Windows版の注釈、マスキング、テキスト取得、画像の固定、履歴、スクロールキャプチャ |
+| **将来** | Windows版の画面収録と翻訳、その後Linux |
 
 設計の全体像は[`spec/`](spec/DESIGN.md)（繁体字中国語）にあります。
 
@@ -201,6 +217,8 @@ open dist/Screenshot.app
 ```
 
 インターフェースはSwiftで書かれており、メニューバーアプリにAppKit、設定、履歴、エディタにSwiftUIを使っています。ピクセルを扱う処理はすべて[`core/`](core)のRustコアにまとめられ、macOS、Linux、Windowsでテストされています。`swift run --package-path macos ScreenshotProbe pictures <folder>`を実行すると、権限なしでアプリのすべての画面を描画できます。
+
+Windows版は[`windows/`](windows)にあります。常駐するプログラムはRust、設定はC#とWinUI 3で書かれています。ビルドの手順は[自動テスト](.github/workflows/windows.yml)にすべて含まれています。
 
 ## 制作
 

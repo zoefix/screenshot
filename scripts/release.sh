@@ -11,17 +11,21 @@ SUMS_NAME="SHA256SUMS.txt"
 source "$REPO_ROOT/scripts/release/apple.sh"
 # shellcheck source=scripts/release/github.sh
 source "$REPO_ROOT/scripts/release/github.sh"
+# shellcheck source=scripts/release/windows.sh
+source "$REPO_ROOT/scripts/release/windows.sh"
 
 usage() {
     cat <<USAGE
 Usage: scripts/release.sh <version> [--dry-run | --resume]
 
-Checks that everything is ready, builds and signs Screenshot, has Apple notarize
-it and publishes it on GitHub. Nothing is public before the last step.
+Checks that everything is ready, builds and signs Screenshot for macOS, has Apple
+notarize it, signs the installers for Windows that CI has built, and publishes
+all of it on GitHub. Nothing is public before the last step.
 
 Options:
-  --dry-run    Check, build, sign and pack, but do not notarize or publish.
-               Goes on when a check fails, so that all of it can be tried.
+  --dry-run    Check, build, sign and pack the app for macOS, but do not notarize
+               or publish. Goes on when a check fails, so that all of it can be
+               tried.
   --resume     Continue a release that stopped after it was built, for example
                because Apple needed too long.
   -h, --help   Show this help.
@@ -79,7 +83,7 @@ done
 ((DRY_RUN + RESUME < 2)) || die "--dry-run and --resume do not go together."
 
 [[ "$(uname -s)" == "Darwin" ]] || die "This script needs macOS."
-for tool in git gh python3 xcrun codesign security spctl plutil shasum curl; do
+for tool in git gh python3 xcrun codesign security spctl plutil shasum curl cargo osslsigncode; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is missing."
 done
 
@@ -161,6 +165,12 @@ check_apple() {
             "Make one with \"xcrun notarytool store-credentials\"."
 }
 
+check_windows() {
+    has_release_keys \
+        || problem "The keys that installed apps for Windows trust are not in the keychain." \
+            "\"sign-release restore <backup.dmg>\" brings them back. See spec/UPDATES.md, 13.6."
+}
+
 # What CI does on the machines of GitHub.
 test_here() {
     local probe=(--package-path "$REPO_ROOT/macos" --scratch-path "$REPO_ROOT/macos/.build/probe" -c release)
@@ -223,13 +233,27 @@ notarize() {
     is_accepted_by_gatekeeper "$APP" || die "macOS would not let people open $APP."
 }
 
+# A release that goes on later has them already.
+fetch_windows() {
+    if [[ -d "$WORK/windows" ]]; then return; fi
+    step "Fetching the installers for Windows"
+    fetch_installers "$COMMIT" "$WORK/windows" \
+        || pause "GitHub has no installers from ${COMMIT:0:12} that it vouches for."
+}
+
 pack() {
     step "Packing $ZIP_NAME"
     rm -rf "$FILES"
     mkdir -p "$FILES"
     "$MACOS_SCRIPTS/pack-app.sh" "$APP" "$FILES/$ZIP_NAME"
-    (cd -- "$FILES" && shasum -a 256 "$ZIP_NAME" > "$SUMS_NAME")
     info "$FILES/$ZIP_NAME ($(($(stat -f %z "$FILES/$ZIP_NAME") / 1000)) KB)"
+}
+
+sign_windows() {
+    step "Signing the installers for Windows, and the checksums of all files"
+    info "macOS may ask whether the keys can be used."
+    cp "$WORK/windows/"*.exe "$FILES"
+    sign_release sign "$FILES" || pause "The files for Windows were not signed."
 }
 
 publish() {
@@ -253,6 +277,7 @@ step "Checking"
 if ((RESUME)); then check_saved; else check_sources; fi
 check_github
 check_apple
+check_windows
 if ((PROBLEMS == 0)); then
     info "$TAG can be released from ${COMMIT:0:12}."
 elif ((DRY_RUN)); then
@@ -269,12 +294,15 @@ if ((RESUME == 0)); then build; fi
 if ((DRY_RUN)); then
     pack
     step "Done"
-    info "A real release would now have Apple notarize the app, tag ${COMMIT:0:12} as $TAG and publish both files."
+    info "A real release would now have Apple notarize the app, sign the installers for Windows from CI,"
+    info "tag ${COMMIT:0:12} as $TAG and publish everything."
     ((PROBLEMS == 0)) || die "Before that, $PROBLEMS of the checks above have to pass."
     exit 0
 fi
+fetch_windows
 notarize
 pack
+sign_windows
 publish
 
 step "Done"

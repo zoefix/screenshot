@@ -7,7 +7,12 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# How releases for Windows are signed. Apple's signatures do the same for macOS, so its app is built without this.
+signature = ["dep:ed25519-compact"]
+
 [dependencies]
+ed25519-compact = { version = "2.8", default-features = false, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 

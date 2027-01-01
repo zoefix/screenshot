@@ -1,0 +1,145 @@
+{
+  "toStudio": [
+    {
+      "type": "about",
+      "version": "1.1.0",
+      "saveFolder": "C:\\Users\\somebody\\Pictures\\Screenshots",
+      "backdrops": "C:\\Users\\somebody\\AppData\\Roaming\\Screenshot\\Backdrops",
+      "wallpaper": null
+    },
+    {
+      "type": "settings",
+      "values": {
+        "style": "transparent",
+        "style.shadowRoom": 28.0,
+        "shortcut.capture": "ctrl+shift+49",
+        "shortcut.window": null
+      }
+    },
+    {
+      "type": "show",
+      "window": "settings",
+      "pane": "style"
+    },
+    {
+      "type": "show",
+      "window": "guide",
+      "pane": null
+    },
+    {
+      "type": "taken-keys",
+      "names": [
+        "shortcut.capture"
+      ]
+    },
+    {
+      "type": "update",
+      "state": "unknown"
+    },
+    {
+      "type": "update",
+      "state": "checking"
+    },
+    {
+      "type": "update",
+      "state": "current"
+    },
+    {
+      "type": "update",
+      "state": "available",
+      "news": {
+        "version": "1.2.0",
+        "title": "Screenshot 1.2",
+        "notes": "- Faster\n- **Smaller**",
+        "page": "https://github.com/zoefix/screenshot/releases/tag/v1.2.0",
+        "publishedAt": "2026-12-31T08:00:00Z",
+        "size": 61000000
+      }
+    },
+    {
+      "type": "update",
+      "state": "loading",
+      "news": {
+        "version": "1.2.0",
+        "title": "Screenshot 1.2",
+        "notes": "- Faster\n- **Smaller**",
+        "page": "https://github.com/zoefix/screenshot/releases/tag/v1.2.0",
+        "publishedAt": "2026-12-31T08:00:00Z",
+        "size": 61000000
+      },
+      "share": 0.25
+    },
+    {
+      "type": "update",
+      "state": "installing",
+      "news": {
+        "version": "1.2.0",
+        "title": "Screenshot 1.2",
+        "notes": "- Faster\n- **Smaller**",
+        "page": "https://github.com/zoefix/screenshot/releases/tag/v1.2.0",
+        "publishedAt": "2026-12-31T08:00:00Z",
+        "size": 61000000
+      }
+    },
+    {
+      "type": "update",
+      "state": "failed",
+      "news": null,
+      "problem": "update.failed.network"
+    },
+    {
+      "type": "formats",
+      "names": [
+        "png",
+        "jpeg",
+        "webp"
+      ]
+    },
+    {
+      "type": "problem",
+      "problem": "backdrop.failed"
+    },
+    {
+      "type": "tried"
+    },
+    {
+      "type": "close"
+    }
+  ],
+  "fromStudio": [
+    {
+      "type": "change",
+      "name": "style",
+      "value": "backdrop"
+    },
+    {
+      "type": "change",
+      "name": "style.cornerRadius",
+      "value": null
+    },
+    {
+      "type": "pause-keys",
+      "isPaused": true
+    },
+    {
+      "type": "add-backdrop",
+      "path": "C:\\Users\\somebody\\Pictures\\sea.jpg"
+    },
+    {
+      "type": "capture"
+    },
+    {
+      "type": "guide-done"
+    },
+    {
+      "type": "check-for-updates"
+    },
+    {
+      "type": "install-update"
+    },
+    {
+      "type": "skip-version",
+      "version": "1.2.0"
+    }
+  ]
+}

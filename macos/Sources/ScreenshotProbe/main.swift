@@ -37,6 +37,14 @@ Task { @MainActor in
             print("failed:", error)
             exit(1)
         }
+    case "marks" where arguments.count > 2:
+        do {
+            try MarksCheck(folder: URL(filePath: arguments[2], directoryHint: .isDirectory)).run()
+            exit(0)
+        } catch {
+            print("failed:", error)
+            exit(1)
+        }
     case "service" where arguments.count > 4:
         do {
             guard let check = ServiceCheck(folder: URL(filePath: arguments[2], directoryHint: .isDirectory), Array(arguments.dropFirst(3))) else {
@@ -64,6 +72,7 @@ Task { @MainActor in
         }
     default:
         print("usage: ScreenshotProbe memory [rounds] | budget | history [captures] | reading <texts>... [loud] | translation <folder> [loud] [scenes]...")
+        print("       | marks <folder>")
         print("       | pictures <folder> [app | work | recording | studio | models]")
         print("       | service <folder> <service> <model> [protocol] [effort] [scenes]...   with the key in the file $SCREENSHOT_KEY_FILE")
         exit(2)

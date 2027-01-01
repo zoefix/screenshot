@@ -1,0 +1,138 @@
+//! Every setting: its name in the file, what it is as long as nobody has changed it, and what it may be.
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+/// A setting whose value has this type.
+#[derive(Debug)]
+pub struct Key<T: 'static> {
+    pub name: &'static str,
+    pub(crate) standard: fn() -> T,
+    /// Turns what is out of range into the nearest value that is not.
+    pub(crate) tidy: fn(T) -> T,
+}
+
+/// A setting without its type, for whoever deals with all of them.
+#[derive(Debug, Clone, Copy)]
+pub struct AnyKey {
+    pub name: &'static str,
+    /// Whether the user changes it in the settings. All others belong to the program that stays open.
+    pub is_public: bool,
+    pub(crate) standard: fn() -> Value,
+    /// The value as it is kept, or None for one that this setting cannot have.
+    pub(crate) read: fn(&Value) -> Option<Value>,
+}
+
+impl<T: Serialize + DeserializeOwned> Key<T> {
+    pub(crate) fn read(&self, value: &Value) -> Option<T> {
+        T::deserialize(value).ok().map(self.tidy)
+    }
+}
+
+macro_rules! keys {
+    ($($visibility:ident $constant:ident: $type:ty = $name:literal, $standard:expr $(, $tidy:expr)?;)*) => {
+        /// All settings by name.
+        pub mod key {
+            #![allow(clippy::redundant_closure)]
+            use super::*;
+            use crate::*;
+
+            $(pub const $constant: Key<$type> =
+                Key { name: $name, standard: || $standard, tidy: keys!(@tidy $($tidy)?) };)*
+        }
+
+        const ALL: &[AnyKey] = &[$(AnyKey {
+            name: $name,
+            is_public: keys!(@public $visibility),
+            standard: || serde_json::to_value((key::$constant.standard)()).expect("a simple value"),
+            read: |value| serde_json::to_value(key::$constant.read(value)?).ok(),
+        },)*];
+    };
+    (@tidy) => { |value| value };
+    (@tidy $tidy:expr) => { $tidy };
+    (@public user) => { true };
+    (@public own) => { false };
+}
+
+const CONTROL_SHIFT: crate::Modifiers = crate::Modifiers::CONTROL.with(crate::Modifiers::SHIFT);
+
+/// Only the hot keys that work. One that would swallow normal typing counts as none.
+fn usable(key: Option<crate::HotKey>) -> Option<crate::HotKey> {
+    key.filter(|key| key.is_usable())
+}
+
+fn short(mut text: String) -> String {
+    text.truncate(text.floor_char_boundary(4096));
+    text
+}
+
+keys! {
+    // General
+    user LANGUAGE: Language = "language", Language::System;
+    user LAUNCH_AT_LOGIN: bool = "launchAtLogin", false;
+    user SHOW_THUMBNAIL: bool = "showThumbnail", true;
+    user THUMBNAIL_SIDE: ThumbnailSide = "thumbnailSide", ThumbnailSide::Right;
+    user THUMBNAIL_SECONDS: u32 = "thumbnailSeconds", 6, |seconds| seconds.clamp(3, 60);
+
+    // Hot keys. The first one is Ctrl+Shift+1.
+    user CAPTURE_KEY: Option<HotKey> = "shortcut.capture", Some(HotKey::new(CONTROL_SHIFT, 0x31)), usable;
+    user SCREEN_KEY: Option<HotKey> = "shortcut.screen", None, usable;
+    user WINDOW_KEY: Option<HotKey> = "shortcut.window", None, usable;
+    user REPEAT_KEY: Option<HotKey> = "shortcut.repeat", None, usable;
+    user DELAYED_KEY: Option<HotKey> = "shortcut.delayed", None, usable;
+    // Print Screen opens this app instead of the Snipping Tool.
+    user REPLACE_SYSTEM_KEYS: bool = "shortcut.replaceSystem", false;
+
+    // Capture
+    user DETECT_ELEMENTS: bool = "capture.detectElements", true;
+    user EXCLUDE_OWN_WINDOWS: bool = "capture.excludeOwnWindows", true;
+    user HIDE_DESKTOP_ICONS: bool = "capture.hideDesktopIcons", false;
+    user SHOW_CURSOR: bool = "capture.showCursor", false;
+    user DELAY: u32 = "capture.delay", 3, |seconds| seconds.clamp(1, 60);
+    user COLOR_FORMAT: ColorFormat = "capture.colorFormat", ColorFormat::Hex;
+    // Empty for `Screenshots` in the pictures of the user.
+    user SAVE_FOLDER: String = "capture.saveFolder", String::new(), short;
+    // Empty for the text `file.defaultTemplate` in the language of the user.
+    user FILE_NAME: String = "capture.fileName", String::new(), short;
+    user FOLDER_PER_APP: bool = "capture.folderPerApp", false;
+
+    // Style. Lengths are points, 96 of which make an inch.
+    user STYLE: OutputStyle = "style", OutputStyle::Transparent;
+    user FOLLOW_SYSTEM_CORNERS: bool = "style.followSystemCorners", true;
+    user CORNER_RADIUS: f64 = "style.cornerRadius", 16.0, |radius| radius.clamp(0.0, 64.0);
+    user SHADOW: ShadowChoice = "style.shadow", ShadowChoice::System;
+    user SHADOW_ROOM: f64 = "style.shadowRoom", 28.0, |room| room.clamp(0.0, 56.0);
+    user BACKDROP: BackdropChoice = "style.backdrop", BackdropChoice::Dawn;
+    user BACKDROP_COLOR: String = "style.backdropColor", "#E8ECF4".to_owned(), short;
+    // The name of a file in the folder of the backdrops, without its extension.
+    user BACKDROP_PICTURE: String = "style.backdropPicture", String::new(), short;
+    user BACKDROP_PADDING: f64 = "style.backdropPadding", 56.0, |padding| padding.clamp(0.0, 240.0);
+    user RATIO: OutputRatio = "style.ratio", OutputRatio::Free;
+    user WATERMARK: String = "style.watermark", String::new(), short;
+    // The looks that the user has kept, as JSON in a text, like on macOS.
+    user PRESETS: String = "style.presets", "[]".to_owned();
+    user FORMAT: ImageFormat = "output.format", ImageFormat::Png;
+    user QUALITY: f64 = "output.quality", 0.9, |quality| quality.clamp(0.1, 1.0);
+    user SCALE: ImageScale = "output.scale", ImageScale::Native;
+    user COPY_WHEN_SAVING: bool = "output.copyWhenSaving", true;
+
+    // Updates
+    user CHECK_FOR_UPDATES: bool = "updates.automatic", true;
+    // Seconds since 1970.
+    own LAST_UPDATE_CHECK: f64 = "updates.lastCheck", 0.0;
+    own SKIPPED_VERSION: String = "updates.skipped", String::new(), short;
+
+    // What has happened so far
+    own GUIDE_DONE: bool = "state.onboardingDone", false;
+    // What Windows did with Print Screen before this app took it, -1 for nothing. None as long as it has not.
+    own PRINT_SCREEN_BEFORE: Option<i64> = "state.printScreenBefore", None;
+    // How often there was a hint about the keys.
+    own HINTS_SHOWN: u32 = "state.hintsShown", 0;
+    // The last area, to capture it again: left, top, width and height on the desktop in pixels.
+    own LAST_AREA: Option<[i32; 4]> = "state.lastArea", None;
+}
+
+pub fn all_keys() -> &'static [AnyKey] {
+    ALL
+}

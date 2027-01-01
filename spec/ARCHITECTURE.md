@@ -133,11 +133,23 @@ screenshot/
 │   ├── Tests/
 │   ├── Resources/
 │   └── scripts/build-app.sh
-├── windows/                      # 後續平台
+├── windows/                      # Cargo workspace，加上 C# 的設定視窗
+│   ├── screenshot/               # 常駐主程式（Rust、Win32）
+│   ├── studio/                   # 設定與首次引導（C#、WinUI 3）
+│   ├── settings/                 # 共用：設定項目、行程之間的訊息
+│   ├── output/                   # 共用：外觀、格式、檔名、背景圖片
+│   ├── encoder/                  # 獨立程式：PNG 以外的格式
+│   ├── updater/                  # 獨立程式：查詢、下載、核對、替換
+│   ├── painter/                  # 標註的繪圖（Direct2D），並與 macOS 版比較
+│   ├── displays/                 # 只給測試機用：排列虛擬螢幕
+│   ├── setup/                    # 安裝檔與它的測試
+│   └── scripts/
 ├── linux/                        # 後續平台
 └── docs/
     └── releases/                 # 每個版本的說明
 ```
+
+Windows 版的行程分工、實測結果與計畫見 [`WINDOWS.md`](WINDOWS.md)。
 
 ## 6. 記憶體規則
 

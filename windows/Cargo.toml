@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["displays", "encoder", "output", "painter", "screenshot", "settings", "updater"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/zoefix/screenshot"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# The tests touch every pixel many times, which takes minutes without this.
+[profile.dev.package.screenshot-image]
+opt-level = 2
+
+[profile.dev.package.screenshot-codec]
+opt-level = 2

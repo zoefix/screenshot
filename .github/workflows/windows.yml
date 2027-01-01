@@ -1,0 +1,274 @@
+name: Windows
+
+# Part of every check of the project. To try something on Windows alone, push a branch that begins with try-windows/.
+on:
+  workflow_call:
+  push:
+    branches: [try-windows/**]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fixed, so that a new version of Rust brings its new warnings only when this line changes.
+  RUSTUP_TOOLCHAIN: 1.97.1
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  # Machines without a graphics card, but with a real desktop, on which the program is used like by a person.
+  programs:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # As old as Windows 10, which there is no runner for.
+          - name: Windows Server 2022 (x64)
+            runner: windows-2022
+          - name: Windows Server 2025 (x64)
+            runner: windows-2025
+          - name: Windows 11 (ARM)
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update --component clippy,rustfmt
+      - name: Bring back what Cargo has built
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            windows/target
+          key: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: built-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Check the format
+        run: cargo fmt --all --check
+      - name: Check for warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- --deny warnings
+      - name: Test
+        run: cargo test --locked --workspace
+      - name: Test what only tests and the maintainer use
+        run: cargo test --locked --package screenshot-updater --features testing,signing
+      - name: Build
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder
+      # Windows 11 still shows the last page of its setup above everything else, and then the start menu.
+      - name: Clear the desktop
+        if: runner.arch == 'ARM64'
+        run: scripts\Clear-Desktop.ps1
+      - name: Let the program check itself
+        timeout-minutes: 5
+        run: |
+          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures | Out-String -Stream
+          exit $LASTEXITCODE
+      - name: Let it check itself again, with the way of Windows 10
+        timeout-minutes: 5
+        run: |
+          target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures\plain --plain | Out-String -Stream
+          exit $LASTEXITCODE
+      # Changes settings of Windows for a moment. Servers have no panel to share something.
+      - name: Let it reach into Windows
+        timeout-minutes: 5
+        run: |
+          $panel = if ($env:RUNNER_ARCH -eq 'ARM64') { '--with-share-panel' }
+          target\release\Screenshot.exe --diagnose --rounds 1 --without-tour --with-system $panel --pictures pictures\system | Out-String -Stream
+          exit $LASTEXITCODE
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures-${{ matrix.runner }}
+          path: windows/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  monitors:
+    name: Windows with four monitors
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Bring back what Cargo has built
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            windows/target
+          key: built-windows-2025-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('windows/Cargo.lock') }}
+          restore-keys: built-windows-2025-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Build
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package displays
+      - name: Add three monitors
+        run: scripts\Add-Monitors.ps1
+      - name: Use monitors of different scales
+        timeout-minutes: 10
+        run: |
+          target\release\displays.exe 1920x1080@100 3840x2160@200 2560x1440@150 1920x1080@125
+          target\release\Screenshot.exe --diagnose --rounds 2 --pictures pictures\scales | Out-String -Stream
+          $first = $LASTEXITCODE
+          target\release\Screenshot.exe --diagnose --rounds 2 --pictures pictures\scales-plain --plain | Out-String -Stream
+          exit ($first + $LASTEXITCODE)
+      - name: Use monitors with HDR
+        timeout-minutes: 10
+        run: |
+          target\release\displays.exe 1920x1080@100 3840x2160@200+hdr 2560x1440@150+hdr 1920x1080@125+hdr
+          target\release\Screenshot.exe --diagnose --rounds 2 --without-tour --pictures pictures\hdr | Out-String -Stream
+          $first = $LASTEXITCODE
+          target\release\Screenshot.exe --diagnose --rounds 2 --without-tour --pictures pictures\hdr-plain --plain | Out-String -Stream
+          exit ($first + $LASTEXITCODE)
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures-monitors
+          path: windows/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # What people download, and all that it does on their computers.
+  installer:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Installer (x64)
+            architecture: x64
+            platform: x64
+            runner: windows-2025
+          - name: Installer (ARM64)
+            architecture: arm64
+            platform: ARM64
+            runner: windows-11-arm
+            # Takes much longer there, and only the system is another one.
+            pictures: --only normal-light
+          - name: Installer (x64) on Windows Server 2022
+            architecture: x64
+            platform: x64
+            runner: windows-2022
+            pictures: --only normal-light-zh-Hant,normal-light-en
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/studio/global.json
+      - name: Bring back what was built before
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.nuget/packages
+            core/target
+            windows/target
+          key: installer-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('core/Cargo.lock', 'windows/Cargo.lock', 'windows/studio/**/*.csproj') }}
+          restore-keys: installer-${{ matrix.runner }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: Build the programs
+        run: cargo build --locked --release --package screenshot --package screenshot-encoder --package screenshot-updater
+      - name: Build the core for the settings
+        working-directory: core
+        run: cargo build --locked --release --package screenshot-ffi
+      - name: Test the settings
+        working-directory: windows/studio
+        run: dotnet run --project Tests --configuration Release
+      - name: Build the settings
+        working-directory: windows/studio
+        run: dotnet publish App --configuration Release --runtime win-${{ matrix.architecture }} -p:Platform=${{ matrix.platform }} --output out\program
+      - name: Clear the desktop
+        if: runner.arch == 'ARM64'
+        run: scripts\Clear-Desktop.ps1
+      # Every page in every language, light and dark. Also finds texts that are cut off.
+      - name: Take pictures of the settings
+        timeout-minutes: 10
+        working-directory: windows/studio
+        run: |
+          & 'out\program\Screenshot Studio.exe' --pictures out\pictures ${{ matrix.pictures }} | Out-String -Stream
+          exit $LASTEXITCODE
+      - name: Let the program check itself and its settings
+        timeout-minutes: 5
+        run: |
+          Copy-Item studio\out\program target\release\Studio -Recurse
+          target\release\Screenshot.exe --diagnose --rounds 1 --pictures pictures | Out-String -Stream
+          $result = $LASTEXITCODE
+          Remove-Item target\release\Studio -Recurse
+          exit $result
+      - name: Collect the licenses
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          python scripts\licenses.py --nuget $HOME\.nuget\packages --output out\Licenses.txt
+      - name: Build two versions of the installer
+        run: setup\Test-Setup.ps1 -Part Build -Studio studio\out\program -Licenses out\Licenses.txt
+      - name: Install it
+        timeout-minutes: 5
+        run: setup\Test-Setup.ps1 -Part Install
+      - name: Refuse what somebody has tampered with
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Refuse
+      - name: Go back when an update fails
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Fail
+      - name: Update it
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Update
+      - name: Remove it
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Remove
+      - name: Take pictures of the setup
+        timeout-minutes: 10
+        run: setup\Test-Setup.ps1 -Part Look
+      # Without a key, nobody could ever update.
+      - name: Build the installer for a release
+        run: |
+          cargo test --locked --package screenshot-updater -- --ignored there_is_a_key
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          setup\Build-Setup.ps1 -Architecture ${{ matrix.architecture }} -Programs target\release -Studio studio\out\program -Licenses out\Licenses.txt -Output out -Release
+      - name: Keep the pictures and the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.runner }}
+          path: |
+            windows/pictures
+            windows/studio/out/pictures
+            ${{ runner.temp }}/setup/*.log
+            ${{ runner.temp }}/setup/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Hand on the installer
+        if: matrix.runner != 'windows-2022'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Screenshot-Windows-${{ matrix.architecture }}
+          path: windows/out/Screenshot-Windows-${{ matrix.architecture }}.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

@@ -12,6 +12,7 @@
 [![發布版本](https://img.shields.io/github/v/release/zoefix/screenshot?style=flat-square)](https://github.com/zoefix/screenshot/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/zoefix/screenshot/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/zoefix/screenshot/actions/workflows/ci.yml)
 ![macOS 26 或更新版本](https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple)
+![Windows 10 22H2 或更新版本](https://img.shields.io/badge/Windows-10%2022H2%2B-black?style=flat-square)
 [![授權條款：MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
 <img src="docs/images/select.webp" width="900" alt="選取螢幕的一部分：周圍變暗，工具浮在選取範圍下方">
@@ -19,6 +20,8 @@
 </div>
 
 ## 安裝
+
+### Mac
 
 **macOS 26 或更新版本**，支援 Apple 晶片與 Intel。貼到終端機執行：
 
@@ -37,6 +40,17 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 加上 `--purge` 會一併移除設定與快取。
 </details>
+
+### Windows
+
+**Windows 11，或 Windows 10 22H2。** 下載安裝檔並打開，不需要系統管理員權限。
+
+- 大多數的電腦：[Screenshot-Windows-x64.exe](https://github.com/zoefix/screenshot/releases/latest/download/Screenshot-Windows-x64.exe)
+- 使用 ARM 處理器的電腦，例如 Snapdragon：[Screenshot-Windows-arm64.exe](https://github.com/zoefix/screenshot/releases/latest/download/Screenshot-Windows-arm64.exe)
+
+瀏覽器和 Windows 都會警告你，因為安裝檔由我們自己簽章，沒有付費請別的公司擔保。請保留檔案，再依序點「其他資訊」和「仍要執行」。開啟了「智慧型應用程式控制」的電腦則無法安裝。
+
+這是第一個 Windows 版本，可以截圖、套用樣式、儲存和分享，快速鍵是 <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>。下面介紹的功能，有許多[還在路上](#接下來)。Windows 11 在真機上測試過，Windows 10 只在虛擬機上測試過。
 
 ## 截圖
 
@@ -169,7 +183,7 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 - **只需要一個權限：螢幕與系統錄音**。只在你按下快速鍵時使用。麥克風、相機，以及顯示按鍵用的「輸入監控」，都等你在錄影時打開才會詢問。控制 Mac 的權限，只在你打開長截圖自動捲動時才會詢問。
 - **留下什麼由你決定**。可以關閉歷史記錄、設定上限，或是排除網路銀行這類不想留下紀錄的 App。
 - **除非你要求，否則什麼都不會離開你的 Mac**。沒有帳號、沒有分析追蹤、沒有伺服器。App 會向 GitHub 查詢有沒有新版本，可以關閉；只有在你選了翻譯用的模型時，才會連到那個模型。金鑰存在鑰匙圈裡，每一把只會送到它自己的服務。
-- **更新前會先驗證**，替換任何檔案之前，都會先比對該版本的檔案大小、SHA-256，以及已安裝 App 的 Apple 開發者簽章。
+- **更新前會先驗證**，替換任何檔案之前，都會先比對該版本的檔案大小、SHA-256，以及已安裝 App 的 Apple 開發者簽章。在 Windows 上，則改為比對只有發布者簽得出來的簽章。
 
 ## 設定
 
@@ -184,8 +198,10 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 
 | | |
 | --- | --- |
-| **現在** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影、HDR、「捷徑」、控制中心 |
-| **未來** | Windows 與 Linux，共用同一個核心 |
+| **Mac 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影、HDR、「捷徑」、控制中心 |
+| **Windows 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖 |
+| **開發中** | Windows 版的標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖 |
+| **未來** | Windows 版的螢幕錄影與翻譯，然後是 Linux |
 
 完整的設計文件在 [`spec/`](spec/DESIGN.md)（繁體中文）。
 
@@ -201,6 +217,8 @@ open dist/Screenshot.app
 ```
 
 介面以 Swift 撰寫：選單列 App 使用 AppKit，設定、歷史記錄與編輯器使用 SwiftUI。所有處理像素的邏輯都放在 [`core/`](core) 的 Rust 核心中，並在 macOS、Linux 與 Windows 上測試。執行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 會畫出 App 的每個畫面，不需要任何權限。
+
+Windows 版在 [`windows/`](windows)：常駐程式使用 Rust，設定使用 C# 與 WinUI 3。編譯的每個步驟都在[它的自動測試](.github/workflows/windows.yml)裡。
 
 ## 製作
 

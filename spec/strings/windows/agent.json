@@ -1,0 +1,23 @@
+{
+  "hint.accept": { "zh-Hant": "複製並結束", "zh-Hans": "复制并结束", "en": "Copy and finish", "ja": "コピーして終了" },
+  "hint.allKeys": { "zh-Hant": "所有按鍵", "zh-Hans": "所有按键", "en": "All keys", "ja": "すべてのキー" },
+  "hint.center": { "zh-Hant": "從中心展開", "zh-Hans": "从中心展开", "en": "From the center", "ja": "中心から広げる" },
+  "hint.color": { "zh-Hant": "複製顏色", "zh-Hans": "复制颜色", "en": "Copy the color", "ja": "色をコピー" },
+  "hint.drag": { "zh-Hant": "選取範圍", "zh-Hans": "选择范围", "en": "Select an area", "ja": "範囲を選択" },
+  "hint.level": { "zh-Hant": "換成更大的一塊", "zh-Hans": "换成更大的一块", "en": "Something larger", "ja": "もっと大きい部分" },
+  "hint.move": { "zh-Hant": "移動 1 像素，加 Shift 為 10", "zh-Hans": "移动 1 像素，加 Shift 为 10", "en": "Move by 1 pixel, by 10 with Shift", "ja": "1ピクセル移動、Shiftで10ピクセル" },
+  "hint.moveAll": { "zh-Hant": "移動整個範圍", "zh-Hans": "移动整个范围", "en": "Move the whole area", "ja": "範囲ごと移動" },
+  "hint.resize": { "zh-Hant": "調整大小", "zh-Hans": "调整大小", "en": "Resize", "ja": "サイズを変更" },
+  "hint.screen": { "zh-Hant": "擷取整個螢幕", "zh-Hans": "截取整个屏幕", "en": "Capture the whole screen", "ja": "画面全体を撮影" },
+  "hint.size": { "zh-Hant": "輸入尺寸", "zh-Hans": "输入尺寸", "en": "Type a size", "ja": "サイズを入力" },
+  "hint.space": { "zh-Hant": "從指標開始框選", "zh-Hans": "从指针开始框选", "en": "Start at the pointer", "ja": "ポインタから選択を開始" },
+  "hint.square": { "zh-Hant": "鎖定比例", "zh-Hans": "锁定比例", "en": "Keep the proportions", "ja": "縦横比を固定" },
+  "hint.window": { "zh-Hant": "選取視窗", "zh-Hans": "选择窗口", "en": "Take the window", "ja": "ウインドウを選択" },
+  "key.arrows": { "zh-Hant": "方向鍵", "zh-Hans": "方向键", "en": "Arrow keys", "ja": "矢印キー" },
+  "key.click": { "zh-Hant": "按一下", "zh-Hans": "单击", "en": "Click", "ja": "クリック" },
+  "key.drag": { "zh-Hant": "拖曳", "zh-Hans": "拖动", "en": "Drag", "ja": "ドラッグ" },
+  "key.space": { "zh-Hant": "空白鍵", "zh-Hans": "空格键", "en": "Space", "ja": "スペース" },
+  "menu.quit": { "zh-Hant": "結束 Screenshot", "zh-Hans": "退出 Screenshot", "en": "Exit Screenshot", "ja": "Screenshotを終了" },
+  "shortcut.taken": { "zh-Hant": "「%@」已被其他程式使用。請在設定裡換一組快速鍵。", "zh-Hans": "“%@”已被其他程序占用。请在设置中更换快捷键。", "en": "Another app already uses “%@”. Choose a different shortcut in the settings.", "ja": "「%@」はほかのアプリが使用しています。設定で別のショートカットを選んでください。" },
+  "thumbnail.reveal": { "zh-Hant": "在檔案總管中顯示", "zh-Hans": "在文件资源管理器中显示", "en": "Show in File Explorer", "ja": "エクスプローラーで表示" }
+}

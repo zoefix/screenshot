@@ -1,0 +1,19 @@
+using Screenshot.Studio.Messages;
+using Screenshot.Studio.Preferences;
+
+namespace Screenshot.Studio.Pictures;
+
+/// <summary>Something to take a picture of.</summary>
+/// <param name="Name">The beginning of the name of the file.</param>
+/// <param name="Arrange">Brings the window into the state that the picture shows.</param>
+internal sealed record Shot(string Name, WindowKind Window, Action<Subject> Arrange)
+{
+    /// <summary>Settings that are different from the usual ones.</summary>
+    public IReadOnlyList<(Setting Setting, object? Value)> Changes { get; init; } = [];
+
+    /// <summary>Something in it never stops moving, so there is no point in waiting for it.</summary>
+    public bool IsRestless { get; init; }
+
+    /// <summary>Something lies on the window that ends with it, so only the top of the page is worth a picture.</summary>
+    public bool IsCovered { get; init; }
+}

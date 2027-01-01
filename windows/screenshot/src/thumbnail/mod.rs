@@ -1,0 +1,274 @@
+//! What has just been captured, small and in a corner of the screen. It can be dragged into other programs, and goes away by
+//! itself.
+
+mod files;
+mod kept;
+mod layout;
+mod panel;
+
+use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, KillTimer, MF_SEPARATOR, MF_STRING, MSG,
+    SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
+};
+use windows::core::{HSTRING, PCWSTR, Result};
+
+pub use self::files::{open, reveal, share, shareable};
+pub use self::kept::{Kept, tidy};
+pub use self::layout::largest;
+pub use self::panel::{Action, Card, Panel};
+use crate::canvas::Easel;
+use crate::floating::Floating;
+use crate::geometry::{Area, Point};
+use crate::monitors::Monitor;
+use crate::texts;
+
+const WM_MOUSELEAVE: u32 = 0x02A3;
+/// How long a picture takes to its corner, and how long a card takes to go away, in milliseconds.
+const FLIGHT: u32 = 350;
+const LEAVING: u32 = 220;
+/// The timers of its window: when nobody has looked at it for a while, after something was done with it, and when it has left.
+const REST_TIMER: usize = 1;
+const DONE_TIMER: usize = 2;
+const GONE_TIMER: usize = 3;
+/// Moves it on, about once for every frame.
+const GLIDE_TIMER: usize = 4;
+const FRAME: u32 = 10;
+/// The picture has arrived.
+const FLIGHT_TIMER: usize = 5;
+const DONE: u32 = 800;
+/// The pointer has to move so far until that is no click any more, in pixels.
+const THRESHOLD: i32 = 6;
+
+#[derive(Debug, Default)]
+pub struct Stack {
+    /// The newest first.
+    panels: Vec<Panel>,
+    leaving: Vec<Panel>,
+    /// Shows a picture on its way.
+    flight: Option<(HWND, Floating)>,
+    pressed: Option<(HWND, Point)>,
+    pub is_right: bool,
+    pub seconds: u32,
+}
+
+fn set_timer(window: HWND, timer: usize, time: u32) {
+    // SAFETY: The window belongs to this thread.
+    unsafe { SetTimer(Some(window), timer, time, None) };
+}
+
+fn stop_timer(window: HWND, timer: usize) {
+    // SAFETY: As above.
+    let _ = unsafe { KillTimer(Some(window), timer) };
+}
+
+impl Stack {
+    pub fn newest(&self) -> Option<HWND> {
+        self.panels.first().map(Panel::window)
+    }
+
+    pub fn owns(&self, window: HWND) -> bool {
+        self.panels.iter().chain(&self.leaving).any(|panel| panel.window() == window)
+    }
+
+    pub fn panel(&mut self, window: HWND) -> Option<&mut Panel> {
+        self.panels.iter_mut().find(|panel| panel.window() == window)
+    }
+
+    /// `origin` is where the picture was on the desktop.
+    pub fn add(&mut self, easel: &Easel, card: Card, origin: Area, monitors: &[Monitor]) -> Result<()> {
+        let panel = Panel::new(easel, card)?;
+        set_timer(panel.window(), REST_TIMER, self.seconds * 1000);
+        self.panels.insert(0, panel);
+        self.arrange(easel, monitors, Some(origin))
+    }
+
+    /// Those of one monitor lie on top of each other. The newest one of all may come from somewhere.
+    fn arrange(&mut self, easel: &Easel, monitors: &[Monitor], origin: Option<Area>) -> Result<()> {
+        let mut gone = Vec::new();
+        for (index, monitor) in monitors.iter().enumerate() {
+            let mine: Vec<usize> = (0..self.panels.len()).filter(|&at| self.panels[at].monitor == index).collect();
+            let sizes: Vec<_> = mine.iter().map(|&at| self.panels[at].size).collect();
+            let visible = monitor.work.moved(monitor.place.left, monitor.place.top);
+            let places = layout::places(&sizes, visible, monitor.scale, self.is_right);
+            for (&at, &place) in mine.iter().zip(&places) {
+                let panel = &mut self.panels[at];
+                match origin.filter(|_| at == 0) {
+                    Some(origin) => {
+                        let flight = panel.enter(easel, place, origin, monitor.place)?;
+                        self.flight = flight.map(|flight| (panel.window(), flight));
+                        set_timer(panel.window(), FLIGHT_TIMER, FLIGHT);
+                    }
+                    None if panel.glide_to(place) => set_timer(panel.window(), GLIDE_TIMER, FRAME),
+                    None => {}
+                }
+            }
+            gone.extend(mine.iter().skip(places.len()).map(|&at| self.panels[at].window()));
+        }
+        gone.extend(self.panels.iter().filter(|panel| panel.monitor >= monitors.len()).map(Panel::window));
+        gone.into_iter().try_for_each(|window| self.start_leaving(easel, window))
+    }
+
+    fn start_leaving(&mut self, easel: &Easel, window: HWND) -> Result<()> {
+        if let Some(index) = self.panels.iter().position(|panel| panel.window() == window) {
+            let mut panel = self.panels.remove(index);
+            stop_timer(window, REST_TIMER);
+            stop_timer(window, DONE_TIMER);
+            panel.kept.let_go();
+            if panel.leave(easel, self.is_right)? {
+                set_timer(window, GLIDE_TIMER, FRAME);
+            }
+            set_timer(window, GONE_TIMER, LEAVING);
+            self.leaving.push(panel);
+        }
+        Ok(())
+    }
+
+    pub fn close(&mut self, easel: &Easel, window: HWND, monitors: &[Monitor]) -> Result<()> {
+        self.start_leaving(easel, window)?;
+        self.arrange(easel, monitors, None)
+    }
+
+    /// Something was done with it, which it says before it goes.
+    pub fn finish(&mut self, easel: &Easel, window: HWND, words: &'static str) -> Result<()> {
+        if let Some(panel) = self.panel(window) {
+            panel.say(easel, words)?;
+            stop_timer(window, REST_TIMER);
+            set_timer(window, DONE_TIMER, DONE);
+        }
+        Ok(())
+    }
+
+    /// At once, because the monitors have changed or the program ends.
+    pub fn clear(&mut self) {
+        self.panels.iter().for_each(|panel| panel.kept.let_go());
+        self.panels.clear();
+        self.leaving.clear();
+        self.flight = None;
+        self.pressed = None;
+    }
+
+    /// Returns what the user wants to do with one, as far as this cannot do it by itself.
+    pub fn input(&mut self, easel: &Easel, message: &MSG, monitors: &[Monitor]) -> Result<Option<(HWND, Action)>> {
+        let window = message.hwnd;
+        let position = message.lParam.0;
+        let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
+        if message.message == WM_TIMER {
+            match message.wParam.0 {
+                GONE_TIMER => self.leaving.retain(|panel| panel.window() != window),
+                GLIDE_TIMER => {
+                    let panel = self.panels.iter_mut().chain(&mut self.leaving).find(|panel| panel.window() == window);
+                    if !panel.is_some_and(Panel::step) {
+                        stop_timer(window, GLIDE_TIMER);
+                    }
+                }
+                FLIGHT_TIMER => {
+                    stop_timer(window, FLIGHT_TIMER);
+                    self.flight.take_if(|(owner, _)| *owner == window);
+                }
+                _ => self.close(easel, window, monitors)?,
+            }
+            return Ok(None);
+        }
+        let Some(panel) = self.panel(window) else { return Ok(None) };
+        match message.message {
+            WM_MOUSEMOVE => {
+                if !panel.is_hovered() {
+                    let size = size_of::<TRACKMOUSEEVENT>() as u32;
+                    let mut wanted =
+                        TRACKMOUSEEVENT { cbSize: size, dwFlags: TME_LEAVE, hwndTrack: window, ..Default::default() };
+                    // SAFETY: The structure is complete, and the window belongs to this thread.
+                    let _ = unsafe { TrackMouseEvent(&mut wanted) };
+                }
+                panel.point(easel, Some(at))?;
+                // Nobody takes away what somebody is looking at.
+                if panel.is_hovered() {
+                    stop_timer(window, REST_TIMER);
+                }
+                self.drag(easel, window, at, monitors)
+            }
+            WM_MOUSELEAVE => {
+                panel.point(easel, None)?;
+                set_timer(window, REST_TIMER, self.seconds * 1000);
+                Ok(None)
+            }
+            WM_LBUTTONDOWN => {
+                self.pressed = Some((window, at));
+                // SAFETY: The window belongs to this thread.
+                unsafe { SetCapture(window) };
+                Ok(None)
+            }
+            WM_LBUTTONUP => {
+                let action = panel.button_at(at);
+                // SAFETY: Only gives up what was taken above.
+                let _ = unsafe { ReleaseCapture() };
+                let was_pressed = self.pressed.take().is_some_and(|(pressed, _)| pressed == window);
+                Ok(action.filter(|_| was_pressed).map(|action| (window, action)))
+            }
+            WM_LBUTTONDBLCLK => Ok(Some((window, panel.button_at(at).unwrap_or(Action::Open)))),
+            WM_RBUTTONUP => Ok(menu(window).map(|action| (window, action))),
+            _ => Ok(None),
+        }
+    }
+
+    fn drag(&mut self, easel: &Easel, window: HWND, at: Point, monitors: &[Monitor]) -> Result<Option<(HWND, Action)>> {
+        let Some((_, from)) = self.pressed.filter(|(pressed, _)| *pressed == window) else { return Ok(None) };
+        let (dx, dy) = (at.x - from.x, at.y - from.y);
+        if dx.abs().max(dy.abs()) < THRESHOLD {
+            return Ok(None);
+        }
+        self.pressed = None;
+        // SAFETY: Only gives up what was taken when the button went down.
+        let _ = unsafe { ReleaseCapture() };
+        // Pushed towards the edge of the screen.
+        let outwards = if self.is_right { dx } else { -dx };
+        if outwards > 2 * dy.abs() {
+            return Ok(Some((window, Action::Close)));
+        }
+        let Some(file) = self.panel(window).map(|panel| panel.kept.file().to_owned()) else { return Ok(None) };
+        stop_timer(window, REST_TIMER);
+        if files::drag(window, &file)? {
+            self.close(easel, window, monitors)?;
+        } else if self.panel(window).is_some() {
+            set_timer(window, REST_TIMER, self.seconds * 1000);
+        }
+        Ok(None)
+    }
+}
+
+/// Everything that can be done with one.
+fn menu(window: HWND) -> Option<Action> {
+    const ACTIONS: [Option<(Action, texts::Text)>; 8] = [
+        Some((Action::Copy, texts::COPY)),
+        Some((Action::Save, texts::SAVE)),
+        Some((Action::Share, texts::SHARE)),
+        None,
+        Some((Action::Open, texts::OPEN)),
+        Some((Action::Reveal, texts::REVEAL)),
+        None,
+        Some((Action::Close, texts::CLOSE)),
+    ];
+    // SAFETY: The menu lives until its choice is known.
+    let chosen = unsafe {
+        let list = CreatePopupMenu().ok()?;
+        for (index, entry) in ACTIONS.iter().enumerate() {
+            let _ = match entry {
+                Some((_, text)) => AppendMenuW(list, MF_STRING, index + 1, &HSTRING::from(text.get())),
+                None => AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null()),
+            };
+        }
+        let mut place = POINT::default();
+        let _ = GetCursorPos(&mut place);
+        let _ = SetForegroundWindow(window);
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON;
+        let chosen = TrackPopupMenu(list, flags, place.x, place.y, None, window, None);
+        let _ = DestroyMenu(list);
+        chosen.0
+    };
+    let index = usize::try_from(chosen).ok()?.checked_sub(1)?;
+    ACTIONS.get(index).copied().flatten().map(|(action, _)| action)
+}

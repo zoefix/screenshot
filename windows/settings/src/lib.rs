@@ -1,0 +1,19 @@
+//! The settings of the app, and what its programs tell each other about them.
+//!
+//! The program that stays open is the only one that writes the file. The one with the windows gets all values over a pipe
+//! and asks for changes the same way. Names and values are those of the app for macOS.
+
+mod choices;
+mod hot_key;
+mod keys;
+mod messages;
+mod store;
+
+pub use choices::{
+    BackdropChoice, ColorFormat, ImageFormat, ImageScale, Language, OutputRatio, OutputStyle, ShadowChoice,
+    ThumbnailSide,
+};
+pub use hot_key::{HotKey, Modifiers};
+pub use keys::{AnyKey, Key, all_keys, key};
+pub use messages::{FromStudio, News, Pane, StudioWindow, ToStudio, UpdateState, read_message, write_message};
+pub use store::{Refused, Settings};

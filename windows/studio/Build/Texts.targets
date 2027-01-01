@@ -1,0 +1,37 @@
+<Project>
+
+  <!-- Every text in every language, as one resource. What Windows says differently lies in a folder of its own and wins. -->
+  <ItemGroup>
+    <SharedTexts Include="$(RepositoryFolder)spec\strings\*.json" />
+    <WindowsTexts Include="$(RepositoryFolder)spec\strings\windows\*.json" />
+  </ItemGroup>
+
+  <!-- New texts are translated last. Until then -p:AllowMissingTexts=true shows another language in their place. -->
+  <PropertyGroup>
+    <AllowMissingTexts Condition="'$(AllowMissingTexts)' != 'true'">false</AllowMissingTexts>
+  </PropertyGroup>
+
+  <UsingTask TaskName="MergeTexts" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)MergeTexts.cs" />
+    </Task>
+  </UsingTask>
+
+  <Target
+      Name="MergeAllTexts"
+      Inputs="@(SharedTexts);@(WindowsTexts);$(MSBuildThisFileDirectory)MergeTexts.cs"
+      Outputs="$(IntermediateOutputPath)texts-allow-missing-$(AllowMissingTexts).json">
+    <MergeTexts
+        Shared="@(SharedTexts)"
+        Windows="@(WindowsTexts)"
+        AllowMissing="$(AllowMissingTexts)"
+        Output="$(IntermediateOutputPath)texts-allow-missing-$(AllowMissingTexts).json" />
+  </Target>
+
+  <Target Name="EmbedAllTexts" BeforeTargets="AssignTargetPaths" DependsOnTargets="MergeAllTexts">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)texts-allow-missing-$(AllowMissingTexts).json" LogicalName="texts.json" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
+</Project>

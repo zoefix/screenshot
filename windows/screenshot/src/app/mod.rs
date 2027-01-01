@@ -1,0 +1,538 @@
+//! The program: it waits for a hot key, freezes the monitors, lets the user select, and hands on what was selected.
+//!
+//! Everything with a window happens on one thread, in reaction to messages. What takes longer than a frame is done
+//! elsewhere and comes back through the mailbox.
+
+mod arrivals;
+mod delivery;
+mod outside;
+mod selecting;
+mod visit;
+
+use std::fmt;
+use std::sync::mpsc::Receiver;
+
+use screenshot_settings::{Settings, StudioWindow, ToStudio, UpdateState, key};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTCLIENT, KillTimer,
+    MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetTimer, TranslateMessage, WM_APP, WM_CLOSE,
+    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+};
+use windows::core::{Error, PCWSTR, Result, w};
+
+use self::arrivals::{Arrival, Mailbox};
+use self::visit::{Slot, Visit};
+use crate::canvas::Easel;
+use crate::commands::Command;
+use crate::freeze::{Gpu, is_discreet};
+use crate::home::Home;
+use crate::notice::Notice;
+use crate::output::Parcel;
+use crate::report::{Report, now};
+use crate::resident::{
+    HotKeys, Menu, Tray, autostart, give_back_print_screen, hot_keys, instance, is_calm, use_dark_menus,
+};
+use crate::studio::Studio;
+use crate::texts;
+use crate::thumbnail::{self, Stack};
+
+pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot");
+
+/// A monitor has a new picture; its number is in the first parameter.
+const PICTURE: u32 = WM_APP + 1;
+/// Something has arrived from another thread.
+const ARRIVED: u32 = WM_APP + 2;
+const TRAY: u32 = WM_APP + 3;
+/// The monitors or the settings of the system have changed.
+const CHANGED: u32 = WM_APP + 4;
+/// The first pictures are on the screen, so now there is time for the glass.
+const FROST: u32 = WM_APP + 5;
+
+/// Changes come in bunches, so wait until it has been quiet for a while.
+const SETTLE_TIMER: usize = 1;
+const SETTLE: u32 = 400;
+/// A while after a visit, when the desktop window manager has let go of its pictures. Nobody knows when it does, and with
+/// several monitors it can take seconds, so this happens more than once.
+const REST_TIMER: usize = 2;
+const REST: u32 = 1200;
+const RESTS: u32 = 3;
+/// Longer than any picture takes, unless the capture service of the system hangs.
+const LATE_TIMER: usize = 3;
+const LATE: u32 = 350;
+/// Another program has the clipboard. Some of the system's own look at everything that is copied, which takes a while.
+const AGAIN_TIMER: usize = 4;
+const AGAIN: u32 = 30;
+const MOST_TRIES: u32 = 100;
+/// How often to look during a selection whether another program has taken the keyboard. The system tells as well, but too
+/// early to do anything about it.
+const KEYBOARD_TIMER: usize = 5;
+const LOOK: u32 = 30;
+/// A program that takes it more often than this during one selection may keep it.
+const MOST_LOSSES: u32 = 5;
+/// Notices go away by themselves.
+const NOTICE_TIMER: usize = 6;
+const COUNT_TIMER: usize = 7;
+/// Whether it is time to look for a new version.
+const UPDATE_TIMER: usize = 8;
+/// Windows lets go of Print Screen within 200 milliseconds after its setting has changed.
+const PRINT_SCREEN_TIMER: usize = 9;
+const LETTING_GO: u32 = 1000;
+const HOUR: u32 = 60 * 60 * 1000;
+
+/// What the tray icon reports in the lower half of the second parameter: a click, and one on what it has announced.
+const TRAY_CLICK: u32 = 0x0202;
+const TRAY_ANNOUNCEMENT_CLICK: u32 = 0x0405;
+
+/// How to start.
+#[derive(Debug)]
+pub struct Start {
+    pub report: Report,
+    pub home: Home,
+    /// Does without the capture service, as on Windows 10.
+    pub is_plain: bool,
+    /// Belongs to a check: nothing of the user's changes.
+    pub is_check: bool,
+    /// Only says that something was copied.
+    pub leaves_clipboard: bool,
+    pub first: Option<Command>,
+    pub setup: Option<Setup>,
+}
+
+/// What the installer did just before it opened the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setup {
+    Updated,
+    Failed,
+}
+
+impl Setup {
+    pub fn from_arguments(arguments: &[&str]) -> Option<Self> {
+        arguments.iter().find_map(|argument| match *argument {
+            "--updated" => Some(Self::Updated),
+            "--update-failed" => Some(Self::Failed),
+            _ => None,
+        })
+    }
+}
+
+pub struct App {
+    window: HWND,
+    tray: Tray,
+    easel: Easel,
+    home: Home,
+    settings: Settings,
+    keys: HotKeys,
+    /// The settings whose hot keys another program has.
+    taken: Vec<&'static str>,
+    /// Otherwise the pictures come from GDI.
+    uses_sessions: bool,
+    is_check: bool,
+    leaves_clipboard: bool,
+    is_calm: bool,
+    slots: Vec<Slot>,
+    /// How often the slots have been made.
+    setup: u32,
+    /// They have to be made anew, as soon as nobody is selecting.
+    is_outdated: bool,
+    visit: Option<Visit>,
+    /// How many there have been.
+    visits: u32,
+    /// How often the pictures of the last one still have to be given back.
+    rests: u32,
+    /// The seconds until a delayed capture, and where they are shown.
+    countdown: Option<(u32, Notice)>,
+    notice: Option<Notice>,
+    thumbnails: Stack,
+    /// An image on its way to the clipboard, and how often that was tried.
+    parcel: Option<(Parcel, u32)>,
+    studio: Option<Studio>,
+    /// What it was asked to show last, and when, if it was there already.
+    asked: Option<(StudioWindow, i64)>,
+    update: UpdateState,
+    is_updating: bool,
+    mail: (Mailbox, Receiver<Arrival>),
+    report: Report,
+    taskbar_restarted: u32,
+    command: u32,
+}
+
+impl fmt::Debug for App {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("App").field("monitors", &self.slots.len()).finish_non_exhaustive()
+    }
+}
+
+struct Sendable<T>(T);
+// SAFETY: Used only for handles of windows and monitors, which are numbers that any thread may use, for textures of a device
+// that locks itself, and for files of the Windows Runtime, which are agile.
+unsafe impl<T> Send for Sendable<T> {}
+
+impl<T> Sendable<T> {
+    fn get(self) -> T {
+        self.0
+    }
+}
+
+pub fn run(start: Start) -> Result<()> {
+    let first = start.first;
+    let mut app = App::new(start)?;
+    app.report.say("ready", &[now()]);
+    if let Some(command) = first
+        && let Err(error) = app.perform(command)
+    {
+        app.give_up(&error);
+    }
+    let mut message = MSG::default();
+    // SAFETY: Takes the messages of this thread only.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&message);
+            match app.handle(&message) {
+                Ok(true) => {}
+                Ok(false) => break,
+                // Nothing that goes wrong once ends a program that people rely on.
+                Err(error) => app.give_up(&error),
+            }
+            DispatchMessageW(&message);
+        }
+    }
+    Ok(())
+}
+
+impl App {
+    fn new(start: Start) -> Result<Self> {
+        let Start { report, home, is_plain, is_check, leaves_clipboard, setup, .. } = start;
+        let settings = home.load();
+        texts::use_language(settings.get(&key::LANGUAGE));
+        use_dark_menus();
+        // SAFETY: The class and the window belong to this thread.
+        let (window, taskbar_restarted) = unsafe {
+            // For dragging files into other programs.
+            OleInitialize(None)?;
+            let instance = GetModuleHandleW(None)?;
+            let class = WNDCLASSW {
+                style: CS_DBLCLKS,
+                lpfnWndProc: Some(procedure),
+                hInstance: instance.into(),
+                lpszClassName: CLASS,
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+            // Hidden, but no message-only window, which would not hear when the monitors change.
+            let window = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                CLASS,
+                w!("Screenshot"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )?;
+            SetTimer(Some(window), UPDATE_TIMER, HOUR, None);
+            (window, RegisterWindowMessageW(w!("TaskbarCreated")))
+        };
+        let mut app = Self {
+            window,
+            tray: Tray::new(window, TRAY)?,
+            easel: Easel::new(Gpu::new()?)?,
+            home,
+            settings,
+            keys: HotKeys::new(window),
+            taken: Vec::new(),
+            uses_sessions: !is_plain && is_discreet(),
+            is_check,
+            leaves_clipboard,
+            is_calm: is_calm(),
+            slots: Vec::new(),
+            setup: 0,
+            is_outdated: true,
+            visit: None,
+            visits: 0,
+            rests: 0,
+            countdown: None,
+            notice: None,
+            thumbnails: Stack::default(),
+            parcel: None,
+            studio: None,
+            asked: None,
+            update: UpdateState::Unknown,
+            is_updating: false,
+            mail: Mailbox::new(window),
+            report,
+            taskbar_restarted,
+            command: instance::message(),
+        };
+        app.follow_settings();
+        app.register_keys();
+        app.set_up()?;
+        app.greet(setup);
+        Ok(app)
+    }
+
+    /// Something went wrong: nothing stays on the screen, and the next capture may work again.
+    fn give_up(&mut self, error: &Error) {
+        self.report.note("trouble", &error.to_string());
+        if let Err(error) = self.end() {
+            self.report.note("trouble", &error.to_string());
+        }
+    }
+
+    /// Takes over what can be used at any time.
+    fn follow_settings(&mut self) {
+        texts::use_language(self.settings.get(&key::LANGUAGE));
+        self.thumbnails.is_right = self.settings.get(&key::THUMBNAIL_SIDE) == screenshot_settings::ThumbnailSide::Right;
+        self.thumbnails.seconds = self.settings.get(&key::THUMBNAIL_SECONDS);
+    }
+
+    fn register_keys(&mut self) {
+        let before = self.settings.clone();
+        self.taken = self.keys.register(&mut self.settings);
+        if self.settings != before {
+            self.save_settings();
+        }
+        for name in &self.taken {
+            self.report.note("taken", name);
+        }
+        if self.keys.is_too_early {
+            // SAFETY: A timer of this window.
+            unsafe { SetTimer(Some(self.window), PRINT_SCREEN_TIMER, LETTING_GO, None) };
+        }
+    }
+
+    fn save_settings(&self) {
+        if let Err(error) = self.home.save(&self.settings) {
+            self.report.note("unsaved", &error.kind().to_string());
+        }
+    }
+
+    /// The user has changed something in the settings.
+    fn change(&mut self, name: &str) -> Result<()> {
+        self.save_settings();
+        self.follow_settings();
+        if name.starts_with("shortcut.") {
+            self.register_keys();
+        }
+        if name == key::LAUNCH_AT_LOGIN.name && !self.is_check {
+            autostart::set(self.settings.get(&key::LAUNCH_AT_LOGIN));
+        }
+        if name == key::LANGUAGE.name || name == key::SHOW_CURSOR.name {
+            // The words are drawn already, and the sessions wait with or without a cursor.
+            self.is_outdated = true;
+            if self.visit.is_none() {
+                self.set_up()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn perform(&mut self, command: Command) -> Result<()> {
+        match command {
+            Command::Capture | Command::Window | Command::Screen | Command::Repeat => self.begin(command, now()),
+            Command::Delayed(seconds) => self.count_down(seconds),
+            Command::OpenFolder => {
+                let folder = self.settings.get(&key::SAVE_FOLDER);
+                let folder = if folder.is_empty() { self.home.surroundings().save_folder } else { folder.into() };
+                let _ = std::fs::create_dir_all(&folder);
+                thumbnail::open(&folder);
+                Ok(())
+            }
+            Command::Settings => self.show_studio(StudioWindow::Settings),
+            Command::Update => self.show_studio(StudioWindow::Update),
+            // SAFETY: Posting to the window of this thread.
+            Command::Quit => unsafe { PostMessageW(Some(self.window), WM_CLOSE, WPARAM(0), LPARAM(0)) },
+        }
+    }
+
+    /// Returns false when the program ends.
+    fn handle(&mut self, message: &MSG) -> Result<bool> {
+        let (first, second) = (message.wParam.0, message.lParam.0);
+        if message.hwnd != self.window {
+            if let Some(index) = self.slots.iter().position(|slot| slot.curtain.window == message.hwnd) {
+                self.input(index, message)?;
+            } else if self.thumbnails.owns(message.hwnd) {
+                let monitors = self.monitors();
+                if let Some((window, action)) = self.thumbnails.input(&self.easel, message, &monitors)? {
+                    self.act_on_thumbnail(window, action)?;
+                }
+            }
+            return Ok(true);
+        }
+        match message.message {
+            WM_HOTKEY => {
+                if let Some(command) = hot_keys::command(first, &self.settings) {
+                    self.perform(command)?;
+                } else {
+                    // Escape, while the seconds go by.
+                    self.stop_counting();
+                }
+            }
+            PICTURE => self.reveal(first)?,
+            FROST => {
+                for slot in &mut self.slots {
+                    slot.curtain.frost(&self.easel)?;
+                }
+            }
+            ARRIVED => self.receive()?,
+            TRAY => match second as u32 & 0xFFFF {
+                TRAY_CLICK | WM_CONTEXTMENU if self.visit.is_none() => {
+                    if let Some(command) = self.tray.ask(&self.menu()) {
+                        self.perform(command)?;
+                    }
+                }
+                TRAY_ANNOUNCEMENT_CLICK => self.perform(Command::Update)?,
+                _ => {}
+            },
+            // SAFETY: Timers of this window.
+            CHANGED => unsafe {
+                SetTimer(Some(self.window), SETTLE_TIMER, SETTLE, None);
+            },
+            WM_TIMER => self.ring(first)?,
+            WM_CLOSE => return Ok(false),
+            other if other == self.taskbar_restarted => self.tray.add(),
+            other if other == self.command => {
+                if let Some(command) = Command::from_number(first) {
+                    self.perform(command)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+
+    fn ring(&mut self, timer: usize) -> Result<()> {
+        if !matches!(timer, KEYBOARD_TIMER | COUNT_TIMER | UPDATE_TIMER) {
+            // The others ring only once.
+            // SAFETY: Timers of this window.
+            let _ = unsafe { KillTimer(Some(self.window), timer) };
+        }
+        match timer {
+            SETTLE_TIMER => self.settle(),
+            LATE_TIMER => {
+                (0..self.slots.len()).for_each(|index| self.make_do(index));
+                Ok(())
+            }
+            AGAIN_TIMER => self.put_on_clipboard(),
+            KEYBOARD_TIMER => self.watch_keyboard(),
+            REST_TIMER if self.visit.is_none() => {
+                self.rests = self.rests.saturating_sub(1);
+                if self.rests > 0 {
+                    // SAFETY: A timer of this window.
+                    unsafe { SetTimer(Some(self.window), REST_TIMER, REST, None) };
+                }
+                self.easel.rest()
+            }
+            NOTICE_TIMER => {
+                self.notice = None;
+                Ok(())
+            }
+            COUNT_TIMER => self.count(),
+            PRINT_SCREEN_TIMER => {
+                self.keys.renew_print_screen();
+                Ok(())
+            }
+            UPDATE_TIMER => {
+                self.look_for_updates(false);
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn menu(&self) -> Menu {
+        let commands = [
+            (Command::Capture, &key::CAPTURE_KEY),
+            (Command::Window, &key::WINDOW_KEY),
+            (Command::Screen, &key::SCREEN_KEY),
+            (Command::Repeat, &key::REPEAT_KEY),
+        ];
+        let label = |(command, name)| Some((command, hot_keys::label(self.settings.get(name)?)));
+        Menu {
+            keys: commands.into_iter().filter_map(label).collect(),
+            can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
+            update: match &self.update {
+                UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {
+                    Some(news.version.clone())
+                }
+                _ => None,
+            },
+        }
+    }
+
+    fn receive(&mut self) -> Result<()> {
+        while let Ok(arrival) = self.mail.1.try_recv() {
+            match arrival {
+                // The slots that it was for are gone.
+                Arrival::Session { setup, .. } if setup != self.setup => {}
+                Arrival::Session { index, session, .. } => self.take_session(index, session),
+                Arrival::Picture { visit, index, picture } => self.take_picture(visit, index, picture)?,
+                Arrival::Elements { visit, index, map } => self.take_elements(visit, index, map)?,
+                Arrival::Image(delivery, image) => self.take_image(*delivery, image.map(|image| *image))?,
+                Arrival::Saved(delivery, result) => self.take_file(&delivery, result)?,
+                Arrival::Shareable(window, file) => {
+                    let window = window.get();
+                    if self.thumbnails.owns(window) {
+                        thumbnail::share(window, &file?.get())?;
+                        self.report.say("sharing", &[now()]);
+                    }
+                }
+                Arrival::Studio(message) => self.hear_studio(message)?,
+                Arrival::Formats(names) => {
+                    if let Some(studio) = &self.studio {
+                        studio.say(ToStudio::Formats { names });
+                    }
+                }
+                Arrival::Update(state) => self.hear_updater(state),
+                Arrival::Backdrop(result) => self.take_backdrop(result)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.studio = None;
+        self.countdown = None;
+        self.notice = None;
+        self.thumbnails.clear();
+        self.slots.clear();
+        self.keys.release();
+        give_back_print_screen(&mut self.settings);
+        self.save_settings();
+        // SAFETY: The window belongs to this thread.
+        unsafe {
+            let _ = DestroyWindow(self.window);
+        }
+    }
+}
+
+/// Only for messages that the system sends directly. All others are handled where they are taken from the queue.
+unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    // SAFETY: Posts to the window that has got the message, or passes on what the system has given.
+    unsafe {
+        match message {
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                let _ = PostMessageW(Some(window), CHANGED, WPARAM(0), LPARAM(0));
+            }
+            WM_ENDSESSION if first.0 != 0 => {
+                let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            // The cursor is set whenever the pointer moves.
+            WM_SETCURSOR if second.0 as u32 & 0xFFFF == HTCLIENT => return LRESULT(1),
+            // Alt must not open a menu that is not there.
+            WM_SYSKEYDOWN | WM_SYSKEYUP => return LRESULT(0),
+            WM_CLOSE => return LRESULT(0),
+            _ => {}
+        }
+        DefWindowProcW(window, message, first, second)
+    }
+}

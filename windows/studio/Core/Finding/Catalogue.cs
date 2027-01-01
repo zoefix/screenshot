@@ -1,0 +1,134 @@
+using Screenshot.Studio.Keyboard;
+using Screenshot.Studio.Messages;
+using Screenshot.Studio.Preferences;
+
+namespace Screenshot.Studio.Finding;
+
+/// <summary>Something that a page of the settings shows.</summary>
+/// <param name="Name">The key of its name, which its card has as well.</param>
+public sealed record Entry(Pane Pane, string Name)
+{
+    /// <summary>What it changes.</summary>
+    public IReadOnlyList<Setting> Settings { get; init; } = [];
+
+    /// <summary>The keys of the texts around it.</summary>
+    public IReadOnlyList<string> Texts { get; init; } = [];
+
+    /// <summary>What is the same in every language.</summary>
+    public IReadOnlyList<string> Words { get; init; } = [];
+
+    /// <summary>It is there only while images have one of these styles.</summary>
+    public IReadOnlyList<OutputStyle>? Styles { get; init; }
+}
+
+/// <summary>Everything that the settings show, page by page.</summary>
+public static class Catalogue
+{
+    private static readonly OutputStyle[] s_shaped = [OutputStyle.Transparent, OutputStyle.Backdrop];
+    private static readonly OutputStyle[] s_backdrop = [OutputStyle.Backdrop];
+
+    public static IReadOnlyList<Entry> All { get; } =
+    [
+        new(Pane.General, "studio.general.language")
+        {
+            Settings = [Key.Language], Texts = ["studio.language.system"], Words = ["English", "日本語", "中文", "Language"],
+        },
+        new(Pane.General, "studio.general.login") { Settings = [Key.LaunchAtLogin], Texts = ["studio.general.login.note"] },
+        new(Pane.General, "studio.general.thumbnail.show")
+        {
+            Settings = [Key.ShowThumbnail], Texts = ["studio.general.thumbnail", "studio.general.thumbnail.note"],
+        },
+        new(Pane.General, "studio.general.thumbnail.side")
+        {
+            Settings = [Key.ThumbnailSide],
+            Texts = ["studio.general.thumbnail", "studio.general.thumbnail.left", "studio.general.thumbnail.right"],
+        },
+        new(Pane.General, "studio.general.thumbnail.seconds") { Settings = [Key.ThumbnailSeconds], Texts = ["studio.general.thumbnail"] },
+
+        .. HotKeySlots.All.Select(slot => new Entry(Pane.Shortcuts, slot.Title())
+        {
+            Settings = [slot.Setting()], Texts = ["studio.pane.shortcuts"], Words = ["Ctrl", "Shift", "Alt", "Win"],
+        }),
+        new(Pane.Shortcuts, "studio.shortcuts.replace")
+        {
+            Settings = [Key.ReplaceSystemKeys], Texts = ["studio.shortcuts.replace.note"],
+            Words = ["Print Screen", "PrtSc", "Snipping Tool"],
+        },
+        new(Pane.Shortcuts, "studio.keys.title")
+        {
+            Texts = [.. SelectionKeys.All.Select(key => key.Meaning)], Words = ["Enter", "Esc", "Tab", "Shift", "Alt", "Ctrl"],
+        },
+
+        new(Pane.Capture, "studio.capture.detect") { Settings = [Key.DetectElements], Texts = ["studio.capture.detect.note"] },
+        new(Pane.Capture, "studio.capture.excludeOwn") { Settings = [Key.ExcludeOwnWindows], Texts = ["studio.capture.excludeOwn.note"] },
+        new(Pane.Capture, "studio.capture.icons") { Settings = [Key.HideDesktopIcons] },
+        new(Pane.Capture, "studio.capture.pointer") { Settings = [Key.ShowCursor] },
+        new(Pane.Capture, "studio.capture.delay") { Settings = [Key.Delay] },
+        new(Pane.Capture, "studio.capture.color")
+        {
+            Settings = [Key.ColorFormat], Texts = ["studio.capture.color.note"], Words = ["HEX", "RGB", "OKLCH"],
+        },
+        new(Pane.Capture, "studio.capture.folder") { Settings = [Key.SaveFolder], Texts = ["studio.capture.saving"] },
+        new(Pane.Capture, "studio.capture.name") { Settings = [Key.FileName], Texts = ["studio.capture.saving"] },
+        new(Pane.Capture, "studio.capture.perApp") { Settings = [Key.FolderPerApp], Texts = ["studio.capture.perApp.note"] },
+
+        new(Pane.Style, "studio.style.style")
+        {
+            Settings = [Key.Style],
+            Texts = [.. Choices.Styles.All.SelectMany(style => new[] { StyleText(style), $"{StyleText(style)}.note" })],
+        },
+        new(Pane.Style, "studio.presets") { Settings = [Key.Presets], Texts = ["studio.presets.save"] },
+        new(Pane.Style, "studio.style.follow")
+        {
+            Settings = [Key.FollowSystemCorners], Texts = ["studio.style.follow.note", "studio.style.shape"], Styles = s_shaped,
+        },
+        new(Pane.Style, "studio.style.radius") { Settings = [Key.CornerRadius], Texts = ["studio.style.shape"], Styles = s_shaped },
+        new(Pane.Style, "studio.style.shadow")
+        {
+            Settings = [Key.Shadow],
+            Texts = ["studio.style.shape", .. Choices.Shadows.All.Select(shadow => $"studio.shadow.{Choices.Shadows.Of(shadow)}")],
+            Styles = s_shaped,
+        },
+        new(Pane.Style, "studio.style.padding")
+        {
+            Settings = [Key.ShadowRoom, Key.BackdropPadding], Texts = ["studio.style.padding.note"], Styles = s_shaped,
+        },
+        new(Pane.Style, "studio.style.background")
+        {
+            Settings = [Key.Backdrop, Key.BackdropColor, Key.BackdropPicture],
+            Texts = [.. Choices.Backdrops.All.Select(backdrop => $"studio.backdrop.{Choices.Backdrops.Of(backdrop)}")],
+            Styles = s_backdrop,
+        },
+        new(Pane.Style, "studio.style.ratio")
+        {
+            Settings = [Key.Ratio], Texts = ["studio.style.ratio.note"],
+            Words = [.. Choices.Ratios.All.Where(ratio => ratio != OutputRatio.Free).Select(Choices.Ratios.Of)], Styles = s_backdrop,
+        },
+        new(Pane.Style, "studio.style.watermark")
+        {
+            Settings = [Key.Watermark], Texts = ["studio.style.watermark.note"], Styles = s_backdrop,
+        },
+        new(Pane.Style, "studio.style.format")
+        {
+            Settings = [Key.Format], Texts = ["studio.style.output"],
+            Words = [.. Choices.Formats.All.Select(format => format.DisplayName())],
+        },
+        new(Pane.Style, "studio.style.quality") { Settings = [Key.Quality], Texts = ["studio.style.output"] },
+        new(Pane.Style, "studio.style.scale") { Settings = [Key.Scale], Texts = ["studio.scale.native", "studio.scale.single"] },
+        new(Pane.Style, "studio.style.copy") { Settings = [Key.CopyWhenSaving], Texts = ["studio.style.output"] },
+
+        new(Pane.Privacy, "studio.privacy.pictures") { Texts = ["studio.privacy.pictures.note"] },
+        new(Pane.Privacy, "studio.privacy.nobody") { Texts = ["studio.privacy.nobody.note"] },
+        new(Pane.Privacy, "studio.privacy.network") { Texts = ["studio.privacy.network.note"], Words = ["GitHub"] },
+        new(Pane.Privacy, "studio.updates.automatic") { Settings = [Key.CheckForUpdates], Texts = ["studio.updates.automatic.note"] },
+
+        new(Pane.About, "studio.updates.check") { Settings = [Key.LastUpdateCheck], Texts = ["studio.updates.window"] },
+        new(Pane.About, "studio.updates.automatic") { Settings = [Key.CheckForUpdates], Texts = ["studio.updates.automatic.note"] },
+        new(Pane.About, "studio.about.source") { Words = ["GitHub"] },
+        new(Pane.About, "studio.about.license") { Words = ["MIT"] },
+        new(Pane.About, "studio.about.parts"),
+    ];
+
+    /// <summary>The key of the name of a style.</summary>
+    public static string StyleText(OutputStyle style) => $"studio.style.{Choices.Styles.Of(style)}";
+}

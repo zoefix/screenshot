@@ -1,0 +1,19 @@
+<Project>
+
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RepositoryFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</RepositoryFolder>
+    <Version>$([System.IO.File]::ReadAllText('$(RepositoryFolder)VERSION').Trim())</Version>
+    <Product>Screenshot</Product>
+    <Company>zoefix</Company>
+    <Copyright>MIT License</Copyright>
+  </PropertyGroup>
+
+</Project>

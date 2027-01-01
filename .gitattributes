@@ -2,4 +2,5 @@
 spec/fixtures/** -text
 *.webp binary
 *.icns binary
+*.ico binary
 *.car binary
