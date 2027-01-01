@@ -133,16 +133,54 @@ pub(super) fn scrolling<M: Mark>(before: &Marks<M>, now: &Marks<M>, movement: us
     common(before, now, movement).map(|band| !contradicts(band, limits.tile)).collect()
 }
 
-/// Whether nothing at all has happened to some lines of a page, in the bands that scroll. There has to be enough on them:
-/// empty paper looks the same wherever it is.
-pub(super) fn is_in_place(before: &Marks, now: &Marks, lines: &Range<usize>, scrolls: &[bool]) -> bool {
-    let pairs = before.bands(lines).into_iter().zip(now.bands(lines));
-    let bands: Vec<_> = pairs.zip(scrolls).filter(|(_, scrolls)| **scrolls).map(|(pair, _)| pair).collect();
+/// Whether nothing at all has happened to some lines of a page, in the bands that scroll.
+pub(super) fn is_in_place<M: Mark>(before: &Marks<M>, now: &Marks<M>, lines: &Range<usize>, scrolls: &[bool]) -> bool {
+    has_moved(before, now, lines, 0, scrolls)
+}
+
+/// Whether a picture was taken before all of a page was painted. `shared` are the lines that have moved by `movement`, and
+/// then everything right below them has moved less far. A footer begins later, after the lines that are new on the page.
+pub(super) fn is_half_painted<M: Mark>(
+    before: &Marks<M>,
+    now: &Marks<M>,
+    shared: &Range<usize>,
+    movement: usize,
+    scrolls: &[bool],
+    tile: usize,
+) -> bool {
+    // When most of a page is old, all of it looks like a side bar.
+    let all = vec![true; scrolls.len()];
+    // The last lines of the picture before may be old as well. So few of them do no harm.
+    let last = now.lines().saturating_sub(tile);
+    let is_contradicted = shared.end + movement < now.lines();
+    (0..movement).any(|less| {
+        let end = last.saturating_sub(less);
+        // Among the lines that are new, a few may be the same as others for any reason.
+        let start = if is_contradicted { shared.end + 1 } else { (shared.end + 1).max(end.saturating_sub(tile)) };
+        let is_enough = is_contradicted || start + tile <= end;
+        is_enough && [scrolls, &all].into_iter().any(|bands| has_moved(before, now, &(start..end), less, bands))
+    })
+}
+
+/// Whether some lines were so many lines further on in the picture before, in all bands that scroll. There has to be
+/// enough on them: empty paper looks the same wherever it is.
+fn has_moved<M: Mark>(
+    before: &Marks<M>,
+    now: &Marks<M>,
+    lines: &Range<usize>,
+    movement: usize,
+    scrolls: &[bool],
+) -> bool {
+    if lines.end < lines.start + LINES {
+        return false;
+    }
+    let others = before.bands(&(lines.start + movement..lines.end + movement)).into_iter();
+    let pairs = others.zip(now.bands(lines)).zip(scrolls).filter(|(_, scrolls)| **scrolls);
+    let bands: Vec<(&[M], &[M])> = pairs.map(|(pair, _)| pair).collect();
+    let are_alike = |(before, now): &(&[M], &[M])| before.iter().zip(*now).all(|(before, now)| before.is_like(*now));
     let marks = |line: usize| bands.iter().filter(|(_, now)| now[line].is_there()).count();
     let counts = || (0..lines.len()).map(marks).filter(|count| *count > 0);
-    bands.iter().all(|(before, now)| before == now)
-        && counts().sum::<usize>() >= EVIDENCE as usize
-        && counts().take(LINES).count() == LINES
+    bands.iter().all(are_alike) && counts().sum::<usize>() >= EVIDENCE as usize && counts().take(LINES).count() == LINES
 }
 
 /// Whether two pictures of a band contradict each other nearly everywhere, tile by tile, when they are laid on each

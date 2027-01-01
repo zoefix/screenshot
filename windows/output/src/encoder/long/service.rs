@@ -85,10 +85,13 @@ fn begin(frames: Frames, folder: &Path) -> io::Result<Stitcher> {
     let roll = folder.join(ROLL);
     drop(File::create_new(&roll)?);
     let stitcher = Stitcher::new(&roll, width as usize, height as usize, is_sideways, scale);
-    if stitcher.is_err() {
+    let Ok(mut stitcher) = stitcher else {
         let _ = fs::remove_file(&roll);
-    }
-    stitcher
+        return stitcher;
+    };
+    // Windows puts the screen together whenever it is time for that, also while a program is still painting.
+    stitcher.expect_halves();
+    Ok(stitcher)
 }
 
 fn add(stitcher: &mut Stitcher, frames: Frames, pixels: &[u8]) -> Result<Progress, Problem> {
