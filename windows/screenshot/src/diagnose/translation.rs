@@ -124,20 +124,10 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
         println!("there is nothing that could translate next to this program");
         return Ok(());
     }
-    // At the end the system gives the keyboard to some other window, which comes to the front then. Once that has
-    // happened, the screen looks the same before and after.
-    move_to(monitor.place.middle());
-    app.forget();
-    press_hot_key();
-    app.wait(&format!("shown {index} "))?;
-    press(VK_ESCAPE);
-    app.wait("hidden")?;
-    app.wait("prepared")?;
-    sleep(MOMENT);
     let round = Round { index, monitor, page: Page::open(monitor)?, app, copies, pictures };
     let (selected, line) = (round.on_page(SELECTED), round.on_page(LINE));
-    let surroundings = selected.grown(round.pixels(30.0));
-    let (original, before, helpers) = (look(line)?, look(surroundings)?, app.helpers(READER)?);
+    let whole = round.page.place;
+    let (original, before, helpers) = (look(line)?, look(whole)?, app.helpers(READER)?);
 
     let count = round.translate(selected)?;
     let translated = look(line)?;
@@ -162,8 +152,9 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
     if left.iter().any(|process| !helpers.contains(process)) {
         return Err("the program that translates does not end with the translation".into());
     }
+    round.page.raise();
     sleep(MOMENT);
-    let wrong = differences(&look(surroundings)?, &before);
+    let wrong = differences(&look(whole)?, &before);
     if wrong > 0 {
         return Err(format!("{wrong} pixels are left of the translation"));
     }
