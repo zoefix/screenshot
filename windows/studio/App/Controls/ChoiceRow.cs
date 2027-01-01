@@ -34,6 +34,9 @@ public sealed partial class ChoiceRow : Grid, INamedControl
     /// <summary>Whether they are below each other, each as wide as there is room.</summary>
     internal bool IsColumn { get; init; }
 
+    /// <summary>How many of them are next to each other at most.</summary>
+    internal int PerRow { get; init; } = int.MaxValue;
+
     /// <summary>The number of the one that is chosen, or -1.</summary>
     internal int Index
     {
@@ -78,16 +81,14 @@ public sealed partial class ChoiceRow : Grid, INamedControl
         button.PreviewKeyUp += (_, _) => _isWalking = false;
         _buttons.Add(button);
         foreach (var other in _buttons) AutomationProperties.SetSizeOfSet(other, _buttons.Count);
-        if (IsColumn)
+        var (row, column) = IsColumn ? (index, 0) : Math.DivRem(index, PerRow);
+        if (RowDefinitions.Count <= row) RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        if (ColumnDefinitions.Count <= column)
         {
-            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            SetRow(button, index);
+            ColumnDefinitions.Add(new ColumnDefinition { Width = IsColumn ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         }
-        else
-        {
-            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            SetColumn(button, index);
-        }
+        SetRow(button, row);
+        SetColumn(button, column);
         Children.Add(button);
     }
 

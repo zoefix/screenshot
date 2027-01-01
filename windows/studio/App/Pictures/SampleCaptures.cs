@@ -69,15 +69,25 @@ internal static class SampleCaptures
         var height = sample.Kind == CaptureKind.Long ? sample.Width * 1.5 : sample.Height;
         var preview = Finish(sample, height, Math.Min(PreviewSide / Math.Max(sample.Width, height), Scale)).ToPng();
         File.WriteAllBytes(Path.Combine(place, "preview.png"), preview);
-        // Nobody ever looks at this one as long as there is a preview.
-        File.WriteAllBytes(Path.Combine(place, "image.png"), preview);
+        // Only the editor ever looks at this one as long as there is a preview, and it opens a single one of them.
+        var image = IdOf(index) == Marked ? Original(sample, sample.Height, Scale).ToPng() : preview;
+        File.WriteAllBytes(Path.Combine(place, "image.png"), image);
         File.WriteAllBytes(Path.Combine(place, "entry.json"), Describe(sample, IdOf(index)));
     });
+
+    /// <summary>Makes a capture what it was before somebody has drawn on it.</summary>
+    /// <param name="folder">With all captures.</param>
+    public static void Renew(string folder, string id)
+    {
+        var place = Path.Combine(folder, id);
+        File.Delete(Path.Combine(place, "marks.json"));
+        File.WriteAllBytes(Path.Combine(place, "entry.json"), Describe(SampleOf(id), id));
+    }
 
     /// <summary>The finished image in a file of its own, in a folder of its own.</summary>
     public static string Export(string id, string folder)
     {
-        var sample = s_samples[Enumerable.Range(0, s_samples.Length).First(index => IdOf(index) == id)];
+        var sample = SampleOf(id);
         var place = Directory.CreateDirectory(Path.Combine(folder, Guid.NewGuid().ToString("N"))).FullName;
         var file = Path.Combine(place, "Screenshot.png");
         File.WriteAllBytes(file, Finish(sample, sample.Height, Scale).ToPng());
@@ -94,24 +104,34 @@ internal static class SampleCaptures
 
     private static string IdOf(int index) => $"5A3C7E10-0000-4000-8000-{index + 1:D12}";
 
+    private static Sample SampleOf(string id) => s_samples[Enumerable.Range(0, s_samples.Length).First(index => IdOf(index) == id)];
+
+    /// <summary>The pixels as they were on the screen.</summary>
+    /// <param name="height">As much of it as there is to be, in points.</param>
+    private static Sketch Original(Sample sample, double height, double scale)
+    {
+        var image = new Sketch(Pixels(sample.Width, scale), Pixels(height, scale), scale);
+        sample.Scene(image, sample.Width, height);
+        return image;
+    }
+
+    private static int Pixels(double points, double scale) => Math.Max((int)Math.Round(points * scale), 1);
+
     /// <summary>The image with everything around it that its style has.</summary>
     /// <param name="height">As much of it as there is to be, in points.</param>
     private static Sketch Finish(Sample sample, double height, double scale)
     {
         var (look, width) = (OutputLook.Of(s_usual, sample.Style), sample.Width);
         var (room, radius) = (look.RoomAround(width, height, scale), look.CornerRadiusFor(width, height));
-        var image = new Sketch(Pixels(width), Pixels(height), scale);
-        sample.Scene(image, width, height);
+        var image = Original(sample, height, scale);
         if (sample.HasMarks) SampleScenes.Marks(image, width, height);
         image.Round(radius);
         var (wide, high) = (width + room.Left + room.Right, height + room.Top + room.Bottom);
-        var whole = new Sketch(Pixels(wide), Pixels(high), scale);
+        var whole = new Sketch(Pixels(wide, scale), Pixels(high, scale), scale);
         if (look.Backdrop is Backdrop.Colors colors) whole.Slope(0, 0, wide, high, colors.First, colors.Last);
         if (look.Shadow is { } shadow) whole.Shade(room.Left, room.Top, width, height, radius, shadow);
         whole.Put(image, room.Left, room.Top);
         return whole;
-
-        int Pixels(double points) => Math.Max((int)Math.Round(points * scale), 1);
     }
 
     private static byte[] Describe(Sample sample, string id)

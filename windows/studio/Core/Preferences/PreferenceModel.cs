@@ -38,6 +38,9 @@ public sealed class PreferenceModel(Action<FromStudio> send, Action<TimeSpan> wa
 
     public bool IsStandard(Setting setting) => Equals(Shown(setting), setting.RawStandard);
 
+    /// <summary>What a setting shows, as the messages have it.</summary>
+    public object? Raw(Setting setting) => Shown(setting);
+
     /// <summary>What the other program says about all settings.</summary>
     public void Confirm(IReadOnlyDictionary<string, object?> values)
     {

@@ -25,6 +25,9 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     /// <summary>Frames until something that glides has arrived.</summary>
     private const int MostFrames = 60;
 
+    /// <summary>Until every file was read, and every capture is open that somebody is going to draw on.</summary>
+    private const int MostWaits = 300;
+
     /// <summary>Of a page. None is that long, but something may be wrong with it.</summary>
     private const int MostParts = 9;
 
@@ -104,11 +107,11 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             // Windows take up another language a moment later.
             if (variant.Language != before?.Language) await Frames.Next();
             before = variant;
-            await Frames.Quiet(MostFrames);
+            await Frames.Quiet(MostWaits);
             shot.Arrange(subject);
             if (shot.Then is { } then)
             {
-                await Frames.Quiet(MostFrames);
+                await Frames.Quiet(MostWaits);
                 then(subject);
             }
             _step = $"{variant.NameOf(shot)}, being taken";
@@ -182,7 +185,8 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     // Which pictures there are
 
     /// <summary>Those of a shot that somebody wants.</summary>
-    private IEnumerable<Variant> Variants(Shot shot) => Variant.All.Where(variant => IsWanted(variant.NameOf(shot)));
+    private IEnumerable<Variant> Variants(Shot shot) =>
+        Variant.All.Where(variant => variant.IsPartOf(shot.Coverage) && IsWanted(variant.NameOf(shot)));
 
     private bool IsWanted(string name) => only.Count == 0 || only.Any(words => words.Split('+').All(name.Contains));
 
@@ -200,6 +204,18 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             [.. Every().Select((one, index) => new Variant(one.Size, one.Theme, one.Language, index))];
 
         public string NameOf(Shot shot) => $"{shot.Name}-{Size}-{Theme}-{Language}";
+
+        public bool IsPartOf(Coverage coverage)
+        {
+            var (isRoomy, isUsual) = (Size == "normal", Language == Languages.TraditionalChinese);
+            return coverage switch
+            {
+                Coverage.Languages => isRoomy,
+                Coverage.Sizes => isUsual,
+                Coverage.Colors => isRoomy && isUsual,
+                _ => true,
+            };
+        }
 
         private static IEnumerable<(string Size, string Theme, string Language)> Every()
         {

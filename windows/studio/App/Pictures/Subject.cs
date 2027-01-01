@@ -46,16 +46,28 @@ internal sealed partial class Subject : IDisposable
 
     public HistoryWindow History => (HistoryWindow)_window;
 
+    public EditorWindow Editor => (EditorWindow)_window;
+
+    /// <summary>Something that is in the way for one picture only.</summary>
+    public IDisposable? Obstacle { get; set; }
+
     /// <summary>As after a fresh start, whatever the picture before was about.</summary>
     /// <param name="language">The name that it has in the settings.</param>
     public void Begin(string language, params ReadOnlySpan<(Setting Setting, object? Value)> changes)
     {
+        Obstacle?.Dispose();
+        Obstacle = null;
         Desk.Recorder.Stop();
         Clear();
         _resident.Reset([(Key.Language, language), .. changes]);
         Desk.Receive(_resident.Settings);
         Desk.Receive(new ToStudio.TakenKeys([]));
         Desk.Receive(new ToStudio.Update(new UpdateState.Current()));
+        if (_window is not EditorWindow editor) return;
+        // Somebody has drawn on it for the picture before. It opens anew with the settings of this one.
+        editor.Forget();
+        SampleCaptures.Renew(Desk.About.History, SampleCaptures.Marked);
+        editor.Reset();
     }
 
     /// <summary>Closes everything that lies on the window.</summary>
@@ -72,6 +84,7 @@ internal sealed partial class Subject : IDisposable
 
     public void Dispose()
     {
+        Obstacle?.Dispose();
         _resident.Said -= Desk.Receive;
         _window.Frame.Window.Close();
     }
