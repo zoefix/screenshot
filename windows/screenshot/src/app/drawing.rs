@@ -77,6 +77,10 @@ impl App {
         self.slots[index].curtain.prepare_marks(&self.easel)?;
         let Some(visit) = &mut self.visit else { return Ok(()) };
         visit.is_picking = false;
+        // The area may be on another monitor by now. As long as there are marks, it cannot go anywhere else.
+        if visit.drawing.as_ref().is_some_and(|drawing| drawing.index != index) {
+            visit.drawing = None;
+        }
         let styles = || Styles::from_text(&self.settings.get(&key::MARK_STYLES));
         let drawing = visit.drawing.get_or_insert_with(|| Drawing {
             controller: Controller::new(MarkDocument::new(), styles()),

@@ -237,13 +237,6 @@ impl<'a> Pen<'a> {
         Ok(())
     }
 
-    /// Fills what the strokes go around.
-    pub fn shape(&self, strokes: &[Stroke], origin: (f32, f32), paint: Paint) -> Result<()> {
-        // SAFETY: As above.
-        unsafe { self.context.FillGeometry(&self.path(strokes, origin)?, &self.brush(paint)?, None) };
-        Ok(())
-    }
-
     /// An emoji in its own colors, with its middle at a point.
     pub fn stamp(&self, emoji: &str, size: f32, x: f32, y: f32) -> Result<()> {
         let (layout, width, height) = self.letters.lay_out(emoji, Font::Words(size, Weight::Regular))?;
