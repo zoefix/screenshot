@@ -121,7 +121,7 @@ fn listen(output: ChildStdout, tell: impl Fn(FromRecorder, Vec<u8>)) {
 fn bytes_behind(message: &FromRecorder) -> Option<usize> {
     let FromRecorder::Finished { poster: (width, height), .. } = *message else { return Some(0) };
     let is_possible = width <= LARGEST_POSTER && height <= LARGEST_POSTER;
-    is_possible.then_some(width as usize * height as usize * 4)
+    is_possible.then(|| width as usize * height as usize * 4)
 }
 
 #[cfg(test)]

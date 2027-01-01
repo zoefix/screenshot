@@ -19,6 +19,7 @@ public static class SelectionKeys
         new(["C"], "hint.color"),
         new(["M"], "keys.ruler"),
         new(["O"], "selection.read"),
+        new(["R"], "selection.record"),
         new(["Enter"], "hint.screen"),
         new(["Esc"], "action.cancel"),
     ];
@@ -30,6 +31,7 @@ public static class SelectionKeys
         new(["O"], "selection.read"),
         new(["P"], "selection.pin"),
         new(["L"], "selection.scroll"),
+        new(["R"], "selection.record"),
         new(["E"], "selection.edit"),
         new(["F"], "action.style"),
         new(["1", "…", "0"], "keys.tools"),
