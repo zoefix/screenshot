@@ -177,11 +177,23 @@ pub enum FromStudio {
     Use {
         captures: Vec<String>,
         action: CaptureAction,
+        /// How many times as many pixels the images get in both directions, if somebody wants them smaller.
+        #[serde(default = "as_it_is", skip_serializing_if = "is_as_it_is")]
+        scale: f64,
     },
     /// Files with pictures from elsewhere. Each becomes a capture and opens in the editor.
     Import {
         paths: Vec<String>,
     },
+}
+
+fn as_it_is() -> f64 {
+    1.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "the signature is that of serde")]
+fn is_as_it_is(scale: &f64) -> bool {
+    *scale == 1.0
 }
 
 /// The next message, or None when the other side has ended. A line that makes no sense is an error, and the next one may be

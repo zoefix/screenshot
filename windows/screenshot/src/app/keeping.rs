@@ -66,13 +66,13 @@ impl App {
     // MARK: Using captures
 
     /// Does something with captures that were chosen in the history or in the editor. `ToStudio::Used` is the answer.
-    pub(super) fn use_captures(&mut self, captures: Vec<String>, action: CaptureAction) -> Result<()> {
+    pub(super) fn use_captures(&mut self, captures: Vec<String>, action: CaptureAction, scale: f64) -> Result<()> {
         if action == CaptureAction::Text {
             return self.read_next(Gathering { captures, count: 0, texts: Vec::new(), has_failed: false });
         }
         let (workshop, mail) = (self.workshop(), self.mail.0.clone());
         thread::spawn(move || {
-            let made = workshop.make(&captures, action);
+            let made = workshop.make(&captures, action, scale);
             mail.run(move |app| app.hand_over(captures, action, made));
         });
         Ok(())

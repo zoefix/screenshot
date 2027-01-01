@@ -9,17 +9,18 @@ use screenshot_codec::{PngOptions, encode_png};
 use screenshot_image::Image;
 use screenshot_model::MarkDocument;
 use screenshot_output::{self as output, Failure, FileOrder, Order, Shot, Source, Style, Surroundings, Thumbnail};
-use screenshot_painter::{Easel, Picture};
 use screenshot_settings::{CaptureAction, ImageFormat, OutputStyle, Settings, key};
 use screenshot_store::HistoryEntry;
 
 use super::joining::Plan;
 use super::keeper::{Keeper, Stored};
 use super::names::file_name;
-use super::turning::Cut;
+use super::turning::{beginning, size_of};
 use super::{Capture, Kind, clock};
 use crate::output::Parcel;
 
+/// Nobody can see anything on an image that is smaller than this.
+const LEAST_FACTOR: f64 = 0.05;
 /// More at once would take long, or fill the clipboard. Only files for the folder of the user may be more.
 const MOST_TOGETHER: usize = 20;
 /// Of the preview of a capture, in pixels.
@@ -56,27 +57,30 @@ fn failed(detail: impl ToString) -> Failure {
     Failure { text: "history.failed.image.note", detail: detail.to_string() }
 }
 
-/// Turned, cropped and with its marks painted into it, but without the look around it.
+/// Turned, cropped and with its marks painted into it, but without the look around it. The editor shows the same.
 fn edited(stored: Stored) -> Result<Shot, Failure> {
-    let Stored { mut shot, mut marks, .. } = stored;
-    let cut = marks.frame().and_then(|frame| Cut::of(&frame, (shot.width, shot.height), shot.scale));
-    if let Some(cut) = &cut {
-        shot = cut.apply(&shot);
-    }
-    if marks.is_empty() {
+    let Stored { shot, mut marks, .. } = stored;
+    screenshot_editor::finished(&shot, &mut marks).map_err(failed)
+}
+
+/// With so many times as many pixels in both directions, if that is fewer. It is as large as before then, but not as sharp.
+fn reduced(shot: Shot, factor: f64) -> Result<Shot, Failure> {
+    if !(LEAST_FACTOR..1.0).contains(&factor) {
         return Ok(shot);
     }
-    let origin = cut.map_or((0.0, 0.0), |cut| cut.origin(shot.scale));
-    let (width, height) = (shot.width as usize, shot.height as usize);
-    let mut picture = Picture::new(width, height, std::mem::take(&mut shot.pixels))
-        .ok_or_else(|| failed("the picture has another size than it says"))?;
-    Easel::new().and_then(|easel| easel.flatten(&mut marks, &mut picture, origin, shot.scale)).map_err(failed)?;
-    Ok(Shot { pixels: picture.pixels, ..shot })
+    let side = |pixels: u32| ((f64::from(pixels) * factor).round() as u32).max(1);
+    let (from, to) = ((shot.width, shot.height), (side(shot.width), side(shot.height)));
+    let row = shot.width as usize * 4;
+    let read = |y: usize, line: &mut [[u8; 4]]| {
+        line.as_flattened_mut().copy_from_slice(&shot.pixels[y * row..][..row]);
+    };
+    let pixels = output::shrunk(from, to, read).ok_or_else(|| failed("there is not enough memory"))?;
+    Ok(Shot { pixels, width: to.0, height: to.1, scale: shot.scale * factor, is_shaped: shot.is_shaped })
 }
 
 /// The finished image in small, as a PNG. Of a long image that is only the beginning.
 pub fn preview(shot: &Shot, kind: Kind, style: Style) -> Option<Vec<u8>> {
-    let shot = if kind == Kind::Long { Cut::beginning((shot.width, shot.height)).apply(shot) } else { shot.clone() };
+    let shot = if kind == Kind::Long { beginning(shot) } else { shot.clone() };
     let order = Order { style, for_clipboard: false, file: None, thumbnail: Some((PREVIEW, PREVIEW)) };
     let Thumbnail { pixels, width, height } = output::finish(shot, &order).ok()?.thumbnail?;
     let image = Image::new(&pixels, width as usize, height as usize, width as usize * 4).ok()?;
@@ -85,7 +89,9 @@ pub fn preview(shot: &Shot, kind: Kind, style: Style) -> Option<Vec<u8>> {
 
 impl Workshop {
     /// Takes a while. Nothing is left over when it fails, except for files that were saved already.
-    pub fn make(&self, captures: &[String], action: CaptureAction) -> Result<Made, Failure> {
+    /// `factor` is how many times as many pixels the images get in both directions. What stays on the screen is always as
+    /// sharp as it was.
+    pub fn make(&self, captures: &[String], action: CaptureAction, factor: f64) -> Result<Made, Failure> {
         if captures.is_empty() || (captures.len() > MOST_TOGETHER && action != CaptureAction::Save) {
             return Err(failed("nobody can ask for that many"));
         }
@@ -94,11 +100,11 @@ impl Workshop {
         };
         match action {
             CaptureAction::Copy => match captures {
-                [id] => self.parcel(id).map(Made::Parcel),
-                _ => each(&|id| self.export(id)).map(Made::List),
+                [id] => self.parcel(id, factor).map(Made::Parcel),
+                _ => each(&|id| self.export(id, factor)).map(Made::List),
             },
-            CaptureAction::Save => each(&|id| self.save(id)).map(Made::Files),
-            CaptureAction::Export => each(&|id| self.export(id)).map(Made::Files),
+            CaptureAction::Save => each(&|id| self.save(id, factor)).map(Made::Files),
+            CaptureAction::Export => each(&|id| self.export(id, factor)).map(Made::Files),
             CaptureAction::Pin | CaptureAction::Text => {
                 let image = |id: &String| -> Result<(String, Shot), Failure> { Ok((id.clone(), self.image(id)?)) };
                 captures.iter().map(image).collect::<Result<_, _>>().map(Made::Images)
@@ -150,11 +156,11 @@ impl Workshop {
         self.style(known.unwrap_or_else(|| self.settings.get(&key::STYLE)))
     }
 
-    fn parcel(&self, id: &str) -> Result<Parcel, Failure> {
+    fn parcel(&self, id: &str, factor: f64) -> Result<Parcel, Failure> {
         let stored = self.keeper.load(id)?;
         let style = self.style_of(&stored.entry);
         let order = Order { style, for_clipboard: true, file: None, thumbnail: None };
-        let finished = output::finish(edited(stored)?, &order)?;
+        let finished = output::finish(reduced(edited(stored)?, factor)?, &order)?;
         Parcel::new(&finished.png, &finished.bitmap).map_err(failed)
     }
 
@@ -165,10 +171,10 @@ impl Workshop {
     }
 
     /// Writes the image into the folder of the user, in the format of the user, and with the date of the capture.
-    fn save(&self, id: &str) -> Result<PathBuf, Failure> {
+    fn save(&self, id: &str, factor: f64) -> Result<PathBuf, Failure> {
         let stored = self.keeper.load(id)?;
         let entry = stored.entry.clone();
-        let shot = edited(stored)?;
+        let shot = reduced(edited(stored)?, factor)?;
         let size = (shot.width, shot.height);
         let source = Source { app: entry.app_name.clone(), ..Source::default() };
         let mut file = output::destination(&self.settings, &self.surroundings, &source, size)?;
@@ -180,10 +186,10 @@ impl Workshop {
     }
 
     /// A PNG for another program, in a folder of its own.
-    fn export(&self, id: &str) -> Result<PathBuf, Failure> {
+    fn export(&self, id: &str, factor: f64) -> Result<PathBuf, Failure> {
         let stored = self.keeper.load(id)?;
         let entry = stored.entry.clone();
-        let shot = edited(stored)?;
+        let shot = reduced(edited(stored)?, factor)?;
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
         // The names are those of the folders for thumbnails, which are tidied up after a day.
         let folder = self.folder.join(format!("{:x}", since.as_nanos()));
@@ -210,8 +216,7 @@ impl Workshop {
         parts.sort_by_key(|(entry, _)| entry.date);
         let size = |(entry, marks): &(HistoryEntry, MarkDocument)| {
             let whole = (entry.width, entry.height);
-            let cut = marks.frame().and_then(|frame| Cut::of(&frame, whole, entry.scale));
-            (cut.map_or(whole, |cut| (cut.width as u32, cut.height as u32)), entry.scale)
+            (marks.frame().map_or(whole, |frame| size_of(&frame, whole, entry.scale)), entry.scale)
         };
         let sizes: Vec<_> = parts.iter().map(size).collect();
         let too_large = || Failure { text: "history.failed.large", detail: "too many pixels".into() };
@@ -270,6 +275,16 @@ mod tests {
     fn what_nobody_has_touched_keeps_its_pixels_and_its_corners() {
         let before = stored(|_| {}).shot;
         assert_eq!(edited(stored(|_| {})).unwrap(), before);
+    }
+
+    #[test]
+    fn a_smaller_image_is_as_large_as_before_but_not_as_sharp() {
+        let shot = stored(|_| {}).shot;
+        let half = reduced(shot.clone(), 0.5).unwrap();
+        assert_eq!((half.width, half.height, half.scale, half.pixels.len()), (20, 10, 1.0, 20 * 10 * 4));
+        for factor in [1.0, 2.0, 0.0, -1.0, f64::NAN] {
+            assert_eq!(reduced(shot.clone(), factor).unwrap(), shot, "{factor}");
+        }
     }
 
     #[test]

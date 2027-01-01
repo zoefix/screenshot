@@ -166,7 +166,7 @@ impl App {
                 self.update = UpdateState::Unknown;
                 self.tell_studio();
             }
-            FromStudio::Use { captures, action } => self.use_captures(captures, action)?,
+            FromStudio::Use { captures, action, scale } => self.use_captures(captures, action, scale)?,
             FromStudio::Import { paths } => self.import_files(paths.into_iter().map(PathBuf::from).collect())?,
         }
         Ok(())
