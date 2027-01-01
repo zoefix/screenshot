@@ -170,7 +170,8 @@ internal sealed partial class CaptureViewer : Compound
         if (Entry is { } entry) Load(entry, _version, dates);
     }
 
-    public void TakeKeyboard() => _scroller.Focus(FocusState.Programmatic);
+    // Nobody has walked there, so there is no frame around it.
+    public void TakeKeyboard() => _scroller.Focus(FocusState.Pointer);
 
     private static Visibility Shown(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
 

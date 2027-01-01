@@ -226,7 +226,7 @@ fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Pat
     if "the text of a page".contains(only) {
         reading::check(0, first, app, pictures, wishes.copies)?;
     }
-    if "the history".contains(only) { history::check(folder, 0, first, app) } else { Ok(()) }
+    if "the history".contains(only) { history::check(folder, 0, first, app, pictures) } else { Ok(()) }
 }
 
 /// From the hot key to the image on the clipboard.

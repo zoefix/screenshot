@@ -102,7 +102,8 @@ internal sealed partial class EditorCanvas : Compound
         ShowField(null);
     }
 
-    public void TakeKeyboard() => Focus(FocusState.Programmatic);
+    // Nobody has walked there, so there is no frame around it.
+    public void TakeKeyboard() => Focus(FocusState.Pointer);
 
     /// <summary>Paints everything anew with the next frame.</summary>
     public void Invalidate()

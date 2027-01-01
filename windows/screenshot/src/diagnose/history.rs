@@ -20,7 +20,13 @@ use crate::monitors::Monitor;
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// `home` is the folder in which the program under test keeps everything, and `index` the number of the monitor.
-pub fn check(home: &Path, index: usize, monitor: &Monitor, app: &Watched) -> Result<(), String> {
+pub fn check(
+    home: &Path,
+    index: usize,
+    monitor: &Monitor,
+    app: &Watched,
+    pictures: Option<&Path>,
+) -> Result<(), String> {
     let history = History::new(home.join("History"));
     let before: Vec<String> = history.entries().into_iter().map(|entry| entry.id).collect();
     let size = capture(index, monitor, app)?;
@@ -41,7 +47,13 @@ pub fn check(home: &Path, index: usize, monitor: &Monitor, app: &Watched) -> Res
     Picture::read(&preview).map_err(|error| format!("the preview cannot be read: {error}"))?;
 
     match studio::program() {
-        Some(program) => studio::open(&program, Command::Recent(0), "the editor", app, None)?,
+        Some(program) => studio::open(
+            &program,
+            Command::Recent(0),
+            "the editor",
+            app,
+            pictures.map(|folder| folder.join("editor.png")),
+        )?,
         None => println!("there is no editor to open next to this program"),
     }
     if history.entry(&entry.id).as_ref() != Some(&entry) {
