@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use screenshot_settings::{HotKey, Modifiers, Settings, key};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY, VK_CONTROL, VK_F15, VK_F16, VK_SHIFT,
+    GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_CONTROL,
+    VK_DELETE, VK_DOWN, VK_F15, VK_F16, VK_INSERT, VK_PRIOR, VK_SHIFT,
 };
-use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetCursorPos};
 
 use crate::geometry::Point;
 
@@ -31,6 +32,9 @@ fn send(inputs: &[INPUT]) {
 }
 
 fn stroke(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    // Without this they are those of the number pad, which belong to a screen reader.
+    let is_apart = (VK_PRIOR.0..=VK_DOWN.0).contains(&key.0) || [VK_INSERT, VK_DELETE].contains(&key);
+    let flags = if is_apart { flags | KEYEVENTF_EXTENDEDKEY } else { flags };
     let input = KEYBDINPUT { wVk: key, dwFlags: flags, ..Default::default() };
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
 }
@@ -53,6 +57,31 @@ pub fn hold(key: VIRTUAL_KEY, meanwhile: impl FnOnce() -> Result<(), String>) ->
 
 pub fn press(key: VIRTUAL_KEY) {
     chord(&[key]);
+}
+
+/// Writes letters and digits. An input method would offer other characters for them, in a window that is in the way, so
+/// where there may be one they go past it.
+pub fn write(text: &str) {
+    if has_input_method() {
+        let stroke = |unit: u16, flags: KEYBD_EVENT_FLAGS| {
+            let input = KEYBDINPUT { wScan: unit, dwFlags: KEYEVENTF_UNICODE | flags, ..Default::default() };
+            INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
+        };
+        let both =
+            text.encode_utf16().flat_map(|unit| [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|up| stroke(unit, up)));
+        return send(&both.collect::<Vec<_>>());
+    }
+    for letter in text.bytes() {
+        let key = VIRTUAL_KEY(letter.to_ascii_uppercase().into());
+        if letter.is_ascii_uppercase() { chord(&[VK_SHIFT, key]) } else { press(key) }
+    }
+}
+
+/// Whether Chinese, Japanese or Korean is written in the window in front.
+fn has_input_method() -> bool {
+    // SAFETY: Only asks. The lower ten bits of the number are the language.
+    let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) };
+    [0x04, 0x11, 0x12].contains(&(layout.0.addr() & 0x3FF))
 }
 
 pub fn press_hot_key() {

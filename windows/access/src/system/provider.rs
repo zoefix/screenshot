@@ -31,7 +31,10 @@ use windows_core::IUnknownImpl;
 
 use super::library::Library;
 use super::speaker::Deed;
-use crate::{Item, Role, Scene};
+use crate::{Item, Place, Role, Scene};
+
+/// The number of what was said last, which is in no scene.
+pub const SAID: u32 = u32::MAX - 1;
 
 /// What all parts of one window share.
 pub struct Window {
@@ -39,6 +42,7 @@ pub struct Window {
     /// Gets what somebody does with an aid.
     message: u32,
     scene: Mutex<Scene>,
+    said: Mutex<String>,
 }
 
 impl fmt::Debug for Window {
@@ -50,7 +54,8 @@ impl fmt::Debug for Window {
 
 impl Window {
     pub fn new(window: HWND, message: u32, scene: Scene) -> Arc<Self> {
-        Arc::new(Self { handle: window.0.expose_provenance().cast_signed(), message, scene: Mutex::new(scene) })
+        let handle = window.0.expose_provenance().cast_signed();
+        Arc::new(Self { handle, message, scene: Mutex::new(scene), said: Mutex::default() })
     }
 
     pub fn handle(&self) -> HWND {
@@ -62,7 +67,14 @@ impl Window {
         self.scene.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn said(&self) -> MutexGuard<'_, String> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn item(&self, id: u32) -> Result<Item> {
+        if id == SAID {
+            return Ok(Item::new(SAID, Role::Text, self.said().as_str(), Place::default()));
+        }
         // It has gone, and whoever asks has to look again.
         const NOT_AVAILABLE: windows::core::HRESULT = windows::core::HRESULT(0x8004_0201_u32.cast_signed());
         self.scene().item(id).cloned().ok_or_else(|| Error::from_hresult(NOT_AVAILABLE))
