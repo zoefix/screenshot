@@ -180,9 +180,14 @@ mod tests {
         let mut bytes = Vec::new();
         let translate = Request::Translate { id: 1, width: 2, height: 1, job: job().into() };
         send(&mut bytes, &translate, b"\nABCDEF\n").unwrap();
+        let texts = [(3, "一".to_owned()), (12, "二".to_owned())].into();
+        let letter = LetterJob { scale: 2.0, page: job().page.unwrap(), texts };
+        let letter = Request::Letter { id: 2, width: 1, height: 1, job: letter.into() };
+        send(&mut bytes, &letter, b"ABCD").unwrap();
         send(&mut bytes, &Request::Stop { id: 1 }, &[]).unwrap();
         let mut input = bytes.as_slice();
         assert_eq!(listen(&mut input).unwrap(), Some((translate, b"\nABCDEF\n".to_vec())));
+        assert_eq!(listen(&mut input).unwrap(), Some((letter, b"ABCD".to_vec())));
         assert_eq!(listen(&mut input).unwrap(), Some((Request::Stop { id: 1 }, Vec::new())));
         assert_eq!(listen(&mut input).unwrap(), None);
     }

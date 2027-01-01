@@ -60,7 +60,23 @@ pub struct LetterJob {
     /// With all of its blocks, because they limit the room of each other.
     pub page: TranslationPage,
     /// By the identifier of the block.
+    #[serde(with = "pairs")]
     pub texts: BTreeMap<u32, String>,
+}
+
+/// As a list, because the names in JSON are texts, and nobody turns those back into numbers inside of a message.
+mod pairs {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(texts: &BTreeMap<u32, String>, serializer: S) -> Result<S::Ok, S::Error> {
+        texts.iter().collect::<Vec<_>>().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<u32, String>, D::Error> {
+        Ok(Vec::<(u32, String)>::deserialize(deserializer)?.into_iter().collect())
+    }
 }
 
 /// How a translation has ended. There may be a problem although much was translated.
