@@ -13,6 +13,9 @@ public enum HotKeySlot
 
     /// <summary>What is written in an area goes to the clipboard.</summary>
     Text,
+
+    /// <summary>What is written in an area appears in another language, right where it is.</summary>
+    Translate,
     Record,
 
     /// <summary>The last seconds become a movie.</summary>
@@ -24,7 +27,7 @@ public static class HotKeySlots
     public static IReadOnlyList<HotKeySlot> All { get; } =
     [
         HotKeySlot.Capture, HotKeySlot.Window, HotKeySlot.Screen, HotKeySlot.Repeat, HotKeySlot.Delayed, HotKeySlot.Text,
-        HotKeySlot.Record, HotKeySlot.Replay,
+        HotKeySlot.Translate, HotKeySlot.Record, HotKeySlot.Replay,
     ];
 
     public static Setting<HotKey?> Setting(this HotKeySlot slot) => slot switch
@@ -35,6 +38,7 @@ public static class HotKeySlots
         HotKeySlot.Repeat => Key.RepeatKey,
         HotKeySlot.Delayed => Key.DelayedKey,
         HotKeySlot.Text => Key.TextKey,
+        HotKeySlot.Translate => Key.TranslateKey,
         HotKeySlot.Record => Key.RecordKey,
         HotKeySlot.Replay => Key.ReplayKey,
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null),
@@ -49,6 +53,7 @@ public static class HotKeySlots
         HotKeySlot.Repeat => "studio.shortcut.repeat",
         HotKeySlot.Delayed => "studio.shortcut.delayed",
         HotKeySlot.Text => "studio.shortcut.text",
+        HotKeySlot.Translate => "studio.shortcut.translate",
         HotKeySlot.Record => "studio.shortcut.record",
         HotKeySlot.Replay => "studio.shortcut.replay",
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null),

@@ -1,4 +1,30 @@
+using Screenshot.Studio.Preferences;
+using Screenshot.Studio.Translation;
+
 namespace Screenshot.Studio.Messages;
+
+/// <summary>What is to happen with the key of a service. Only the program that stays open gets to the keys.</summary>
+public enum KeyAction
+{
+    /// <summary>Only asks whether there is a key for the address.</summary>
+    Look,
+
+    /// <summary>
+    /// Tries to reach the service, with the key that comes along or, when that is empty, with the one that is kept for this very address.
+    /// </summary>
+    Check,
+
+    /// <summary>Keeps the key that comes along for the address, in place of the one before.</summary>
+    Keep,
+    Forget,
+}
+
+public static class KeyActions
+{
+    /// <summary>The names in the messages.</summary>
+    public static Names<KeyAction> Names { get; } = new(
+        (KeyAction.Look, "look"), (KeyAction.Check, "check"), (KeyAction.Keep, "keep"), (KeyAction.Forget, "forget"));
+}
 
 /// <summary>What this program asks of the one that stays open.</summary>
 public abstract record FromStudio
@@ -40,4 +66,15 @@ public abstract record FromStudio
 
     /// <summary>Files with pictures from elsewhere. Each becomes a capture and opens in the editor.</summary>
     public sealed record Import(IReadOnlyList<string> Paths) : FromStudio;
+
+    /// <summary>
+    /// The answer is <see cref="ToStudio.ModelKey"/> with the same number. A new <see cref="KeyAction.Check"/> takes the place of the one
+    /// before, which gets no answer any more.
+    /// </summary>
+    public sealed record ModelKey(uint Id, KeyAction Action, ModelAccess Access) : FromStudio;
+
+    /// <summary>
+    /// Which assistants there are on this computer, and what they can think with. The answer is <see cref="ToStudio.Assistants"/>.
+    /// </summary>
+    public sealed record LookAtAssistants : FromStudio;
 }

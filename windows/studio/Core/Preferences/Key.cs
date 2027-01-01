@@ -1,8 +1,12 @@
 using Screenshot.Studio.Keyboard;
+using static Screenshot.Studio.Preferences.SettingKinds;
 
 namespace Screenshot.Studio.Preferences;
 
-/// <summary>Every setting that the windows show. Names, standards and limits are those of windows/settings/src/keys.rs.</summary>
+/// <summary>
+/// Every setting that the windows show. Names, standards and limits are those of windows/settings/src/keys.rs. Those about translations
+/// are in <see cref="TranslationKey"/>.
+/// </summary>
 public static class Key
 {
     // General
@@ -19,6 +23,7 @@ public static class Key
     public static Setting<HotKey?> RepeatKey { get; } = Keys("shortcut.repeat", null);
     public static Setting<HotKey?> DelayedKey { get; } = Keys("shortcut.delayed", null);
     public static Setting<HotKey?> TextKey { get; } = Keys("shortcut.text", null);
+    public static Setting<HotKey?> TranslateKey { get; } = Keys("shortcut.translate", null);
     public static Setting<HotKey?> RecordKey { get; } = Keys("shortcut.record", new HotKey(Modifiers.Control | Modifiers.Shift, '2'));
     public static Setting<HotKey?> ReplayKey { get; } = Keys("shortcut.replay", null);
 
@@ -126,42 +131,17 @@ public static class Key
     public static IReadOnlyList<Setting> All { get; } =
     [
         Language, LaunchAtLogin, ShowThumbnail, ThumbnailSide, ThumbnailSeconds,
-        CaptureKey, ScreenKey, WindowKey, RepeatKey, DelayedKey, TextKey, RecordKey, ReplayKey, ReplaceSystemKeys,
+        CaptureKey, ScreenKey, WindowKey, RepeatKey, DelayedKey, TextKey, TranslateKey, RecordKey, ReplayKey, ReplaceSystemKeys,
         DetectElements, ExcludeOwnWindows, HideDesktopIcons, ShowCursor, Delay, ColorFormat, SaveFolder, FileName, FolderPerApp,
         Style, FollowSystemCorners, CornerRadius, Shadow, ShadowRoom, Backdrop, BackdropColor, BackdropPicture, BackdropPadding, Ratio,
         Watermark, Presets, Format, Quality, Scale, CopyWhenSaving,
         RecordFormat, RecordRate, RecordScale, Countdown, RecordsSystemSound, RecordsMicrophone, Microphone, RecordsPointer, ShowsClicks,
         ShowsCamera, Camera, CameraShape, CameraIsMirrored, CameraSize, CameraCorner, ShownKeys, DrawingFades, CopyRecording,
-        Replay, ReplaySeconds, EditorMarkStyles,
+        Replay, ReplaySeconds, .. TranslationKey.Single, EditorMarkStyles,
         KeepsHistory, HistoryDays, HistoryGigabytes, HistoryReadsText, HistoryExcludedApps, HistoryAsks,
-        CheckForUpdates, LastUpdateCheck,
+        CheckForUpdates, LastUpdateCheck, .. TranslationKey.Families,
     ];
 
     /// <summary>The nearest of the three lengths that there are.</summary>
     private static int ReplayLength(double seconds) => seconds < 23 ? 15 : seconds < 46 ? 30 : 60;
-
-    private static Setting<bool> Flag(string name, bool standard) => new(name, standard, raw => raw as bool? ?? standard, value => value);
-
-    private static Setting<double> Number(string name, double standard, double least, double most) =>
-        new(
-            name, standard, raw => raw is double number ? Math.Clamp(number, least, most) : standard,
-            value => Math.Clamp(value, least, most));
-
-    private static Setting<int> Whole(string name, int standard, int least, int most) =>
-        new(
-            name, standard, raw => raw is double number ? (int)Math.Clamp(number, least, most) : standard,
-            value => (double)Math.Clamp(value, least, most));
-
-    private static Setting<string> Text(string name, string standard) =>
-        new(name, standard, raw => raw as string ?? standard, value => value);
-
-    private static Setting<T> Choice<T>(string name, Names<T> names)
-        where T : struct, Enum =>
-        new(name, names.All[0], raw => names.Find(raw as string) ?? names.All[0], value => names.Of(value));
-
-    /// <summary>One that would swallow normal typing counts as none.</summary>
-    private static Setting<HotKey?> Keys(string name, HotKey? standard) => new(
-        name, standard,
-        raw => HotKey.TryParse(raw as string, out var key) && key.IsUsable ? key : null,
-        value => value?.ToString());
 }

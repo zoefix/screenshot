@@ -27,7 +27,7 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
     private static readonly (Pane Pane, string Glyph)[] s_panes =
     [
         (Pane.General, "\uE713"), (Pane.Shortcuts, "\uE765"), (Pane.Capture, "\uF407"), (Pane.Style, "\uE771"),
-        (Pane.Recording, "\uE714"), (Pane.Privacy, "\uEA18"), (Pane.About, "\uE946"),
+        (Pane.Recording, "\uE714"), (Pane.Translation, "\uE8C1"), (Pane.Privacy, "\uEA18"), (Pane.About, "\uE946"),
     ];
 
     private readonly Desk _desk;
@@ -91,16 +91,27 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
     {
         Open(entry.Pane);
         if (_page!.Reveal(entry.Name)) return;
-        // Something else has to be chosen first, so the way to it begins there. Without a style it is about the pictures of a movie, or
-        // about the quality of an image.
-        var (door, choice) = entry switch
-        {
-            { Styles: [var style, ..] } => ("studio.style.style", T(Catalogue.StyleText(style))),
-            { Pane: Pane.Recording } => ("movie.format", MovieFormat.H264.DisplayName()),
-            _ => ("studio.style.format", ImageFormat.Jpeg.DisplayName()),
-        };
+        // Something else has to be chosen first, so the way to it begins there.
+        var (door, choice) = DoorTo(entry);
         _page.Reveal(door);
         Tell(Texts.Of("studio.search.needsStyle", T(entry.Name), choice), InfoBarSeverity.Informational);
+    }
+
+    /// <summary>Another setting that decides whether this one is there, and what has to be chosen there.</summary>
+    private (string Door, string Choice) DoorTo(Entry entry)
+    {
+        var engine = _desk.Preferences.Get(TranslationKey.Engine);
+        return entry switch
+        {
+            { Styles: [var style, ..] } => ("studio.style.style", T(Catalogue.StyleText(style))),
+            { Engines: { } engines } when !engines.Contains(engine) => ("translation.engine", T(Catalogue.EngineText(engines[0]))),
+            { Pane: Pane.Translation } when engine == TranslationEngine.Assistant =>
+                ("translation.assistant", Texts.Of("translation.assistant.use", _desk.Translation.Assistants.Assistant.Name)),
+            { Pane: Pane.Translation } => ("translation.key", T("translation.connect")),
+            { Pane: Pane.Recording } => ("movie.format", MovieFormat.H264.DisplayName()),
+            // What is left is about the quality of an image.
+            _ => ("studio.style.format", ImageFormat.Jpeg.DisplayName()),
+        };
     }
 
     /// <summary>Puts a new page in the place of the one before.</summary>
@@ -114,6 +125,7 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
             Pane.Capture => new CapturePage(_desk, _frame),
             Pane.Style => new StylePage(_desk, _frame),
             Pane.Recording => new RecordingPage(_desk, _frame),
+            Pane.Translation => new TranslationPage(_desk, _frame),
             Pane.Privacy => new PrivacyPage(_desk, _frame),
             Pane.About => new AboutPage(_desk),
             _ => new GeneralPage(_desk),

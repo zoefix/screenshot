@@ -158,6 +158,7 @@ public sealed class EditorKeysTests
             ('0', Modifiers.Control, EditorAction.Fit), ('1', Modifiers.Control, EditorAction.Actual),
             (Plus, Modifiers.Control, EditorAction.ZoomIn), (Plus, Modifiers.Control | Modifiers.Shift, EditorAction.ZoomIn),
             ('I', Modifiers.None, EditorAction.PickColor), ('O', Modifiers.None, EditorAction.Read),
+            ('T', Modifiers.None, EditorAction.Translate),
             ('P', Modifiers.None, EditorAction.Pin), (Delete, Modifiers.None, EditorAction.Delete),
             (Escape, Modifiers.None, EditorAction.Leave), ('5', Modifiers.None, EditorAction.Tool),
         ];

@@ -17,6 +17,9 @@ public enum CaptureAction
     /// <summary>What is written in them goes to the clipboard.</summary>
     Text,
 
+    /// <summary>It opens with its texts in another language. Only for a single one.</summary>
+    Translate,
+
     /// <summary>Files for dragging and for a close look, which the answer names.</summary>
     Export,
 
@@ -32,5 +35,6 @@ public static class CaptureActions
     /// <summary>The names in the messages.</summary>
     public static Names<CaptureAction> Names { get; } = new(
         (CaptureAction.Copy, "copy"), (CaptureAction.Save, "save"), (CaptureAction.Pin, "pin"), (CaptureAction.Text, "text"),
-        (CaptureAction.Export, "export"), (CaptureAction.CombineAcross, "combine-across"), (CaptureAction.CombineDown, "combine-down"));
+        (CaptureAction.Translate, "translate"), (CaptureAction.Export, "export"), (CaptureAction.CombineAcross, "combine-across"),
+        (CaptureAction.CombineDown, "combine-down"));
 }

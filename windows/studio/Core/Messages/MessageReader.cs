@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Screenshot.Studio.Preferences;
+using Screenshot.Studio.Translation;
 
 namespace Screenshot.Studio.Messages;
 
@@ -45,6 +46,10 @@ public static class MessageReader
         "used" => CaptureActions.Names.Find(Text(message, "action")) is { } action
             ? new ToStudio.Used(Texts(message, "captures"), action, Texts(message, "files"))
             : null,
+        "model-key" => new ToStudio.ModelKey(
+            message.GetProperty("id").GetUInt32(), message.GetProperty("isKept").GetBoolean(),
+            message.GetProperty("check") is { ValueKind: JsonValueKind.Object } check ? ModelJson.ReadCheck(check) : null),
+        "assistants" => new ToStudio.Assistants([.. message.GetProperty("reports").EnumerateArray().Select(AssistantReport.Read)]),
         "close" => new ToStudio.Close(),
         _ => null,
     };
@@ -108,6 +113,7 @@ public static class MessageReader
         "capture" => Pane.Capture,
         "style" => Pane.Style,
         "recording" => Pane.Recording,
+        "translation" => Pane.Translation,
         "privacy" => Pane.Privacy,
         "about" => Pane.About,
         _ => null,

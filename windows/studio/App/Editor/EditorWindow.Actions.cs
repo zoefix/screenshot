@@ -115,7 +115,7 @@ internal sealed partial class EditorWindow
         if (_model is not { } model) return false;
         switch (command.Action)
         {
-            case EditorAction.Copy or EditorAction.Save or EditorAction.Share or EditorAction.Pin:
+            case EditorAction.Copy or EditorAction.Save or EditorAction.Share or EditorAction.Pin or EditorAction.Translate:
                 // Nobody knows yet what is going to be left.
                 if (!model.IsCropping) Order(model, command.Action);
                 return true;
@@ -151,13 +151,18 @@ internal sealed partial class EditorWindow
             EditorAction.Copy => CaptureAction.Copy,
             EditorAction.Save => CaptureAction.Save,
             EditorAction.Pin => CaptureAction.Pin,
+            EditorAction.Translate => CaptureAction.Translate,
             _ => CaptureAction.Export,
         });
         _isBusy = false;
         if (_isClosed) return;
         _status.Hide();
-        // The line at the top says why there is none.
-        if (result is null) return;
+        if (result is null)
+        {
+            // The line at the top says why there is none, but not that nothing was translated.
+            if (action == EditorAction.Translate) Complain(new HistoryFailure("editor.save.failed", "translate.editor.failed"));
+            return;
+        }
         if (result.Problem is { } problem) Complain(HistoryFailure.Of(problem));
         else if (action == EditorAction.Copy) _status.Tell(T("thumbnail.copied"), Done);
         else if (action == EditorAction.Save && result.Files is [var saved, ..])
@@ -165,7 +170,7 @@ internal sealed partial class EditorWindow
             _status.Tell(Texts.Of("editor.saved", HistoryWindow.FolderOf(saved)), Done, result.Files);
         }
         else if (action == EditorAction.Share && result.Files is [var file, ..]) Share(file);
-        // Everybody sees by themselves that the image is in front of everything.
+        // Everybody sees by themselves that the image is in front of everything, or its translation.
     }
 
     /// <summary>Lets the other program make it, as soon as everything that was done is written.</summary>
@@ -176,7 +181,8 @@ internal sealed partial class EditorWindow
         {
             if (!await model.Keep()) return null;
             // What lies in front of everything is as sharp as it was.
-            return await _desk.Jobs.Run(new FromStudio.Use([_capture], action, action == CaptureAction.Pin ? 1 : model.Scale));
+            var scale = action is CaptureAction.Pin or CaptureAction.Translate ? 1 : model.Scale;
+            return await _desk.Jobs.Run(new FromStudio.Use([_capture], action, scale));
         }
         catch (Exception error)
         {
