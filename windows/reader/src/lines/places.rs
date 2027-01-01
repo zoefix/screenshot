@@ -55,7 +55,8 @@ impl Strip<'_> {
                 (Some((start, _)), _) => start,
                 (None, Some(next)) => {
                     let (middle, share) = (self.middle(seen), width(seen) / (width(seen) + width(next)));
-                    middle + (self.middle(next) - middle) * share
+                    let usual = middle + (self.middle(next) - middle) * share;
+                    self.between(seen, next, size).unwrap_or(usual)
                 }
                 (None, None) if self.width - end < size / 2.0 => self.width,
                 (None, None) => end,
@@ -71,12 +72,23 @@ impl Strip<'_> {
         letters
     }
 
+    /// The middle of the room between a sign and a character. It may be a space that the model has missed.
+    fn between(&self, one: &Seen<'_>, other: &Seen<'_>, size: f32) -> Option<f32> {
+        let is_sign = |seen: &Seen<'_>| seen.text.chars().all(|letter| letter.is_ascii_punctuation());
+        let is_character = |seen: &Seen<'_>| seen.text.chars().all(|letter| is_dense(letter) && letter.is_alphabetic());
+        if !(is_sign(one) && is_character(other) || is_character(one) && is_sign(other)) {
+            return None;
+        }
+        let (start, end) = self.ink.gap(self.middle(one), self.middle(other))?;
+        (end - start >= GAP * size).then_some((start + end) / 2.0)
+    }
+
     fn middle(&self, seen: &Seen<'_>) -> f32 {
         (seen.first + seen.last + 1) as f32 * self.step / 2.0
     }
 
     /// Of the font, in pixels. It follows from how far the letters are apart.
-    fn size(&self) -> f32 {
+    pub fn size(&self) -> f32 {
         let pairs = self.seen.windows(2).map(|pair| {
             let usual = (width(&pair[0]) + width(&pair[1])) / 2.0;
             (self.middle(&pair[1]) - self.middle(&pair[0]), usual)
@@ -242,6 +254,17 @@ mod tests {
             assert!((placed.from - start).abs() <= STEP, "{letter}: {} instead of {start}", placed.from);
             start += pixels(letter) as f32;
         }
+    }
+
+    #[test]
+    fn a_comment_begins_behind_its_sign() {
+        let page = Page::new("//__設定", 0);
+        let placed = page.placed();
+        assert_eq!(page.text(), "//設定");
+        // The room belongs to both of them.
+        let (start, end) = (2 * pixels('/'), 2 * pixels('/') + 2 * pixels(' '));
+        let between = (start + end) as f32 / 2.0;
+        assert!((placed[1].to - between).abs() <= 1.0 && placed[1].to == placed[2].from, "{placed:?}, {between}");
     }
 
     #[test]

@@ -17,6 +17,8 @@ const SPACE: f64 = 0.28;
 const SIGN_ROOM: f64 = 0.15;
 /// What a letter keeps for itself beside it.
 const LETTER_ROOM: f64 = 0.05;
+/// What is this much higher than the letters are, compared with the size, has something else in it.
+const OTHER_INK: f64 = 0.2;
 /// Nobody writes smaller or larger than this, in points.
 const SIZES: (f64, f64) = (6.0, 400.0);
 const USUAL_SIZE: f64 = 13.0;
@@ -216,15 +218,23 @@ fn middle_of(
     let Some(outline) = outline else { return first_box.middle_y() };
     let (top, bottom) = (-outline.ink.top, -outline.ink.bottom);
     let (low, high) = outline.characters;
+    let rise = if style.is_dense { (low + high) / 2.0 } else { capitals / 2.0 * style.size };
     let base = if let [line] = lines {
-        (line.top + top + line.bottom + bottom) / 2.0
+        let bases = [line.top + top, line.bottom + bottom];
+        // On a photo something above or below the letters may look as if it was one of them.
+        if (bases[0] - bases[1]).abs() > OTHER_INK * style.size {
+            let distance = |base: &f64| (base - rise - first_box.middle_y()).abs();
+            if distance(&bases[0]) <= distance(&bases[1]) { bases[0] } else { bases[1] }
+        } else {
+            (bases[0] + bases[1]) / 2.0
+        }
     } else {
         // Nobody knows which letters are in which line, but nearly every one has a high letter.
         let usual = if style.is_dense { high } else { top.min(ascenders * style.size) };
         let line_height = style.line_height.unwrap_or_default();
         middle(lines.iter().enumerate().map(|(index, line)| line.top + usual - index as f64 * line_height))
     };
-    let middle = base - if style.is_dense { (low + high) / 2.0 } else { capitals / 2.0 * style.size };
+    let middle = base - rise;
     if (middle - first_box.middle_y()).abs() <= 0.4 * style.size { middle } else { first_box.middle_y() }
 }
 

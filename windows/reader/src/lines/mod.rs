@@ -2,9 +2,13 @@
 
 mod decoder;
 mod ink;
+mod korean;
 mod places;
+mod slashes;
 
 use std::cmp::Reverse;
+use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, available_parallelism};
@@ -14,6 +18,7 @@ use screenshot_translation::GoOn;
 
 use self::decoder::Decoder;
 use self::ink::Ink;
+pub use self::korean::Korean;
 use self::places::{Placed, Strip};
 use crate::net::Net;
 use crate::pixels::Pixels;
@@ -28,6 +33,8 @@ const LONGEST: usize = 3200;
 const LEAST: f32 = 0.5;
 /// Each thread reads a line alone, which is faster than sharing the work on one of them. Each takes about 20 MB.
 const MOST_READERS: usize = 16;
+/// Of the list of letters, in bytes.
+const LONGEST_LIST: u64 = 1 << 20;
 
 pub struct Reader {
     net: Net,
@@ -35,13 +42,19 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// The letters that the model knows are one on each line.
-    pub fn new(net: Net, letters: &str) -> Self {
-        Self { net, decoder: Decoder::new(letters) }
+    /// A model, and the letters that it knows, one on each line.
+    pub fn open(folder: &Path, model: &str, letters: &str) -> Result<Self, Trouble> {
+        let list = folder.join(letters);
+        let size = fs::metadata(&list).map_err(Trouble::during("the list of letters"))?.len();
+        if size > LONGEST_LIST {
+            return Err(Trouble::Failed("the list of letters is too long".into()));
+        }
+        let letters = fs::read_to_string(&list).map_err(Trouble::during("the list of letters"))?;
+        Ok(Self { net: Net::open(&folder.join(model))?, decoder: Decoder::new(&letters) })
     }
 
-    /// What is written in these areas, in the same order. Those without any text are left out.
-    pub fn read(&self, picture: &Pixels<'_>, areas: &[Area], go_on: GoOn<'_>) -> Result<Vec<Line>, Trouble> {
+    /// What is written in each of these areas. None where there is no text.
+    pub fn read(&self, picture: &Pixels<'_>, areas: &[Area], go_on: GoOn<'_>) -> Result<Vec<Option<Line>>, Trouble> {
         let mut lines: Vec<(usize, usize)> = areas.iter().map(length).enumerate().collect();
         lines.sort_by_key(|&(_, length)| Reverse(length));
         let (next, found) = (AtomicUsize::new(0), Mutex::new(vec![None; areas.len()]));
@@ -65,7 +78,7 @@ impl Reader {
             let given_up = |_| Err(Trouble::Failed("a reader has given up".into()));
             workers.into_iter().try_for_each(|worker| worker.join().unwrap_or_else(given_up))
         })?;
-        Ok(found.into_inner().unwrap_or_else(PoisonError::into_inner).into_iter().flatten().collect())
+        Ok(found.into_inner().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// `own` is how long the line is once it has the right height.
@@ -84,7 +97,9 @@ impl Reader {
             return Ok(None);
         }
         let (ink, step) = (Ink::of(&strip), length as f32 / steps as f32);
-        let letters = Strip { seen: &seen, step, width: own as f32, height: HEIGHT as f32, ink: &ink }.letters();
+        let strip = Strip { seen: &seen, step, width: own as f32, height: HEIGHT as f32, ink: &ink };
+        let seen = slashes::completed(&seen, &ink, step, strip.size());
+        let letters = Strip { seen: &seen, ..strip }.letters();
         Ok(line(&letters, area, area.width / own as f32, confidence))
     }
 }

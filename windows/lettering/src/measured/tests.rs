@@ -123,6 +123,31 @@ fn a_paragraph_has_its_lines_and_its_indentation() {
     assert!((block.area.left - 20.0).abs() <= 1.5 && block.area.height() > 50.0, "{block:?}");
 }
 
+/// The edge of a hill behind them, for example.
+#[test]
+fn what_touches_the_letters_does_not_move_them() {
+    let (fonts, size) = (stand_in::fonts(), 15.0);
+    for (is_above, sample) in [(false, SAMPLES[1]), (true, SAMPLES[1]), (false, SAMPLES[3]), (true, SAMPLES[3])] {
+        let mut paper = Paper::new(&fonts, (600, 120), 2.0, 0xFFFFFF);
+        let line = paper.write(sample.0, sample.1, &Font::new(Family::Interface, size), (20.0, 30.0), INK);
+        let clean = measured(&paper, &fonts, sample, &[line]).expect("there are letters");
+        let area = line.grown(1.5, 1.0);
+        let mut look = paper.look(area, clean.style.is_dense).expect("there are letters");
+        look.ink.height += 16;
+        look.ink.y -= if is_above { 16 } else { 0 };
+        let original = Original {
+            text: sample.0,
+            looks: &[Some(look)],
+            boxes: &[area],
+            is_dense: clean.style.is_dense,
+            is_vertical: false,
+            scale: 2.0,
+        };
+        let block = MeasuredBlock::new(&original, &Hand::new(fonts.clone(), sample.1)).expect("there are letters");
+        assert!((block.middle - clean.middle).abs() <= 0.5, "{} instead of {}", block.middle, clean.middle);
+    }
+}
+
 #[test]
 fn columns_are_measured_across() {
     // Two columns of a text that runs down. The first one is on the right.
