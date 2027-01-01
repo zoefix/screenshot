@@ -127,8 +127,10 @@ if ($Kind -like 'wpf*') {
     # Nobody can tell when these ask for a password.
     Test-Field 'a console' 'unknown' "Document '' of ''*" { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
     if (Get-Command wt.exe -ErrorAction Ignore) {
-        # It ends by itself, because all windows of this kind may belong to one process.
+        # It ends by itself, because all windows of this kind may belong to one process. Whoever comes next wants to be alone.
         Test-Field 'a terminal' 'unknown' "Text 'TermControl'*" { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
+        Get-Process ping -ErrorAction Ignore | Wait-Process -Timeout 20 -ErrorAction Ignore
+        Start-Sleep -Seconds 2
     }
 } finally {
     $helper.StandardInput.Close()

@@ -86,9 +86,6 @@ jobs:
         run: |
           target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures\plain --plain | Out-String -Stream
           exit $LASTEXITCODE
-      - name: Look for passwords that a recording could show
-        timeout-minutes: 8
-        run: scripts\Test-Fields.ps1
       # Changes settings of Windows for a moment. Servers have no panel to share something.
       - name: Let it reach into Windows
         timeout-minutes: 5
@@ -96,6 +93,9 @@ jobs:
           $panel = if ($env:RUNNER_ARCH -eq 'ARM64') { '--with-share-panel' }
           target\release\Screenshot.exe --diagnose --rounds 1 --without-tour --with-system $panel --pictures pictures\system | Out-String -Stream
           exit $LASTEXITCODE
+      - name: Look for passwords that a recording could show
+        timeout-minutes: 8
+        run: scripts\Test-Fields.ps1
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v7

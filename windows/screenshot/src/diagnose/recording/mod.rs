@@ -13,7 +13,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F13, VK_RETURN, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F13, VK_RETURN, VK_RIGHT, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use self::page::{AFTER, BEFORE, COLORS, LAST, PAUSED, Page};
@@ -29,6 +31,8 @@ use crate::{recorder, texts};
 const TIME: Duration = Duration::from_millis(1000);
 /// So many pictures of the movie are looked at.
 const PICTURES: u32 = 16;
+/// So many pictures are cut off from a movie in its window.
+const STEPS: usize = 20;
 /// The clock of this check hears of everything a little later than the one of the movie, in seconds.
 const TOLERANCE: f64 = 0.5;
 
@@ -221,8 +225,7 @@ fn compare(movie: &Path, area: Size, recorded: Recorded) -> Done<f64> {
     Ok(about.seconds)
 }
 
-/// The window in which a movie is cut, from the card of the newest one. It makes another file of the movie, which has so
-/// many seconds.
+/// The window in which a movie is cut, from the card of the newest one, which has so many seconds.
 fn open_window(tour: &Tour<'_>, seconds: f64) -> Done {
     let Some(program) = studio::program() else {
         println!("there is no window for movies next to this program");
@@ -240,12 +243,19 @@ fn open_window(tour: &Tour<'_>, seconds: f64) -> Done {
     studio::open(&program, "the window for a movie", tour.app, picture, open, |window| save(tour, window, seconds))
 }
 
-/// As with the button for it. The result has to look like the movie.
+/// Cuts something off at the beginning, and makes a file of the rest, all of it with the keys.
 fn save(tour: &Tour<'_>, window: HWND, seconds: f64) -> Done {
     // SAFETY: Only asks.
     let is_in_front = || unsafe { GetForegroundWindow() } == window;
     for _ in 0..15 {
         if is_in_front() {
+            for _ in 0..STEPS {
+                press(VK_RIGHT);
+                sleep(Duration::from_millis(20));
+            }
+            sleep(Duration::from_millis(300));
+            press(VIRTUAL_KEY(b'I'.into()));
+            sleep(Duration::from_millis(100));
             chord(&[VK_CONTROL, VIRTUAL_KEY(b'S'.into())]);
         }
         // It takes no keys as long as it reads the movie, or makes one.
@@ -254,9 +264,11 @@ fn save(tour: &Tour<'_>, window: HWND, seconds: f64) -> Done {
                 let file = PathBuf::from(tour.app.wait_for_words("made ")?);
                 let insight = film::open(&file, (PICTURES, 160, 160))?;
                 let (found, seen) = (insight.about.seconds, film::colors(&insight, [0.1, 0.1, 0.3, 0.3]));
-                let is_same = (found - seconds).abs() < 0.2 && seen == [BEFORE, AFTER, LAST];
-                println!("another movie was made of it, with {found:.1} seconds");
-                return if is_same { Ok(()) } else { Err(format!("it shows the colors {seen:?} instead")) };
+                if found < 1.0 || found > seconds - 0.3 || !seen.ends_with(&[AFTER, LAST]) {
+                    return Err(format!("what is left of the movie has {found:.1} seconds and the colors {seen:?}"));
+                }
+                println!("{found:.1} of {seconds:.1} seconds of it are another movie now");
+                return Ok(());
             }
             sleep(Duration::from_millis(100));
         }
