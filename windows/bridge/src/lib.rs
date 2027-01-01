@@ -4,7 +4,11 @@
 //! `{"history":{"call":"entry","root":"C:\\…","id":"…"}}` leads to `{"answer":…}`, or to `{"problem":"missing"}`. Another
 //! part of the app gets a module of its own and a line in `Question`. Nothing is remembered between two questions, so any
 //! number of threads may ask at the same time.
+//!
+//! Only a capture that is open in the editor is something that lasts, so it has functions of its own.
 
+#[cfg(windows)]
+mod editor;
 mod history;
 mod reply;
 
