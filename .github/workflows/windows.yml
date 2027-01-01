@@ -98,7 +98,7 @@ jobs:
   monitors:
     name: Windows with four monitors
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: windows
@@ -123,8 +123,9 @@ jobs:
         run: python scripts\models.py target\release\Models
       - name: Add three monitors
         run: scripts\Add-Monitors.ps1
+      # Everything four times in two ways, which takes about ten minutes.
       - name: Use monitors of different scales
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           target\release\displays.exe 1920x1080@100 3840x2160@200 2560x1440@150 1920x1080@125
           target\release\Screenshot.exe --diagnose --rounds 2 --pictures pictures\scales | Out-String -Stream
