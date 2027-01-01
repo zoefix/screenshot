@@ -11,10 +11,10 @@ use windows::core::GUID;
 
 use super::Format;
 
-/// From so many pixels in a second on, the encoder has to be as quick as it can. An RTX 5060 takes 60 to 73 pictures of
-/// 5120 × 2880 in a second as it usually works, and 118 like that. Otherwise pictures go missing as soon as something else
-/// needs it, too. In movies of this size nobody sees the difference.
-const MANY: u64 = 3840 * 2160 * 75;
+/// From so many pixels in a second on, the encoder has to be as quick as it can, or pictures go missing as soon as something
+/// else needs it, such as a remote connection. As it usually works, an RTX 5060 takes 60 to 73 pictures of 5120 × 2880 in a
+/// second, and like that 118. Nobody sees the difference in movies of this size.
+const MANY: u64 = 3840 * 2160 * 50;
 const QUICKEST: u32 = 0;
 
 /// Has to happen before the encoder gets its format.
