@@ -10,7 +10,13 @@ pub fn give_up() -> Result<(), Trouble> {
     anew::give_up().map_err(|_| Trouble::new(crate::Kind::Rights, "rights"))
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows has nothing like that. But whoever this process starts must not stay when it is gone.
+#[cfg(windows)]
+pub fn give_up() -> Result<(), Trouble> {
+    super::keeper::together().map_err(|_| Trouble::new(crate::Kind::Rights, "rights"))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn give_up() -> Result<(), Trouble> {
     Ok(())
 }

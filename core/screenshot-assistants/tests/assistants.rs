@@ -1,5 +1,5 @@
 //! The conversations, against a stand-in for each of the assistants.
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
 
 mod stage;
 
@@ -43,13 +43,20 @@ fn they_begin_in_an_empty_folder_and_see_little_of_this_computer() {
         QWEN_CODE_ENABLE_AGENT_TEAM QWEN_CODE_ENABLE_AGENT_COLLABORATION QWEN_CODE_ENABLE_ARTIFACT \
         QWEN_CODE_ENABLE_LSP QWEN_CODE_ENABLE_WORKFLOWS QWEN_SANDBOX QWEN_CODE_UNATTENDED_RETRY DEBUG DEBUG_MODE \
         ENABLE_WEB_SEARCH";
+    // Names have no case on Windows, and the system adds some that no program can do without.
+    let of_windows = "SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE \
+        PROGRAMDATA PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES USERPROFILE HOMEDRIVE HOMEPATH \
+        USERNAME APPDATA LOCALAPPDATA TEMP TMP";
     for assistant in Assistant::ALL {
         let stage = Stage::new(&answers());
         let mut session = stage.begin(assistant).unwrap();
         let _ = ask(&mut session, "Start");
         let start = &stage.starts()[0];
         for name in start["env"].as_array().unwrap() {
-            assert!(known.split_whitespace().any(|known| name == known), "{assistant:?} got {name}");
+            let is_fine = known.split_whitespace().any(|known| name == known);
+            let name = name.as_str().unwrap().to_uppercase();
+            let is_fine = is_fine || (cfg!(windows) && of_windows.split_whitespace().any(|known| name == known));
+            assert!(is_fine, "{assistant:?} got {name}");
         }
         let room = Path::new(start["cwd"].as_str().unwrap());
         assert!(room.ends_with("work/room"));
@@ -200,7 +207,7 @@ fn agy_leaves_nothing_to_read() {
     assert_eq!(rules["permissions"]["deny"].as_array().unwrap().len(), 6);
     let agent = fs::read_to_string(home.join("config/agents/screenshot/agent.md")).unwrap();
     assert!(agent.contains("\ninheritCustomizations: false\n"), "nor does it get to read what the user has for it");
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     assert_eq!(stage.noted("closed"), Some(json!(true)), "nothing can be changed in the home of the user");
 
     assert_eq!(stage.asked("session/set_model")[0]["modelId"], "gemini-helium-low");
@@ -271,7 +278,7 @@ fn dsh_has_a_home_of_its_own() {
     for name in ["own_home", "sign_in"] {
         assert_eq!(stage.noted(name), Some(json!(true)), "{name}");
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     assert_eq!(stage.noted("closed"), Some(json!(true)), "nothing can be changed in the home of the user");
     let instructions = stage.noted("instructions").unwrap();
     assert!(instructions.as_str().unwrap().contains("translate"));
