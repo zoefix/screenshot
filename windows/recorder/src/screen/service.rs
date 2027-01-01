@@ -1,17 +1,20 @@
 //! Windows.Graphics.Capture, the service of the system that delivers pictures of displays and windows.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use screenshot_media::{At, Failure, Graphics, Outcome};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
+    GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::HWND;
+use windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
+use windows::Win32::Foundation::{E_ACCESSDENIED, HWND};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::HMONITOR;
@@ -23,6 +26,8 @@ use crate::bell::Bell;
 
 /// One that is being recorded, one that the system draws, and one that waits.
 const BUFFERS: i32 = 3;
+/// How long the system may think about it. It asks nobody, or only those programs that are packages.
+const PATIENCE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
@@ -63,6 +68,20 @@ pub struct Frame {
     pub time: i64,
 }
 
+/// Whether the system lets this program look at the screen without a yellow border around it. Servers do not, and the
+/// user can forbid it.
+fn may_be_discreet() -> bool {
+    let (sender, answer) = mpsc::channel();
+    let question = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless);
+    let is_asked = question.and_then(|question| {
+        question.when(move |status| {
+            let _ = sender.send(status);
+        })
+    });
+    let status = is_asked.ok().and_then(|()| answer.recv_timeout(PATIENCE).ok()).and_then(Result::ok);
+    status == Some(AppCapabilityAccessStatus::Allowed)
+}
+
 impl Service {
     /// Begins at once. Rings whenever there is a picture, and when there will not be any more.
     pub fn open(graphics: &Graphics, target: Target, wishes: Wishes, bell: &Arc<Bell>) -> windows::core::Result<Self> {
@@ -100,7 +119,11 @@ impl Service {
         let session = pool.CreateCaptureSession(&item)?;
         // Older systems do not know all of this, and record as well as they can.
         let _ = session.SetIsCursorCaptureEnabled(wishes.shows_pointer);
-        session.SetIsBorderRequired(false).or_else(|error| if wishes.accepts_border { Ok(()) } else { Err(error) })?;
+        // Some take the wish and draw the border all the same.
+        let is_discreet = session.SetIsBorderRequired(false).is_ok() && may_be_discreet();
+        if !is_discreet && !wishes.accepts_border {
+            return Err(E_ACCESSDENIED.into());
+        }
         let _ = session.SetMinUpdateInterval(TimeSpan::from_ticks(wishes.distance));
         // The menus of a window belong to it.
         let _ = session.SetIncludeSecondaryWindows(matches!(target, Target::Window(_)));

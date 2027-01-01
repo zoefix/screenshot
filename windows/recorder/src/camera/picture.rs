@@ -47,6 +47,14 @@ pub fn ranked(modes: &[Mode], side: u32) -> Vec<usize> {
     all
 }
 
+/// How far apart the rows of a picture are, in bytes. Some cameras say something wrong about it, so what has arrived has the
+/// last word.
+pub fn stride(said: usize, (width, height): (u32, u32), length: usize) -> usize {
+    let rows = (height + height.div_ceil(2)).max(1) as usize;
+    let width = width as usize;
+    if said >= width && said * rows <= length { said } else { (length / rows).max(width) }
+}
+
 /// The square in the middle of a picture with this side: blue, green, red and 255 for each pixel. None if something is
 /// missing.
 pub fn square(frame: &Frame<'_>, side: u32, is_mirrored: bool) -> Option<Vec<u8>> {
@@ -176,5 +184,18 @@ mod tests {
         assert!(square(&frame, 4, false).is_none());
         let frame = Frame { bytes: &[0; 500], size: (8, 4), stride: 7, colors: OLD };
         assert!(square(&frame, 4, false).is_none());
+    }
+
+    #[test]
+    fn rows_are_as_far_apart_as_they_really_are() {
+        let size = (1280, 960);
+        let packed = 1280 * 1440;
+        assert_eq!(stride(1280, size, packed), 1280);
+        // One camera counts the colors twice.
+        assert_eq!(stride(1920, size, packed), 1280);
+        assert_eq!(stride(1344, size, 1344 * 1440), 1344);
+        assert_eq!(stride(0, size, 1344 * 1440), 1344);
+        assert_eq!(stride(1280, size, 100), 1280, "then something is missing");
+        assert_eq!(stride(0, (0, 0), 0), 0);
     }
 }

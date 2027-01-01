@@ -19,7 +19,7 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::core::{Error, Result};
 
 use super::devices::{attributes, camera};
-use super::picture::{Colors, Frame, Mode, ranked, square};
+use super::picture::{Colors, Frame, Mode, ranked, square, stride};
 
 const PICTURES: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const EVERYTHING: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
@@ -34,6 +34,8 @@ const MOST_WAITING: usize = 3;
 /// How long a window has to keep its size before it is worth another kind of pictures, because those take a while to
 /// begin.
 const CALM: i64 = SECOND;
+/// After so many pictures in a row that make no sense there is no hope for better ones.
+const MOST_SENSELESS: u32 = 30;
 /// How long a camera may take to end.
 const FAREWELL: Duration = Duration::from_secs(1);
 
@@ -164,7 +166,7 @@ impl<F: Fn()> Watcher<F> {
             return Err(E_FAIL.into());
         }
         let mut look = Look::of(&reader)?;
-        let (mut last, mut changed) = (i64::MIN, i64::MIN);
+        let (mut last, mut changed, mut senseless) = (i64::MIN, i64::MIN, 0);
         while !self.is_over() {
             let (sample, time, has_changed) = read(&reader)?;
             if has_changed {
@@ -178,9 +180,15 @@ impl<F: Fn()> Watcher<F> {
                 (side, changed) = (wanted, time);
             }
             let is_mirrored = self.state.is_mirrored.load(Ordering::Relaxed);
-            if let Some(pixels) = look.at(&sample, |frame| square(frame, side, is_mirrored))?
-                && self.outbox.try_send(News::Picture(pixels, side)).is_ok()
-            {
+            let Some(pixels) = look.at(&sample, |frame| square(frame, side, is_mirrored))? else {
+                senseless += 1;
+                if senseless > MOST_SENSELESS {
+                    return Err(E_FAIL.into());
+                }
+                continue;
+            };
+            senseless = 0;
+            if self.outbox.try_send(News::Picture(pixels, side)).is_ok() {
                 (self.tell)();
             }
             if changed != i64::MIN && time.saturating_sub(changed) > CALM {
@@ -276,7 +284,8 @@ impl Look {
             let buffer = sample.ConvertToContiguousBuffer()?;
             buffer.Lock(&mut bytes, None, Some(&mut length))?;
             let bytes = if length > 0 { std::slice::from_raw_parts(bytes, length as usize) } else { &[] };
-            let result = look(&Frame { bytes, size: self.size, stride: self.stride, colors: self.colors });
+            let stride = stride(self.stride, self.size, bytes.len());
+            let result = look(&Frame { bytes, size: self.size, stride, colors: self.colors });
             buffer.Unlock()?;
             Ok(result)
         }

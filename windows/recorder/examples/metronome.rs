@@ -180,7 +180,12 @@ fn main() -> screenshot_media::Outcome<()> {
     let start = now() + SECOND;
     let player = thread::spawn(move || {
         let _system = System::start()?;
-        tone::play(start, seconds)
+        // A device may go and come back.
+        while tone::play(start, seconds).is_err() && now() < start + seconds * SECOND {
+            println!("no sound at the moment");
+            thread::sleep(std::time::Duration::from_millis(500));
+        }
+        screenshot_media::Outcome::Ok(())
     });
     let mut delays = light::shine(start, seconds, place)?;
     // Without anything to play with there are still the pictures.
