@@ -113,6 +113,11 @@ fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
+/// Whether people can see a window of this program.
+pub fn is_open(program: &Path) -> bool {
+    window_of(program).is_some()
+}
+
 /// The window of this program that people can see.
 fn window_of(program: &Path) -> Option<(HWND, Process)> {
     unsafe extern "system" fn note(window: HWND, all: LPARAM) -> BOOL {

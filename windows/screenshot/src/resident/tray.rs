@@ -1,6 +1,6 @@
-//! The icon in the notification area and its menu.
+//! The icon in the notification area.
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
@@ -8,15 +8,12 @@ use windows::Win32::UI::Shell::{
     NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR,
-    LoadImageW, MF_CHECKED, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, SM_CXSMICON,
-    SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_NULL,
+    DestroyIcon, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXSMICON,
 };
-use windows::core::{HSTRING, PCWSTR, Result};
+use windows::core::{PCWSTR, Result};
 
 use super::system::has_light_taskbar;
-use crate::commands::Command;
-use crate::texts::{self, Text};
+use super::touch::{Touch, Touches};
 
 const NUMBER: u32 = 1;
 /// The numbers of the icons in the resources of the program.
@@ -36,35 +33,6 @@ pub enum Look {
     Paused,
 }
 
-/// How far a recording is, for the menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Filming {
-    /// Somebody still chooses what is going to be in the movie, or waits for it to begin.
-    Choosing,
-    Recording {
-        is_paused: bool,
-        is_drawing: bool,
-    },
-}
-
-/// What the menu says besides the usual.
-#[derive(Debug, Default)]
-pub struct Menu {
-    /// The hot keys of commands, as they are written in menus.
-    pub keys: Vec<(Command, String)>,
-    pub can_repeat: bool,
-    /// The version that can be installed.
-    pub update: Option<String>,
-    /// The names of the last captures, the newest first.
-    pub recent: Vec<String>,
-    /// Whether pinned images can be seen, if there are any.
-    pub shows_pins: Option<bool>,
-    pub filming: Option<Filming>,
-    /// Whether the last seconds are kept, and how many of them.
-    pub has_replay: bool,
-    pub replay_seconds: u32,
-}
-
 #[derive(Debug)]
 pub struct Tray {
     window: HWND,
@@ -72,6 +40,9 @@ pub struct Tray {
     icon: HICON,
     look: Look,
     tip: String,
+    /// Whether the taskbar says where something was done with the icon, as it does since Windows Vista.
+    has_places: bool,
+    touches: Touches,
 }
 
 fn load(look: Look) -> Result<HICON> {
@@ -91,12 +62,11 @@ fn load(look: Look) -> Result<HICON> {
 }
 
 impl Tray {
-    /// `window` gets `message` whenever something is done with the icon.
+    /// The procedure of `window` gets `message` whenever something is done with the icon. The taskbar calls it without any
+    /// detour, so the message is never in the queue.
     pub fn new(window: HWND, message: u32) -> Result<Self> {
-        let look = Look::Usual;
-        let tray = Self { window, message, icon: load(look)?, look, tip: NAME.to_owned() };
-        tray.add();
-        Ok(tray)
+        let (look, tip, touches) = (Look::Usual, NAME.to_owned(), Touches::default());
+        Ok(Self { window, message, icon: load(look)?, look, tip, has_places: false, touches })
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
@@ -114,14 +84,22 @@ impl Tray {
         data
     }
 
-    /// Also when the taskbar has started anew and has forgotten all icons.
-    pub fn add(&self) {
+    /// Also when the taskbar has started anew and has forgotten all icons. Returns whether the icon is there.
+    pub fn add(&mut self) -> bool {
         let data = self.data();
         // SAFETY: The structure is complete.
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_ADD, &data);
-            let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
+            // It can only be added once, but nobody knows what a taskbar that has taken too long to answer has done.
+            let is_there =
+                Shell_NotifyIconW(NIM_ADD, &data).as_bool() || Shell_NotifyIconW(NIM_MODIFY, &data).as_bool();
+            self.has_places = Shell_NotifyIconW(NIM_SETVERSION, &data).as_bool();
+            is_there
         }
+    }
+
+    /// What somebody means by what the taskbar has said with the two parameters of its message.
+    pub fn read(&mut self, place: usize, event: isize) -> Option<Touch> {
+        self.touches.read(place, event, self.has_places)
     }
 
     /// Says how a recording is going, or nothing with `None`.
@@ -162,117 +140,6 @@ impl Tray {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
         }
     }
-
-    /// Shows the menu until something is chosen or it is dismissed.
-    pub fn ask(&self, menu: &Menu) -> Option<Command> {
-        let usual = [
-            (Command::Capture, texts::CAPTURE),
-            (Command::Window, texts::WINDOW),
-            (Command::Screen, texts::SCREEN),
-            (Command::Repeat, texts::REPEAT),
-            (Command::Text, texts::MENU_TEXT),
-            (Command::Record, texts::MENU_RECORD),
-        ];
-        let usual = usual.iter().filter(|(command, _)| *command != Command::Record || menu.filming.is_none());
-        // SAFETY: The menus live until the choice is known, and the outer one takes the inner one along.
-        unsafe {
-            let list = CreatePopupMenu().ok()?;
-            let add = |list: HMENU, command: Command, text: &str| {
-                let key = menu.keys.iter().find(|(known, _)| *known == command);
-                let text = key.map_or_else(|| text.to_owned(), |(_, key)| format!("{text}\t{key}"));
-                let is_useless = match command {
-                    Command::Repeat => !menu.can_repeat,
-                    Command::SaveReplay => !menu.has_replay,
-                    _ => false,
-                };
-                let state = if is_useless { MF_GRAYED } else { MF_ENABLED };
-                let _ = AppendMenuW(list, MF_STRING | state, command.number(), &HSTRING::from(text));
-            };
-            let divide = || {
-                let _ = AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null());
-            };
-            let filming = filming(menu.filming);
-            filming.iter().for_each(|(command, text)| add(list, *command, text.get()));
-            if !filming.is_empty() {
-                divide();
-            }
-            usual.for_each(|(command, text)| add(list, *command, text.get()));
-            let more = |title: &str, commands: &[(Command, String)]| -> Option<()> {
-                let inner = CreatePopupMenu().ok()?;
-                commands.iter().for_each(|(command, text)| add(inner, *command, text));
-                let state = if commands.is_empty() { MF_GRAYED } else { MF_ENABLED };
-                let _ = AppendMenuW(list, MF_POPUP | state, inner.0.expose_provenance(), &HSTRING::from(title));
-                Some(())
-            };
-            let seconds =
-                [3, 5, 10].map(|time| (Command::Delayed(time), texts::DELAYED_SECONDS.with(&time.to_string())));
-            more(texts::DELAYED.get(), &seconds)?;
-            divide();
-            let clipboard = [
-                (Command::ClipboardEdit, texts::SELECTION_EDIT),
-                (Command::ClipboardPin, texts::SELECTION_PIN),
-                (Command::ClipboardText, texts::SELECTION_READ),
-            ];
-            more(texts::MENU_CLIPBOARD.get(), &clipboard.map(|(command, text)| (command, text.get().to_owned())))?;
-            let recent: Vec<_> = (0..).map(Command::Recent).zip(menu.recent.iter().map(|name| shown(name))).collect();
-            more(texts::MENU_RECENT.get(), &recent)?;
-            add(list, Command::History, texts::MENU_HISTORY.get());
-            add(list, Command::OpenFolder, texts::FOLDER.get());
-            divide();
-            let state = MF_STRING | if menu.has_replay { MF_CHECKED } else { MF_ENABLED };
-            let _ = AppendMenuW(list, state, Command::Replay.number(), &HSTRING::from(texts::REPLAY.get()));
-            add(list, Command::SaveReplay, &texts::REPLAY_SAVE.with(&menu.replay_seconds.to_string()));
-            divide();
-            if let Some(is_shown) = menu.shows_pins {
-                let change = if is_shown {
-                    (Command::HidePins, texts::MENU_PINS_HIDE)
-                } else {
-                    (Command::ShowPins, texts::MENU_PINS_SHOW)
-                };
-                add(list, change.0, change.1.get());
-                add(list, Command::ClosePins, texts::PIN_CLOSE_ALL.get());
-                divide();
-            }
-            if let Some(version) = &menu.update {
-                add(list, Command::Update, &texts::UPDATE.with(version));
-            }
-            add(list, Command::Settings, texts::SETTINGS.get());
-            add(list, Command::Quit, texts::QUIT.get());
-
-            let mut place = POINT::default();
-            let _ = GetCursorPos(&mut place);
-            // Otherwise the menu would stay open when somebody clicks elsewhere.
-            let _ = SetForegroundWindow(self.window);
-            let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
-            let chosen = TrackPopupMenu(list, flags, place.x, place.y, None, self.window, None);
-            let _ = PostMessageW(Some(self.window), WM_NULL, WPARAM(0), LPARAM(0));
-            let _ = DestroyMenu(list);
-            Command::from_number(usize::try_from(chosen.0).unwrap_or(0))
-        }
-    }
-}
-
-/// What can be done with a recording. The first entry ends it, wherever its bar is.
-fn filming(filming: Option<Filming>) -> Vec<(Command, Text)> {
-    match filming {
-        None => Vec::new(),
-        Some(Filming::Choosing) => {
-            vec![(Command::Record, texts::RECORD_START), (Command::DiscardRecording, texts::CANCEL)]
-        }
-        Some(Filming::Recording { is_paused, is_drawing }) => vec![
-            (Command::StopRecording, texts::RECORD_STOP),
-            (Command::PauseRecording, if is_paused { texts::RECORD_RESUME } else { texts::RECORD_PAUSE }),
-            (Command::Draw, if is_drawing { texts::RECORD_DRAW_END } else { texts::RECORD_DRAW }),
-            (Command::RestartRecording, texts::RECORD_RESTART),
-            (Command::DiscardRecording, texts::RECORD_DISCARD),
-            (Command::RecordControls, texts::RECORD_CONTROLS),
-        ],
-    }
-}
-
-/// In a menu one of these signs stands for a line below the next letter, and two of them for the sign itself.
-fn shown(name: &str) -> String {
-    name.replace('&', "&&")
 }
 
 /// As much of a text as there is room for, with a zero at the end.
