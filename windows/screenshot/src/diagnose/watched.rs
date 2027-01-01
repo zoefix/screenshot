@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetWindowThreadProcessId, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE,
     WM_SETTINGCHANGE,
 };
-use windows::core::w;
+use windows::core::HSTRING;
 
 use super::stage;
 use super::usage::{self, Memory};
@@ -68,9 +68,7 @@ fn spawn(
 
 impl Watched {
     /// Everything that the program keeps goes into `folder`.
-    pub fn start(folder: &Path, is_plain: bool, leaves_clipboard: bool) -> Result<Self, String> {
-        let plain = is_plain.then_some("--plain");
-        let options: Vec<_> = plain.into_iter().chain(leaves_clipboard.then_some("--without-clipboard")).collect();
+    pub fn start(folder: &Path, options: Vec<&'static str>) -> Result<Self, String> {
         let incidents = Arc::new(Mutex::new(Vec::new()));
         let (child, lines) = spawn(folder, &options, &incidents)?;
         let (folder, lines) = (folder.to_owned(), RefCell::new(lines));
@@ -175,12 +173,17 @@ impl Watched {
         usage::work(self.process()?).ok_or_else(|| "nobody knows how much the program works".into())
     }
 
-    /// Its hidden window. Somebody may have the app open as well, so the name alone does not tell.
+    /// Its hidden window.
     pub fn window(&self) -> Result<HWND, String> {
-        let (wanted, mut last) = (self.process()?, None);
+        self.window_called("Screenshot")
+    }
+
+    /// The first of its windows with this name. Somebody may have the app open as well, so that alone does not tell.
+    pub fn window_called(&self, name: &str) -> Result<HWND, String> {
+        let (wanted, mut last, title) = (self.process()?, None, HSTRING::from(name));
         // SAFETY: Only asks.
         unsafe {
-            while let Ok(window) = FindWindowExW(None, last, CLASS, w!("Screenshot")) {
+            while let Ok(window) = FindWindowExW(None, last, CLASS, &title) {
                 last = Some(window);
                 let mut process = 0;
                 GetWindowThreadProcessId(window, Some(&mut process));
@@ -189,7 +192,7 @@ impl Watched {
                 }
             }
         }
-        Err("the program has no window".into())
+        Err(format!("the program has no window with the name {name}"))
     }
 
     /// Asks for something, as another start of the program does.
