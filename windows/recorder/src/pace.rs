@@ -1,6 +1,9 @@
 //! Chooses among the pictures of a display those that a movie with fewer of them needs.
 
-use screenshot_media::clock::SECOND;
+use screenshot_media::clock::{MILLISECOND, SECOND};
+
+/// After this time at the latest, the newest picture that has come is what the screen shows.
+const SETTLED: i64 = 100 * MILLISECOND;
 
 #[derive(Debug)]
 pub struct Pace {
@@ -10,17 +13,29 @@ pub struct Pace {
     /// less is closer than the one after it.
     slack: i64,
     next: Option<i64>,
+    /// When the movie was asked for, until it has its first picture.
+    asked: Option<i64>,
 }
 
 impl Pace {
     /// Both are pictures in a second: those of the movie, and those of the display.
     pub fn new(rate: u32, refresh_rate: u32) -> Self {
         let slack = SECOND / i64::from(refresh_rate.max(1)) / 2;
-        Self { interval: SECOND / i64::from(rate.max(1)), slack, next: None }
+        Self { interval: SECOND / i64::from(rate.max(1)), slack, next: None, asked: None }
+    }
+
+    /// The movie is to show the screen from this time on. What it showed before is still on its way, such as the last
+    /// second of the countdown.
+    pub fn begin(&mut self, time: i64) {
+        self.asked = Some(time);
     }
 
     /// Whether the picture of this time belongs into the movie.
     pub fn takes(&mut self, time: i64) -> bool {
+        if self.asked.is_some_and(|asked| time < asked) {
+            return false;
+        }
+        self.asked = None;
         let next = self.next.unwrap_or(time);
         if time + self.slack < next {
             return false;
@@ -33,7 +48,7 @@ impl Pace {
 
     /// When there is room for the next picture.
     pub fn due(&self) -> i64 {
-        self.next.unwrap_or(i64::MIN)
+        self.asked.map_or(self.next.unwrap_or(i64::MIN), |asked| asked + SETTLED)
     }
 
     /// The next picture belongs into the movie, whenever it comes.
@@ -51,8 +66,6 @@ pub fn distance(rate: u32, refresh_rate: u32) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use screenshot_media::clock::MILLISECOND;
-
     use super::*;
 
     /// How many of the pictures of ten seconds are taken, and the longest time between two of them, in milliseconds.
@@ -70,6 +83,20 @@ mod tests {
         assert_eq!(taken(60, 144), (600, 20));
         assert_eq!(taken(30, 144), (300, 34));
         assert_eq!(taken(60, 50), (500, 20));
+    }
+
+    #[test]
+    fn begins_with_what_the_screen_shows_by_then() {
+        let mut pace = Pace::new(60, 60);
+        pace.begin(SECOND);
+        assert!(!pace.takes(SECOND - MILLISECOND));
+        assert!(pace.takes(SECOND + MILLISECOND));
+        // Nothing new comes from a screen that does not change.
+        pace.begin(5 * SECOND);
+        assert!(!pace.takes(4 * SECOND));
+        assert_eq!(pace.due(), 5 * SECOND + SETTLED);
+        assert!(pace.takes(pace.due()));
+        assert!(pace.due() > 5 * SECOND + SETTLED);
     }
 
     #[test]

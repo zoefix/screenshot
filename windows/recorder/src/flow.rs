@@ -119,6 +119,7 @@ impl Flow {
     /// The movie begins with what is on the screen now.
     pub fn begin(&mut self) {
         self.is_running = true;
+        self.pace.begin(now());
         self.is_new = self.latest.is_some();
     }
 
