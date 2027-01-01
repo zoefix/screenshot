@@ -96,6 +96,7 @@ internal sealed partial class EditorWindow
     /// <summary>From the image to the tools and back, as the key does in every program for Windows.</summary>
     private void StepOn()
     {
+        _model?.EndTyping();
         if (_place != KeyboardPlace.Canvas || _tools.Visibility == Visibility.Collapsed) _canvas.TakeKeyboard();
         else _tools.TakeKeyboard();
     }
