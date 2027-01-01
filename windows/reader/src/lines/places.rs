@@ -164,7 +164,7 @@ mod tests {
     struct Page {
         /// The letters, and the step in which the model has seen each of them.
         letters: Vec<(String, usize)>,
-        strip: Pixels,
+        strip: Pixels<'static>,
     }
 
     fn pixels(letter: char) -> usize {

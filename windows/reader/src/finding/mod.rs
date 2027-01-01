@@ -3,7 +3,7 @@
 mod map;
 
 use screenshot_reading::Area;
-use screenshot_reading::reader::Waiting;
+use screenshot_translation::GoOn;
 
 use self::map::Map;
 use crate::net::Net;
@@ -27,10 +27,10 @@ impl Finder {
 
     /// From top to bottom. What the model says about the parts of a picture comes together before anybody looks for
     /// lines, so no line ends where two parts meet.
-    pub fn lines(&self, picture: &Pixels, waiting: &Waiting<'_>) -> Result<Vec<Area>, Trouble> {
+    pub fn lines(&self, picture: &Pixels<'_>, go_on: GoOn<'_>) -> Result<Vec<Area>, Trouble> {
         let mut map = Map::new(picture.width, picture.height);
         for tile in tiles(map.width, map.height, TILE, STEP) {
-            waiting.check()?;
+            go_on()?;
             let part = picture.part(tile.area, tile.area.width as usize, tile.area.height as usize);
             let (width, height) = (part.width.next_multiple_of(STEP), part.height.next_multiple_of(STEP));
             let (shape, values) = self.net.run([1, 3, height, width], numbers(&part, width, height))?;
@@ -45,7 +45,7 @@ impl Finder {
 
 /// One plane each for blue, green and red, with the average of many pictures taken away. The last pixels go on where
 /// the model wants more than there are.
-fn numbers(part: &Pixels, width: usize, height: usize) -> Vec<f32> {
+fn numbers(part: &Pixels<'_>, width: usize, height: usize) -> Vec<f32> {
     const AVERAGE: [f32; 3] = [0.485, 0.456, 0.406];
     const DEVIATION: [f32; 3] = [0.229, 0.224, 0.225];
     let mut numbers = Vec::with_capacity(3 * width * height);
