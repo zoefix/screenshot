@@ -1,0 +1,13 @@
+[req]
+distinguished_name = name
+x509_extensions = use
+prompt = no
+
+[name]
+CN = zoefix
+
+[use]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = codeSigning
+subjectKeyIdentifier = hash

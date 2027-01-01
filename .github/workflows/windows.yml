@@ -245,8 +245,12 @@ jobs:
       - name: Take pictures of the setup
         timeout-minutes: 10
         run: setup\Test-Setup.ps1 -Part Look
-      - name: Build the installer
-        run: setup\Build-Setup.ps1 -Architecture ${{ matrix.architecture }} -Programs target\release -Studio studio\out\program -Licenses out\Licenses.txt -Output out
+      # Without a key, nobody could ever update.
+      - name: Build the installer for a release
+        run: |
+          cargo test --locked --package screenshot-updater -- --ignored there_is_a_key
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          setup\Build-Setup.ps1 -Architecture ${{ matrix.architecture }} -Programs target\release -Studio studio\out\program -Licenses out\Licenses.txt -Output out -Release
       - name: Keep the pictures and the logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -259,7 +263,6 @@ jobs:
             ${{ runner.temp }}/setup/pictures
           if-no-files-found: ignore
           retention-days: 7
-      # Without a key, this one never updates itself.
       - name: Hand on the installer
         if: matrix.runner != 'windows-2022'
         uses: actions/upload-artifact@v7

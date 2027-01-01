@@ -30,12 +30,17 @@ use_owner_account() {
 # The commit that main is at on GitHub.
 main_commit() { github api "repos/$REPO/git/ref/heads/main" --jq .object.sha; }
 
-# How the last CI run for a commit on main went: "passed", "running", "failed" with the names of the jobs, or "no run".
+# The last CI run for a commit on main: its number, its status and its conclusion. Prints nothing when there is none.
+ci_run() {
+    github api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$1&event=push&per_page=1" \
+        --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"'
+}
+
+# How that run went: "passed", "running", "failed" with the names of the jobs, or "no run".
 # It is "untested" when nothing has failed, but GitHub had no machine for the job with the given name.
 ci_result() {
     local commit="$1" optional="$2" run status jobs failed
-    run="$(github api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&per_page=1" \
-        --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"')" || return 1
+    run="$(ci_run "$commit")" || return 1
     if [[ -z "$run" ]]; then echo "no run"; return; fi
     read -r run status _ <<< "$run"
     if [[ "$status" != "completed" ]]; then echo "running"; return; fi

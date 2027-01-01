@@ -105,6 +105,12 @@ jobs:
         run: |
           cargo clippy --locked --workspace --all-targets -- --deny warnings
           cargo test --locked --workspace
+      # Releases for Windows are signed on a Mac as well.
+      - name: Test the tool that signs releases
+        working-directory: windows
+        run: |
+          cargo clippy --locked --package screenshot-updater --bin sign-release --features signing -- --deny warnings
+          cargo test --locked --package screenshot-updater --bin sign-release --features signing
       - name: Build the core
         run: macos/scripts/build-core.sh --host-only
       - name: Build
@@ -139,6 +145,25 @@ jobs:
   windows:
     name: Windows
     uses: ./.github/workflows/windows.yml
+
+  # Before anybody signs the installers, there has to be proof that they were built from this commit.
+  origin:
+    name: Origin of the installers
+    if: github.event_name == 'push'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Screenshot-Windows-*
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: Screenshot-Windows-*.exe
 
   # Only what has passed everywhere is there to download.
   app:

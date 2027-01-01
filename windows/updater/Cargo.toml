@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# For the Mac of the maintainer: signs the checksums of a release.
+# For the Mac of the maintainer: signs the files of a release.
 signing = ["dep:ed25519-compact"]
 # For tests: takes releases from a server on this computer, signed with a key that everybody knows. Never released.
 testing = ["dep:ed25519-compact"]
@@ -19,7 +19,8 @@ name = "screenshot-updater"
 path = "src/main.rs"
 
 [[bin]]
-name = "sign-checksums"
+name = "sign-release"
+path = "src/bin/sign-release/main.rs"
 required-features = ["signing"]
 
 [[bin]]
