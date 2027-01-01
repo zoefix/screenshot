@@ -3,9 +3,10 @@
 use std::thread;
 
 use screenshot_output::{self as output, Failure, Order, Shot, Style, shrunk};
+use screenshot_reading::{Problem, Reading};
 use screenshot_settings::{StudioWindow, key};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{MSG, SetTimer, WM_RBUTTONUP};
+use windows::Win32::UI::WindowsAndMessaging::{MSG, SetTimer, WM_TIMER};
 use windows::core::Result;
 
 use super::{App, CHANGED, REST, REST_TIMER, RESTS, Sendable};
@@ -14,6 +15,7 @@ use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::output::{Original, Parcel, copied_picture};
 use crate::pin::{Deed, New, Screen, fitting};
+use crate::reading::open_page;
 use crate::report::now;
 use crate::resident::accent;
 use crate::texts;
@@ -144,8 +146,8 @@ impl App {
         if let Some(deed) = self.pins.input(&self.easel, message)? {
             self.act_on_pin(message, deed)?;
         }
-        // While a menu is open, nobody hears that something has arrived.
-        if message.message == WM_RBUTTONUP { self.receive() } else { Ok(()) }
+        // While a menu is open, nobody hears that something has arrived. The mouse and the keys can have opened one.
+        if message.message == WM_TIMER { Ok(()) } else { self.receive() }
     }
 
     fn act_on_pin(&mut self, message: &MSG, deed: Deed) -> Result<()> {
@@ -175,20 +177,76 @@ impl App {
         }
         let Some(pin) = self.pins.pin(message.hwnd) else { return Ok(()) };
         let (original, style) = (pin.original.clone(), pin.style.clone());
-        let (place, middle) = (pin.pose.place(), pin.pose.middle_pixel());
-        let monitor = self.monitor_at(middle);
+        let monitor = self.monitor_at(pin.pose.middle_pixel());
         match deed {
             Deed::Edit => match self.pins.share(message.hwnd) {
                 Some(capture) => return self.show_in_studio(StudioWindow::Editor, Some(capture)),
                 // It is not in the history, so the editor gets it as something new.
                 None => self.with_shot(original, monitor, |app, shot| app.import(shot)),
             },
-            // Later the words light up in the image itself, where they can be selected. This is the place for it: the
-            // pin is still there, and `place` is where its pixels are on the desktop.
-            Deed::Read => self.with_shot(original, monitor, move |app, shot| app.read(shot, place, monitor)),
+            Deed::Read => return self.read_pin(message.hwnd, original, monitor),
+            Deed::CopyText(text) => {
+                self.copy_words(&text)?;
+                return self.tell(texts::READ_COPIED.get(), monitor);
+            }
+            Deed::Open(page) => open_page(&page),
             _ => self.copy_pin(original, style, monitor),
         }
         Ok(())
+    }
+
+    /// Reads a pinned image right where it is. Somebody may end that at any time, and then nobody hears of it any more.
+    fn read_pin(&mut self, window: HWND, original: Original, monitor: usize) -> Result<()> {
+        let Some(number) = self.pins.begin_reading(&self.easel, window)? else { return Ok(()) };
+        self.report.say("reading", &[now()]);
+        let mail = self.mail.0.clone();
+        thread::spawn(move || {
+            let shot = original.shot();
+            mail.run(move |app| match shot {
+                Ok(shot) if app.pins.is_reading(number) => {
+                    let then = move |app: &mut App, result| app.light_pin(number, result, monitor);
+                    let errand = app.desk.ask_while_kept(shot, then);
+                    app.pins.wait_for(number, errand);
+                    Ok(())
+                }
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    app.pins.end_reading(number);
+                    app.explain(&gone(&error), monitor)
+                }
+            });
+        });
+        Ok(())
+    }
+
+    /// The text of a pinned image lights up, and is on the clipboard at once.
+    fn light_pin(&mut self, number: u32, result: std::result::Result<Reading, Problem>, monitor: usize) -> Result<()> {
+        if !self.pins.is_reading(number) {
+            return Ok(());
+        }
+        let reading = match result {
+            Ok(reading) => reading,
+            Err(Problem::Stopped) => {
+                self.pins.end_reading(number);
+                return Ok(());
+            }
+            Err(problem) => {
+                self.report.note("unread", &format!("{problem:?}"));
+                self.pins.end_reading(number);
+                return self.tell(texts::READ_FAILED.get(), monitor);
+            }
+        };
+        self.report.say("read", &[now(), reading.lines.len() as i64, reading.codes.len() as i64]);
+        let text = reading.copied();
+        if text.is_empty() {
+            self.pins.end_reading(number);
+            return self.tell(texts::READ_NOTHING.get(), monitor);
+        }
+        self.copy_words(&text)?;
+        self.pins.light(&self.easel, number, &reading)?;
+        self.report.say("lit", &[now()]);
+        self.rest_soon();
+        self.tell(texts::READ_COPIED.get(), monitor)
     }
 
     /// Pins or reads the image that a thumbnail stands for, where it was. The thumbnail goes, and with it its files, so

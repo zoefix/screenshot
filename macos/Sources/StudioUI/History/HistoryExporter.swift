@@ -42,7 +42,7 @@ nonisolated struct HistoryExporter: Sendable {
         _ entries: [CaptureEntry], isVertical: Bool, style: OutputStyle, isTemporary: Bool, _ settings: ExportSettings
     ) async throws -> CaptureEntry {
         let entries = entries.sorted { $0.date < $1.date }
-        guard area(of: entries, isVertical: isVertical) <= Self.mostCombinedPixels
+        guard try area(of: entries, isVertical: isVertical) <= Self.mostCombinedPixels
         else { throw HistoryFailure.tooLarge }
         var parts: [ImageContent] = []
         for entry in entries {
@@ -68,8 +68,8 @@ nonisolated struct HistoryExporter: Sendable {
     }
 
     /// Pixels of the combined image, which is as sharp as the sharpest of the others.
-    private func area(of entries: [CaptureEntry], isVertical: Bool) -> CGFloat {
-        let sizes = entries.map { HistoryPicture.Plan($0, in: store, OutputLook()).content }
+    private func area(of entries: [CaptureEntry], isVertical: Bool) throws -> CGFloat {
+        let sizes = try entries.map { try HistoryPicture.Plan($0, in: store, OutputLook()).content }
         let widths = sizes.map(\.width), heights = sizes.map(\.height)
         let width = isVertical ? widths.max() ?? 0 : widths.reduce(0, +)
         let height = isVertical ? heights.reduce(0, +) : heights.max() ?? 0

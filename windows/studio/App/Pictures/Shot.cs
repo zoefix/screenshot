@@ -14,6 +14,9 @@ internal sealed record Shot(string Name, WindowKind Window, Action<Subject> Arra
     /// <summary>Somebody has not captured anything yet.</summary>
     public bool HasNoCaptures { get; init; }
 
+    /// <summary>Others show the same words, so one language is enough, in the light and in the dark.</summary>
+    public bool HasOneLanguage { get; init; }
+
     /// <summary>Settings that are different from the usual ones.</summary>
     public IReadOnlyList<(Setting Setting, object? Value)> Changes { get; init; } = [];
 

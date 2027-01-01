@@ -2,7 +2,7 @@
 
 use screenshot_text::{ArrangedBlock, PlacedLine};
 
-use crate::reading::Reading;
+use crate::reading::{Code, Reading};
 
 impl Reading {
     fn placed(&self) -> Vec<PlacedLine> {
@@ -34,12 +34,13 @@ impl Reading {
     /// What goes to the clipboard: the text, or what the codes say when there is none.
     pub fn copied(&self) -> String {
         let text = self.text();
-        if text.is_empty() {
-            self.codes.iter().map(|code| code.text.as_str()).collect::<Vec<_>>().join("\n")
-        } else {
-            text
-        }
+        if text.is_empty() { joined(&self.codes) } else { text }
     }
+}
+
+/// What several codes say, each in a line of its own.
+pub(crate) fn joined(codes: &[Code]) -> String {
+    codes.iter().map(|code| code.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
 /// The same text with the line breaks that programs for Windows expect.
@@ -50,7 +51,6 @@ pub fn for_clipboard(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reading::Code;
     use crate::testing::{line, reading};
 
     #[test]

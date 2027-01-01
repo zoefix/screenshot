@@ -13,12 +13,14 @@ public struct StoredCapture: Sendable {
     public init(_ entry: CaptureEntry, in store: CaptureStore) throws {
         self.entry = entry
         original = try StoredImage.load(store.image(of: entry.id), scale: entry.scale, isShaped: entry.isShaped)
-        marks = Self.marks(of: entry, in: store)
+        marks = try Self.marks(of: entry, in: store)
     }
 
-    public static func marks(of entry: CaptureEntry, in store: CaptureStore) -> MarkDocument {
+    /// Fails when there are some and nobody can read them: they may cover something that was not meant to be seen.
+    public static func marks(of entry: CaptureEntry, in store: CaptureStore) throws -> MarkDocument {
         let stored = store.marks(of: entry.id).flatMap { try? MarkDocument.fromJson(text: $0) }
         if let stored, stored.frame() != nil { return stored }
+        guard !entry.hasMarks else { throw ExportError.unreadable }
         return MarkDocument.forPicture(width: Double(entry.width) / entry.scale, height: Double(entry.height) / entry.scale)
     }
 

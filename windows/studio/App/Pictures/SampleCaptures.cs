@@ -9,7 +9,7 @@ namespace Screenshot.Studio.Pictures;
 internal static class SampleCaptures
 {
     /// <summary>Pixels for each point.</summary>
-    private const double Scale = 1.5;
+    public const double Scale = 1.5;
 
     /// <summary>Of a preview, in pixels.</summary>
     private const double PreviewSide = 640;

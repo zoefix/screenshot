@@ -12,18 +12,21 @@
             <SolidColorBrush x:Key="TintBrush" Opacity="0.16" Color="{ThemeResource SystemAccentColorLight2}" />
             <SolidColorBrush x:Key="WellBrush" Color="#26000000" />
             <SolidColorBrush x:Key="SampleOutlineBrush" Color="#33FFFFFF" />
+            <SolidColorBrush x:Key="MarkerBrush" Opacity="0.36" Color="{ThemeResource SystemAccentColor}" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <SolidColorBrush x:Key="ChosenBrush" Color="{ThemeResource SystemAccentColorDark1}" />
             <SolidColorBrush x:Key="TintBrush" Opacity="0.1" Color="{ThemeResource SystemAccentColorDark1}" />
             <SolidColorBrush x:Key="WellBrush" Color="#0A000000" />
             <SolidColorBrush x:Key="SampleOutlineBrush" Color="#26000000" />
+            <SolidColorBrush x:Key="MarkerBrush" Opacity="0.36" Color="{ThemeResource SystemAccentColor}" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="ChosenBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="TintBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="WellBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="SampleOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="MarkerBrush" Opacity="0.5" Color="{ThemeResource SystemColorHighlightColor}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -345,6 +348,21 @@
         <Setter Property="BorderBrush" Value="{ThemeResource SampleOutlineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <!-- Text in pictures -->
+
+    <!-- Everything but the text, when that lights up. It lies on a picture, so it is the same in the light and in the dark. -->
+    <Style x:Key="TextShadeStyle" TargetType="Path">
+        <Setter Property="Fill" Value="#80000000" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Opacity" Value="0" />
+    </Style>
+
+    <!-- What somebody has selected of it. -->
+    <Style x:Key="TextMarkerStyle" TargetType="Path">
+        <Setter Property="Fill" Value="{ThemeResource MarkerBrush}" />
         <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
 

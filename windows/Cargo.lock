@@ -773,6 +773,7 @@ dependencies = [
 name = "screenshot-bridge"
 version = "0.1.0"
 dependencies = [
+ "screenshot-editor",
  "screenshot-marks",
  "screenshot-model",
  "screenshot-reading",

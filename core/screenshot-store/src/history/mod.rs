@@ -152,9 +152,8 @@ impl History {
         let text = entry.text.clone().or_else(|| read(&folder)?.text);
         let description = description(&folder, HistoryEntry { text, has_marks: marks.is_some(), ..entry.clone() })?;
         let preview = preview.map(named).transpose()?;
-        match marks {
-            Some(marks) => files::replace(&folder.join(MARKS), marks.as_bytes())?,
-            None => files::remove_file(&folder.join(MARKS))?,
+        if let Some(marks) = marks {
+            files::replace(&folder.join(MARKS), marks.as_bytes())?;
         }
         if let Some((name, content)) = preview {
             files::replace(&folder.join(name), content)?;
@@ -162,7 +161,12 @@ impl History {
                 files::remove_file(&folder.join(other))?;
             }
         }
-        Ok(files::replace(&folder.join(ENTRY), description.as_bytes())?)
+        files::replace(&folder.join(ENTRY), description.as_bytes())?;
+        // Comes last: an entry that speaks of marks which nobody can find is taken for a broken one.
+        if marks.is_none() {
+            files::remove_file(&folder.join(MARKS))?;
+        }
+        Ok(())
     }
 
     /// Adds what was recognized in the image, and leaves everything else as it has become meanwhile.

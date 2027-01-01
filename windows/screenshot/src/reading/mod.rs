@@ -35,6 +35,22 @@ pub struct Desk {
     pub card: Option<Card>,
 }
 
+/// A picture that somebody waits for. When this goes, nobody does any more, and the program that reads stops in the
+/// middle of it.
+#[derive(Debug)]
+#[must_use = "nobody reads the picture when this goes"]
+pub struct Errand {
+    client: Client,
+    ticket: Ticket,
+}
+
+impl Drop for Errand {
+    fn drop(&mut self) {
+        // It may be done long ago, and then there is nothing to stop.
+        self.client.stop(self.ticket);
+    }
+}
+
 impl Desk {
     pub fn new(mail: Mailbox) -> Self {
         Self { mail, client: Client::default(), count: 0, waiting: None, copies: 0, notice: None, card: None }
@@ -48,6 +64,17 @@ impl Desk {
         then: impl FnOnce(&mut App, std::result::Result<Reading, Problem>) -> Result<()> + Send + 'static,
     ) {
         self.hand_in(picture, Urgency::Wish, then);
+    }
+
+    /// The same for as long as somebody keeps what comes back. There is nothing to keep when the picture makes no
+    /// sense, and `then` hears of that as well.
+    pub fn ask_while_kept(
+        &mut self,
+        picture: Shot,
+        then: impl FnOnce(&mut App, std::result::Result<Reading, Problem>) -> Result<()> + Send + 'static,
+    ) -> Option<Errand> {
+        let ticket = self.hand_in(picture, Urgency::Wish, then)?;
+        Some(Errand { client: self.client.clone(), ticket })
     }
 
     /// The same for what nobody waits for, such as the texts of the history. It makes way for every wish of the user

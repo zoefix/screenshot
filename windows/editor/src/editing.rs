@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use screenshot_marks::{Command, EXTRA, Effect, Measure, Styles, TOOLBAR, Typing};
-use screenshot_model::{MarkArea, MarkCommand};
+use screenshot_model::{MarkArea, MarkCommand, MarkDocument};
 use screenshot_output::{OutputLook, Shot, Style, Surroundings};
 use screenshot_settings::{OutputStyle, Settings};
 use screenshot_store::{History, HistoryEntry};
@@ -53,7 +53,12 @@ impl Editing {
         let history = History::new(folder);
         let entry = history.entry(id)?;
         let original = open(&history, &entry)?;
-        let session = Session::new(original.clone(), history.marks(id).as_deref(), Styles::from_text(styles));
+        let marks = history.marks(id);
+        // They may cover something, and without them everybody would see it.
+        if entry.has_marks && !marks.as_deref().is_some_and(can_be_read) {
+            return None;
+        }
+        let session = Session::new(original.clone(), marks.as_deref(), Styles::from_text(styles));
         Some(Self {
             canvas: Canvas::new().ok()?,
             session,
@@ -395,6 +400,10 @@ impl Drop for Editing {
         self.save();
         self.saver.finish();
     }
+}
+
+fn can_be_read(marks: &str) -> bool {
+    MarkDocument::from_json(marks).is_ok_and(|marks| marks.frame().is_some())
 }
 
 fn settings_name(style: OutputStyle) -> &'static str {

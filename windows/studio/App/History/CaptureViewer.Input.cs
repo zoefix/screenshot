@@ -24,7 +24,7 @@ internal sealed partial class CaptureViewer
     /// <summary>While somebody zooms, the picture stays as sharp as it is.</summary>
     private static readonly TimeSpan s_rest = TimeSpan.FromMilliseconds(220);
 
-    private bool HasKeyboard => _scroller.FocusState != FocusState.Unfocused;
+    private bool HasKeyboard => _scroller.FocusState != FocusState.Unfocused || _text.FocusState != FocusState.Unfocused;
 
     private void ListenToEverything()
     {
@@ -78,8 +78,17 @@ internal sealed partial class CaptureViewer
     {
         var held = Input.Held();
         var isFirst = !args.KeyStatus.WasKeyDown;
+        // What is selected in the picture comes before the picture.
+        if (_text.Press(args.Key, held))
+        {
+            args.Handled = true;
+            return;
+        }
         switch (held, args.Key)
         {
+            case (Modifiers.None, VirtualKey.Escape) when _reader.IsLit:
+                _reader.IsLit = false;
+                break;
             case (Modifiers.Control or ControlShift, Plus or VirtualKey.Add):
                 ZoomTo(_scroller.ZoomFactor * Step);
                 break;

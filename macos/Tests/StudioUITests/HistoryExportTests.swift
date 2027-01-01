@@ -113,7 +113,7 @@ import Testing
         history.preferences.store[Key.backdrop] = .graphite
         let entry = try history.add(color: 0xFFFF_0000, style: .backdrop), settings = settings(.backdrop)
         // 60 by 40 points, and as much below and above as it takes.
-        let plan = HistoryPicture.Plan(entry, in: history.store, settings.look)
+        let plan = try HistoryPicture.Plan(entry, in: history.store, settings.look)
         #expect(plan.size == CGSize(width: 140, height: 140) && plan.place == CGRect(x: 40, y: 50, width: 60, height: 40))
         let shown = try await HistoryPicture.load(entry, in: history.store, settings, room: CGSize(width: 2000, height: 2000))
         #expect(shown.image.width == 280 && shown.image.height == 280 && shown.place == plan.place)

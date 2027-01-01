@@ -74,12 +74,13 @@ fn png(shot: &Shot) -> Option<Vec<u8>> {
     encode_png(&image, None, &options).ok()
 }
 
-/// What was done to a capture, which is nothing at first.
-fn marks(history: &History, entry: &HistoryEntry) -> MarkDocument {
+/// What was done to a capture, which is nothing at first. None when something was, and nobody can read it: it may cover
+/// what was not meant to be seen.
+fn marks(history: &History, entry: &HistoryEntry) -> Option<MarkDocument> {
     let stored = history.marks(&entry.id).and_then(|text| MarkDocument::from_json(&text).ok());
-    stored.filter(|marks| marks.frame().is_some()).unwrap_or_else(|| {
-        MarkDocument::for_picture(f64::from(entry.width) / entry.scale, f64::from(entry.height) / entry.scale)
-    })
+    let (width, height) = (f64::from(entry.width) / entry.scale, f64::from(entry.height) / entry.scale);
+    let first = || (!entry.has_marks).then(|| MarkDocument::for_picture(width, height));
+    stored.filter(|marks| marks.frame().is_some()).or_else(first)
 }
 
 impl Keeper {
@@ -186,7 +187,9 @@ impl Keeper {
         let file = self.history.image(id).ok_or_else(gone)?;
         let damaged = |failure: Failure| Failure { text: "history.failed.image.note", detail: failure.detail };
         let picture = open_picture(Foreign::File(file)).map_err(damaged)?;
-        let marks = marks(&self.history, &entry);
+        let unreadable =
+            || Failure { text: "history.failed.image.note", detail: "nobody can read what was done to it".into() };
+        let marks = marks(&self.history, &entry).ok_or_else(unreadable)?;
         // A file with pixels does not know everything about them.
         let shot = Shot { scale: entry.scale, is_shaped: entry.is_shaped, ..picture };
         Ok(Stored { entry, shot, marks })
@@ -195,7 +198,7 @@ impl Keeper {
     /// What is known about a capture without its pixels.
     pub fn outline(&self, id: &str) -> Option<(HistoryEntry, MarkDocument)> {
         let entry = self.history.entry(id)?;
-        let marks = marks(&self.history, &entry);
+        let marks = marks(&self.history, &entry)?;
         Some((entry, marks))
     }
 
@@ -378,6 +381,12 @@ mod tests {
         let (entry, marks) = temporary.keeper.outline(&id).unwrap();
         let frame = marks.frame().unwrap();
         assert!(entry.has_marks && marks.marks().len() == 1 && (frame.width, frame.height) == (20.0, 10.0));
+        // They cover something, so without them nobody gets the picture.
+        let file = temporary.folder.join(&id).join("marks.json");
+        for damage in [Some("{"), None] {
+            damage.map_or_else(|| fs::remove_file(&file), |text| fs::write(&file, text)).unwrap();
+            assert!(temporary.keeper.outline(&id).is_none());
+        }
     }
 
     #[test]

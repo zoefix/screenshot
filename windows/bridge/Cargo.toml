@@ -13,6 +13,7 @@ name = "screenshot_bridge"
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
+screenshot-editor = { path = "../editor" }
 screenshot-marks = { path = "../marks" }
 screenshot-model = { path = "../../core/screenshot-model" }
 screenshot-reading = { path = "../reading" }

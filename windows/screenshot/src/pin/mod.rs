@@ -5,6 +5,7 @@
 
 #[cfg(windows)]
 mod board;
+mod dark;
 #[cfg(windows)]
 mod hands;
 mod looks;
@@ -12,7 +13,11 @@ mod looks;
 mod menu;
 mod pose;
 #[cfg(windows)]
+mod reading;
+#[cfg(windows)]
 mod window;
+#[cfg(windows)]
+mod words;
 
 #[cfg(windows)]
 pub use self::board::{Board, Deed, New};
