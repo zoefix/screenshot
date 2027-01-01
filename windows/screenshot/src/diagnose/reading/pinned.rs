@@ -8,7 +8,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_C, VK_CONTROL,
 use super::page::{FIRST_LINE, LEFT, Page, WIDTH, WORDS};
 use super::{Done, compare, copied_text};
 use crate::app::CLASS;
-use crate::diagnose::hand::{chord, click, drag, move_to, press, press_hot_key};
+use crate::diagnose::hand::{chord, drag, move_to, press, press_hot_key};
 use crate::diagnose::stage;
 use crate::diagnose::watched::Watched;
 use crate::geometry::{Area, Point};
@@ -106,9 +106,7 @@ impl Round<'_> {
     fn take_keyboard(&self, place: Area) -> Done {
         move_to(self.point(place, WIDTH - 60.0, 60.0));
         sleep(MOMENT);
-        click();
-        sleep(Duration::from_millis(60));
-        stage::wait_for_keyboard(CLASS)
+        stage::click_for_keyboard(CLASS)
     }
 
     /// Returns where the image is then.

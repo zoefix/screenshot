@@ -135,6 +135,20 @@ pub fn wait_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
     Err("the program does not take the keyboard back".into())
 }
 
+/// Clicks where the mouse is, so that a window of this class gets the keyboard. Once in a hundred times nothing comes of a
+/// click, and then people do it again.
+pub fn click_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
+    for _ in 0..2 {
+        click();
+        if wait_for_keyboard(class).is_ok() {
+            return Ok(());
+        }
+        println!("a click was in vain, and a {} has the keyboard", class_in_front());
+    }
+    click();
+    wait_for_keyboard(class)
+}
+
 /// Once in a while a window of the system comes in front of another one. Whoever wants to go on there clicks on its title,
 /// which is so many pixels below its upper edge.
 pub fn click_on_title(window: HWND, below: i32) -> std::result::Result<(), String> {
