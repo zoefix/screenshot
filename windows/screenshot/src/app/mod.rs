@@ -473,6 +473,8 @@ impl App {
                 if self.rests > 0 {
                     // SAFETY: A timer of this window.
                     unsafe { SetTimer(Some(self.window), REST_TIMER, REST, None) };
+                } else {
+                    self.easel.renew()?;
                 }
                 self.easel.rest()
             }
