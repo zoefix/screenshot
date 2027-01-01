@@ -8,10 +8,10 @@ use std::path::Path;
 use screenshot_codec::encode_png;
 use screenshot_image::{Image, Renderer};
 
-use super::{Subject, no_memory, png_options};
+use super::{Subject, no_memory, png_options, small};
 use crate::encoder::{NoSystem, Problem};
 use crate::look::OutputLook;
-use crate::shrink::{fitting, glimpse, shrink};
+use crate::shrink::{fitting, shrink};
 use crate::{Thumbnail, bitmap, limits};
 
 /// What the files are called, in a folder that belongs to one long image alone. No image that gets a name of the user
@@ -28,7 +28,7 @@ const THIN: f64 = 0.45;
 pub struct Rooms {
     /// For the card that stands for the image.
     pub card: (u32, u32),
-    /// For all of it in small.
+    /// For what the history shows.
     pub preview: (u32, u32),
 }
 
@@ -39,7 +39,7 @@ pub struct Files {
     /// The one for the clipboard is there as well.
     pub has_bitmap: bool,
     pub card: Thumbnail,
-    /// A PNG.
+    /// The beginning of the finished image in small, as a PNG.
     pub preview: Vec<u8>,
 }
 
@@ -49,19 +49,17 @@ pub fn finish(subject: &Subject<'_>, is_reduced: bool, rooms: Rooms, folder: &Pa
     let content = subject.content;
     let original = encode_png(&content, None, &png_options(subject.scale))?;
     fs::write(folder.join(ORIGINAL), original).map_err(unwritten)?;
-
-    let small = glimpse(&content, rooms.preview).ok_or_else(no_memory)?;
-    let (width, height) = (small.width as usize, small.height as usize);
-    let small = Image::new(&small.pixels, width, height, width * 4)?;
-    let preview = encode_png(&small, None, &png_options(1.0))?;
     let card = opening(&content, rooms.card)?;
 
-    let dressed = if is_reduced { reduced(subject, folder) } else { dress(subject, folder) };
-    let (size, has_bitmap) = dressed.or_else(|_| {
+    let with_look = |subject: &Subject<'_>, is_reduced: bool| -> Result<Files, Problem> {
+        let preview = beginning(subject, rooms.preview)?;
+        let (size, has_bitmap) = if is_reduced { reduced(subject, folder)? } else { dress(subject, folder)? };
+        Ok(Files { size, has_bitmap, card: card.clone(), preview })
+    };
+    with_look(subject, is_reduced).or_else(|_| {
         let bare = OutputLook::default();
-        dress(&Subject { look: &bare, picture: None, system: &NoSystem, ..*subject }, folder)
-    })?;
-    Ok(Files { size, has_bitmap, card, preview })
+        with_look(&Subject { look: &bare, picture: None, system: &NoSystem, ..*subject }, false)
+    })
 }
 
 fn unwritten(error: io::Error) -> Problem {
@@ -78,8 +76,8 @@ fn dress(subject: &Subject<'_>, folder: &Path) -> Result<((u32, u32), bool), Pro
         fs::write(folder.join(IMAGE), &png).map_err(unwritten)?;
         drop(png);
         // Programs that know PNG do not need it, so it is no loss if there is none.
-        let is_small = u64::from(size.0) * u64::from(size.1) <= limits::LARGEST_BITMAP;
-        let bitmap = if is_small { bitmap::draw(&Renderer::new(content, white)?, scale) } else { None };
+        let is_wanted = limits::has_bitmap(size.0, size.1);
+        let bitmap = if is_wanted { bitmap::draw(&Renderer::new(content, white)?, scale) } else { None };
         let has_bitmap = bitmap.is_some_and(|bitmap| fs::write(folder.join(BITMAP), bitmap).is_ok());
         Ok((size, has_bitmap))
     })
@@ -98,12 +96,27 @@ fn reduced(subject: &Subject<'_>, folder: &Path) -> Result<((u32, u32), bool), P
     dress(&Subject { content: Image::new(&pixels, width, height, width * 4)?, scale: 1.0, ..*subject }, folder)
 }
 
+/// The first part of the finished image in small, half as long again as it is wide. All of it would be nothing but a
+/// thin line among others.
+fn beginning(subject: &Subject<'_>, room: (u32, u32)) -> Result<Vec<u8>, Problem> {
+    let image = subject.content;
+    let longest = (image.width().min(image.height()) * 3 / 2).max(1);
+    let (width, height) = (image.width().min(longest), image.height().min(longest));
+    let content = Image::new(image.data(), width, height, image.stride())?;
+    let first = Subject { content, ..*subject };
+    let picture = first.dressed(limits::is_image, |clear, _| {
+        small(&Renderer::new(content, clear)?, room).ok_or_else(no_memory)
+    })?;
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    Ok(encode_png(&Image::new(&picture.pixels, width, height, width * 4)?, None, &png_options(1.0))?)
+}
+
 /// What a card shows of a long image: all of it, or its beginning if the rest would make it a line.
 fn opening(image: &Image<'_>, room: (u32, u32)) -> Result<Thumbnail, Problem> {
     let (width, height) = part((image.width(), image.height()), room);
-    let beginning = Image::new(image.data(), width, height, image.stride())?;
+    let first = Image::new(image.data(), width, height, image.stride())?;
     let size = fitting((width as u32, height as u32), room);
-    let row = |y: usize, line: &mut [[u8; 4]]| line.copy_from_slice(beginning.row(y));
+    let row = |y: usize, line: &mut [[u8; 4]]| line.copy_from_slice(first.row(y));
     let pixels = shrink((width, height), (size.0 as usize, size.1 as usize), row).ok_or_else(no_memory)?;
     Ok(Thumbnail { pixels, width: size.0, height: size.1 })
 }
@@ -130,7 +143,7 @@ mod tests {
     use crate::look::{Backdrop, Padding};
     use crate::testing::{Folder, decoded};
 
-    const ROOMS: Rooms = Rooms { card: (260, 180), preview: (520, 4160) };
+    const ROOMS: Rooms = Rooms { card: (260, 180), preview: (640, 640) };
 
     /// 120 pixels across. Each row has a color of its own.
     fn page(rows: usize) -> Vec<u8> {
@@ -169,8 +182,9 @@ mod tests {
         assert_eq!(image[160 * (20 + 899) + 20], [90, 3, 146, 255]);
         let bitmap = fs::read(folder.path.join(BITMAP)).unwrap();
         assert_eq!(bitmap.len(), bitmap::HEADER + 160 * 940 * 4);
-        let (size, _) = decoded(&files.preview);
-        assert_eq!(size, (120, 900), "it fits as it is");
+        let (size, preview) = decoded(&files.preview);
+        assert_eq!((size, preview[0]), ((160, 220), [0x10, 0x20, 0x30, 255]), "180 rows with the look around them");
+        assert_eq!(preview[160 * (20 + 179) + 20], [90, 0, 179, 255]);
     }
 
     #[test]

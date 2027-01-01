@@ -142,7 +142,7 @@ fn a_long_image_grows_in_the_other_program() {
     assert!(long.add(&page[..480], (60, 60)).is_err(), "a picture of another size");
 
     let style = Style::new(&Settings::default(), &folder.surroundings(), Some(OutputStyle::Plain));
-    let finished = long.finish(&style, (260, 180), (520, 4160)).unwrap();
+    let finished = long.finish(&style, (260, 180), (640, 640)).unwrap();
     assert_eq!((finished.size, finished.original_size), ((120, 350), (120, 350)));
     assert_eq!((finished.card.width, finished.card.height), (120, 180));
     for file in [&finished.image, &finished.original] {
@@ -238,7 +238,7 @@ fn a_picture_from_elsewhere_keeps_what_is_transparent() {
     assert!(shot.pixels.iter().all(|&channel| channel == 0));
 
     // Two by one pixels. Nobody knows what the last byte of each means, so they are opaque.
-    let header = [40_u32, 2, 1, 1 | 32 << 16, 0, 0, 0, 0, 0, 0];
+    let header = [40_u32, 2, 1, 1 | (32 << 16), 0, 0, 0, 0, 0, 0];
     let mut bitmap: Vec<u8> = header.into_iter().flat_map(u32::to_le_bytes).collect();
     bitmap.extend([10, 20, 30, 0, 40, 50, 60, 0]);
     let shot = program().open_picture(Foreign::Bitmap(bitmap)).unwrap();

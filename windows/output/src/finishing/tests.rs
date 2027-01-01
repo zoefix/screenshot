@@ -275,7 +275,7 @@ fn what_is_no_shot_is_refused() {
         Shot { scale: f64::NAN, ..red() },
         Shot { scale: 0.0, ..red() },
         // Finished it would be too large.
-        Shot { width: 32_768, height: 1, pixels: vec![255; 32_768 * 4], ..red() },
+        Shot { width: 1 << 17, height: 1, pixels: vec![255; 4 << 17], ..red() },
     ] {
         assert_eq!(finish(&Nobody, shot, &copied(usual())).unwrap_err().text, "error.capture");
     }

@@ -21,9 +21,8 @@ use crate::thumbnail::{Card, Kept, largest};
 
 /// Less than this, in pixels, and there is nothing that two pictures could have in common.
 const SMALLEST: i32 = 40;
-/// The history shows a long image in small with so many pixels across, and as many times that down.
-const PREVIEW: u32 = 520;
-const PREVIEWS_DOWN: u32 = 8;
+/// How large the image in the history is at most, in pixels.
+const PREVIEW: (u32, u32) = (640, 640);
 
 /// Everything that a thread needs to finish the image.
 struct Finishing {
@@ -52,7 +51,7 @@ impl Finishing {
         mut kept: Kept,
         inbox: &Inbox,
     ) -> std::result::Result<Option<Done>, Failure> {
-        let finished = long.finish(&style, largest(self.scale), (PREVIEW, PREVIEW * PREVIEWS_DOWN))?;
+        let finished = long.finish(&style, largest(self.scale), PREVIEW)?;
         if inbox.is_over() {
             kept.discard();
             return Ok(None);

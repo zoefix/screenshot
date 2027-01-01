@@ -76,9 +76,10 @@ pub struct Parcel {
 unsafe impl Send for Parcel {}
 
 impl Parcel {
-    /// `bitmap` is a device independent one, for programs that do not know PNG.
+    /// `bitmap` is a device independent one, for programs that do not know PNG. That of a very long image is empty.
     pub fn new(png: &[u8], bitmap: &[u8]) -> Result<Self> {
-        Ok(Self { png: Block::new(png)?, bitmap: Some(Block::new(bitmap)?) })
+        let bitmap = (!bitmap.is_empty()).then(|| Block::new(bitmap)).transpose()?;
+        Ok(Self { png: Block::new(png)?, bitmap })
     }
 
     /// The same with what is in files.

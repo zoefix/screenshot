@@ -230,8 +230,8 @@ mod tests {
     fn what_is_no_picture_is_refused() {
         windows::core::init_mta().unwrap();
         let mut huge = png(2, 2, &[0; 16]);
-        // It says that it is 65536 pixels wide.
-        huge[16..20].copy_from_slice(&65_536_u32.to_be_bytes());
+        // It says that it is 262144 pixels wide.
+        huge[16..20].copy_from_slice(&262_144_u32.to_be_bytes());
         for file in [&b""[..], b"hello", b"\x89PNG\r\n\x1A\n", &huge] {
             assert!(read(file, WHOLE).is_err(), "{} bytes", file.len());
         }

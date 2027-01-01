@@ -69,7 +69,7 @@ enum Reply {
         progress: Progress,
         preview: Option<(u32, u32)>,
     },
-    /// Behind it come the pixels for the card, and a PNG with all of the image in small.
+    /// Behind it come the pixels for the card, and a PNG with the beginning of the image in small.
     Finished {
         size: (u32, u32),
         original: (u32, u32),

@@ -93,7 +93,7 @@ mod tests {
         let strange = [
             String::new(),
             "hello\n".to_owned(),
-            job(40_000, 0),
+            job(200_000, 0),
             // Too few pixels, and a file that is larger than any.
             job(2, 0) + "1234567",
             job(1, u64::MAX) + "1234",

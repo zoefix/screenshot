@@ -48,7 +48,7 @@ pub struct LongFinished {
     pub bitmap: Option<PathBuf>,
     /// For a card that stands for the image.
     pub card: Thumbnail,
-    /// All of it in small, as a PNG.
+    /// The beginning of the finished image in small, as a PNG, for the history.
     pub preview: Vec<u8>,
 }
 

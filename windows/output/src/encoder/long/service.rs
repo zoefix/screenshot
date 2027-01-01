@@ -98,6 +98,6 @@ fn answer(output: &mut impl Write, stitcher: &Stitcher, progress: Progress, room
     let image = stitcher.image().ok().filter(|_| progress.growth == Growth::Appended);
     let small = image.and_then(|image| glimpse(&image, room));
     let reply = Reply::Added { progress, preview: small.as_ref().map(|small| (small.width, small.height)) };
-    let pixels = small.as_ref().map_or(&[][..], |small| small.pixels.as_slice());
+    let pixels = small.as_ref().map(|small| small.pixels.as_slice()).unwrap_or_default();
     send(output, &reply, &[pixels])
 }

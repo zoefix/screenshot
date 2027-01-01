@@ -166,7 +166,7 @@ mod tests {
 
     /// Two by one pixels behind a header of this length.
     fn bitmap(header: u32, depth: u32, compression: u32, colors: u32, rest: usize) -> Vec<u8> {
-        let values = [header, 2, 1, 1 | depth << 16, compression, 0, 0, 0, colors, 0];
+        let values = [header, 2, 1, 1 | (depth << 16), compression, 0, 0, 0, colors, 0];
         let mut bytes: Vec<u8> = values.into_iter().flat_map(u32::to_le_bytes).collect();
         bytes.resize(header as usize + rest, 7);
         bytes

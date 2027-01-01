@@ -193,7 +193,7 @@ pub fn make(
         if wants.png() {
             made.png = encode_png(&content, Some(clear), &png_options(scale))?;
         }
-        if wants.for_clipboard {
+        if wants.for_clipboard && limits::has_bitmap(made.size.0, made.size.1) {
             made.bitmap = bitmap::draw(&Renderer::new(content, white)?, scale).ok_or_else(no_memory)?;
         }
         if let Some(limit) = wants.thumbnail {
@@ -282,11 +282,12 @@ fn ask(encoder: &dyn Encoder, shot: &Shot, look: &OutputLook, wants: &Wants, pic
 fn is_right(made: &Made, wants: &Wants, scale: f64) -> bool {
     let (width, height) = made.size;
     let Some(length) = limits::length(width, height) else { return false };
+    let wants_bitmap = wants.for_clipboard && limits::has_bitmap(width, height);
     let bitmap_fits = match made.bitmap.split_at_checked(bitmap::HEADER) {
-        Some((header, rows)) if wants.for_clipboard => {
+        Some((header, rows)) if wants_bitmap => {
             header == bitmap::header(width, height, scale) && rows.len() == length
         }
-        _ => !wants.for_clipboard && made.bitmap.is_empty(),
+        _ => !wants_bitmap && made.bitmap.is_empty(),
     };
     let thumbnail_fits = match (&made.thumbnail, wants.thumbnail) {
         (Some(small), Some(limit)) => (small.width, small.height) == fitting(made.size, limit),

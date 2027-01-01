@@ -103,7 +103,8 @@ pub struct Finished {
     pub size: (u32, u32),
     /// With a transparent background. Empty if nobody has asked for it.
     pub png: Vec<u8>,
-    /// A device independent bitmap on white: BITMAPINFOHEADER and the rows, the last one first.
+    /// A device independent bitmap on white: BITMAPINFOHEADER and the rows, the last one first. Very long images have
+    /// none.
     pub bitmap: Vec<u8>,
     pub thumbnail: Option<Thumbnail>,
     /// Where the file is. Another one may have taken the name that was ordered, and then this one has a number.

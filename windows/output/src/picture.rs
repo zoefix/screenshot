@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn has_as_many_pixels_as_it_says() {
         assert!(Picture::new(3, 2, vec![0; 23]).is_none() && Picture::new(3, 2, vec![0; 25]).is_none());
-        assert!(Picture::new(0, 2, Vec::new()).is_none() && !Picture::is_possible(40_000, 2));
+        assert!(Picture::new(0, 2, Vec::new()).is_none() && !Picture::is_possible(200_000, 2));
         assert_eq!(Picture::empty(3, 2), Picture::new(3, 2, vec![0; 24]));
         assert!(numbered().is_opaque() && !Picture::empty(3, 2).unwrap().is_opaque());
         assert_eq!(format!("{:?}", numbered()), "Picture(3 x 2)");
