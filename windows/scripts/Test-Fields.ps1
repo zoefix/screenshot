@@ -16,9 +16,9 @@ public static class Front
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int most);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr more);
+    [DllImport("user32.dll")] static extern void mouse_event(uint kind, int across, int down, uint data, UIntPtr more);
 
-    // Windows only lets those to the front who have just had to do with the user, such as with this key.
+    // Windows only lets those to the front who have just had to do with the user. A mouse that moves by nothing is enough.
     public static void Bring(string title)
     {
         EnumWindows((window, _) =>
@@ -26,8 +26,7 @@ public static class Front
             var text = new StringBuilder(200);
             GetWindowTextW(window, text, text.Capacity);
             if (!IsWindowVisible(window) || !text.ToString().Contains(title)) return true;
-            keybd_event(0x12, 0, 0, UIntPtr.Zero);
-            keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            mouse_event(1, 0, 0, 0, UIntPtr.Zero);
             SetForegroundWindow(window);
             return false;
         }, IntPtr.Zero);
