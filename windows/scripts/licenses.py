@@ -24,7 +24,7 @@ PARTS = (
     (ROOT / "windows", (
         "screenshot", "screenshot-encoder", "screenshot-reader", "screenshot-recorder", "screenshot-updater", "screenshot-bridge",
     )),
-    (ROOT / "core", ("screenshot-ffi",)),
+    (ROOT / "core", ("screenshot-ffi", "screenshot-assistants")),
 )
 MICROSOFT = "Microsoft Software License Terms"
 # What is copied or compiled into the settings window, by the beginning and the end of the name of its package: title, license,
