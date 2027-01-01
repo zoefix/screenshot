@@ -7,14 +7,15 @@ use screenshot_output::{Frames, Progress, Style, Thumbnail};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    UnregisterHotKey, VK_ESCAPE, VK_RETURN,
+    UnregisterHotKey, VIRTUAL_KEY, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IDC_ARROW, KillTimer, LoadCursorW, MSG, SetCursor, SetTimer, WM_HOTKEY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_TIMER,
+    IDC_ARROW, KillTimer, LoadCursorW, MSG, SetCursor, SetTimer, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER,
 };
 use windows::core::Result;
 
+use super::access::{pass_on, turns_page};
 use super::desktop::{self, Desktop};
 use super::face::Button;
 use super::layout::PREVIEW;
@@ -23,8 +24,11 @@ use super::pictures::{Inbox, Order};
 use super::seconds;
 use super::state::State;
 use super::turning::{Ending, Turner};
+use crate::access::asked;
+use crate::app::KEYBOARD;
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point};
+use crate::keyboard::{self, is_down};
 use crate::monitors::{self, Monitor};
 use crate::overlay::placement::pixels;
 
@@ -78,6 +82,8 @@ pub struct Roll {
     taken_over: Option<f64>,
     /// What the button of the mouse has gone down on: a button, or where the panel is held.
     pressed: Option<(Option<Button>, Point)>,
+    /// Space has gone down here, and does something when it comes up again.
+    is_space_down: bool,
     is_hovered: bool,
 }
 
@@ -98,9 +104,28 @@ impl Roll {
             // SAFETY: The window belongs to this thread.
             let _ = unsafe { RegisterHotKey(Some(panel.window()), number, MOD_NOREPEAT, key.0.into()) };
         }
+        if !desktop::needs_keyboard() {
+            panel.take_keyboard();
+        }
         let (id, inbox, turner, taken_over) = (next_id(), Arc::default(), None, None);
-        let (pressed, is_hovered) = (None, false);
-        Ok(Self { id, index, area, inbox, panel, state, turner, taken_over, pressed, is_hovered })
+        let (pressed, is_space_down, is_hovered) = (None, false, false);
+        Ok(Self { id, index, area, inbox, panel, state, turner, taken_over, pressed, is_space_down, is_hovered })
+    }
+
+    /// Gets all messages about it, and the keys.
+    pub fn window(&self) -> HWND {
+        self.panel.window()
+    }
+
+    /// Somebody goes to the panel without a mouse.
+    pub fn take_keyboard(&mut self, easel: &Easel) -> Result<()> {
+        self.panel.take_keyboard();
+        self.panel.step(easel, &self.state, true)
+    }
+
+    /// Tells whoever listens what is on the panel.
+    pub fn describe(&self) {
+        self.panel.describe();
     }
 
     pub fn owns(&self, window: HWND) -> bool {
@@ -229,7 +254,22 @@ impl Roll {
     pub fn input(&mut self, easel: &Easel, message: &MSG) -> Result<Option<Wish>> {
         let position = message.lParam.0;
         let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
+        if let Some(asked) = asked(message) {
+            let button = self.panel.answer(easel, &self.state, asked)?;
+            return button.map_or(Ok(None), |button| self.press(easel, button));
+        }
         match message.message {
+            WM_KEYDOWN => self.key(easel, VIRTUAL_KEY(message.wParam.0 as u16)),
+            // Every key counts as the hand of the user, and stops the page. So it begins only after the last one.
+            WM_KEYUP if message.wParam.0 == usize::from(VK_SPACE.0) => {
+                let button = self.panel.button_for_space().filter(|_| self.is_space_down);
+                self.is_space_down = false;
+                button.map_or(Ok(None), |button| self.press(easel, button))
+            }
+            KEYBOARD if message.wParam.0 == 0 => {
+                self.is_space_down = false;
+                self.panel.focus(easel, &self.state, None).map(|()| None)
+            }
             WM_HOTKEY => Ok(match message.wParam.0 as i32 {
                 ESCAPE => Some(Wish::Cancel),
                 RETURN if !self.state.is_finishing => Some(Wish::Finish),
@@ -257,6 +297,24 @@ impl Roll {
             WM_LBUTTONUP => self.release(easel, at),
             _ => Ok(None),
         }
+    }
+
+    fn key(&mut self, easel: &Easel, key: VIRTUAL_KEY) -> Result<Option<Wish>> {
+        match key {
+            VK_SPACE => self.is_space_down = true,
+            VK_TAB => self.panel.step(easel, &self.state, !is_down(VK_SHIFT))?,
+            // Only without the hot keys, if another program has them.
+            VK_RETURN if !self.state.is_finishing => return Ok(Some(Wish::Finish)),
+            VK_ESCAPE => return Ok(Some(Wish::Cancel)),
+            _ if turns_page(key) => {
+                keyboard::give_back(self.panel.window());
+                if !keyboard::is_in_front(self.panel.window()) {
+                    pass_on(key);
+                }
+            }
+            _ => {}
+        }
+        Ok(None)
     }
 
     fn point(&mut self, easel: &Easel, at: Point) -> Result<()> {
@@ -288,12 +346,16 @@ impl Roll {
         let _ = unsafe { ReleaseCapture() };
         self.panel.hold(false);
         let pressed = self.pressed.take().and_then(|(button, _)| button);
-        match self.panel.button_at(at).filter(|&button| Some(button) == pressed) {
-            Some(Button::Play) => self.play(easel).map(|()| None),
-            Some(Button::Direction) => Ok(Some(Wish::Turn)),
-            Some(Button::Done) => Ok(Some(Wish::Finish)),
-            Some(Button::Cancel) => Ok(Some(Wish::Cancel)),
-            None => Ok(None),
+        let button = self.panel.button_at(at).filter(|&button| Some(button) == pressed);
+        button.map_or(Ok(None), |button| self.press(easel, button))
+    }
+
+    fn press(&mut self, easel: &Easel, button: Button) -> Result<Option<Wish>> {
+        match button {
+            Button::Play => self.play(easel).map(|()| None),
+            Button::Direction => Ok(Some(Wish::Turn)),
+            Button::Done => Ok(Some(Wish::Finish)),
+            Button::Cancel => Ok(Some(Wish::Cancel)),
         }
     }
 }
@@ -307,5 +369,6 @@ impl Drop for Roll {
             // SAFETY: Only what `new` has registered.
             let _ = unsafe { UnregisterHotKey(Some(self.panel.window()), number) };
         }
+        keyboard::give_back(self.panel.window());
     }
 }

@@ -30,6 +30,7 @@ impl App {
                 self.change_film(Change::Fading(!is_fading))
             }
             Some(Wish::Tick) => self.step_film(Event::Tick),
+            Some(Wish::Skip) => self.step_film(Event::Skip),
             Some(Wish::LoseHope) => {
                 self.lose_hope();
                 Ok(())
@@ -142,7 +143,11 @@ impl App {
             Command::DiscardRecording => Event::Discard,
             Command::Draw if film.state.phase() == Phase::Ready || film.state.is_running() => {
                 let is_drawing = film.is_drawing();
-                return film.draw(&self.easel, &self.settings, !is_drawing);
+                film.draw(&self.easel, &self.settings, !is_drawing)?;
+                if is_drawing {
+                    film.announce(texts::RECORD_DRAW_END.get());
+                }
+                return Ok(());
             }
             Command::RecordControls => {
                 film.take_keyboard();

@@ -90,7 +90,7 @@ pub fn arrow(pen: &Pen<'_>, x: f32, y: f32, ink: Paint) -> Result<()> {
 /// A line through a picture, with some air next to it. `ground` is the color behind.
 pub fn cross_out(pen: &Pen<'_>, x: f32, y: f32, ink: Paint, ground: Paint) -> Result<()> {
     let origin = (x - SIDE / 2.0, y - SIDE / 2.0);
-    pen.trace(&CROSSING, origin, LINE + 2.6, ground)?;
+    pen.trace_ground(&CROSSING, origin, LINE + 2.6, ground)?;
     pen.trace(&CROSSING, origin, LINE, ink)
 }
 

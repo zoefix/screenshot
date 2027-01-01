@@ -2,6 +2,8 @@
 //! with it.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod face;
 #[cfg(windows)]
 mod hands;

@@ -4,6 +4,8 @@
 //! is here is only the small picture on the panel.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
 mod face;

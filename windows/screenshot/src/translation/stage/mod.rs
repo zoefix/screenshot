@@ -7,6 +7,7 @@ mod slide;
 
 use std::fmt;
 
+use screenshot_access::Scene;
 use screenshot_output::Edge;
 use screenshot_reading::Area as Part;
 use screenshot_translation::PageBlock;
@@ -14,10 +15,9 @@ use windows::UI::Composition::ContainerVisual;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW,
+    HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetTimer, SetWindowPos,
 };
-use windows::core::{HSTRING, Result, h};
+use windows::core::{Result, h};
 
 use self::slide::Slide;
 use super::content::{Content, Words};
@@ -25,6 +25,7 @@ use super::places::Ground;
 use crate::canvas::{Easel, Font, Weight, white};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
+use crate::keyboard;
 use crate::overlay::Glass;
 use crate::overlay::placement::{self, pixels};
 use crate::texts;
@@ -181,20 +182,22 @@ impl Stage {
     }
 
     pub fn has_keyboard(&self) -> bool {
-        // SAFETY: Only asks.
-        unsafe { GetForegroundWindow() == self.touch.window }
+        keyboard::is_in_front(self.touch.window)
     }
 
     /// So that the keys work.
     pub fn take_keyboard(&self) {
-        // SAFETY: The window belongs to this thread.
-        let _ = unsafe { SetForegroundWindow(self.touch.window) };
+        keyboard::borrow(self.touch.window);
     }
 
-    /// What programs say that read the screen to people.
+    /// Tells whoever listens what is in the picture.
+    pub fn tell(&self, scene: impl FnOnce() -> Scene) {
+        self.touch.tell(scene);
+    }
+
+    /// Has something read aloud that people can only see.
     pub fn announce(&self, words: &str) {
-        // SAFETY: The window belongs to this thread, and the text lives until the call returns.
-        let _ = unsafe { SetWindowTextW(self.touch.window, &HSTRING::from(words)) };
+        self.touch.announce(words, false);
     }
 
     /// Nobody can press anything any more, and everything fades away. What is left can go as soon as its `timer` rings.

@@ -5,7 +5,7 @@ use windows::core::Result;
 use super::layout::{AROUND_STATUS, AROUND_WORD, ARROW, Button, HEIGHT, Part, Place, Room, SIGN, SIGN_GAP, State};
 use crate::canvas::Stroke::{Line, Move};
 use crate::canvas::{Easel, Font, Paint, Pen, Stroke, Weight, white};
-use crate::overlay::ink_on;
+use crate::contrast::ink_on;
 use crate::texts;
 use crate::translation::command::Mode;
 use crate::translation::status::Status;

@@ -159,6 +159,12 @@ impl Desk {
         self.card.as_ref().is_some_and(|card| card.owns(window))
     }
 
+    /// Tells whoever listens what is on the card.
+    pub fn describe(&self) {
+        self.card.iter().for_each(Card::describe);
+        self.notice.iter().for_each(Notice::describe);
+    }
+
     /// Takes the card off the screen, and nobody waits for another one.
     pub fn put_away(&mut self) {
         self.card = None;

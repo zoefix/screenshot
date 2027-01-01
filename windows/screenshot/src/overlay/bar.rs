@@ -9,6 +9,7 @@ use super::glass::Glass;
 use super::icons::Icon;
 use super::placement::{self, pixels};
 use crate::canvas::{Easel, Font, Paint, Pen, Weight, white};
+use crate::contrast::ink_on;
 use crate::geometry::{Area, Point, Size};
 use crate::texts::{self, Text};
 
@@ -27,6 +28,21 @@ pub enum Button {
     Save,
     Cancel,
     Copy,
+}
+
+/// All of them, from left to right.
+pub fn buttons() -> impl Iterator<Item = Button> {
+    GROUPS.into_iter().flatten().copied().flatten().chain([Button::Copy])
+}
+
+/// The next one that is of use, around both ends.
+fn next_to(from: Button, is_forward: bool, tools: Tools) -> Button {
+    let all: Vec<Button> = buttons().collect();
+    let start = all.iter().position(|button| *button == from).unwrap_or(0);
+    (1..all.len())
+        .map(|step| all[(start + if is_forward { step } else { all.len() - step }) % all.len()])
+        .find(|button| button.is_usable(tools))
+        .unwrap_or(from)
 }
 
 /// What the buttons say about the marks.
@@ -102,7 +118,7 @@ pub fn tool_name(tool: MarkTool) -> Text {
 
 impl Button {
     /// Its name, and the key that does the same.
-    fn hint(self) -> (Text, String) {
+    pub fn hint(self) -> (Text, String) {
         let (name, key) = match self {
             Self::Tool(tool) => {
                 return (tool_name(tool), screenshot_marks::digit(tool).map(String::from).unwrap_or_default());
@@ -148,7 +164,7 @@ impl Button {
         }
     }
 
-    fn is_usable(self, tools: Tools) -> bool {
+    pub fn is_usable(self, tools: Tools) -> bool {
         match self {
             Self::Undo => tools.can_undo,
             Self::Color => tools.color.is_some(),
@@ -187,7 +203,9 @@ pub struct Bar {
     /// Without room for everything in one row, the tools have one of their own.
     is_stacked: bool,
     hovered: Option<Button>,
-    tools: Tools,
+    /// The one with the keyboard.
+    focused: Option<Button>,
+    pub tools: Tools,
     pub place: Area,
     visible: Area,
 }
@@ -206,6 +224,7 @@ impl Bar {
             is_shown: false,
             is_stacked: false,
             hovered: None,
+            focused: None,
             tools: Tools::default(),
             place: Area::default(),
             visible: Area::default(),
@@ -290,7 +309,7 @@ impl Bar {
     }
 
     fn draw(&mut self, easel: &Easel) -> Result<()> {
-        let (hovered, tools) = (self.hovered, self.tools);
+        let (hovered, focused, tools) = (self.hovered, self.focused, self.tools);
         let accent = self.accent.map(|part| f32::from(part) / 255.0);
         let places = self.places();
         for ((glass, group), place) in self.groups.iter_mut().zip(GROUPS).zip(places) {
@@ -320,6 +339,9 @@ impl Bar {
                         ink = white(0.32);
                     }
                     button.draw(pen, left + BUTTON / 2.0, ink, tools)?;
+                    if focused == Some(button) {
+                        pen.ring(round, BUTTON / 2.0)?;
+                    }
                 }
                 Ok(())
             })?;
@@ -332,7 +354,9 @@ impl Bar {
             pen.outline([0.0, 0.0, width, HEIGHT], HEIGHT / 2.0, 1.0, white(0.22))?;
             let ink = ink_on([red, green, blue]);
             pen.write_centered(CHECK, SYMBOL, 21.0, HEIGHT / 2.0 + 0.5, ink)?;
-            pen.write(texts::COPY.get(), WORDS, 32.0, HEIGHT / 2.0 - 0.5, ink).map(|_| ())
+            pen.write(texts::COPY.get(), WORDS, 32.0, HEIGHT / 2.0 - 0.5, ink)?;
+            let has_keyboard = focused == Some(Button::Copy);
+            if has_keyboard { pen.ring([0.0, 0.0, width, HEIGHT], HEIGHT / 2.0) } else { Ok(()) }
         })
     }
 
@@ -349,8 +373,7 @@ impl Bar {
     }
 
     pub fn button_at(&self, at: Point) -> Option<Button> {
-        let all = GROUPS.into_iter().flatten().copied().flatten().chain([Button::Copy]);
-        if self.is_shown { all.into_iter().find(|&button| self.place_of(button).contains(at)) } else { None }
+        if self.is_shown { buttons().find(|&button| self.place_of(button).contains(at)) } else { None }
     }
 
     /// Whether the pointer is on the bar, even between its buttons.
@@ -368,8 +391,38 @@ impl Bar {
             return Ok(());
         }
         self.hovered = button;
+        self.explain(easel)
+    }
+
+    pub fn focused(&self) -> Option<Button> {
+        self.focused
+    }
+
+    /// Puts the keyboard on a button, or takes it away.
+    pub fn focus(&mut self, easel: &Easel, button: Option<Button>) -> Result<()> {
+        if self.focused == button {
+            return Ok(());
+        }
+        self.focused = button;
+        self.explain(easel)
+    }
+
+    /// Where the keyboard goes first: to the tool that is chosen, if there is one.
+    pub fn enter(&mut self, easel: &Easel) -> Result<()> {
+        let tool = self.tools.chosen.unwrap_or(MarkTool::Arrow);
+        self.focus(easel, Some(Button::Tool(tool)))
+    }
+
+    /// From the button with the keyboard to the next one.
+    pub fn step(&mut self, easel: &Easel, is_forward: bool) -> Result<()> {
+        let next = self.focused.map(|button| next_to(button, is_forward, self.tools));
+        self.focus(easel, next)
+    }
+
+    /// Shows what the button under the pointer does, or otherwise the one with the keyboard.
+    fn explain(&mut self, easel: &Easel) -> Result<()> {
         self.draw(easel)?;
-        let Some(button) = button else { return self.tip.show(false) };
+        let Some(button) = self.hovered.or(self.focused) else { return self.tip.show(false) };
         let (name, key) = button.hint();
         let above = self.place_of(button);
         show_tip(&mut self.tip, easel, (name.get(), &key), above, self.visible, self.scale)
@@ -377,13 +430,13 @@ impl Bar {
 
     pub fn hide(&mut self) -> Result<()> {
         self.is_shown = false;
-        self.hovered = None;
+        (self.hovered, self.focused) = (None, None);
         self.groups.iter().chain([&self.copy, &self.tip]).try_for_each(|part| part.show(false))
     }
 
     pub fn clear(&mut self) -> Result<()> {
         self.is_shown = false;
-        self.hovered = None;
+        (self.hovered, self.focused) = (None, None);
         self.groups.iter_mut().chain([&mut self.copy, &mut self.tip]).try_for_each(Glass::clear)
     }
 }
@@ -415,26 +468,9 @@ pub fn show_tip(
     tip.show(true)
 }
 
-/// White or black, whichever can be read better on a color.
-pub fn ink_on(color: [f32; 3]) -> Paint {
-    let [red, green, blue] =
-        color.map(|part| if part <= 0.040_45 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) });
-    let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-    // The contrast is that of WCAG. White is preferred as long as large text can be read well.
-    if 1.05 / (light + 0.05) >= 3.0 { white(1.0) } else { [0.0, 0.0, 0.0, 0.9] }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn words_can_be_read_on_any_accent() {
-        assert_eq!(ink_on([0.0, 0.47, 0.83]), white(1.0));
-        assert_eq!(ink_on([0.89, 0.0, 0.55]), white(1.0));
-        assert_eq!(ink_on([1.0, 0.72, 0.0])[0], 0.0);
-        assert_eq!(ink_on([1.0, 1.0, 1.0])[0], 0.0);
-    }
 
     #[test]
     fn buttons_stand_next_to_each_other() {
@@ -443,5 +479,17 @@ mod tests {
         assert_eq!(places[1].1 - places[0].1, BUTTON + SPACE);
         assert_eq!(places[7].1 - places[6].1, DIVIDER);
         assert_eq!(width, 2.0 * INSET + 9.0 * BUTTON + 8.0 * SPACE + DIVIDER);
+    }
+
+    #[test]
+    fn the_keyboard_goes_around_and_leaves_out_what_is_of_no_use() {
+        let tools = Tools::default();
+        let (first, stamp) = (Button::Tool(MarkTool::Arrow), Button::Tool(MarkTool::Stamp));
+        assert_eq!(next_to(first, true, tools), Button::Tool(MarkTool::Rectangle));
+        assert_eq!((next_to(first, false, tools), next_to(Button::Copy, true, tools)), (Button::Copy, first));
+        // Nothing has been drawn, so there is no color to change, and nothing to take back.
+        assert_eq!((next_to(stamp, true, tools), next_to(Button::Read, false, tools)), (Button::Read, stamp));
+        let drawn = Tools { color: Some(0xFF_0000), can_undo: true, ..tools };
+        assert_eq!((next_to(stamp, true, drawn), next_to(Button::Color, true, drawn)), (Button::Color, Button::Undo));
     }
 }

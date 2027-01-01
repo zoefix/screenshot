@@ -133,8 +133,12 @@ impl World for Desktop {
 
 /// Some people let the wheel turn the window that has the keyboard instead of the one below the pointer. Then the page
 /// needs the keyboard.
+pub fn needs_keyboard() -> bool {
+    setting(SPI_GETMOUSEWHEELROUTING, MOUSEWHEEL_ROUTING_MOUSE_POS) != MOUSEWHEEL_ROUTING_MOUSE_POS
+}
+
 pub fn prepare(page: usize) {
-    if setting(SPI_GETMOUSEWHEELROUTING, MOUSEWHEEL_ROUTING_MOUSE_POS) != MOUSEWHEEL_ROUTING_MOUSE_POS {
+    if needs_keyboard() {
         // SAFETY: A window that is gone by now is an error and nothing else.
         let _ = unsafe { SetForegroundWindow(handle(page)) };
     }

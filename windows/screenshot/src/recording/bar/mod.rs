@@ -2,6 +2,8 @@
 //! how to end it. The tools for drawing are on another bar of the same kind.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod face;
 #[cfg(windows)]
 mod hands;
@@ -16,7 +18,7 @@ mod wave;
 mod window;
 
 #[cfg(windows)]
-pub use self::face::RED;
+pub use self::face::{RED, hint};
 #[cfg(windows)]
 pub use self::hands::Deed;
 pub use self::items::Palette;

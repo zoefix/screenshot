@@ -1,7 +1,7 @@
 //! A text on a card. It is a control of the system, because people type with the input methods that they know, and expect
 //! everything from it that they can do in other programs.
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DeleteObject, HFONT, OUT_DEFAULT_PRECIS,
 };
@@ -9,9 +9,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARC
 use windows::Win32::UI::Controls::RichEdit::{
     CFM_COLOR, CHARFORMAT2W, CHARFORMATW, CHARRANGE, EM_EXGETSEL, EM_EXLIMITTEXT, EM_EXSETSEL, EM_GETLANGOPTIONS,
     EM_GETSELTEXT, EM_REQUESTRESIZE, EM_SETBKGNDCOLOR, EM_SETCHARFORMAT, EM_SETEVENTMASK, EM_SETLANGOPTIONS,
-    EM_SETSCROLLPOS, EM_SETTARGETDEVICE, EM_SETTEXTMODE, EN_MSGFILTER, EN_REQUESTRESIZE, ENM_CHANGE, ENM_KEYEVENTS,
-    ENM_REQUESTRESIZE, IMF_UIFONTS, MSFTEDIT_CLASS, MSGFILTER, REQRESIZE, SCF_ALL, SCF_DEFAULT, TM_MULTICODEPAGE,
-    TM_MULTILEVELUNDO, TM_PLAINTEXT,
+    EM_SETSCROLLPOS, EM_SETTARGETDEVICE, EM_SETTEXTMODE, EM_SETUIANAME, EN_MSGFILTER, EN_REQUESTRESIZE, ENM_CHANGE,
+    ENM_KEYEVENTS, ENM_REQUESTRESIZE, IMF_UIFONTS, MSFTEDIT_CLASS, MSGFILTER, REQRESIZE, SCF_ALL, SCF_DEFAULT,
+    TM_MULTICODEPAGE, TM_MULTILEVELUNDO, TM_PLAINTEXT,
 };
 use windows::Win32::UI::Controls::{EM_EMPTYUNDOBUFFER, EM_SETREADONLY, NMHDR, SetWindowTheme};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -19,15 +19,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN, GWLP_USERDATA,
-    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE, WM_APP, WM_CHAR,
-    WM_KEYDOWN, WM_SETFONT, WS_CHILD, WS_HSCROLL, WS_VISIBLE, WS_VSCROLL,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE,
+    SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE, WM_APP,
+    WM_CHAR, WM_KEYDOWN, WM_SETFONT, WS_CHILD, WS_HSCROLL, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use super::frame::GROUND;
+use super::frame::{BLACK, GROUND, WHITE};
 use super::layout::{Form, PLAIN};
-use crate::geometry::Area;
+use crate::contrast::Contrast;
+use crate::geometry::{Area, Point};
 use crate::overlay::placement::pixels;
 
 /// What a text looks like, and what it is there for. Colors are blue, green and red.
@@ -58,6 +59,11 @@ pub enum Role {
 impl Look {
     /// Almost white, on the card itself.
     pub const PLAIN: Self = Self { ground: GROUND, ink: COLORREF(0xF0_F0_F0), points: 13.0, role: Role::Page };
+
+    /// What becomes of it for those who want to have everything told apart.
+    fn in_contrast(self) -> Self {
+        if Contrast::current() == Contrast::High { Self { ground: BLACK, ink: WHITE, ..self } } else { self }
+    }
 }
 
 /// What the card gets when somebody has changed a draft.
@@ -96,6 +102,7 @@ fn give_back(font: HFONT) {
 impl TextBox {
     /// The window goes with its parent, which has to go first.
     pub fn new(parent: HWND, scale: f32, look: Look) -> Result<Self> {
+        let look = look.in_contrast();
         let paragraphs = ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
         let (bars, kind) = match look.role {
             Role::Page => (WS_VSCROLL | WS_HSCROLL, paragraphs | ES_AUTOHSCROLL),
@@ -131,6 +138,12 @@ impl TextBox {
         // SAFETY: Nobody else keeps anything with this window, and `answer` reads it.
         unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, (look.role != Role::Page).into()) };
         Ok(text_box)
+    }
+
+    /// What programs call it that read the screen to people. Otherwise it has no name.
+    pub fn set_name(&self, name: &str) {
+        let name = HSTRING::from(name);
+        self.tell(EM_SETUIANAME, 0, name.as_ptr().expose_provenance() as isize);
     }
 
     fn tell(&self, message: u32, first: usize, second: isize) -> isize {
@@ -213,6 +226,14 @@ impl TextBox {
             GetWindowLongPtrW(self.parent, GWLP_USERDATA)
         };
         i32::try_from(height).ok().filter(|&height| height > 0)
+    }
+
+    /// Where a menu opens that somebody has asked for with a key, on the desktop.
+    pub fn corner(&self) -> Point {
+        let mut place = RECT::default();
+        // SAFETY: The window belongs to this thread, and the place is only filled in.
+        let _ = unsafe { GetWindowRect(self.window, &mut place) };
+        Point::new(place.left, place.top)
     }
 
     pub fn focus(&self) {

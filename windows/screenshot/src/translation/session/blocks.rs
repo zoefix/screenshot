@@ -9,7 +9,6 @@ use super::hands::{REST_TIMER, set_timer, stop_timer};
 use super::{Around, Deed, Session, sides};
 use crate::canvas::Easel;
 use crate::geometry::Area;
-use crate::resident::is_listening;
 use crate::translation::card::{self, BlockCard, Contents};
 use crate::translation::places::Target;
 
@@ -83,11 +82,12 @@ impl Session {
             (None, true) => 0,
             (None, false) => count - 1,
         }];
-        // Every program can read the title of a window, so a text only gets there for somebody who needs it.
-        if is_listening() {
-            self.stage.announce(self.work.words_for(block));
-        }
         let id = block.id;
+        self.go_to(easel, id)
+    }
+
+    /// The keyboard is on this block from now on.
+    pub(super) fn go_to(&mut self, easel: &Easel, id: u32) -> Result<()> {
         (self.focused, self.is_walking) = (Some(id), true);
         self.mark(easel)?;
         self.hush()?;

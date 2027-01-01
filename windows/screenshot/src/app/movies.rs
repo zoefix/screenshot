@@ -218,6 +218,9 @@ impl App {
         };
         self.report.note("movie", &file.display().to_string());
         if let Some(panel) = window.and_then(|window| self.thumbnails.panel(window)) {
+            if !is_makeshift {
+                panel.announce(texts::RECORD_SAVED.get());
+            }
             let Area { left, top, right, bottom } = panel.place;
             self.report.say("card", &[left.into(), top.into(), right.into(), bottom.into()]);
         }

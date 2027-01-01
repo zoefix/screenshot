@@ -4,6 +4,8 @@
 //! made of them whenever its size has changed.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod board;
 mod dark;
 #[cfg(windows)]

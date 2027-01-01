@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use screenshot_access::{Item, Role, Scene};
 use screenshot_output::Thumbnail;
 use windows::UI::Composition::{
     AnimationDelayBehavior, CompositionBitmapInterpolationMode, CompositionStretch, CompositionSurfaceBrush,
@@ -15,11 +16,15 @@ use windows_time::TimeSpan;
 use super::kept::Kept;
 use super::layout::{self, Content, SHADOW};
 use super::pill::{self, INK, Label, Tone};
-use super::{FLIGHT, LEAVING};
+use super::{FLIGHT, LEAVING, actions};
+use crate::access::{kind_of, number, place, place_of};
 use crate::canvas::{Easel, Font, Pen, Weight, vector, white};
+use crate::contrast::Contrast;
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
+use crate::history::Kind;
 use crate::overlay::placement::pixels;
+use crate::overlay::size as words_for_size;
 use crate::resident::accent;
 use crate::texts;
 
@@ -71,6 +76,13 @@ const WORDS: Font = Font::Words(12.0, Weight::Strong);
 const LENGTH: Font = Font::Words(11.0, Weight::Strong);
 const PLAY: Font = Font::Symbols(9.0);
 const DARK: [f32; 4] = [0.09, 0.09, 0.1, 0.78];
+/// Over the picture, so that what lies on it stands out.
+const VEIL: f32 = 0.42;
+const DARK_VEIL: f32 = 0.7;
+/// What an aid finds: the picture, and everything that can be done with it.
+const PICTURE: u8 = 1;
+const ACTION: u8 = 2;
+const SAID: u8 = 3;
 /// How long a card takes to make room for another one, in milliseconds.
 const GLIDE: f32 = 250.0;
 
@@ -91,6 +103,8 @@ pub struct Panel {
     scale: f32,
     is_hovered: bool,
     hovered: Option<Action>,
+    /// Somebody has gone to it without a mouse.
+    is_focused: bool,
     /// What has just been done, instead of the buttons.
     said: Option<&'static str>,
     accent: [u8; 3],
@@ -109,6 +123,13 @@ pub struct Clip {
     pub size: Size,
     /// How many percent of it are done, as long as it is on its way.
     pub percent: Option<u32>,
+}
+
+impl Clip {
+    fn progress(&self) -> Option<String> {
+        // Two of these signs stand for one in the text, which others fill in differently.
+        self.percent.map(|percent| texts::MOVIE_EXPORTING.with(&percent.to_string()).replace("%%", "%"))
+    }
 }
 
 /// What a new thumbnail needs to know.
@@ -187,6 +208,7 @@ impl Panel {
             scale,
             is_hovered,
             hovered,
+            is_focused: false,
             said,
             accent: accent(),
             monitor,
@@ -305,18 +327,21 @@ impl Panel {
     fn draw(&mut self, easel: &Easel) -> Result<()> {
         let (width, height) = (self.size.width as f32 / self.scale, self.size.height as f32 / self.scale);
         let whole = [0.0, 0.0, width, height];
-        let (is_hovered, hovered, accent) = (self.is_hovered, self.hovered, self.accent);
+        // The buttons come with the keyboard as well.
+        let (is_hovered, hovered) = (self.is_hovered || self.is_focused, self.hovered);
+        let (is_focused, accent) = (self.is_focused, self.accent);
         let buttons = self.buttons();
-        let percent = self.clip.as_ref().and_then(|clip| clip.percent);
-        // Two of these signs stand for one in the text, which others fill in differently.
-        let share = percent.map(|percent| texts::MOVIE_EXPORTING.with(&percent.to_string()).replace("%%", "%"));
+        let share = self.clip.as_ref().and_then(Clip::progress);
         let said = self.said.or(share.as_deref());
         let picture = easel.draw(self.size, self.scale, |pen| {
             if is_hovered || said.is_some() {
-                pen.fill(whole, RADIUS, [0.0, 0.0, 0.0, 0.42])?;
+                let veil = if Contrast::current() == Contrast::High { DARK_VEIL } else { VEIL };
+                pen.fill(whole, RADIUS, [0.0, 0.0, 0.0, veil])?;
             }
+            // From here on everything brings its own ground along.
+            let pen = &pen.on_glass();
             if let Some(said) = said {
-                pen.write_centered(said, WORDS, width / 2.0, height / 2.0, white(1.0))?;
+                draw_words(easel, pen, said, (width / 2.0, height / 2.0))?;
             }
             // Otherwise the buttons tell that it is a movie, and need the room.
             if let Some(clip) = self.clip.as_ref().filter(|clip| !is_hovered || clip.percent.is_some()) {
@@ -340,6 +365,9 @@ impl Panel {
                     let (x, y) = (left + width / 2.0, top + height / 2.0);
                     pen.write_centered(action.symbol(), Font::Symbols(12.0), x, y, INK)?;
                 }
+            }
+            if is_focused {
+                return pen.ring(whole, RADIUS);
             }
             pen.outline(whole, RADIUS, 1.0, [0.0, 0.0, 0.0, 0.10])
         })?;
@@ -405,6 +433,73 @@ impl Panel {
         self.said = Some(words);
         self.draw(easel)
     }
+
+    // MARK: Without a mouse
+
+    /// Whether somebody has gone to it with the keys.
+    pub fn focus(&mut self, easel: &Easel, is_focused: bool) -> Result<()> {
+        if self.is_focused == is_focused {
+            return Ok(());
+        }
+        self.is_focused = is_focused;
+        self.draw(easel)
+    }
+
+    /// Has something read aloud that people can see on it.
+    pub fn announce(&self, words: &str) {
+        self.card.announce(words, false);
+    }
+
+    /// Tells whoever listens what it is, and what can be done with it.
+    pub fn describe(&self) {
+        self.card.tell(|| {
+            let origin = self.place.origin();
+            let whole = place(Area::new(Point::default(), self.size), origin);
+            if let Some(said) = self.said {
+                return Scene::new(vec![Item::new(number(SAID, 0), Role::Text, said, whole)], None);
+            }
+            let (title, value) = match &self.clip {
+                Some(clip) => (texts::ACCESS_THUMBNAIL_MOVIE, clip.progress().unwrap_or_else(|| clip.length.clone())),
+                // Of a long image only a part was there.
+                None if self.kept.details.kind == Kind::Long => (texts::THUMBNAIL, String::new()),
+                None => (texts::THUMBNAIL, words_for_size(self.origin)),
+            };
+            let picture = Item::new(number(PICTURE, 0), Role::Image, title.get(), whole);
+            let picture = picture.with_value(value).with_help(texts::ACCESS_THUMBNAIL_HELP.get()).quiet();
+            let buttons = self.buttons();
+            let action = |(action, text): (Action, texts::Text)| {
+                let button = buttons.iter().find(|(known, _)| *known == action);
+                let spot = button.map_or(whole, |(_, spot)| place_of(*spot, origin, self.scale));
+                let item = Item::new(number(ACTION, action as usize), Role::Button, text.get(), spot);
+                item.with_key(actions::key(action))
+            };
+            let items = [picture].into_iter().chain(actions::entries(self.content()).flatten().map(action));
+            Scene::new(items.collect(), self.card.has_keyboard().then(|| number(PICTURE, 0)))
+        });
+    }
+
+    /// What it means when somebody presses a part of it with an aid.
+    pub fn action(&self, number: u32) -> Option<Action> {
+        let content = self.content();
+        match kind_of(number) {
+            (PICTURE, _) => actions::main(content),
+            (ACTION, index) => {
+                let mut actions = actions::entries(content).flatten().map(|(action, _)| action);
+                actions.find(|action| *action as usize == index)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A few words in the middle of the picture, whatever that looks like.
+fn draw_words(easel: &Easel, pen: &Pen<'_>, words: &str, (x, y): (f32, f32)) -> Result<()> {
+    const HEIGHT: f32 = 26.0;
+    let width = easel.letters.lay_out(words, WORDS)?.1 + 24.0;
+    let place = [x - width / 2.0, y - HEIGHT / 2.0, width, HEIGHT];
+    pen.fill(place, HEIGHT / 2.0, DARK)?;
+    pen.outline(place, HEIGHT / 2.0, 1.0, white(0.14))?;
+    pen.write_centered(words, WORDS, x, y - 0.5, white(1.0))
 }
 
 /// In the lower left corner, because nothing else tells a movie from an image.

@@ -76,6 +76,11 @@ impl State {
         self.progress.map(|progress| progress.length)
     }
 
+    /// Whether the words say something that the user does not expect, or has just asked for.
+    pub fn has_news(&self) -> bool {
+        self.is_playing || self.is_finishing || self.ending.is_some() || self.words().1
+    }
+
     /// The second one says whether something has to be done about it.
     pub fn words(&self) -> (Words, bool) {
         if self.is_finishing {
@@ -124,6 +129,7 @@ mod tests {
         assert_eq!(state.words(), (Words::Begin, false));
         state.saw(progress(Growth::Appended, 800), 0.0);
         assert_eq!((state.words(), state.length()), ((Words::Begin, false), Some(800)), "nothing has moved yet");
+        assert!(!state.has_news());
         for (growth, length, words) in [
             (Growth::Appended, 900, (Words::Going, false)),
             (Growth::Unchanged, 900, (Words::Going, false)),
@@ -133,6 +139,7 @@ mod tests {
         ] {
             state.saw(progress(growth, length), 1.0);
             assert_eq!(state.words(), words);
+            assert_eq!(state.has_news(), words.1, "everything else goes on as before");
         }
         state.finish();
         assert_eq!(state.words(), (Words::Finishing, false));
@@ -145,7 +152,7 @@ mod tests {
         state.play();
         assert_eq!(state.words(), (Words::Turning, false));
         state.stop(Ending::Covered, 10.0);
-        assert!(!state.is_playing);
+        assert!(!state.is_playing && state.has_news());
         // The last pictures were on their way already.
         state.saw(progress(Growth::Appended, 900), 10.5);
         assert_eq!(state.words(), (Words::Stopped(Ending::Covered), true));

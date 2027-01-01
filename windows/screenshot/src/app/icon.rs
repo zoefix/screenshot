@@ -53,6 +53,7 @@ impl App {
             keys: commands.into_iter().filter_map(label).collect(),
             can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
             recent: self.keeper.recent(RECENT as usize),
+            has_windows: self.has_floating_windows(),
             shows_pins: (self.pins.count() > 0).then(|| !self.pins.has_hidden()),
             filming: self.filming_for_menu(),
             has_replay: self.settings.get(&key::REPLAY),

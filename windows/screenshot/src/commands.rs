@@ -25,6 +25,8 @@ pub enum Command {
     ClipboardPin,
     ClipboardText,
     ClipboardTranslate,
+    /// Gives the keyboard to a thumbnail, a pinned image or whatever else lies above all windows.
+    FloatingWindow,
     /// All pinned images, for a while or for good.
     HidePins,
     ShowPins,
@@ -83,6 +85,7 @@ impl Command {
             Self::SaveReplay => 25,
             Self::Translate => 26,
             Self::ClipboardTranslate => 27,
+            Self::FloatingWindow => 28,
             Self::Recent(index) => 50 + index as usize,
             Self::Delayed(seconds) => 100 + seconds as usize,
         }
@@ -117,6 +120,7 @@ impl Command {
             25 => Self::SaveReplay,
             26 => Self::Translate,
             27 => Self::ClipboardTranslate,
+            28 => Self::FloatingWindow,
             50..60 => Self::Recent(number as u32 - 50),
             101..=160 => Self::Delayed(number as u32 - 100),
             _ => return None,
@@ -152,7 +156,7 @@ mod tests {
         let second = [History, Recent(0), Recent(RECENT - 1), ClipboardEdit, ClipboardPin, ClipboardText];
         let third = [HidePins, ShowPins, ClosePins, Record, StopRecording, PauseRecording, RestartRecording];
         let fourth = [DiscardRecording, Draw, RecordControls, Replay, SaveReplay, Translate, ClipboardTranslate];
-        for command in first.into_iter().chain(second).chain(third).chain(fourth) {
+        for command in first.into_iter().chain(second).chain(third).chain(fourth).chain([FloatingWindow]) {
             assert_eq!(Command::from_number(command.number()), Some(command));
         }
         assert_eq!(Command::from_number(0), None);

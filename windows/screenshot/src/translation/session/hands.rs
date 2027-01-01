@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Result;
 
 use super::{Around, Deed, Session};
+use crate::access::asked;
 use crate::canvas::Easel;
 use crate::geometry::Point;
 use crate::keyboard::{hush_alt, is_down, is_held_down};
@@ -77,6 +78,9 @@ impl Session {
     }
 
     fn picture_input(&mut self, around: &mut Around<'_>, message: &MSG) -> Result<()> {
+        if let Some(asked) = asked(message) {
+            return self.answer(around, asked);
+        }
         let (easel, window, first, second) = (around.easel, message.hwnd, message.wParam.0, message.lParam.0);
         let at = Point::new(i32::from(second as i16), i32::from((second >> 16) as i16));
         let key = VIRTUAL_KEY(first as u16);

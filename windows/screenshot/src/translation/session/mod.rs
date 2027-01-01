@@ -4,6 +4,7 @@ mod blocks;
 mod commands;
 mod hands;
 mod progress;
+mod telling;
 mod views;
 
 use std::fmt;
@@ -30,6 +31,7 @@ use crate::canvas::Easel;
 use crate::floating::Floating;
 use crate::geometry::Area;
 use crate::history::Details;
+use crate::keyboard;
 use crate::monitors;
 
 /// The one that it has left when everything fades away.
@@ -254,6 +256,9 @@ impl Session {
         self.work.close(&mut self.bench);
         self.bench.end();
         let Self { stage, bar, card, .. } = self;
+        // Whichever of both has the keyboard.
+        let windows = [Some(stage.window()), card.as_ref().map(BlockCard::window)];
+        windows.into_iter().flatten().for_each(keyboard::give_back);
         // Their windows go at once. What could be seen of the bar belongs to the stage.
         drop((card, bar));
         stage.leave(easel, LEAVE_TIMER)
@@ -262,6 +267,14 @@ impl Session {
     /// The one that gets the keyboard.
     pub fn window(&self) -> HWND {
         self.stage.window()
+    }
+
+    /// Somebody goes to it without a mouse: to the card, if there is one.
+    pub fn take_keyboard(&self) {
+        match &self.card {
+            Some(card) => card.take_keyboard(),
+            None => self.come_forward(),
+        }
     }
 
     pub fn owns(&self, window: HWND) -> bool {

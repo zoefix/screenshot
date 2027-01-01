@@ -11,6 +11,7 @@ use windows::core::Result;
 
 use super::layout::{Button, Part};
 use super::window::Bar;
+use crate::access::asked;
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point};
 use crate::monitors;
@@ -46,6 +47,9 @@ impl Hands {
 impl Bar {
     /// Returns the button that somebody has pressed.
     pub fn input(&mut self, easel: &Easel, message: &MSG) -> Result<Option<Button>> {
+        if let Some(asked) = asked(message) {
+            return Ok(self.pressed(asked));
+        }
         let position = message.lParam.0;
         let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
         match message.message {

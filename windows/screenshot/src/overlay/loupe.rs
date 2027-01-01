@@ -47,8 +47,9 @@ impl Loupe {
         let whole = Size { width: pixels(SIDE, scale), height: pixels(SIDE + LABEL, scale) };
         let extent = vector(whole.width as f32, whole.height as f32);
         let panel = easel.sprite(&visual)?;
-        let picture = easel
-            .draw(whole, scale, |pen| pen.fill([0.0, 0.0, SIDE, SIDE + LABEL], RADIUS, [0.11, 0.11, 0.12, 1.0]))?;
+        let picture = easel.draw(whole, scale, |pen| {
+            pen.on_glass().fill([0.0, 0.0, SIDE, SIDE + LABEL], RADIUS, [0.11, 0.11, 0.12, 1.0])
+        })?;
         let brush = easel.brush(&picture)?;
         panel.SetBrush(&brush)?;
         panel.SetSize(extent)?;
@@ -78,7 +79,7 @@ impl Loupe {
             let middle = (CELLS / 2) as f32 * CELL;
             pen.outline([middle - 2.0, middle - 2.0, CELL + 4.0, CELL + 4.0], 1.5, 1.0, [0.0, 0.0, 0.0, 0.55])?;
             pen.outline([middle - 1.0, middle - 1.0, CELL + 2.0, CELL + 2.0], 1.0, 1.5, white(1.0))?;
-            pen.outline([0.0, 0.0, SIDE, SIDE + LABEL], RADIUS, 1.0, white(0.42))
+            pen.on_glass().outline([0.0, 0.0, SIDE, SIDE + LABEL], RADIUS, 1.0, white(0.42))
         })?;
         lines.SetBrush(&easel.brush(&picture)?)?;
         lines.SetSize(extent)?;
@@ -118,7 +119,9 @@ impl Loupe {
         let place = format!("{}, {}", at.x, at.y);
         let paint = |pen: &crate::canvas::Pen<'_>| {
             let part = |value: u8| f32::from(value) / 255.0;
+            // This color is what it is about, so it stays as it is.
             pen.fill([10.0, 8.0, 11.0, 11.0], 3.0, [part(red), part(green), part(blue), 1.0])?;
+            let pen = &pen.on_glass();
             pen.outline([10.0, 8.0, 11.0, 11.0], 3.0, 0.75, white(0.6))?;
             pen.write(name, Font::Words(12.0, Weight::Strong), 27.0, 13.0, white(1.0))?;
             pen.write(&place, Font::Words(11.0, Weight::Regular), 10.0, 29.0, white(0.76)).map(|_| ())

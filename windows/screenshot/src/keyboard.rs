@@ -1,9 +1,24 @@
-//! Which keys are down, for windows that do something else while one of them is held.
+//! Which keys are down, for windows that do something else while one of them is held, and who has the keyboard.
 
+use std::cell::Cell;
+
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    SendInput, VIRTUAL_KEY,
+    GetAsyncKeyState, GetFocus, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_APPS, VK_F10, VK_SHIFT,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, MSG, SetForegroundWindow, WM_KEYUP,
+    WM_SYSKEYDOWN, WS_EX_TOPMOST,
+};
+
+use crate::monitors;
+
+thread_local! {
+    /// The window of another program that had the keyboard before one of this program got it. All of these belong to
+    /// the same thread.
+    static LENDER: Cell<HWND> = Cell::default();
+}
 
 /// A key that no keyboard has.
 const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
@@ -30,4 +45,76 @@ pub fn hush_alt() {
     let strokes = [stroke(KEYBD_EVENT_FLAGS(0)), stroke(KEYEVENTF_KEYUP)];
     // SAFETY: The structures are complete.
     unsafe { SendInput(&strokes, size_of::<INPUT>() as i32) };
+}
+
+/// Whether somebody wants the menu that a click with the right button opens: with the key that many keyboards have for
+/// it, or with Shift+F10.
+pub fn asks_for_menu(message: &MSG) -> bool {
+    let key = VIRTUAL_KEY(message.wParam.0 as u16);
+    match message.message {
+        WM_KEYUP => key == VK_APPS,
+        // F10 alone opens the menu of a program, so the system keeps it apart from other keys.
+        WM_SYSKEYDOWN => key == VK_F10 && is_down(VK_SHIFT),
+        _ => false,
+    }
+}
+
+// MARK: Who has the keyboard
+
+/// Whether the keys come to a window of this thread, and not to something in it or anywhere else.
+pub fn is_at(window: HWND) -> bool {
+    // SAFETY: Only asks.
+    unsafe { GetFocus() == window }
+}
+
+/// Whether the window belongs to another program.
+fn is_strange(window: HWND) -> bool {
+    let mut process = 0;
+    // SAFETY: Only fills in the number.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    !window.is_invalid() && process != std::process::id()
+}
+
+/// A window of this thread is about to get the keyboard. Whatever windows of this program have it one after the other,
+/// in the end it goes back to where it came from.
+pub fn remember() {
+    // SAFETY: Only asks.
+    let front = unsafe { GetForegroundWindow() };
+    if is_strange(front) {
+        LENDER.set(front);
+    }
+}
+
+/// Gives the keyboard to a window of this thread, until `give_back`. Returns whether the system has allowed it.
+pub fn borrow(window: HWND) -> bool {
+    remember();
+    // SAFETY: Only asks, and the window belongs to this thread.
+    unsafe { GetForegroundWindow() == window || SetForegroundWindow(window).as_bool() }
+}
+
+/// While the menu of the icon is open, nobody can tell any more who had the keyboard before. It was the first window
+/// that does not stay above all others, and that one is going to get it back.
+pub fn remember_desktop() {
+    let is_usual = |window: &monitors::Window| {
+        // SAFETY: Only asks.
+        let style = unsafe { GetWindowLongPtrW(window.handle, GWL_EXSTYLE) } as u32;
+        style & WS_EX_TOPMOST.0 == 0
+    };
+    LENDER.set(monitors::windows().into_iter().find(is_usual).map_or_else(HWND::default, |window| window.handle));
+}
+
+/// Whether the keys come to a window of this thread, or to something in it.
+pub fn is_in_front(window: HWND) -> bool {
+    // SAFETY: Only asks.
+    unsafe { GetForegroundWindow() == window }
+}
+
+/// Gives the keyboard back to where it came from. Nothing happens if `window` does not have it any more, because the
+/// user has gone elsewhere.
+pub fn give_back(window: HWND) {
+    let lender = if is_in_front(window) { LENDER.take() } else { HWND::default() };
+    if !lender.is_invalid() {
+        // SAFETY: The other window may be gone by now, and then nothing happens.
+        let _ = unsafe { SetForegroundWindow(lender) };
+    }
 }

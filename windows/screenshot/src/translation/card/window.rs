@@ -5,7 +5,7 @@ use std::fmt;
 
 use windows::UI::Composition::{CompositionDrawingSurface, SpriteVisual};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow, SetTimer};
+use windows::Win32::UI::WindowsAndMessaging::SetTimer;
 use windows::core::Result;
 
 use super::face::{FIELD, Face, NOTE, ORIGINAL, TRANSLATION, labels};
@@ -14,6 +14,7 @@ use super::layout::{self, Button, INNER, Labels, Layout, Place, Text, WIDTH};
 use super::typed::{changed, offered};
 use crate::canvas::{Easel, Font, Weight, vector};
 use crate::geometry::{Area, Point, Size};
+use crate::keyboard;
 use crate::overlay::placement::pixels;
 use crate::reading::{Form, Frame, TextBox};
 use crate::texts;
@@ -51,7 +52,7 @@ pub struct BlockCard {
     labels: Labels,
     pub(super) layout: Layout,
     /// What explains the glossary, as long as there is a row for it.
-    note: Option<String>,
+    pub(super) note: Option<String>,
     /// On the desktop, like what it must not leave.
     pub(super) place: Area,
     limits: Area,
@@ -87,6 +88,10 @@ impl BlockCard {
         let frame = Frame::new(easel, texts::TRANSLATE_CARD.get(), narrow, manner.is_secret, manner.is_calm)?;
         let text = |look| TextBox::new(frame.window, scale, look);
         let (original, translation, word, meaning) = (text(ORIGINAL)?, text(TRANSLATION)?, text(FIELD)?, text(FIELD)?);
+        original.set_name(texts::TRANSLATE_CARD_ORIGINAL.get());
+        translation.set_name(texts::TRANSLATE_TRANSLATION.get());
+        word.set_name(texts::TRANSLATION_GLOSSARY_WORD.get());
+        meaning.set_name(texts::TRANSLATION_GLOSSARY_TRANSLATION.get());
         let face = easel.sprite(&frame.target.as_ref().expect("a new window has one").root)?;
         let mut card = Self {
             frame,
@@ -143,15 +148,17 @@ impl BlockCard {
 
     /// Somebody can type at once.
     pub fn take_keyboard(&self) {
-        // SAFETY: The window belongs to this thread.
-        let _ = unsafe { SetForegroundWindow(self.frame.window) };
+        keyboard::borrow(self.frame.window);
         self.translation.focus();
         self.translation.go_to_end();
     }
 
     pub fn has_keyboard(&self) -> bool {
-        // SAFETY: Only asks.
-        unsafe { GetForegroundWindow() == self.frame.window }
+        keyboard::is_in_front(self.frame.window)
+    }
+
+    pub fn window(&self) -> HWND {
+        self.frame.window
     }
 
     fn size(&self) -> Size {
@@ -223,6 +230,7 @@ impl BlockCard {
         self.word.show(&word, Form::Paragraphs)?;
         self.meaning.show(&meaning, Form::Paragraphs)?;
         self.note = Some(texts::TRANSLATION_GLOSSARY_NOTE.get().to_owned());
+        self.frame.announce(texts::TRANSLATION_GLOSSARY_NOTE.get());
         self.arrange(easel, false)?;
         self.show_fields(true);
         let first = if word.is_empty() { &self.word } else { &self.meaning };
@@ -239,7 +247,9 @@ impl BlockCard {
     /// What became of a word for the glossary. When there is no room for it, `full` is how many there are.
     pub fn learned(&mut self, easel: &Easel, full: Option<usize>) -> Result<()> {
         let Some(most) = full else { return self.toggle_glossary(easel) };
-        self.note = Some(texts::TRANSLATE_GLOSSARY_FULL.with(&most.to_string()));
+        let note = texts::TRANSLATE_GLOSSARY_FULL.with(&most.to_string());
+        self.frame.announce(&note);
+        self.note = Some(note);
         self.arrange(easel, false)
     }
 

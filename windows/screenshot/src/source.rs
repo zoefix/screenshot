@@ -54,19 +54,23 @@ pub fn of(window: HWND) -> Source {
 /// The identifiers of all programs that can be seen in an area, each of them once, and the one that shows most first.
 /// `windows` are those on the desktop, the one in front first.
 pub fn programs_in(area: Area, windows: &[Window]) -> Vec<String> {
-    let pane = |window: &Window| {
-        // SAFETY: Only asks. The window may be gone by now, and then it has no style.
-        let style = unsafe { GetWindowLongPtrW(window.handle, GWL_EXSTYLE) } as u32;
-        Pane { place: window.place, is_clear: style & WS_EX_LAYERED.0 != 0 }
-    };
-    let panes: Vec<Pane> = windows.iter().map(pane).collect();
     let mut programs: Vec<String> = Vec::new();
-    for program in visible(area, &panes).into_iter().flat_map(|index| programs_of(windows[index].handle)) {
+    for program in seen_in(area, windows).into_iter().flat_map(|index| programs_of(windows[index].handle)) {
         if !programs.contains(&program) {
             programs.push(program);
         }
     }
     programs
+}
+
+/// The places in the list of those windows that can be seen in an area.
+pub fn seen_in(area: Area, windows: &[Window]) -> Vec<usize> {
+    let pane = |window: &Window| {
+        // SAFETY: Only asks. The window may be gone by now, and then it has no style.
+        let style = unsafe { GetWindowLongPtrW(window.handle, GWL_EXSTYLE) } as u32;
+        Pane { place: window.place, is_clear: style & WS_EX_LAYERED.0 != 0 }
+    };
+    visible(area, &windows.iter().map(pane).collect::<Vec<_>>())
 }
 
 /// The same for a single window. One that shows passwords counts as the program for them as well.

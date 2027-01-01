@@ -1,6 +1,8 @@
 //! What to see of a translation, who has made it, and what to do with it: pieces of glass next to the picture.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod face;
 #[cfg(windows)]
 mod hands;

@@ -5,10 +5,10 @@ use screenshot_translation::{PageBlock, Said, name_of};
 use windows::core::Result;
 
 use super::hands::{SAID_TIMER, SECOND_TIMER, set_timer, stop_timer};
+use super::telling::words_about;
 use super::{Around, Deed, Session};
 use crate::canvas::Easel;
 use crate::report::now;
-use crate::resident::is_listening;
 use crate::translation::bar::{Button, State};
 use crate::translation::command::Mode;
 use crate::translation::content::Words;
@@ -119,8 +119,8 @@ impl Session {
             card.set_writing(easel, false)?;
         }
         // Nobody wants to hear every second of it.
-        if is_listening() && !matches!(status, Status::Waiting(..)) {
-            self.stage.announce(&status.text());
+        if !matches!(status, Status::Waiting(..)) {
+            self.stage.announce(&words_about(status));
         }
         Ok(())
     }

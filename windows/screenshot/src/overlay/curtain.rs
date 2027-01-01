@@ -29,7 +29,9 @@ use super::palette::{Palette, Pick};
 use super::placement;
 use super::ruler::{Ruler, TOLERANCE};
 use super::shade::Shade;
+use crate::access::Voice;
 use crate::canvas::{Easel, Font, Mist, STEP, Target, Weight, vector, white};
+use crate::contrast::Contrast;
 use crate::freeze::Gpu;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
@@ -68,14 +70,18 @@ pub struct Curtain {
     pub monitor: Monitor,
     picture: SpriteVisual,
     shade: Shade,
-    badge: Badge,
-    bar: Bar,
-    palette: Palette,
+    pub(super) badge: Badge,
+    pub(super) bar: Bar,
+    pub(super) palette: Palette,
     /// A few words next to the bar, or at the bottom of the screen.
     message: Glass,
+    /// What it says and where it is, as long as it can be seen.
+    pub(super) said: Option<(String, Area)>,
     loupe: Loupe,
     ruler: Ruler,
     hints: Hints,
+    /// What is read next to the pointer: a color, or how far it goes on.
+    pub readout: Option<String>,
     /// Only there when somebody has drawn something.
     marks: Option<Marks>,
     /// The other areas of the same capture, which stay bright.
@@ -83,6 +89,8 @@ pub struct Curtain {
     frozen: Option<Frozen>,
     accent: [u8; 3],
     is_calm: bool,
+    // Goes before the window.
+    pub(super) voice: Voice,
     // Goes after everything on it, and before the window.
     target: Target,
 }
@@ -148,14 +156,17 @@ impl Curtain {
             bar,
             palette,
             message,
+            said: None,
             loupe,
             ruler,
             hints,
+            readout: None,
             marks: None,
             others: Vec::new(),
             frozen: None,
             accent,
             is_calm,
+            voice: Voice::new(window, texts::SELECT.get()),
             target,
         })
     }
@@ -191,7 +202,9 @@ impl Curtain {
 
     /// Makes the glass look like glass. That takes some milliseconds, for which the picture does not have to wait.
     pub fn frost(&mut self, easel: &Easel) -> Result<()> {
-        let Some(frozen) = &self.frozen else { return Ok(()) };
+        let Some(frozen) = self.frozen.as_ref().filter(|_| Contrast::current() == Contrast::Usual) else {
+            return Ok(());
+        };
         let size = self.monitor.size();
         let mist = easel.gpu.read(&frozen.texture, self.monitor.bounds(), |stride, rows| {
             Mist::new(rows, stride, size.width as usize, size.height as usize)
@@ -258,20 +271,21 @@ impl Curtain {
                 }
             }
         }
-        match pointer {
+        self.readout = match pointer {
             Some(at) if words.is_measuring => {
                 self.loupe.hide()?;
-                self.measure(easel, at).map(|_| ())
+                self.measure(easel, at)?
             }
             Some(at) if (!is_chosen || is_picking) && !selection.is_moving() => match self.color(easel, at) {
                 Some([red, green, blue]) => {
                     let name = words.notation.format(red, green, blue);
-                    self.loupe.show(easel, at, [red, green, blue], &name, self.monitor.bounds())
+                    self.loupe.show(easel, at, [red, green, blue], &name, self.monitor.bounds())?;
+                    Some(name)
                 }
-                None => self.loupe.hide(),
+                None => self.loupe.hide().map(|()| None)?,
             },
-            _ => self.loupe.hide(),
-        }?;
+            _ => self.loupe.hide().map(|()| None)?,
+        };
         if words.is_measuring { Ok(()) } else { self.ruler.hide() }
     }
 
@@ -335,6 +349,7 @@ impl Curtain {
     pub fn say(&mut self, easel: &Easel, words: Option<(&str, &str)>) -> Result<()> {
         const TEXT: Font = Font::Words(12.5, Weight::Strong);
         const HEIGHT: f32 = 30.0;
+        self.said = None;
         let Some((words, key)) = words else { return self.message.show(false) };
         let scale = self.monitor.scale;
         let width = easel.letters.lay_out(words, TEXT)?.1;
@@ -359,8 +374,9 @@ impl Curtain {
             let middle = self.monitor.work.left + self.monitor.work.width() / 2;
             Point::new(middle - size.width / 2, visible.bottom - size.height - placement::pixels(36.0, scale))
         };
-        let x = place.x.min(visible.right - size.width).max(visible.left);
-        self.message.move_to(Point::new(x, place.y))?;
+        let place = Point::new(place.x.min(visible.right - size.width).max(visible.left), place.y);
+        self.said = Some((words.to_owned(), Area::new(place, size)));
+        self.message.move_to(place)?;
         self.message.show(true)
     }
 
@@ -406,6 +422,7 @@ impl Curtain {
             let _ = ShowWindow(self.window, SW_HIDE);
         }
         self.marks = None;
+        (self.said, self.readout) = (None, None);
         for other in self.others.drain(..) {
             self.target.root.Children()?.Remove(&other)?;
         }
@@ -459,6 +476,7 @@ pub fn pixels(gpu: &Gpu, picture: &ID3D11Texture2D, area: Area) -> Option<Vec<u8
 
 impl Drop for Curtain {
     fn drop(&mut self) {
+        self.voice.end();
         // SAFETY: The window belongs to this thread.
         unsafe {
             let _ = DestroyWindow(self.window);

@@ -110,7 +110,7 @@ impl Layout {
         Self { width, height, groups }
     }
 
-    fn knobs(&self) -> impl Iterator<Item = (Knob, Place)> {
+    pub fn knobs(&self) -> impl Iterator<Item = (Knob, Place)> {
         self.groups.iter().flat_map(|group| &group.items).filter_map(|(item, place)| match item {
             Item::Knob(knob) => Some((*knob, *place)),
             _ => None,

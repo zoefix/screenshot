@@ -1,5 +1,6 @@
 //! Marks on the selection: what the pointer and the keyboard do to them, and the letters of a text.
 
+use screenshot_access::is_wanted;
 use screenshot_marks::{Command, Controller, Cursor, Effect, Hint, Step, Styles, Typing};
 use screenshot_model::{MarkArea, MarkDocument, MarkTool};
 use screenshot_settings::key;
@@ -11,9 +12,11 @@ use windows::core::Result;
 
 use super::App;
 use super::selecting::is_down;
+use super::visit::Rest;
+use crate::access::marks;
 use crate::geometry::{Area, Point};
 use crate::output::copy_text;
-use crate::overlay::{Marks, Pick, Said, is_allowed, place_candidates, said};
+use crate::overlay::{Marks, Pick, Said, Stop, is_allowed, name_of, place_candidates, said, tool_name};
 use crate::pasting::text_on_clipboard;
 use crate::report::now;
 use crate::texts;
@@ -37,8 +40,11 @@ pub struct Drawing {
     search: u32,
 }
 
+/// For commands that put nothing down.
+pub(super) const NO_ROOM: MarkArea = MarkArea { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
+
 /// The marks of a monitor, and the layer that shows them.
-fn both(app: &mut App) -> Option<(&mut Drawing, &Marks)> {
+pub(super) fn both(app: &mut App) -> Option<(&mut Drawing, &Marks)> {
     let drawing = app.visit.as_mut()?.drawing.as_mut()?;
     let marks = app.slots.get(drawing.index)?.curtain.marks()?;
     Some((drawing, marks))
@@ -93,7 +99,12 @@ impl App {
             search: 0,
         });
         drawing.controller.choose(Some(tool));
+        let is_chosen = drawing.controller.tool().is_some();
         self.report.say("tool", &[now()]);
+        // With the keyboard on its button everybody hears that from the button.
+        if !matches!(self.slots[index].curtain.stop(), Some(Stop::Button(_))) {
+            self.announce(if is_chosen { tool_name(tool) } else { texts::ACCESS_TOOL_NONE }.get(), false);
+        }
         self.refresh(index, None)
     }
 
@@ -126,7 +137,10 @@ impl App {
         let Some(visit) = &mut self.visit else { return Ok(()) };
         let has_color = visit.drawing.as_ref().is_some_and(|drawing| drawing.controller.style().is_some());
         visit.is_picking = has_color && !visit.is_picking;
-        let index = visit.active;
+        let (index, is_picking) = (visit.active, visit.is_picking);
+        if is_picking {
+            self.announce(texts::MARKS_PICK_COLOR.get(), false);
+        }
         let at = self.pointer_on(index);
         self.refresh(index, Some(at))
     }
@@ -154,7 +168,7 @@ impl App {
         let Some(drawing) = self.visit.as_mut().and_then(|visit| visit.drawing.as_mut()) else { return Ok(()) };
         drawing.search += 1;
         let search = drawing.search;
-        self.slots[index].curtain.say(&self.easel, Some((texts::SECRETS_BUSY.get(), "")))?;
+        self.remark(index, texts::SECRETS_BUSY.get(), "")?;
         self.desk.ask(shot, move |app, reading| {
             let is_wanted = app.visit.as_ref().filter(|visit| visit.id == id).and_then(|visit| visit.drawing.as_ref());
             if is_wanted.is_none_or(|drawing| drawing.search != search) {
@@ -185,7 +199,7 @@ impl App {
                 }
                 Err(_) => texts::READ_FAILED.get().to_owned(),
             };
-            app.slots[index].curtain.say(&app.easel, Some((&words, "")))
+            app.remark(index, &words, "")
         });
         Ok(())
     }
@@ -290,7 +304,6 @@ impl App {
             VK_UP => go(0.0, -1.0),
             VK_DOWN => go(0.0, 1.0),
             VK_DELETE | VK_BACK => Command::Delete,
-            VK_TAB => Command::Walk { is_forward: !is_shift },
             VK_SPACE if !is_repeat => Command::Place,
             VIRTUAL_KEY(0x5A) if is_control => {
                 if is_shift {
@@ -304,7 +317,12 @@ impl App {
             _ => return Ok(false),
         };
         let Some((drawing, marks)) = both(self) else { return Ok(false) };
+        let words = words_about(command, drawing);
         let Some(effect) = drawing.controller.perform(command, marks.area(area), marks) else { return Ok(false) };
+        self.announce(&words, false);
+        if matches!(command, Command::Move { .. } | Command::Resize { .. }) {
+            self.tell_later(Rest::Mark);
+        }
         self.act(effect)?;
         Ok(true)
     }
@@ -312,19 +330,16 @@ impl App {
     pub(super) fn undo(&mut self) -> Result<()> {
         self.end_typing()?;
         let Some((drawing, marks)) = both(self) else { return Ok(()) };
-        let room = MarkArea { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
-        match drawing.controller.perform(Command::Undo, room, marks) {
-            Some(effect) => self.act(effect),
-            None => Ok(()),
-        }
+        let Some(effect) = drawing.controller.perform(Command::Undo, NO_ROOM, marks) else { return Ok(()) };
+        self.announce(texts::ACTION_UNDO.get(), false);
+        self.act(effect)
     }
 
     /// One step back. Returns false when nothing is chosen any more and nothing would be lost.
     pub(super) fn step_back_from_marks(&mut self) -> Result<bool> {
         let Some((drawing, marks)) = both(self) else { return Ok(false) };
         let index = drawing.index;
-        let room = MarkArea { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
-        if let Some(effect) = drawing.controller.perform(Command::Deselect, room, marks) {
+        if let Some(effect) = drawing.controller.perform(Command::Deselect, NO_ROOM, marks) {
             self.act(effect)?;
             return Ok(true);
         }
@@ -332,7 +347,7 @@ impl App {
             return Ok(false);
         }
         drawing.has_warned = true;
-        self.slots[index].curtain.say(&self.easel, Some((texts::SELECTION_DISCARD.get(), "Esc")))?;
+        self.remark(index, texts::SELECTION_DISCARD.get(), "Esc")?;
         Ok(true)
     }
 
@@ -440,7 +455,7 @@ impl App {
     }
 
     /// Does what has to follow a change of the marks.
-    fn act(&mut self, effect: Effect) -> Result<()> {
+    pub(super) fn act(&mut self, effect: Effect) -> Result<()> {
         let Some((drawing, marks)) = both(self) else { return Ok(()) };
         let index = drawing.index;
         if let Some(id) = effect.types {
@@ -462,5 +477,21 @@ impl App {
             self.refresh(index, None)?;
         }
         Ok(())
+    }
+}
+
+/// What there is to hear about a command, as long as it is not about an annotation that gets the keyboard: the one that
+/// is there then is read anyway. Listing them takes a while, so this is only for those who listen.
+fn words_about(command: Command, drawing: &Drawing) -> String {
+    let document = &drawing.controller.document;
+    match command {
+        Command::Undo => texts::ACTION_UNDO.get().to_owned(),
+        Command::Redo => texts::STUDIO_MENU_REDO.get().to_owned(),
+        Command::Delete if is_wanted() => {
+            let id = document.selection().map(|selection| selection.id);
+            let mark = marks::list(document).into_iter().find(|mark| Some(mark.id) == id);
+            mark.map_or_else(String::new, |mark| texts::ACCESS_MARK_DELETED.with(&name_of(&mark)))
+        }
+        _ => String::new(),
     }
 }

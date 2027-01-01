@@ -6,7 +6,8 @@ use super::icons;
 use super::items::{Button, Item, Knob, Light};
 use super::layout::{BUTTON, HEIGHT, Place};
 use crate::canvas::{Easel, Font, Paint, Pen, Weight, white};
-use crate::overlay::{ink_on, parts, tool_name};
+use crate::contrast::ink_on;
+use crate::overlay::{parts, tool_name};
 use crate::recording::drawing::{COLORS, Choice, digit};
 use crate::texts::{self, Text};
 
@@ -90,19 +91,8 @@ pub fn hint(button: Button, is_on: bool, hot_key: &str) -> (&'static str, String
     (name.get(), key.to_owned())
 }
 
-/// What programs say about it that read the screen to people.
-pub fn spoken(knob: &Knob, hot_key: &str) -> String {
-    let (name, key) = hint(knob.button, knob.is_on, hot_key);
-    let name = if is_switch(knob.button) || matches!(knob.button, Button::Draw | Button::Fading) {
-        if knob.is_on { texts::ACCESS_ON } else { texts::ACCESS_OFF }.with(name)
-    } else {
-        name.to_owned()
-    };
-    if key.is_empty() { name } else { format!("{name} ({key})") }
-}
-
 /// Whether something is in the movie or not, which the picture on the button says.
-fn is_switch(button: Button) -> bool {
+pub fn is_switch(button: Button) -> bool {
     use Button::{Camera, Clicks, Keys, Microphone, Pointer, SystemSound};
     matches!(button, SystemSound | Microphone | Camera | Pointer | Clicks | Keys)
 }

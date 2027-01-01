@@ -7,10 +7,14 @@ use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW, SetDefaultDllDirectories,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW,
 };
 use windows::core::{BOOL, PCSTR, w};
+
+use crate::contrast::Contrast;
 
 /// Libraries that are loaded later come from the system's folder, too, and not from wherever the program is.
 pub fn limit_libraries() {
@@ -38,6 +42,9 @@ pub fn use_dark_menus() {
 
 /// The color of the most important button, as red, green and blue.
 pub fn accent() -> [u8; 3] {
+    if Contrast::current() == Contrast::High {
+        return [255; 3];
+    }
     let color = UISettings::new().and_then(|settings| settings.GetColorValue(UIColorType::Accent));
     color.map_or([0, 120, 212], |color| [color.R, color.G, color.B])
 }
@@ -55,6 +62,20 @@ pub fn is_calm() -> bool {
         )
     };
     result.is_ok() && moves == BOOL(0)
+}
+
+/// How well the user wants to have everything told apart.
+pub fn wanted_contrast() -> Contrast {
+    let mut about = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    let (size, place) = (about.cbSize, Some((&raw mut about).cast()));
+    // SAFETY: The structure has the size it says.
+    let result =
+        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, place, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    if result.is_ok() && about.dwFlags.contains(HCF_HIGHCONTRASTON) {
+        return Contrast::High;
+    }
+    let shines = UISettings::new().and_then(|settings| settings.AdvancedEffectsEnabled());
+    if shines.unwrap_or(true) { Contrast::Usual } else { Contrast::Solid }
 }
 
 /// Whether a program reads the screen to the user.

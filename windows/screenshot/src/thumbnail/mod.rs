@@ -1,6 +1,7 @@
 //! What has just been captured, small and in a corner of the screen. It can be dragged into other programs, and goes away by
 //! itself.
 
+mod actions;
 mod files;
 mod kept;
 mod layout;
@@ -9,14 +10,15 @@ pub mod pill;
 
 use std::path::Path;
 
+use screenshot_access::Deed;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_T,
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_CONTROL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IDC_ARROW, KillTimer, LoadCursorW, MF_SEPARATOR,
-    MF_STRING, MSG, SetCursor, SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
+    MF_STRING, MSG, SetCursor, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -25,11 +27,13 @@ pub use self::kept::{Kept, tidy};
 use self::layout::Content;
 pub use self::layout::largest;
 pub use self::panel::{Action, Card, Clip, Panel};
+use crate::access::{asked, patience};
+use crate::app::KEYBOARD;
 use crate::canvas::Easel;
 use crate::floating::Floating;
 use crate::geometry::{Area, Point};
+use crate::keyboard::{self, asks_for_menu, is_at, is_down};
 use crate::monitors::Monitor;
-use crate::texts;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// How long a picture takes to its corner, and how long a card takes to go away, in milliseconds.
@@ -88,7 +92,7 @@ impl Stack {
     /// It goes away by itself if nobody does anything with it. One that is not finished yet stays.
     fn rest(&self, panel: &Panel) {
         if panel.content() != Content::Unfinished {
-            set_timer(panel.window(), REST_TIMER, self.seconds * 1000);
+            set_timer(panel.window(), REST_TIMER, patience(self.seconds) * 1000);
         }
     }
 
@@ -123,7 +127,10 @@ impl Stack {
             gone.extend(mine.iter().skip(places.len()).map(|&at| self.panels[at].window()));
         }
         gone.extend(self.panels.iter().filter(|panel| panel.monitor >= monitors.len()).map(Panel::window));
-        gone.into_iter().try_for_each(|window| self.start_leaving(easel, window))
+        gone.into_iter().try_for_each(|window| {
+            keyboard::give_back(window);
+            self.start_leaving(easel, window)
+        })
     }
 
     fn start_leaving(&mut self, easel: &Easel, window: HWND) -> Result<()> {
@@ -151,6 +158,7 @@ impl Stack {
     pub fn finish(&mut self, easel: &Easel, window: HWND, words: &'static str) -> Result<()> {
         if let Some(panel) = self.panel(window) {
             panel.say(easel, words)?;
+            panel.announce(words);
             stop_timer(window, REST_TIMER);
             set_timer(window, DONE_TIMER, DONE);
         }
@@ -217,11 +225,28 @@ impl Stack {
                     stop_timer(window, FLIGHT_TIMER);
                     self.flight.take_if(|(owner, _)| *owner == window);
                 }
-                _ => self.close(easel, window, monitors)?,
+                // Nobody takes away what the keys are for.
+                REST_TIMER if is_at(window) => set_timer(window, REST_TIMER, patience(self.seconds) * 1000),
+                _ => {
+                    keyboard::give_back(window);
+                    self.close(easel, window, monitors)?;
+                }
             }
             return Ok(None);
         }
         let Some(panel) = self.panel(window) else { return Ok(None) };
+        let content = panel.content();
+        if let Some((number, deed)) = asked(message) {
+            if deed == Deed::Focus {
+                self.take_keyboard(easel, window)?;
+                return Ok(None);
+            }
+            return Ok(panel.action(number).filter(|_| deed == Deed::Press).map(|action| (window, action)));
+        }
+        if asks_for_menu(message) {
+            let corner = Point::new(panel.place.left, panel.place.bottom);
+            return Ok(menu(window, content, Some(corner)).map(|action| (window, action)));
+        }
         match message.message {
             WM_MOUSEMOVE => {
                 // Otherwise it would still be that of the window below.
@@ -262,20 +287,44 @@ impl Stack {
                 Ok(action.filter(|_| was_pressed).map(|action| (window, action)))
             }
             WM_LBUTTONDBLCLK => {
-                let opens = panel.content() != Content::Unfinished;
+                let opens = content != Content::Unfinished;
                 let action = panel.button_at(at).or(opens.then_some(Action::Open));
                 Ok(action.map(|action| (window, action)))
             }
-            WM_RBUTTONUP => {
-                let content = panel.content();
-                Ok(menu(window, content).map(|action| (window, action)))
+            WM_RBUTTONUP => Ok(menu(window, content, None).map(|action| (window, action))),
+            // It has the keyboard once somebody has opened its menu, or has gone to it without a mouse.
+            WM_KEYDOWN => {
+                let (key, is_control) = (VIRTUAL_KEY(message.wParam.0 as u16), is_down(VK_CONTROL));
+                let action = actions::for_key(key, is_control, content);
+                Ok(action.map(|action| (window, action)))
             }
-            // It has the keyboard once somebody has opened its menu.
-            WM_KEYDOWN if message.wParam.0 == usize::from(VK_T.0) => {
-                let is_image = matches!(panel.content(), Content::Image { .. });
-                Ok(is_image.then_some((window, Action::Translate)))
-            }
+            KEYBOARD if message.wParam.0 == 0 => panel.focus(easel, false).map(|()| None),
             _ => Ok(None),
+        }
+    }
+
+    // MARK: Without a mouse
+
+    /// The newest first, without those that are on their way out.
+    pub fn windows(&self) -> impl Iterator<Item = HWND> {
+        self.panels.iter().map(Panel::window)
+    }
+
+    /// Somebody has gone to it with the keys, which everybody can see.
+    pub fn take_keyboard(&mut self, easel: &Easel, window: HWND) -> Result<()> {
+        keyboard::borrow(window);
+        self.panel(window).map_or(Ok(()), |panel| panel.focus(easel, true))
+    }
+
+    /// Tells whoever listens what is in all of them.
+    pub fn describe(&self) {
+        self.panels.iter().for_each(Panel::describe);
+    }
+
+    /// Something has become of the newest one, which people who do not look at it can only hear.
+    pub fn announce(&self, words: &str) {
+        if let Some(panel) = self.panels.first() {
+            panel.announce(words);
         }
     }
 
@@ -299,64 +348,37 @@ impl Stack {
         if files::drag(window, &file)? {
             self.close(easel, window, monitors)?;
         } else if self.panel(window).is_some() {
-            set_timer(window, REST_TIMER, self.seconds * 1000);
+            set_timer(window, REST_TIMER, patience(self.seconds) * 1000);
         }
         Ok(None)
     }
 }
 
-/// Everything that can be done with one. Without a capture there is nothing that the editor could open.
-fn menu(window: HWND, content: Content) -> Option<Action> {
-    const IMAGE: &[Option<(Action, texts::Text)>] = &[
-        Some((Action::Copy, texts::COPY)),
-        Some((Action::Read, texts::SELECTION_READ)),
-        Some((Action::Translate, texts::SELECTION_TRANSLATE)),
-        Some((Action::Save, texts::SAVE)),
-        None,
-        Some((Action::Pin, texts::SELECTION_PIN)),
-        Some((Action::Edit, texts::THUMBNAIL_EDIT)),
-        None,
-        Some((Action::Share, texts::SHARE)),
-        Some((Action::Open, texts::OPEN)),
-        Some((Action::Reveal, texts::REVEAL)),
-        None,
-        Some((Action::Close, texts::CLOSE)),
-    ];
-    const MOVIE: &[Option<(Action, texts::Text)>] = &[
-        Some((Action::Copy, texts::COPY)),
-        Some((Action::Trim, texts::THUMBNAIL_TRIM)),
-        Some((Action::Share, texts::SHARE)),
-        None,
-        Some((Action::Open, texts::OPEN)),
-        Some((Action::Reveal, texts::REVEAL)),
-        None,
-        Some((Action::Delete, texts::HISTORY_DELETE)),
-        Some((Action::Close, texts::CLOSE)),
-    ];
-    const UNFINISHED: &[Option<(Action, texts::Text)>] = &[Some((Action::Close, texts::CLOSE))];
-    let (actions, has_capture) = match content {
-        Content::Image { has_capture } => (IMAGE, has_capture),
-        Content::Movie => (MOVIE, false),
-        Content::Unfinished => (UNFINISHED, false),
-    };
+/// Everything that can be done with one, next to the pointer or at another place.
+fn menu(window: HWND, content: Content, at: Option<Point>) -> Option<Action> {
+    let entries: Vec<_> = actions::entries(content).collect();
     // SAFETY: The menu lives until its choice is known.
     let chosen = unsafe {
         let list = CreatePopupMenu().ok()?;
-        for (index, entry) in actions.iter().enumerate() {
-            let _ = match entry {
-                Some((Action::Edit, _)) if !has_capture => Ok(()),
-                Some((_, text)) => AppendMenuW(list, MF_STRING, index + 1, &HSTRING::from(text.get())),
-                None => AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null()),
+        for (index, entry) in entries.iter().enumerate() {
+            let Some((action, text)) = entry else {
+                let _ = AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null());
+                continue;
             };
+            let key = actions::key(*action);
+            // What comes after a tab stands at the right end.
+            let text = if key.is_empty() { text.get().to_owned() } else { format!("{}\t{key}", text.get()) };
+            let _ = AppendMenuW(list, MF_STRING, index + 1, &HSTRING::from(text));
         }
-        let mut place = POINT::default();
-        let _ = GetCursorPos(&mut place);
-        let _ = SetForegroundWindow(window);
+        let mut pointer = POINT::default();
+        let _ = GetCursorPos(&mut pointer);
+        let (x, y) = at.map_or((pointer.x, pointer.y), |at| (at.x, at.y));
+        keyboard::borrow(window);
         let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON;
-        let chosen = TrackPopupMenu(list, flags, place.x, place.y, None, window, None);
+        let chosen = TrackPopupMenu(list, flags, x, y, None, window, None);
         let _ = DestroyMenu(list);
         chosen.0
     };
     let index = usize::try_from(chosen).ok()?.checked_sub(1)?;
-    actions.get(index).copied().flatten().map(|(action, _)| action)
+    entries.get(index).copied().flatten().map(|(action, _)| action)
 }

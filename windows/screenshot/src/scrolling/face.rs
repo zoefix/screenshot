@@ -43,6 +43,8 @@ pub struct Look {
     pub is_playing: bool,
     pub is_finishing: bool,
     pub hovered: Option<Button>,
+    /// The one with the keyboard.
+    pub focused: Option<Button>,
     pub layout: Layout,
 }
 
@@ -97,5 +99,13 @@ pub fn draw(easel: &Easel, pen: &Pen<'_>, look: &Look, accent: [u8; 3]) -> Resul
     let done = Label { symbol: Some(CHECK), word: texts::ACTION_DONE.get() };
     pill::draw(easel, pen, layout.done, tone(Tone::Accent(accent)), done, is_on(Button::Done))?;
     let cancel = Label { symbol: None, word: texts::CANCEL.get() };
-    pill::draw(easel, pen, layout.cancel, Tone::Faint, cancel, look.hovered == Some(Button::Cancel))
+    pill::draw(easel, pen, layout.cancel, Tone::Faint, cancel, look.hovered == Some(Button::Cancel))?;
+    let place = match look.focused {
+        Some(Button::Play) => layout.play,
+        Some(Button::Direction) => layout.direction,
+        Some(Button::Done) => layout.done,
+        Some(Button::Cancel) => layout.cancel,
+        None => return Ok(()),
+    };
+    pen.ring(place, place[3] / 2.0)
 }

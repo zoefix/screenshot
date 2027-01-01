@@ -11,10 +11,12 @@ use windows::core::Result;
 
 use super::layout::{Button, Stop, Text};
 use super::window::{BlockCard, LOOK_TIMER, LOOKS};
+use crate::access::asked;
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point};
-use crate::keyboard::is_down;
+use crate::keyboard::{asks_for_menu, is_down};
 use crate::reading::{TYPED, ask_about};
+use crate::texts;
 use crate::translation::command::Command;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -48,13 +50,20 @@ impl BlockCard {
         let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
         let on_desktop = Point::new(message.pt.x, message.pt.y);
         let text = self.text_of(message.hwnd);
+        if let Some(asked) = asked(message) {
+            return self.answer(easel, asked);
+        }
+        if let Some(text) = text.filter(|_| asks_for_menu(message)) {
+            let text_box = self.text_box(text);
+            return Ok(ask_about(self.frame.window, text_box, Some(text_box.corner())).map(Deed::Copy));
+        }
         if message.message == WM_KEYDOWN {
             return self.key(easel, VIRTUAL_KEY(message.wParam.0 as u16), text);
         }
         if let Some(text) = text {
             return match message.message {
                 WM_LBUTTONDOWN => self.focus(easel, None).map(|()| None),
-                WM_RBUTTONUP => Ok(ask_about(self.frame.window, self.text_box(text)).map(Deed::Copy)),
+                WM_RBUTTONUP => Ok(ask_about(self.frame.window, self.text_box(text), None).map(Deed::Copy)),
                 // Everything else is between the system and its control.
                 _ => Ok(None),
             };
@@ -110,7 +119,7 @@ impl BlockCard {
         self.draw(easel)
     }
 
-    fn focus(&mut self, easel: &Easel, button: Option<Button>) -> Result<()> {
+    pub(super) fn focus(&mut self, easel: &Easel, button: Option<Button>) -> Result<()> {
         if self.focused == button {
             return Ok(());
         }
@@ -118,7 +127,7 @@ impl BlockCard {
         self.draw(easel)
     }
 
-    fn press(&mut self, easel: &Easel, button: Button) -> Result<Option<Deed>> {
+    pub(super) fn press(&mut self, easel: &Easel, button: Button) -> Result<Option<Deed>> {
         if !self.can_use(button) {
             return Ok(None);
         }
@@ -134,6 +143,7 @@ impl BlockCard {
             }
         };
         self.said = Some((button, LOOKS));
+        self.frame.announce(texts::COPIED.get());
         self.draw(easel)?;
         Ok(Some(Deed::Copy(copied)))
     }

@@ -117,19 +117,20 @@ impl Board {
     pub(super) fn release_text(&mut self, easel: &Easel, index: usize, message: &MSG) -> Result<Option<Deed>> {
         let (at, mut offer) = (self.pins[index].pixel(message), None);
         self.work(easel, index, |session| offer = session.release(at))?;
-        if offer.is_some() { self.offer(easel, index, offer) } else { Ok(None) }
+        if offer.is_some() { self.offer(easel, index, offer, None) } else { Ok(None) }
     }
 
     /// The other button on a text or a code.
     pub(super) fn ask_about_text(&mut self, easel: &Easel, index: usize, message: &MSG) -> Result<Option<Deed>> {
         let (at, mut offer) = (self.pins[index].pixel(message), None);
         self.work(easel, index, |session| offer = session.choose(at, WORDS))?;
-        self.offer(easel, index, offer)
+        self.offer(easel, index, offer, None)
     }
 
-    /// What can be done with an address or a code, or else with what is selected.
-    fn offer(&mut self, easel: &Easel, index: usize, offer: Option<Offer>) -> Result<Option<Deed>> {
-        match menu::ask_about_text(self.pins[index].window(), offer.as_ref()) {
+    /// What can be done with an address or a code, or else with what is selected. `at` is where the menu opens, if that
+    /// is not next to the pointer.
+    fn offer(&mut self, easel: &Easel, index: usize, offer: Option<Offer>, at: Option<Point>) -> Result<Option<Deed>> {
+        match menu::ask_about_text(self.pins[index].window(), offer.as_ref(), at) {
             Some(Choice::Open) => Ok(offer.and_then(|offer| offer.page).map(Deed::Open)),
             Some(Choice::Copy) => {
                 let text = offer.map(|offer| offer.text).or_else(|| self.pins[index].chosen());
@@ -161,17 +162,21 @@ impl Board {
             VK_A if is_control && session.is_some() => self.work(easel, index, Session::select_all)?,
             VK_LEFT | VK_RIGHT if is_shift && session.is_some_and(Session::has_selection) => {
                 self.work(easel, index, |session| session.extend(key == VK_RIGHT, is_control, WORDS))?;
+                self.tell_chosen(index);
             }
-            VK_TAB if !is_control && session.is_some() => self.work(easel, index, |session| {
-                if !session.walk(!is_shift) {
-                    // It was at the last one, and begins anew.
-                    session.clear();
-                    session.walk(!is_shift);
-                }
-            })?,
+            VK_TAB if !is_control && session.is_some() => {
+                self.work(easel, index, |session| {
+                    if !session.walk(!is_shift) {
+                        // It was at the last one, and begins anew.
+                        session.clear();
+                        session.walk(!is_shift);
+                    }
+                })?;
+                self.tell_chosen(index);
+            }
             VK_RETURN if is_chosen => {
-                let offer = session.and_then(Session::offer);
-                return self.offer(easel, index, offer).map(ControlFlow::Break);
+                let (offer, corner) = (session.and_then(Session::offer), self.pins[index].corner());
+                return self.offer(easel, index, offer, Some(corner)).map(ControlFlow::Break);
             }
             _ => return Ok(ControlFlow::Continue(())),
         }

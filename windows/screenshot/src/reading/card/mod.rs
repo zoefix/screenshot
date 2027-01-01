@@ -2,6 +2,7 @@
 //! whatever the user was doing, and goes away by itself like a thumbnail. A click into the text keeps it, and then
 //! everything in it can be selected and corrected.
 
+mod access;
 mod face;
 
 use std::fmt;
@@ -25,8 +26,10 @@ use super::rows::{Row, rows};
 use super::stay::Stay;
 use super::text_box::{Look, TextBox};
 use super::text_menu::ask_about;
+use crate::access::asked;
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point, Size};
+use crate::keyboard::{asks_for_menu, is_in_front};
 use crate::monitors::{self, Monitor};
 use crate::overlay::placement::pixels;
 use crate::texts;
@@ -110,6 +113,7 @@ impl Card {
         let narrow = Size { width: pixels(WIDTH, scale), height: 1 };
         let frame = Frame::new(easel, texts::READ_COPIED.get(), narrow, manner.is_secret, manner.is_calm)?;
         let text = if texts[0].is_empty() { None } else { Some(TextBox::new(frame.window, scale, Look::PLAIN)?) };
+        text.iter().for_each(|text| text.set_name(texts::ACCESS_TEXT.get()));
         let face = easel.sprite(&frame.target.as_ref().expect("a new window has one").root)?;
         let mut card = Self {
             frame,
@@ -141,6 +145,10 @@ impl Card {
     /// `cover` is the window that covers the screen right now, if there is one.
     pub fn show(&self, cover: Option<HWND>) {
         self.frame.show(cover);
+    }
+
+    pub fn window(&self) -> HWND {
+        self.frame.window
     }
 
     pub fn owns(&self, window: HWND) -> bool {
@@ -190,13 +198,19 @@ impl Card {
         let position = message.lParam.0;
         let at = Point::new(i32::from(position as i16), i32::from((position >> 16) as i16));
         let is_on_text = message.hwnd != self.frame.window;
+        if let Some(asked) = asked(message) {
+            return self.answer(easel, asked);
+        }
+        if is_on_text && asks_for_menu(message) {
+            return Ok(self.menu(self.text.as_ref().map(TextBox::corner)));
+        }
         match message.message {
             WM_KEYDOWN => return self.key(easel, VIRTUAL_KEY(message.wParam.0 as u16), is_on_text),
             WM_LBUTTONDOWN if is_on_text => {
                 self.stay.keep();
                 self.focus(easel, None)?;
             }
-            WM_RBUTTONUP if is_on_text => return Ok(self.menu()),
+            WM_RBUTTONUP if is_on_text => return Ok(self.menu(None)),
             // Everything else is between the system and its control, which has timers as well.
             _ if is_on_text => {}
             WM_TIMER => return self.look(easel, is_covered),
@@ -278,6 +292,7 @@ impl Card {
         let copied = copied.filter(|text| !text.is_empty());
         if copied.is_some() {
             self.said = Some((button, SAID));
+            self.frame.announce(texts::COPIED.get());
             self.draw(easel)?;
         }
         Ok(copied.map(Action::Copy))
@@ -312,9 +327,9 @@ impl Card {
         Ok(None)
     }
 
-    fn menu(&mut self) -> Option<Action> {
+    fn menu(&mut self, at: Option<Point>) -> Option<Action> {
         self.stay.keep();
-        ask_about(self.frame.window, self.text.as_ref()?).map(Action::Copy)
+        ask_about(self.frame.window, self.text.as_ref()?, at).map(Action::Copy)
     }
 
     /// Time has gone by.
@@ -325,7 +340,8 @@ impl Card {
                 self.draw(easel)?;
             }
         }
-        let is_needed = is_covered || self.pressed.is_some() || self.place.contains(monitors::pointer());
+        let is_looked_at = self.place.contains(monitors::pointer()) || is_in_front(self.frame.window);
+        let is_needed = is_covered || self.pressed.is_some() || is_looked_at;
         Ok(self.stay.pass(LOOK, is_needed).then_some(Action::Close))
     }
 }

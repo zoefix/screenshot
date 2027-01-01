@@ -37,8 +37,12 @@ pub struct Panel {
     /// Says what the button under the pointer does.
     tip: Glass,
     preview: Option<(f32, f32)>,
-    look: Option<Look>,
+    pub(super) look: Option<Look>,
     hovered: Option<Button>,
+    /// The one with the keyboard.
+    pub(super) focused: Option<Button>,
+    /// What those who cannot see it have heard last. None before it is on the screen.
+    pub(super) said: Option<&'static str>,
     /// Of the panel, on the desktop.
     place: Area,
     area: Area,
@@ -52,7 +56,7 @@ pub struct Panel {
     /// No capture shows it now.
     is_hidden: bool,
     /// Catches the pointer, exactly where the panel is.
-    touch: Floating,
+    pub(super) touch: Floating,
     // Goes last. It lies over the whole monitor, and the pointer goes through it.
     sky: Floating,
 }
@@ -119,6 +123,8 @@ impl Panel {
             preview,
             look,
             hovered,
+            focused: None,
+            said: None,
             place,
             area,
             monitor,
@@ -160,6 +166,7 @@ impl Panel {
         self.glass.show(true)?;
         self.sky.show();
         self.touch.show();
+        self.introduce();
         if !self.is_calm {
             self.glass.rise(easel)?;
             let fade = easel.glide(0.0, 1.0, 150)?;
@@ -191,6 +198,7 @@ impl Panel {
             is_playing: state.is_playing,
             is_finishing: state.is_finishing,
             hovered: self.hovered,
+            focused: self.focused.filter(|&button| !state.is_finishing || button == Button::Cancel),
             layout,
         };
         if self.look == Some(look) {
@@ -206,6 +214,7 @@ impl Panel {
         self.put(place)?;
         let accent = self.accent;
         self.glass.draw(easel, size, layout::RADIUS, |pen| draw(easel, pen, &look, accent))?;
+        self.tell_news(state);
         self.explain(easel)
     }
 
@@ -310,7 +319,8 @@ impl Panel {
     /// The name of a button that has none on it, above the panel, or below the button when there is no room. It is never
     /// wider than the panel, so that it stays out of the area next to it.
     fn explain(&mut self, easel: &Easel) -> Result<()> {
-        let name = match (self.hovered, self.look) {
+        let button = self.hovered.or(self.focused);
+        let name = match (button, self.look) {
             (Some(Button::Play), Some(look)) if look.is_playing => texts::SCROLL_AUTO_PAUSE,
             (Some(Button::Play), Some(_)) => texts::SCROLL_AUTO_START,
             (Some(Button::Direction), Some(_)) => texts::SCROLL_TURN,
@@ -321,7 +331,7 @@ impl Panel {
         self.tip.draw(easel, size, layout::NAME / 2.0, |pen| {
             pen.write(name.get(), TIP, 10.0, layout::NAME / 2.0, white(1.0)).map(|_| ())
         })?;
-        let button = self.place_of(self.hovered.unwrap_or(Button::Play));
+        let button = self.place_of(button.unwrap_or(Button::Play));
         let (gap, limits) = (self.pixels(layout::NAME_GAP), self.work());
         let above = self.place.top - gap - size.height;
         let y = if above >= limits.top { above } else { button.bottom + gap };

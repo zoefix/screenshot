@@ -7,6 +7,7 @@ use windows::core::Result;
 use super::{Absence, Around, Deed, Session, Way};
 use crate::canvas::Easel;
 use crate::geometry::Point;
+use crate::texts;
 use crate::translation::bar::Button;
 use crate::translation::command::{Command, Mode};
 use crate::translation::keys::KeyRing;
@@ -105,6 +106,7 @@ impl Session {
             return Ok(());
         }
         self.deeds.push(Deed::CopyText(text));
+        self.stage.announce(texts::READ_COPIED.get());
         self.say_done(easel, Button::CopyText)
     }
 

@@ -30,9 +30,9 @@ use crate::geometry::{Area, Point};
 use crate::history::Kind;
 use crate::monitors::{self, Monitor, Window};
 use crate::notice::Notice;
-use crate::overlay::{Curtain, Sheet, is_allowed, pixels};
+use crate::overlay::{Curtain, Seen, Sheet, is_allowed, pixels};
 use crate::report::now;
-use crate::resident::{accent, is_calm};
+use crate::resident::{accent, is_calm, is_listening, wanted_contrast};
 use crate::selection::Selection;
 use crate::texts::{self, Text};
 
@@ -67,6 +67,17 @@ pub enum Purpose {
 }
 
 impl Purpose {
+    /// What becomes of whatever is selected, without another question.
+    pub fn wish(self) -> Option<Wish> {
+        match self {
+            Self::Window => Some(Wish::Copy),
+            Self::Text => Some(Wish::Read),
+            Self::Translation => Some(Wish::Translate),
+            Self::Record => Some(Wish::Record),
+            Self::Area | Self::Monitor | Self::Again(_) => None,
+        }
+    }
+
     /// What the user is told if this is not just a screenshot.
     pub fn hint(self) -> Option<Text> {
         match self {
@@ -76,6 +87,23 @@ impl Purpose {
             _ => None,
         }
     }
+}
+
+/// The seconds until something begins, and where they are shown.
+pub struct Countdown {
+    seconds: u32,
+    pub notice: Notice,
+    then: Command,
+}
+
+/// What the keys have changed, and what is read aloud as soon as they rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rest {
+    /// What lies under the pointer, or how large the area is by now.
+    Pointer,
+    Size,
+    Place,
+    Mark,
 }
 
 /// What is going on between the command and the end of the selection.
@@ -118,6 +146,12 @@ pub struct Visit {
     pub others: Vec<(usize, Area)>,
     /// Shows the icons on the desktop again when everything is frozen.
     pub icons: Option<HiddenIcons>,
+    /// The windows on each monitor that an aid can choose from. Nobody looks for them before there is one.
+    pub seen: Vec<Vec<Seen>>,
+    pub knows_windows: bool,
+    /// What is going to be read aloud, and whether it interrupts everything else.
+    pub words: Option<(String, bool)>,
+    pub rest: Option<Rest>,
 }
 
 impl App {
@@ -126,6 +160,11 @@ impl App {
         self.slots.clear();
         self.setup += 1;
         self.is_calm = is_calm();
+        self.pretended.unwrap_or_else(wanted_contrast).follow();
+        if is_listening() {
+            // What is said before the first question would be lost otherwise.
+            screenshot_access::prepare();
+        }
         let accent = accent();
         for monitor in monitors::all() {
             let selection = Selection::new(monitor.bounds(), (3.0 * monitor.scale) as i32);
@@ -201,8 +240,8 @@ impl App {
 
     // MARK: Later
 
-    /// Shows the seconds, and then lets the user select. Escape stops it.
-    pub(super) fn count_down(&mut self, seconds: u32) -> Result<()> {
+    /// Shows the seconds, and then does what somebody wants. Escape stops it.
+    pub(super) fn count_down(&mut self, seconds: u32, then: Command) -> Result<()> {
         self.stop_counting();
         if self.visit.is_some() {
             self.end()?;
@@ -212,7 +251,9 @@ impl App {
         let Some(slot) = slot else { return Ok(()) };
         let (monitor, is_secret) = (&slot.curtain.monitor, self.settings.get(&key::EXCLUDE_OWN_WINDOWS));
         let within = monitor.work.moved(monitor.place.left, monitor.place.top);
-        self.countdown = Some((seconds, Notice::seconds(&self.easel, monitor.scale, within, seconds, is_secret)?));
+        let notice = Notice::seconds(&self.easel, monitor.scale, within, seconds, is_secret)?;
+        notice.announce_seconds(seconds);
+        self.countdown = Some(Countdown { seconds, notice, then });
         self.report.say("counting", &[i64::from(seconds)]);
         // SAFETY: A timer and a hot key of this window.
         unsafe {
@@ -224,14 +265,15 @@ impl App {
 
     pub(super) fn count(&mut self) -> Result<()> {
         match &mut self.countdown {
-            Some((seconds, notice)) if *seconds > 1 => {
+            Some(Countdown { seconds, notice, .. }) if *seconds > 1 => {
                 *seconds -= 1;
                 self.report.say("counting", &[i64::from(*seconds)]);
                 notice.count(&self.easel, *seconds)
             }
-            Some(_) => {
+            Some(Countdown { then, .. }) => {
+                let then = *then;
                 self.stop_counting();
-                self.begin(Command::Capture, now())
+                self.begin(then, now())
             }
             None => Ok(()),
         }
@@ -328,6 +370,10 @@ impl App {
             is_measuring: false,
             others: Vec::new(),
             icons,
+            seen: Vec::new(),
+            knows_windows: false,
+            words: None,
+            rest: None,
         });
         // Nothing else will bring pictures of the monitors without a session.
         order.retain(|&index| self.slots[index].session.is_none());
@@ -427,7 +473,7 @@ impl App {
         let wanted = self.visit.as_ref().and_then(|visit| Some((visit.active, visit.purpose, visit.purpose.hint()?)));
         if let Some((active, purpose, hint)) = wanted {
             self.prepare_for(purpose);
-            return self.slots[active].curtain.say(&self.easel, Some((hint.get(), "")));
+            return self.remark(active, hint.get(), "");
         }
         let shown = self.settings.get(&key::HINTS_SHOWN);
         if shown < HINTS {
@@ -567,6 +613,7 @@ impl App {
         for slot in &mut self.slots {
             is_allowed(slot.curtain.window, false);
             slot.curtain.hide()?;
+            slot.curtain.fall_silent();
             slot.session = None;
             slot.selection = Selection::new(slot.curtain.monitor.bounds(), (3.0 * slot.curtain.monitor.scale) as i32);
         }

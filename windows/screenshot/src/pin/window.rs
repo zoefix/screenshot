@@ -11,8 +11,7 @@ use windows::UI::Composition::{
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-    SetWindowPos, ShowWindow,
+    HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
 };
 use windows::core::{Result, h};
 use windows_time::TimeSpan;
@@ -24,7 +23,9 @@ use crate::canvas::{Easel, vector};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
 use crate::history::Details;
+use crate::keyboard;
 use crate::output::Original;
+use crate::overlay::placement::pixels;
 use crate::texts;
 
 /// How far it lifts off the screen, in points, and how long that takes in milliseconds.
@@ -61,8 +62,10 @@ pub struct Pin {
     pub id: u32,
     /// Its text, as long as somebody reads it. Goes before the window that it is in.
     pub words: Option<Words>,
-    face: Floating,
+    pub(super) face: Floating,
     picture: SpriteVisual,
+    /// Around the image when somebody has gone to it with the keys.
+    ring: Option<SpriteVisual>,
     halo: Floating,
     shade: SpriteVisual,
     /// How far the shadow reaches beyond the image: on the left, at the top, on the right and at the bottom.
@@ -80,8 +83,6 @@ pub struct Pin {
     pub is_hidden: bool,
     /// Since when it lifts off the screen.
     lift: Option<Instant>,
-    /// The window that had the keyboard before.
-    before: Option<HWND>,
     accent: [u8; 3],
     is_secret: bool,
     is_calm: bool,
@@ -145,6 +146,7 @@ impl Pin {
             words: None,
             face,
             picture,
+            ring: None,
             halo,
             shade,
             room: [0; 4],
@@ -159,7 +161,6 @@ impl Pin {
             lets_through: false,
             is_hidden: false,
             lift: None,
-            before: None,
             accent,
             is_secret,
             is_calm,
@@ -286,18 +287,13 @@ impl Pin {
         self.put(self.pose.place());
     }
 
-    /// The windows can be closed after `FADE` milliseconds. Whoever had the keyboard gets it back.
+    /// The windows can be closed after `FADE` milliseconds. The keyboard goes back to where it came from.
     pub fn leave(&mut self, easel: &Easel) -> Result<()> {
         self.land();
         for floating in [&self.face, &self.halo] {
             fade(easel, root(floating), (self.opacity, 0.0), i64::from(FADE) - 20)?;
         }
-        // SAFETY: Windows that are gone by now are an error and nothing else.
-        unsafe {
-            if let Some(before) = self.before.take().filter(|_| GetForegroundWindow() == self.face.window) {
-                let _ = SetForegroundWindow(before);
-            }
-        }
+        keyboard::give_back(self.face.window);
         Ok(())
     }
 
@@ -324,19 +320,43 @@ impl Pin {
         }
     }
 
-    /// So that the keys work. Whoever had the keyboard before gets it back in the end.
-    pub fn take_keyboard(&mut self) {
+    /// So that the keys work.
+    pub fn take_keyboard(&self) {
+        // Letters are commands here. An input method would keep them to write Chinese or Japanese.
         // SAFETY: The window belongs to this thread.
-        unsafe {
-            let front = GetForegroundWindow();
-            if front == self.face.window {
-                return;
-            }
-            self.before = Some(front).filter(|window| !window.is_invalid());
-            // Letters are commands here. An input method would keep them to write Chinese or Japanese.
-            ImmAssociateContext(self.face.window, HIMC::default());
-            let _ = SetForegroundWindow(self.face.window);
+        unsafe { ImmAssociateContext(self.face.window, HIMC::default()) };
+        keyboard::borrow(self.face.window);
+    }
+
+    /// Shows that somebody has gone to it with the keys, or no longer. A click must not put a ring around it.
+    pub fn focus(&mut self, easel: &Easel, is_focused: bool) -> Result<()> {
+        if let Some(ring) = self.ring.take() {
+            root(&self.face).Children()?.Remove(&ring)?;
         }
+        if !is_focused {
+            return Ok(());
+        }
+        let scale = self.pose.screen().scale as f32;
+        let radius = self.radius() / scale;
+        let side = 2.0 * radius + 12.0;
+        let size = Size { width: pixels(side, scale), height: pixels(side, scale) };
+        let picture = easel.draw(size, scale, |pen| pen.ring([0.0, 0.0, side, side], radius))?;
+        let source = easel.brush(&picture)?;
+        source.SetStretch(CompositionStretch::Fill)?;
+        // Only the middle of each side gets longer, and the corners stay round.
+        let brush = easel.compositor.CreateNineGridBrush()?;
+        brush.SetSource(&source)?;
+        brush.SetInsets((side / 2.0 - 1.0) * scale)?;
+        brush.SetIsCenterHollow(true)?;
+        let ring = easel.sprite(root(&self.face))?;
+        ring.SetRelativeSizeAdjustment(vector(1.0, 1.0))?;
+        ring.SetBrush(&brush)?;
+        self.ring = Some(ring);
+        Ok(())
+    }
+
+    pub fn is_focused(&self) -> bool {
+        self.ring.is_some()
     }
 
     // MARK: How transparent it is, and for whom
@@ -372,7 +392,15 @@ impl Pin {
         if !self.is_hidden {
             face.show();
         }
-        (self.face, self.picture, self.lets_through) = (face, picture, lets_through);
+        let (had_keyboard, was_focused) = (self.face.has_keyboard(), self.is_focused());
+        let before = std::mem::replace(&mut self.face, face);
+        (self.picture, self.ring, self.lets_through) = (picture, None, lets_through);
+        if had_keyboard {
+            // Before the old window goes, or the system would give the keyboard to somebody else.
+            self.take_keyboard();
+            self.focus(easel, was_focused)?;
+        }
+        drop(before);
         self.raise();
         Ok(())
     }

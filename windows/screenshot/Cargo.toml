@@ -13,6 +13,7 @@ name = "Screenshot"
 path = "src/main.rs"
 
 [dependencies]
+screenshot-access = { path = "../access" }
 screenshot-image = { path = "../../core/screenshot-image" }
 screenshot-model = { path = "../../core/screenshot-model" }
 screenshot-marks = { path = "../marks" }
@@ -80,6 +81,8 @@ windows = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-collections = "0.101"
+# What #[implement] generates calls it by name.
+windows-core = "0.101"
 windows-numerics = "0.101"
 windows-reference = "0.101"
 windows-time = "0.101"

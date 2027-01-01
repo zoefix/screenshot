@@ -66,7 +66,6 @@ pub struct Bar {
     pub(super) hands: Hands,
     /// What ends the recording wherever the keyboard is.
     pub(super) hot_key: String,
-    pub(super) title: &'static str,
     /// Catches the pointer.
     pub(super) touch: Floating,
     // Goes last.
@@ -85,7 +84,7 @@ fn root(floating: &Floating) -> &ContainerVisual {
 
 impl Bar {
     /// Has nothing on it, and nobody can see it yet. `title` is what programs call it that read the screen to people.
-    pub fn new(easel: &Easel, title: &'static str, stand: Stand, hot_key: String) -> Result<Self> {
+    pub fn new(easel: &Easel, title: &str, stand: Stand, hot_key: String) -> Result<Self> {
         let nowhere = Area::new(stand.work.origin(), Size { width: 1, height: 1 });
         let is_secret = stand.excludes_own_windows;
         let look = Floating::new(easel, "", nowhere, Touch::None, is_secret)?;
@@ -106,7 +105,6 @@ impl Bar {
             is_pulled: false,
             hands: Hands::default(),
             hot_key,
-            title,
             touch,
             look,
         })
@@ -190,7 +188,6 @@ impl Bar {
         });
         self.arrange_wave(easel)?;
         self.draw(easel)?;
-        self.announce();
         self.explain(easel)
     }
 

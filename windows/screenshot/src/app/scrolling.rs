@@ -243,6 +243,7 @@ impl App {
             is_calm: self.is_calm,
         };
         self.thumbnails.add(&self.easel, card, origin, &monitors)?;
+        self.thumbnails.announce(texts::COPIED.get());
         self.report.note("kept", &image);
         if let Some(panel) = self.thumbnails.newest().and_then(|window| self.thumbnails.panel(window)) {
             let Area { left, top, right, bottom } = panel.place;

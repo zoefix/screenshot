@@ -93,6 +93,15 @@ impl<K: Keys> Planner<'_, K> {
         if let Way::Assistant(choice) = self.way(&[]) { Some(choice) } else { None }
     }
 
+    /// Whoever would get to see a picture about which nothing is known, unless it stays on this computer.
+    pub fn outsider(&self) -> Option<Helper> {
+        match self.way(&[]) {
+            Way::Service(access, helper) => (!access.is_on_this_computer()).then_some(helper),
+            Way::Assistant(choice) => Some(Helper::Assistant(choice.assistant)),
+            Way::Nobody(_) => None,
+        }
+    }
+
     fn way(&self, programs: &[String]) -> Way {
         let excluded = self.settings.get(&key::MODEL_EXCLUDED_APPS);
         let is_private = programs.iter().any(|program| is_private(program, &excluded));
@@ -269,6 +278,26 @@ mod tests {
         let access = plan.job.model.unwrap();
         assert_eq!(plan.role, Role::Used(Helper::Service(ModelService::named("ollama").unwrap())));
         assert!(access.is_on_this_computer() && access.key.is_empty());
+    }
+
+    #[test]
+    fn everybody_knows_who_would_see_a_picture() {
+        let outsider = |pocket: &Pocket, change: &dyn Fn(&mut Settings)| {
+            let (mut settings, user) = (Settings::default(), User::default());
+            change(&mut settings);
+            Planner { settings: &settings, user: &user, keys: pocket }.outsider()
+        };
+        let pocket = Pocket::with(PLACE, "sk-1");
+        assert_eq!(outsider(&pocket, &|_| {}), None, "the reader of this computer does it alone");
+        assert_eq!(outsider(&pocket, &cloud), Some(open_ai()));
+        // Nobody is asked without a key, so nobody sees anything.
+        assert_eq!(outsider(&Pocket::default(), &cloud), None);
+        assert_eq!(outsider(&pocket, &assistant), Some(Helper::Assistant(Assistant::Dsh)));
+        let local = |settings: &mut Settings| {
+            settings.set(&key::TRANSLATE_ENGINE, TranslationEngine::Local);
+            settings.set(&key::model("ollama"), model());
+        };
+        assert_eq!(outsider(&pocket, &local), None);
     }
 
     fn assistant(settings: &mut Settings) {

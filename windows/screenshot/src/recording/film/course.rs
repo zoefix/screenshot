@@ -1,8 +1,12 @@
 //! The course of a recording: the seconds before it, and what changes on the screen while it goes on.
 
+use std::time::{Duration, Instant};
+
 use screenshot_recording::{Sound, ToRecorder};
 use screenshot_settings::{Settings, key};
-use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VIRTUAL_KEY, VK_ESCAPE, VK_RETURN, VK_SPACE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::Result;
 
@@ -12,8 +16,11 @@ use crate::geometry::Area;
 use crate::notice::Notice;
 use crate::recording::bar;
 
-/// The hot key of the bar that is there only while the seconds go by.
-const ESCAPE: i32 = 1;
+/// The hot keys of the bar that are there only while the seconds go by. Escape ends that, and the others skip the rest.
+pub const ESCAPE: i32 = 1;
+const KEYS: [(i32, VIRTUAL_KEY); 3] = [(ESCAPE, VK_ESCAPE), (2, VK_SPACE), (3, VK_RETURN)];
+/// Nobody holds a key for longer who has only pressed it.
+pub const HELD: Duration = Duration::from_millis(600);
 /// A second of the countdown, how long to wait for an answer of the other program, and how long it takes until that one
 /// has certainly stopped looking, all in milliseconds.
 const SECOND: u32 = 1000;
@@ -25,7 +32,7 @@ impl Film {
 
     /// Shows the seconds that are left in the middle of what is going to be recorded.
     pub fn count(&mut self, easel: &Easel, settings: &Settings, seconds: u32) -> Result<()> {
-        if let Some(countdown) = &mut self.countdown {
+        if let Some((countdown, _)) = &mut self.countdown {
             return countdown.count(easel, seconds);
         }
         self.draws_again = self.board.is_drawing();
@@ -33,11 +40,15 @@ impl Film {
         // Whoever is going to be recorded needs the keyboard now.
         self.bar.give_keyboard_back(easel)?;
         let is_secret = settings.get(&key::EXCLUDE_OWN_WINDOWS);
-        self.countdown = Some(Notice::seconds(easel, self.monitor.scale, self.area(), seconds, is_secret)?);
+        let countdown = Notice::seconds(easel, self.monitor.scale, self.area(), seconds, is_secret)?;
+        countdown.announce_seconds(seconds);
+        self.countdown = Some((countdown, Instant::now()));
         // The button does the same if another program has the key.
-        // SAFETY: The hot key and the timer belong to a window of this thread.
+        // SAFETY: The hot keys and the timer belong to a window of this thread.
         unsafe {
-            let _ = RegisterHotKey(Some(self.bar.window()), ESCAPE, MOD_NOREPEAT, VK_ESCAPE.0.into());
+            for (number, key) in KEYS {
+                let _ = RegisterHotKey(Some(self.bar.window()), number, MOD_NOREPEAT, key.0.into());
+            }
             SetTimer(Some(self.bar.window()), COUNT_TIMER, SECOND, None);
         }
         Ok(())
@@ -47,7 +58,9 @@ impl Film {
         if self.countdown.take().is_some() {
             // SAFETY: As above.
             unsafe {
-                let _ = UnregisterHotKey(Some(self.bar.window()), ESCAPE);
+                for (number, _) in KEYS {
+                    let _ = UnregisterHotKey(Some(self.bar.window()), number);
+                }
                 let _ = KillTimer(Some(self.bar.window()), COUNT_TIMER);
             }
         }

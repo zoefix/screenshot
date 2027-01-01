@@ -14,11 +14,13 @@ use windows::core::{Error, Result};
 use super::arrivals::{Arrival, Image, Mailbox};
 use super::pinning::{Keep, Pinned};
 use super::{AGAIN, AGAIN_TIMER, App, MOST_TRIES, NOTICE_TIMER, Sendable};
+use crate::access::patience;
 use crate::freeze::{Gpu, photograph_window};
 use crate::geometry::Area;
 use crate::history::{Capture, Details, Keeper, Kind};
+use crate::keyboard;
 use crate::monitors::Monitor;
-use crate::notice::{Notice, Page, reading_time};
+use crate::notice::{Notice, Offer, Page, reading_time};
 use crate::output::Parcel;
 use crate::report::now;
 use crate::source;
@@ -346,7 +348,12 @@ impl App {
         if let Some(window) = delivery.thumbnail {
             return self.thumbnails.finish(&self.easel, window, texts::COPIED.get());
         }
-        let (Some(kept), Some(picture)) = (image.kept, image.finished.thumbnail) else { return Ok(()) };
+        // A file takes a moment longer, and then that is what there is to hear.
+        let words = if delivery.wish == Wish::Save { "" } else { texts::COPIED.get() };
+        let (Some(kept), Some(picture)) = (image.kept, image.finished.thumbnail) else {
+            self.say_aloud(words);
+            return Ok(());
+        };
         let monitors = self.monitors();
         let Some(monitor) = monitors.get(delivery.monitor) else { return Ok(()) };
         let image = kept.image.display().to_string();
@@ -360,6 +367,7 @@ impl App {
             is_calm: self.is_calm,
         };
         self.thumbnails.add(&self.easel, card, delivery.origin, &monitors)?;
+        self.thumbnails.announce(words);
         self.report.note("kept", &image);
         if let Some(panel) = self.thumbnails.newest().and_then(|window| self.thumbnails.panel(window)) {
             let Area { left, top, right, bottom } = panel.place;
@@ -385,16 +393,23 @@ impl App {
         match window.and_then(|window| self.thumbnails.panel(window)) {
             Some(panel) => {
                 panel.kept.saved = file;
-                if let Some(window) = delivery.thumbnail {
-                    self.thumbnails.finish(&self.easel, window, texts::SAVED.get())?;
+                match delivery.thumbnail {
+                    Some(window) => self.thumbnails.finish(&self.easel, window, texts::SAVED.get()),
+                    None => {
+                        self.thumbnails.announce(texts::SAVED.get());
+                        Ok(())
+                    }
                 }
-                Ok(())
             }
             None => self.tell(texts::SAVED.get(), delivery.monitor),
         }
     }
 
     pub(super) fn act_on_thumbnail(&mut self, window: HWND, action: Action) -> Result<()> {
+        // All others show something else, which gets the keyboard by itself.
+        if matches!(action, Action::Close | Action::Delete | Action::Pin | Action::Read | Action::Translate) {
+            keyboard::give_back(window);
+        }
         let Some(panel) = self.thumbnails.panel(window) else { return Ok(()) };
         let kept = panel.kept.clone();
         let monitor = panel.monitor;
@@ -497,21 +512,28 @@ impl App {
 
     /// The same with a button, if there is a page in the settings of Windows that helps.
     pub(super) fn tell_more(&mut self, (text, page): (Text, Option<Page>), monitor: usize) -> Result<()> {
-        self.say_on(text.get(), page, monitor)
+        self.say_on(text.get(), page.map(Offer::Page), monitor)
     }
 
-    fn say_on(&mut self, text: &str, page: Option<Page>, monitor: usize) -> Result<()> {
+    pub(super) fn say_on(&mut self, text: &str, offer: Option<Offer>, monitor: usize) -> Result<()> {
         let Some(slot) = self.slots.get(monitor).or(self.slots.first()) else { return Ok(()) };
         let (monitor, is_secret) = (&slot.curtain.monitor, self.settings.get(&key::EXCLUDE_OWN_WINDOWS));
-        self.notice = Some(match page {
-            Some(page) => Notice::offer(&self.easel, monitor, (text, page), is_secret, self.is_calm)?,
+        let notice = match offer {
+            Some(offer) => Notice::offer(&self.easel, monitor, (text, offer), is_secret, self.is_calm)?,
             None => Notice::words(&self.easel, monitor, text, is_secret, self.is_calm)?,
-        });
+        };
+        notice.announce();
+        self.notice = Some(notice);
         self.report.note("told", text);
-        // Whoever wants to use the button has to get there first.
-        let extra = if page.is_some() { TO_BUTTON } else { 0 };
-        // SAFETY: A timer of this window.
-        unsafe { SetTimer(Some(self.window), NOTICE_TIMER, reading_time(text) + extra, None) };
+        self.wait_for_reader(offer.is_some(), text);
         Ok(())
+    }
+
+    /// The notice goes as soon as it can be read, and whoever wants to use its button has to get there first.
+    fn wait_for_reader(&self, has_button: bool, text: &str) {
+        let time = reading_time(text) + if has_button { TO_BUTTON } else { 0 };
+        let time = if has_button { time.max(patience(0) * 1000) } else { time };
+        // SAFETY: A timer of this window.
+        unsafe { SetTimer(Some(self.window), NOTICE_TIMER, time, None) };
     }
 }

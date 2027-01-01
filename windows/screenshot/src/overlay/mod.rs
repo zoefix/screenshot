@@ -1,5 +1,6 @@
 //! What covers the monitors while something is selected.
 
+mod access;
 mod badge;
 mod bar;
 mod curtain;
@@ -14,7 +15,8 @@ pub mod placement;
 mod ruler;
 mod shade;
 
-pub use bar::{Button, ink_on, parts, show_tip, tool_name};
+pub use access::{About, Part, Seen, Stop, distance, name_of, size};
+pub use bar::{Button, parts, show_tip, tool_name};
 pub use curtain::{Curtain, Drawn, Words, pixels};
 pub use glass::Glass;
 pub use hints::Sheet;

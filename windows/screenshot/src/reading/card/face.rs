@@ -23,6 +23,7 @@ impl Card {
     pub(super) fn draw(&mut self, easel: &Easel) -> Result<()> {
         let (size, scale) = (self.size(), self.scale);
         let paint = |pen: &Pen<'_>| -> Result<()> {
+            let pen = &pen.on_glass();
             // What the forms are for is said in the place of the heading.
             if let Some(Button::Form(_)) = self.focused.or(self.hovered) {
                 pen.write(texts::READ_FORM_HELP.get(), HELP, SIDE, TITLE, white(0.88))?;

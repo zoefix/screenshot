@@ -5,7 +5,7 @@ use windows::core::Result;
 
 use super::layout::{Button, INNER, Labels, Layout, Place, WIDTH};
 use crate::canvas::{Easel, Font, Letters, Paint, Pen, Weight, white};
-use crate::overlay::ink_on;
+use crate::contrast::ink_on;
 use crate::reading::{GROUND, Look, Role};
 use crate::texts;
 
@@ -69,7 +69,7 @@ pub fn labels(easel: &Easel) -> Result<Labels> {
 
 impl Face<'_> {
     pub fn draw(&self, pen: &Pen<'_>) -> Result<()> {
-        let layout = self.layout;
+        let (layout, pen) = (self.layout, &pen.on_glass());
         // A plate, and a hole in it for the text, exactly as large as its window.
         let plate = |place: Place, text: Place, radius: f32| -> Result<()> {
             pen.fill(place, radius, paint(PLATE))?;

@@ -1,6 +1,7 @@
 //! The window of a card. Unlike those with glass it is an ordinary one, because the texts in it are controls of the
 //! system. What is drawn around them lies above them, and lets them shine through.
 
+use screenshot_access::Scene;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
@@ -13,24 +14,31 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, EN_CHANGE, GW_CHILD, GW_HWNDNEXT, GetClientRect, GetCursorPos,
     GetWindow, GetWindowRect, HWND_TOPMOST, IDC_ARROW, IsWindowVisible, LoadCursorW, MA_ACTIVATE, MA_NOACTIVATE,
     PostMessageW, RegisterClassW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_COMMAND, WM_ERASEBKGND,
-    WM_MOUSEACTIVATE, WM_NOTIFY, WNDCLASSW, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_COMMAND, WM_ERASEBKGND, WM_KILLFOCUS,
+    WM_MOUSEACTIVATE, WM_NOTIFY, WM_SETFOCUS, WNDCLASSW, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use super::text_box::{self, TYPED};
+use crate::access::Voice;
+use crate::app::KEYBOARD;
 use crate::canvas::{Easel, Target};
+use crate::contrast::Contrast;
 use crate::geometry::{Area, Size};
+use crate::keyboard;
 
 pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot.text");
 /// That of the glass without a picture behind it. Blue, green and red.
 pub const GROUND: COLORREF = COLORREF(0x24_21_21);
 const BORDER: COLORREF = COLORREF(0x4A_46_46);
+pub const BLACK: COLORREF = COLORREF(0);
+pub const WHITE: COLORREF = COLORREF(0xFF_FF_FF);
 
 #[derive(Debug)]
 pub struct Frame {
     pub window: HWND,
-    // Goes before the window.
+    // These go before the window.
+    voice: Voice,
     pub target: Option<Target>,
     /// The system cuts the corners and draws the edge. Before Windows 11 it does neither.
     pub is_round: bool,
@@ -72,9 +80,9 @@ impl Frame {
                 None,
             )?
         };
-        let mut frame = Self { window, target: None, is_round: false };
+        let mut frame = Self { window, voice: Voice::new(window, title), target: None, is_round: false };
         frame.is_round = set(window, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
-        set(window, DWMWA_BORDER_COLOR, BORDER);
+        set(window, DWMWA_BORDER_COLOR, if Contrast::current() == Contrast::High { WHITE } else { BORDER });
         if is_calm {
             set(window, DWMWA_TRANSITIONS_FORCEDISABLED, TRUE);
         }
@@ -108,10 +116,27 @@ impl Frame {
         // SAFETY: The window belongs to this thread.
         let _ = unsafe { SetFocus(Some(self.window)) };
     }
+
+    // MARK: For those who cannot see it
+
+    /// Tells whoever listens what is around the texts, which speak for themselves.
+    pub fn tell(&self, scene: impl FnOnce() -> Scene) {
+        self.voice.tell(scene);
+    }
+
+    pub fn announce(&self, words: &str) {
+        self.voice.announce(words, false);
+    }
+
+    /// Whether the keys come to the buttons, and not to a text.
+    pub fn has_keyboard(&self) -> bool {
+        keyboard::is_at(self.window)
+    }
 }
 
 impl Drop for Frame {
     fn drop(&mut self) {
+        self.voice.end();
         self.target = None;
         // SAFETY: The window belongs to this thread. Its children go with it.
         unsafe {
@@ -142,6 +167,9 @@ unsafe fn is_on_text(window: HWND) -> bool {
 
 /// Only for messages that come directly. All others are handled where they are taken from the queue.
 unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if let Some(answer) = screenshot_access::hear(window, message, first, second) {
+        return answer;
+    }
     // SAFETY: The system calls this with a window of this class, on its own thread, and with what belongs to the
     // message.
     unsafe {
@@ -153,12 +181,24 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
                 LRESULT(0)
             }
             // A click into the text takes the keyboard, and one on a button leaves it where it is.
-            WM_MOUSEACTIVATE => LRESULT(if is_on_text(window) { MA_ACTIVATE } else { MA_NOACTIVATE } as isize),
+            WM_MOUSEACTIVATE => {
+                let is_on_text = is_on_text(window);
+                if is_on_text {
+                    keyboard::remember();
+                }
+                LRESULT(if is_on_text { MA_ACTIVATE } else { MA_NOACTIVATE } as isize)
+            }
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                let is_here = WPARAM((message == WM_SETFOCUS).into());
+                let _ = PostMessageW(Some(window), KEYBOARD, is_here, LPARAM(0));
+                LRESULT(0)
+            }
             WM_ERASEBKGND => {
                 let context = HDC(std::ptr::with_exposed_provenance_mut(first.0));
                 let mut area = RECT::default();
                 let _ = GetClientRect(window, &mut area);
-                SetDCBrushColor(context, GROUND);
+                let is_black = Contrast::current() == Contrast::High;
+                SetDCBrushColor(context, if is_black { BLACK } else { GROUND });
                 FillRect(context, &area, HBRUSH(GetStockObject(DC_BRUSH).0));
                 LRESULT(1)
             }

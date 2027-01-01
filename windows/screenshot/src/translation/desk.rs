@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MSG, WM_TIMER};
 use windows::core::Result;
 
 use super::assistant::Room;
+use super::helper::Helper;
 use super::keys::KeyRing;
 use super::plan::{Planner, User};
 use super::session::{Around, Deed, LEAVE_TIMER, New, Session};
@@ -63,6 +64,26 @@ impl Desk {
     /// That of the translation on the screen.
     pub fn number(&self) -> Option<u32> {
         self.current.as_ref().map(|_| self.count)
+    }
+
+    /// The name of somebody elsewhere who would get to see a picture, if there is one.
+    pub fn outsider(&self, settings: &Settings) -> Option<&'static str> {
+        let user = user();
+        Planner { settings, user: &user, keys: &KeyRing }.outsider().map(Helper::title)
+    }
+
+    /// The one that the keys are for, if somebody gives it the keyboard.
+    pub fn window(&self) -> Option<HWND> {
+        self.current.as_ref().map(Session::window)
+    }
+
+    pub fn take_keyboard(&self) {
+        self.current.iter().for_each(Session::take_keyboard);
+    }
+
+    /// Tells whoever listens what is in its windows.
+    pub fn describe(&self) {
+        self.current.iter().for_each(Session::describe);
     }
 
     pub fn current(&mut self) -> Option<&mut Session> {

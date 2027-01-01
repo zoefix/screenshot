@@ -2,6 +2,8 @@
 //! and the tools are not.
 
 #[cfg(windows)]
+mod access;
+#[cfg(windows)]
 mod board;
 mod farewells;
 #[cfg(windows)]

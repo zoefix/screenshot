@@ -2,7 +2,7 @@
 
 use std::thread;
 
-use screenshot_output::{self as output, Failure, Order, Shot, Style, shrunk};
+use screenshot_output::{self as output, Failure, Order, Shot, Source, Style, shrunk};
 use screenshot_reading::{Problem, Reading};
 use screenshot_settings::{StudioWindow, key};
 use windows::Win32::Foundation::HWND;
@@ -200,6 +200,7 @@ impl App {
                 return self.tell(texts::READ_COPIED.get(), monitor);
             }
             Deed::Open(page) => open_page(&page),
+            Deed::Save => self.save_pin(original, style, pin.details.source.clone(), monitor),
             _ => self.copy_pin(original, style, monitor),
         }
         Ok(())
@@ -319,6 +320,27 @@ impl App {
                     app.parcel = Some((parcel, 0));
                     app.put_on_clipboard()?;
                     app.tell(texts::COPIED.get(), monitor)
+                }
+                Err(failure) => app.explain(&failure, monitor),
+            });
+        });
+    }
+
+    /// The same for a file in the folder of the user.
+    fn save_pin(&self, original: Original, style: Style, source: Source, monitor: usize) {
+        let (mail, settings, surroundings) = (self.mail.0.clone(), self.settings.clone(), self.home.surroundings());
+        thread::spawn(move || {
+            let result = original.shot().map_err(|error| gone(&error)).and_then(|shot| {
+                let size = (shot.width, shot.height);
+                let file = output::destination(&settings, &surroundings, &source, size)?;
+                output::finish(shot, &Order { style, for_clipboard: false, file: Some(file), thumbnail: None })
+            });
+            mail.run(move |app| match result {
+                Ok(finished) => {
+                    if let Some(file) = &finished.file {
+                        app.report.note("saved", &file.display().to_string());
+                    }
+                    app.tell(texts::SAVED.get(), monitor)
                 }
                 Err(failure) => app.explain(&failure, monitor),
             });
