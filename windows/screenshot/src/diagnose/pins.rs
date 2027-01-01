@@ -27,7 +27,7 @@ const REST: Duration = Duration::from_secs(6);
 type Done<T = ()> = Result<T, String>;
 
 /// What can be seen in a part of the desktop: blue, green and red of every pixel.
-fn look(area: Area) -> Done<Vec<[u8; 3]>> {
+pub(super) fn look(area: Area) -> Done<Vec<[u8; 3]>> {
     let copy = |pixels: &[u8]| -> Vec<[u8; 3]> {
         let pixels = pixels.as_chunks::<4>().0;
         pixels.iter().map(|&[blue, green, red, _]| [blue, green, red]).collect()
@@ -43,7 +43,7 @@ fn turn(notches: i32) {
     unsafe { SendInput(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: input } }], size_of::<INPUT>() as i32) };
 }
 
-fn area(numbers: &[i64]) -> Done<Area> {
+pub(super) fn area(numbers: &[i64]) -> Done<Area> {
     let [left, top, right, bottom] = numbers[..] else { return Err("no place".into()) };
     Ok(Area { left: left as i32, top: top as i32, right: right as i32, bottom: bottom as i32 })
 }
@@ -53,7 +53,7 @@ fn middle(area: Area) -> Point {
 }
 
 /// How many pixels differ by more than a little.
-fn differences(a: &[[u8; 3]], b: &[[u8; 3]]) -> usize {
+pub(super) fn differences(a: &[[u8; 3]], b: &[[u8; 3]]) -> usize {
     a.iter().zip(b).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 2)).count()
 }
 
