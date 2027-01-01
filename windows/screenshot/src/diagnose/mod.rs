@@ -286,7 +286,8 @@ fn visit(
         // Another handle, another shape.
         drag(to, to.moved(-smaller.0, -smaller.1), || Ok(()))?;
     } else if wishes.draws {
-        marks::scribble(app, Area::between(from, to), round)?;
+        // Close to the edge there are handles of the selection.
+        marks::scribble(app, Area::between(from, to).grown(-pixels(24.0, scale)), round)?;
     }
     // Somebody may have taken it just now, and the program needs a moment to notice.
     stage::wait_for_keyboard(CLASS)?;
