@@ -85,21 +85,21 @@ impl MeasuredBlock {
         let usual = if is_dense { proportions.characters } else { proportions.capitals };
         let latin = if shows_height(text) { Kind::High } else { Kind::Low };
         let kind = if is_dense { Kind::Dense } else { latin };
-        // Without high letters only the text itself tells how large they are.
+        // The core takes the small letters for capitals when there are no others.
         let low = if kind == Kind::Low { Outline::new(text, hand, &style) } else { None };
-        let low = low.map(|outline| USUAL_SIZE * middle(lines.iter().map(Frame::height)) / outline.ink.height());
+        let usual = low.map_or(usual, |outline| (-outline.ink.top / USUAL_SIZE).max(0.1));
         let family = style.family();
         let reference = |size: f64| if is_vertical { None } else { hand.reference(largest, family, kind, size, scale) };
         // How high letters of a size are that look as high as these.
         let height_at = |size: f64| reference(size).map_or(found, |reference| reference.height(found));
-        let size = clamped(low.unwrap_or(found / usual));
+        let size = clamped(found / usual);
         if let Some(reference) = reference(size) {
             style.weight = reference.weight(largest.weight);
         }
-        let first = clamped(low.unwrap_or(height_at(size) / usual));
+        let first = clamped(height_at(size) / usual);
         style.size = first;
 
-        let sizing = Sizing { original, lines: &lines, height_at: &height_at, usual, low, first };
+        let sizing = Sizing { original, lines: &lines, height_at: &height_at, usual, first };
         let (mut outline, mut drawn) = (Outline::new(text, hand, &style), first);
         // The system may have other letters at other sizes, so whatever was far off is compared once more.
         for _ in 0..ROUNDS {
@@ -156,8 +156,6 @@ struct Sizing<'a> {
     height_at: &'a dyn Fn(f64) -> f64,
     /// That height, compared with the size.
     usual: f64,
-    /// What the text itself says about the size when it has no high letters.
-    low: Option<f64>,
     /// What the height says about the size at first sight.
     first: f64,
 }
@@ -176,7 +174,7 @@ impl Sizing<'_> {
 
         let by_height = |height: f64| {
             if !is_dense || is_vertical {
-                return self.low.unwrap_or(height / self.usual);
+                return height / self.usual;
             }
             let (bottom, top) = outline.characters;
             let size = drawn * height / (top - bottom).max(0.1 * drawn);
