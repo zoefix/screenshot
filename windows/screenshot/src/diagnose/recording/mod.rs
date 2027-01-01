@@ -255,7 +255,7 @@ fn save(tour: &Tour<'_>, window: HWND, seconds: f64) -> Done {
             }
             sleep(Duration::from_millis(300));
             press(VIRTUAL_KEY(b'I'.into()));
-            sleep(Duration::from_millis(100));
+            tour.keep("movie being cut")?;
             chord(&[VK_CONTROL, VIRTUAL_KEY(b'S'.into())]);
         }
         // It takes no keys as long as it reads the movie, or makes one.
