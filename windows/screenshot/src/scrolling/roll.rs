@@ -57,7 +57,7 @@ pub struct Start {
     /// On the desktop.
     pub area: Area,
     pub accent: [u8; 3],
-    /// Stays out of the captures of all programs. Only checks may want to see it.
+    /// Stays out of the captures of all programs, and not only while it would be in the image.
     pub is_secret: bool,
     pub is_calm: bool,
 }
@@ -247,8 +247,9 @@ impl Roll {
                 self.panel.hover(easel, &self.state, None).map(|()| None)
             }
             WM_LBUTTONDOWN => {
-                let origin = self.panel.place().origin();
-                self.pressed = Some((self.panel.button_at(at), monitors::pointer().moved(-origin.x, -origin.y)));
+                let (origin, button) = (self.panel.place().origin(), self.panel.button_at(at));
+                self.panel.hold(button.is_none());
+                self.pressed = Some((button, monitors::pointer().moved(-origin.x, -origin.y)));
                 // SAFETY: The window belongs to this thread.
                 unsafe { SetCapture(self.panel.window()) };
                 Ok(None)
@@ -285,6 +286,7 @@ impl Roll {
     fn release(&mut self, easel: &Easel, at: Point) -> Result<Option<Wish>> {
         // SAFETY: Only gives up what was taken when the button went down.
         let _ = unsafe { ReleaseCapture() };
+        self.panel.hold(false);
         let pressed = self.pressed.take().and_then(|(button, _)| button);
         match self.panel.button_at(at).filter(|&button| Some(button) == pressed) {
             Some(Button::Play) => self.play(easel).map(|()| None),
