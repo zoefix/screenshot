@@ -185,6 +185,45 @@ pub fn small((width, height): (u32, u32), longest: u32) -> (u32, u32) {
     (side(width), side(height))
 }
 
+/// The way back, as parts of 65,536: from brightness, blue and red to each of the colors.
+const LIGHT: i32 = 76_309;
+const FROM_BLUE: [i32; 3] = [138_438, -13_975, 0];
+const FROM_RED: [i32; 3] = [0, -34_925, 117_489];
+
+/// What a decoder has made in memory: the brightness of all pixels, and behind it the color of every four of them.
+#[derive(Debug, Clone, Copy)]
+pub struct Nv12<'a> {
+    pub bytes: &'a [u8],
+    /// From one row to the next, in bytes.
+    pub stride: usize,
+    /// How many rows there are before those with the colors.
+    pub rows: usize,
+}
+
+/// A part of such a picture as BGRA. None if it is not all there.
+pub fn develop(source: &Nv12<'_>, part: Area) -> Option<Vec<u8>> {
+    let (left, width) = (part.left as usize, part.width as usize);
+    let row = |y: usize, length: usize| source.bytes.get(y * source.stride..)?.get(..length.min(source.stride));
+    let mut out = Vec::with_capacity(width * part.height as usize * 4);
+    for y in part.top as usize..(part.top + part.height) as usize {
+        let lights = row(y, left + width)?.get(left..left + width)?;
+        // Every color lies on the left one of its two pixels, and the other one is between it and the next.
+        let colors = row(source.rows + y / 2, (left + width).div_ceil(2) * 2 + 2)?.as_chunks::<2>().0;
+        for (x, light) in (left..).zip(lights) {
+            let here = colors.get(x / 2)?;
+            let next = if x % 2 == 0 { here } else { colors.get(x / 2 + 1).unwrap_or(here) };
+            let [blue, red] = [0, 1].map(|index| i32::from(here[index]) + i32::from(next[index]) - 256);
+            let light = (i32::from(*light) - 16) * LIGHT;
+            let value = |index: usize| {
+                let sum = light + (FROM_BLUE[index] * blue + FROM_RED[index] * red) / 2;
+                ((sum + (1 << 15)) >> 16).clamp(0, 255) as u8
+            };
+            out.extend([value(0), value(1), value(2), 255]);
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,5 +304,34 @@ mod tests {
         assert_eq!(scaled(&source, (2, 2)).len(), 16);
         let mut out = vec![0; 24];
         Planes::new((4, 4), (4, 4), Area::whole((4, 4))).convert(&source, &mut out);
+    }
+
+    #[test]
+    fn colors_come_back_as_they_were() {
+        let colors = [[32, 32, 224, 255], [64, 192, 32, 255], [224, 64, 32, 255], [240, 240, 240, 255], [0, 0, 0, 255]];
+        for color in colors {
+            let bytes = color.repeat(8 * 6);
+            let pixels = Pixels { bytes: &bytes, stride: 32, size: (8, 6) };
+            let mut nv12 = vec![0; Planes::length((8, 6))];
+            Planes::new((8, 6), (8, 6), Area::whole((8, 6))).convert(&pixels, &mut nv12);
+            let part = Area { left: 1, top: 1, width: 7, height: 4 };
+            let back = develop(&Nv12 { bytes: &nv12, stride: 8, rows: 6 }, part).unwrap();
+            assert_eq!(back.len(), 7 * 4 * 4);
+            for pixel in back.as_chunks::<4>().0 {
+                assert!(
+                    pixel.iter().zip(&color).all(|(now, before)| now.abs_diff(*before) <= 2),
+                    "{pixel:?} {color:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_cut_short_is_none() {
+        let whole = Area::whole((8, 6));
+        let bytes = vec![128; Planes::length((8, 6))];
+        assert!(develop(&Nv12 { bytes: &bytes, stride: 8, rows: 6 }, whole).is_some());
+        assert!(develop(&Nv12 { bytes: &bytes[..71], stride: 8, rows: 6 }, whole).is_none());
+        assert!(develop(&Nv12 { bytes: &bytes, stride: 8, rows: 6 }, Area { left: 4, ..whole }).is_none());
     }
 }

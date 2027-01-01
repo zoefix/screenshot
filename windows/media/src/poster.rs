@@ -52,7 +52,7 @@ fn shrunk(graphics: &Graphics, picture: &ID3D11Texture2D, part: Area, size: (u32
     let format = DXGI_FORMAT_B8G8R8A8_UNORM;
     let canvas = graphics.texture(size, format, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
     let copy = graphics.readable_texture(size, format)?;
-    let mut processor = Processor::new(graphics, part.size(), size, 30, Colors::Screen)?;
+    let mut processor = Processor::new(graphics, part.size(), size, 30, (Colors::Screen, Colors::Screen))?;
     processor.convert((picture, part), (&canvas, Area::whole(size)))?;
     // SAFETY: Both textures have the same size and format.
     unsafe { graphics.context.CopyResource(&copy, &canvas) };

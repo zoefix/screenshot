@@ -15,7 +15,8 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_RATIONAL,
+    DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_TYPE, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+    DXGI_RATIONAL,
 };
 use windows::core::Interface;
 
@@ -23,16 +24,27 @@ use super::Graphics;
 use crate::failure::{At, Outcome};
 use crate::fitting::Area;
 
-/// Textures that come again and again. More than there ever are at the same time.
-const MOST_VIEWS: usize = 16;
+/// Textures that come again and again, and those of decoders, which have many in one. More than there ever are at the same
+/// time.
+const MOST_VIEWS: usize = 32;
 
-/// What comes out.
+/// What comes in, and what comes out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Colors {
-    /// Those of video, for encoders.
+    /// Those of video, which encoders take and decoders make: BT.709 in its limited range. Somebody has to say so, because
+    /// for small pictures the system believes that they are those of old television.
     Video,
-    /// Those of the screen, as in the pictures that come in.
+    /// Those of the screen.
     Screen,
+}
+
+impl Colors {
+    fn space(self) -> DXGI_COLOR_SPACE_TYPE {
+        match self {
+            Self::Video => DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+            Self::Screen => DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+        }
+    }
 }
 
 /// Turns pictures of one size into those of another one.
@@ -44,7 +56,7 @@ pub struct Processor {
     kinds: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
     /// Drivers keep something for each view, so there is only one for each texture.
-    inputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorInputView)>,
+    inputs: Vec<((ID3D11Texture2D, u32), ID3D11VideoProcessorInputView)>,
     outputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
 }
 
@@ -54,7 +66,7 @@ impl Processor {
         source: (u32, u32),
         target: (u32, u32),
         rate: u32,
-        colors: Colors,
+        (from, to): (Colors, Colors),
     ) -> Outcome<Self> {
         let step = "set up the video processor";
         let device: ID3D11VideoDevice = graphics.device.cast().at(step)?;
@@ -70,17 +82,11 @@ impl Processor {
             OutputHeight: target.1,
             Usage: D3D11_VIDEO_USAGE_OPTIMAL_SPEED,
         };
-        let (space, black) = match colors {
-            Colors::Video => (
-                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
-                D3D11_VIDEO_COLOR_0 {
-                    YCbCr: D3D11_VIDEO_COLOR_YCbCrA { Y: 16.0 / 255.0, Cb: 128.0 / 255.0, Cr: 128.0 / 255.0, A: 1.0 },
-                },
-            ),
-            Colors::Screen => (
-                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
-                D3D11_VIDEO_COLOR_0 { RGBA: D3D11_VIDEO_COLOR_RGBA { R: 0.0, G: 0.0, B: 0.0, A: 1.0 } },
-            ),
+        let black = match to {
+            Colors::Video => D3D11_VIDEO_COLOR_0 {
+                YCbCr: D3D11_VIDEO_COLOR_YCbCrA { Y: 16.0 / 255.0, Cb: 128.0 / 255.0, Cr: 128.0 / 255.0, A: 1.0 },
+            },
+            Colors::Screen => D3D11_VIDEO_COLOR_0 { RGBA: D3D11_VIDEO_COLOR_RGBA { R: 0.0, G: 0.0, B: 0.0, A: 1.0 } },
         };
         let black = D3D11_VIDEO_COLOR { Anonymous: black };
         // SAFETY: Everything belongs to the same device, and there is one stream, with the number 0.
@@ -90,9 +96,9 @@ impl Processor {
             // The driver must not make the picture look better on its own.
             context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
             context.VideoProcessorSetStreamFrameFormat(&processor, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-            context.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
-            context.VideoProcessorSetOutputColorSpace1(&processor, space);
-            context.VideoProcessorSetOutputBackgroundColor(&processor, colors == Colors::Video, &black);
+            context.VideoProcessorSetStreamColorSpace1(&processor, 0, from.space());
+            context.VideoProcessorSetOutputColorSpace1(&processor, to.space());
+            context.VideoProcessorSetOutputBackgroundColor(&processor, to == Colors::Video, &black);
             let (inputs, outputs) = (Vec::new(), Vec::new());
             Ok(Self { graphics: graphics.clone(), device, context, kinds, processor, inputs, outputs })
         }
@@ -103,9 +109,18 @@ impl Processor {
     pub fn convert(
         &mut self,
         (source, part): (&ID3D11Texture2D, Area),
+        target: (&ID3D11Texture2D, Area),
+    ) -> Outcome<()> {
+        self.convert_layer((source, 0, part), target)
+    }
+
+    /// The same for one of several pictures in a texture.
+    pub fn convert_layer(
+        &mut self,
+        (source, layer, part): (&ID3D11Texture2D, u32, Area),
         (target, place): (&ID3D11Texture2D, Area),
     ) -> Outcome<()> {
-        let (input, output) = (self.input(source)?, self.output(target)?);
+        let (input, output) = (self.input(source, layer)?, self.output(target)?);
         let (part, place) = (rectangle(part), rectangle(place));
         let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
             Enable: true.into(),
@@ -125,22 +140,24 @@ impl Processor {
         }
     }
 
-    fn input(&mut self, texture: &ID3D11Texture2D) -> Outcome<ID3D11VideoProcessorInputView> {
+    fn input(&mut self, texture: &ID3D11Texture2D, layer: u32) -> Outcome<ID3D11VideoProcessorInputView> {
         let step = "read a picture for the video processor";
-        if let Some((_, view)) = self.inputs.iter().find(|(known, _)| known == texture) {
+        if let Some((_, view)) = self.inputs.iter().find(|((known, place), _)| known == texture && *place == layer) {
             return Ok(view.clone());
         }
         let description = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
             FourCC: 0,
             ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV::default() },
+            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: layer },
+            },
         };
         let mut view = None;
         // SAFETY: The description is only read during the call, and the result is owned.
         unsafe { self.device.CreateVideoProcessorInputView(texture, &self.kinds, &description, Some(&mut view)) }
             .at(step)?;
         let view: ID3D11VideoProcessorInputView = view.at(step)?;
-        keep(&mut self.inputs, texture, &view);
+        keep(&mut self.inputs, (texture.clone(), layer), &view);
         Ok(view)
     }
 
@@ -158,17 +175,17 @@ impl Processor {
         unsafe { self.device.CreateVideoProcessorOutputView(texture, &self.kinds, &description, Some(&mut view)) }
             .at(step)?;
         let view: ID3D11VideoProcessorOutputView = view.at(step)?;
-        keep(&mut self.outputs, texture, &view);
+        keep(&mut self.outputs, texture.clone(), &view);
         Ok(view)
     }
 }
 
 /// The oldest one goes when there are too many.
-fn keep<V: Clone>(views: &mut Vec<(ID3D11Texture2D, V)>, texture: &ID3D11Texture2D, view: &V) {
+fn keep<K, V: Clone>(views: &mut Vec<(K, V)>, key: K, view: &V) {
     if views.len() >= MOST_VIEWS {
         views.remove(0);
     }
-    views.push((texture.clone(), view.clone()));
+    views.push((key, view.clone()));
 }
 
 fn rectangle(area: Area) -> RECT {

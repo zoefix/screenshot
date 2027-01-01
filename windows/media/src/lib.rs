@@ -9,6 +9,8 @@
 
 mod attempts;
 pub mod clock;
+#[cfg(windows)]
+mod developer;
 mod disk;
 #[cfg(windows)]
 mod engine;
@@ -41,7 +43,10 @@ pub use failure::{At, Failure, Outcome};
 pub use film::{Rescued, repair, rescue};
 pub use fitting::Area;
 pub use plan::{Moment, Plan, RATE, Written};
+pub use planes::{Nv12, develop};
 
+#[cfg(windows)]
+pub use developer::Developer;
 #[cfg(windows)]
 pub use graphics::{Graphics, Locked};
 #[cfg(windows)]

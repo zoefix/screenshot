@@ -117,7 +117,10 @@ impl Converter {
 
 impl Card {
     fn new(graphics: &Graphics, largest: (u32, u32), movie: (u32, u32), rate: u32) -> Outcome<Self> {
-        Ok(Self { processor: Processor::new(graphics, largest, movie, rate, Colors::Video)?, largest })
+        Ok(Self {
+            processor: Processor::new(graphics, largest, movie, rate, (Colors::Screen, Colors::Video))?,
+            largest,
+        })
     }
 
     /// A window may have become larger than it was. For smaller ones everything can stay.
