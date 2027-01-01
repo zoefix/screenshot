@@ -138,3 +138,5 @@ if ($Kind -like 'wpf*') {
 }
 if ($wrong) { throw "Taken for something else: $($wrong -join ', ')" }
 Write-Host 'All password fields are found.'
+# Ending something that had ended by itself is no failure.
+exit 0
