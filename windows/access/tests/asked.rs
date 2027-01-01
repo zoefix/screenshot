@@ -30,7 +30,8 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
 fn scene() -> Scene {
     let copy = Item::new(7, Role::Button, "Copy", COPY).with_key("Ctrl+C").with_help("Goes to the clipboard");
     let sound = Item::new(8, Role::Switch, "Sound", Place { left: 150, top: 110, right: 180, bottom: 130 }).on(true);
-    Scene { name: "Tools".into(), items: vec![copy, sound], focus: Some(7) }
+    let all = Item::new(9, Role::Group, "Everything", Place { left: 100, top: 100, right: 300, bottom: 150 });
+    Scene::new(vec![all, copy, sound], Some(9))
 }
 
 /// A window of its own thread, and what somebody has done with it.
@@ -103,8 +104,12 @@ fn a_screen_reader_finds_everything() {
         let parts: Vec<IUIAutomationElement> =
             (0..all.Length().unwrap()).map(|index| all.GetElement(index).unwrap()).collect();
         let names: Vec<_> = parts.iter().map(|part| part.CurrentName().unwrap()).collect();
-        assert_eq!(names, ["Copy", "Sound"]);
-        let (copy, sound) = (&parts[0], &parts[1]);
+        assert_eq!(names, ["Everything", "Copy", "Sound"]);
+        let (all, copy, sound) = (&parts[0], &parts[1], &parts[2]);
+        assert!(
+            all.CurrentHasKeyboardFocus().unwrap().as_bool() && all.CurrentIsKeyboardFocusable().unwrap().as_bool()
+        );
+        assert!(!copy.CurrentHasKeyboardFocus().unwrap().as_bool());
         assert_eq!(copy.CurrentControlType().unwrap(), UIA_ButtonControlTypeId);
         assert_eq!(copy.CurrentAcceleratorKey().unwrap(), "Ctrl+C");
         assert_eq!(copy.CurrentHelpText().unwrap(), "Goes to the clipboard");

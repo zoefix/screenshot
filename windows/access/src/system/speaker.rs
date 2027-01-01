@@ -45,6 +45,22 @@ pub fn is_wanted() -> bool {
     IS_WANTED.load(Ordering::Relaxed)
 }
 
+/// Somebody is going to ask for sure, such as a screen reader that runs already. What happens before that would be lost
+/// otherwise.
+pub fn prepare() {
+    if Library::load().is_some() {
+        begin();
+    }
+}
+
+/// All windows are empty so far, and have to say what is in them.
+fn begin() {
+    if !IS_WANTED.swap(true, Ordering::Relaxed) {
+        let all: Vec<_> = ALL.lock().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
+        all.iter().for_each(|window| drop(window.ask(WANTED, Deed::Look)));
+    }
+}
+
 /// What a window of this program has to say. It belongs to the thread of the window.
 pub struct Speaker {
     window: Arc<Window>,
@@ -80,8 +96,14 @@ impl Speaker {
         if !is_wanted() {
             return;
         }
-        let after = scene().tidied();
-        let before = std::mem::replace(&mut *self.window.scene(), after.clone());
+        let mut after = scene().tidied();
+        let before = {
+            let mut current = self.window.scene();
+            if after.name.is_empty() {
+                after.name.clone_from(&current.name);
+            }
+            std::mem::replace(&mut *current, after.clone())
+        };
         let (Some(library), changes) = (Library::loaded(), changes(&before, &after)) else { return };
         for change in changes {
             match change {
@@ -153,10 +175,6 @@ pub fn hear(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> Option
     }
     let inner = ALL.lock().unwrap_or_else(PoisonError::into_inner).get(&number(window)).cloned()?;
     let library = Library::load()?;
-    if !IS_WANTED.swap(true, Ordering::Relaxed) {
-        // All of them are empty so far.
-        let all: Vec<_> = ALL.lock().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
-        all.iter().for_each(|window| drop(window.ask(WANTED, Deed::Look)));
-    }
+    begin();
     Some(library.answer(window, first, second, &Root(inner).into()))
 }

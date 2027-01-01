@@ -215,8 +215,9 @@ impl IRawElementProviderSimple_Impl for Part_Impl {
             UIA_AutomationIdPropertyId => text(&self.id.to_string()),
             UIA_ControlTypePropertyId => kind(item.role).0.into(),
             UIA_IsEnabledPropertyId => item.is_enabled.into(),
-            UIA_IsKeyboardFocusablePropertyId => item.can_have_keyboard().into(),
-            UIA_HasKeyboardFocusPropertyId => (self.window.scene().focus == Some(self.id)).into(),
+            // Also where it usually is not, such as on a selection as a whole.
+            UIA_IsKeyboardFocusablePropertyId => (item.can_have_keyboard() || self.has_keyboard()).into(),
+            UIA_HasKeyboardFocusPropertyId => self.has_keyboard().into(),
             UIA_IsControlElementPropertyId | UIA_IsContentElementPropertyId => true.into(),
             _ => VARIANT::default(),
         })
@@ -278,6 +279,10 @@ impl IRawElementProviderFragment_Impl for Part_Impl {
 }
 
 impl Part_Impl {
+    fn has_keyboard(&self) -> bool {
+        self.window.scene().focus == Some(self.id)
+    }
+
     fn press(&self) -> Result<()> {
         // UI Automation has an error of its own for what cannot be used at the moment.
         const NOT_ENABLED: windows::core::HRESULT = windows::core::HRESULT(0x8004_0200_u32.cast_signed());

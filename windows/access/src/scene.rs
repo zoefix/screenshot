@@ -48,12 +48,14 @@ pub struct Item {
     pub is_enabled: bool,
     /// For a switch and a choice.
     pub is_on: bool,
+    /// Whoever shows it says itself what has changed about it, and nobody wants to hear that twice.
+    pub is_quiet: bool,
 }
 
 /// Everything in a window at one moment, in the order in which people go through it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scene {
-    /// What the window is called.
+    /// What the window is called. Without a name of its own it keeps the one before.
     pub name: String,
     pub items: Vec<Item>,
     /// The one that the keys are for.
@@ -83,6 +85,7 @@ impl Item {
             place,
             is_enabled: true,
             is_on: false,
+            is_quiet: false,
         }
     }
 
@@ -116,6 +119,13 @@ impl Item {
         self
     }
 
+    /// For something that goes on changing, such as a size while an area is drawn.
+    #[must_use]
+    pub fn quiet(mut self) -> Self {
+        self.is_quiet = true;
+        self
+    }
+
     /// Whether the keyboard can be on it.
     pub fn can_have_keyboard(&self) -> bool {
         self.is_enabled && !matches!(self.role, Role::Text | Role::Group)
@@ -133,6 +143,11 @@ impl Place {
 }
 
 impl Scene {
+    /// In a window that is called what it was called before.
+    pub fn new(items: Vec<Item>, focus: Option<u32>) -> Self {
+        Self { name: String::new(), items, focus }
+    }
+
     /// Without what has no name.
     #[must_use]
     pub fn tidied(mut self) -> Self {
@@ -158,7 +173,8 @@ impl Scene {
     }
 }
 
-/// What is different in the second one. The keyboard comes last, so that whoever hears about it knows everything else by then.
+/// What is different in the second one, as far as it has to be told. The keyboard comes last, so that whoever hears
+/// about it knows everything else by then.
 pub fn changes(before: &Scene, after: &Scene) -> Vec<Change> {
     let ids = |scene: &Scene| scene.items.iter().map(|item| item.id).collect::<Vec<_>>();
     let mut all = Vec::new();
@@ -166,7 +182,7 @@ pub fn changes(before: &Scene, after: &Scene) -> Vec<Change> {
         all.push(Change::Order);
     }
     for item in &after.items {
-        let Some(old) = before.item(item.id) else { continue };
+        let Some(old) = before.item(item.id).filter(|_| !item.is_quiet) else { continue };
         if old.name != item.name {
             all.push(Change::Name(item.id));
         }
@@ -204,6 +220,16 @@ mod tests {
         after.items[1] = Item::new(2, Role::Switch, "Save", PLACE).on(true).with_value("PNG");
         assert_eq!(changes(&before, &after), [Change::Value(2), Change::Switch(2)]);
         assert_eq!(changes(&Scene::default(), &before), [Change::Order, Change::Focus(1)]);
+    }
+
+    #[test]
+    fn what_is_quiet_changes_without_a_word() {
+        let before = scene(&[(1, "Copy")], Some(1));
+        let mut after = before.clone();
+        after.items[0] = Item::new(1, Role::Group, "Selection", PLACE).with_value("640 by 480 pixels").quiet();
+        assert_eq!(changes(&before, &after), []);
+        after.focus = None;
+        assert_eq!(changes(&after, &before), [Change::Name(1), Change::Value(1), Change::Focus(1)]);
     }
 
     #[test]

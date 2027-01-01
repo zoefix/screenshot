@@ -9,4 +9,4 @@ mod system;
 
 pub use self::scene::{Change, Item, Place, Role, Scene, changes};
 #[cfg(windows)]
-pub use self::system::{Deed, Speaker, WANTED, hear, is_wanted};
+pub use self::system::{Deed, Speaker, WANTED, hear, is_wanted, prepare};
