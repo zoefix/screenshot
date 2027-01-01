@@ -10,7 +10,7 @@ use std::thread;
 use screenshot_codec::{PngOptions, encode_png};
 use screenshot_image::Image;
 use screenshot_model::MarkDocument;
-use screenshot_output::{Order, Shot, Style};
+use screenshot_output::{Foreign, Order, Shot, Style, open_picture};
 use screenshot_store::{History, HistoryEntry};
 
 use crate::finish::finished;
@@ -29,6 +29,13 @@ pub fn open(history: &History, entry: &HistoryEntry) -> Option<Shot> {
     let (width, height) = (reader.info().width, reader.info().height);
     if u64::from(width) * u64::from(height) > MOST_PIXELS {
         return None;
+    }
+    // A Mac writes down the colors of its screen, and only the encoder can turn them into others. Without it they are a
+    // little off, which is better than no image.
+    if reader.info().icc_profile.is_some()
+        && let Ok(shot) = open_picture(Foreign::File(history.image(&entry.id)?))
+    {
+        return Some(Shot { scale: entry.scale, is_shaped: entry.is_shaped, ..shot });
     }
     let mut bytes = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut bytes).ok()?;
@@ -128,4 +135,36 @@ fn preview(change: &Change) -> Option<Vec<u8>> {
     let (width, height) = (small.width as usize, small.height as usize);
     let image = Image::new(&small.pixels, width, height, width * 4).ok()?;
     encode_png(&image, None, &PngOptions { color_profile: None, pixels_per_point: 0.0, effort: 3 }).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    /// One capture was written by the app for the Mac, and one by the app for Windows. The Mac tries the same.
+    #[test]
+    fn opens_what_both_apps_have_written() {
+        let history = History::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/fixtures/history"));
+        let entries = history.entries();
+        for (kind, app, size, count) in [("window", "Notes", (200, 100), 1), ("selection", "Screenshot", (308, 151), 2)]
+        {
+            let entry = entries.iter().find(|entry| entry.kind == kind).expect(kind);
+            assert_eq!((entry.app_name.as_deref(), entry.width, entry.height), (Some(app), size.0, size.1));
+            assert!(entry.has_marks && history.preview(&entry.id).is_some());
+            let shot = open(&history, entry).expect(kind);
+            assert_eq!((shot.width, shot.height, shot.scale), (size.0, size.1, 2.0));
+            let text = history.marks(&entry.id).expect(kind);
+            let mut marks = MarkDocument::from_json(&text).expect(kind);
+            assert_eq!(marks.marks().len(), count);
+            let done = finished(&shot, &mut marks).expect(kind);
+            assert_eq!((done.width, done.height), size);
+            if app == "Notes" {
+                // Somebody has drawn a green box on a red picture.
+                let at = |x: usize, y: usize| &done.pixels[(y * 200 + x) * 4..][..3];
+                assert!(at(60, 40) == [0, 255, 0] && at(5, 5)[2] > 240 && at(5, 5)[1] < 60);
+            }
+        }
+    }
 }

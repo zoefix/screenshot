@@ -794,6 +794,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-confinement"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "screenshot-editor"
 version = "0.1.0"
 dependencies = [
@@ -817,6 +824,7 @@ name = "screenshot-encoder"
 version = "0.1.0"
 dependencies = [
  "png",
+ "screenshot-confinement",
  "screenshot-output",
  "screenshot-settings",
  "windows",
@@ -882,6 +890,7 @@ dependencies = [
  "rten",
  "rten-tensor",
  "rxing",
+ "screenshot-confinement",
  "screenshot-reading",
  "screenshot-settings",
  "windows",

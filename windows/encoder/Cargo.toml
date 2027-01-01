@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+screenshot-confinement = { path = "../confinement" }
 screenshot-output = { path = "../output" }
 screenshot-settings = { path = "../settings" }
 
