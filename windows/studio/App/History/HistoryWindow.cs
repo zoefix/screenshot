@@ -9,6 +9,7 @@ using Screenshot.Studio.Wording;
 using Windows.Graphics;
 using Windows.System;
 using static Screenshot.Studio.Controls.Parts;
+using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace Screenshot.Studio.History;
 
