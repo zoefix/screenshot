@@ -28,6 +28,9 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     /// <summary>Until every file was read, and every capture is open that somebody is going to draw on.</summary>
     private const int MostWaits = 300;
 
+    /// <summary>Before something counts as a problem.</summary>
+    private const int MostLooks = 8;
+
     /// <summary>Of a page. None is that long, but something may be wrong with it.</summary>
     private const int MostParts = 9;
 
@@ -127,7 +130,7 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
         // Everything is in the same place in the dark.
         if (variant.Theme != Dark)
         {
-            foreach (var problem in Inspector.Inspect(frame.Root)) _problems.Add($"{name}: {problem}");
+            foreach (var problem in await Inspected(frame)) _problems.Add($"{name}: {problem}");
         }
         if (shot.IsCovered || shot.Window != WindowKind.Settings) return;
 
@@ -140,6 +143,18 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             scroller.ChangeView(null, next, null, disableAnimation: true);
             scroller.UpdateLayout();
             Write(await Settle(frame, shot.IsRestless), $"{name}-{number}");
+        }
+    }
+
+    /// <summary>What is wrong with a window for good. One that is still arranging itself looks wrong for a moment as well.</summary>
+    private static async Task<IReadOnlyList<string>> Inspected(WindowFrame frame)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            string[] problems = [.. Inspector.Inspect(frame.Root)];
+            if (problems.Length == 0 || tries == MostLooks) return problems;
+            await Task.Delay(100);
+            frame.Root.UpdateLayout();
         }
     }
 
