@@ -200,7 +200,8 @@ Windowsでは、撮影、注釈、マスキング、画像の固定、テキス�
 | --- | --- |
 | **Mac版** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル、注釈、マスキング、テキスト取得、翻訳、画像の固定、履歴、スクロールキャプチャ、画面収録、HDR、「ショートカット」、コントロールセンター |
 | **Windows版** | 範囲、ウインドウ、画面、要素、カラー取得、スタイル、フォーマット、サムネイル、注釈、マスキング、テキスト取得、画像の固定、履歴、スクロールキャプチャ |
-| **将来** | Windows版の画面収録と翻訳、その後Linux |
+| **開発中** | Windows版の画面収録 |
+| **将来** | Windows版の翻訳、その後Linux |
 
 設計の全体像は[`spec/`](spec/DESIGN.md)（繁体字中国語）にあります。
 
@@ -217,7 +218,7 @@ open dist/Screenshot.app
 
 インターフェースはSwiftで書かれており、メニューバーアプリにAppKit、設定、履歴、エディタにSwiftUIを使っています。ピクセルを扱う処理はすべて[`core/`](core)のRustコアにまとめられ、macOS、Linux、Windowsでテストされています。`swift run --package-path macos ScreenshotProbe pictures <folder>`を実行すると、権限なしでアプリのすべての画面を描画できます。
 
-Windows版は[`windows/`](windows)にあります。常駐するプログラムはRust、設定はC#とWinUI 3で書かれています。ビルドの手順は[自動テスト](.github/workflows/windows.yml)にすべて含まれています。
+Windows版は[`windows/`](windows)にあります。常駐するプログラムはRustで、設定・履歴・エディタはC#とWinUI 3で書かれています。ビルドの手順は[自動テスト](.github/workflows/windows.yml)にすべて含まれています。
 
 ## 制作
 

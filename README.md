@@ -200,7 +200,8 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 | --- | --- |
 | **On the Mac** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
 | **On Windows** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures |
-| **Later** | Screen recording and translation on Windows, then Linux |
+| **In progress** | Screen recording on Windows |
+| **Later** | Translation on Windows, then Linux |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).
 
@@ -217,7 +218,7 @@ open dist/Screenshot.app
 
 The interface is Swift, with AppKit in the menu bar app and SwiftUI in the settings, the history and the editor. Everything that touches pixels is a Rust core in [`core/`](core), tested on macOS, Linux and Windows. `swift run --package-path macos ScreenshotProbe pictures <folder>` draws every screen of the app without needing any permission.
 
-The app for Windows is in [`windows/`](windows): Rust for the part that waits, C# and WinUI 3 for the settings. [Its tests](.github/workflows/windows.yml) show every step to build it.
+The app for Windows is in [`windows/`](windows): Rust for the part that waits, C# and WinUI 3 for the settings, the history and the editor. [Its tests](.github/workflows/windows.yml) show every step to build it.
 
 ## Made by
 

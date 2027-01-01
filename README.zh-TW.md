@@ -200,7 +200,8 @@ curl -fsSL https://raw.githubusercontent.com/zoefix/screenshot/main/install.sh |
 | --- | --- |
 | **Mac 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、翻譯、釘選圖片、歷史記錄、長截圖、螢幕錄影、HDR、「捷徑」、控制中心 |
 | **Windows 版** | 區域、視窗、螢幕、元件、取色、樣式、格式、縮圖、標註、遮蔽、取字、釘選圖片、歷史記錄、長截圖 |
-| **未來** | Windows 版的螢幕錄影與翻譯，然後是 Linux |
+| **開發中** | Windows 版的螢幕錄影 |
+| **未來** | Windows 版的翻譯，然後是 Linux |
 
 完整的設計文件在 [`spec/`](spec/DESIGN.md)（繁體中文）。
 
@@ -217,7 +218,7 @@ open dist/Screenshot.app
 
 介面以 Swift 撰寫：選單列 App 使用 AppKit，設定、歷史記錄與編輯器使用 SwiftUI。所有處理像素的邏輯都放在 [`core/`](core) 的 Rust 核心中，並在 macOS、Linux 與 Windows 上測試。執行 `swift run --package-path macos ScreenshotProbe pictures <folder>` 會畫出 App 的每個畫面，不需要任何權限。
 
-Windows 版在 [`windows/`](windows)：常駐程式使用 Rust，設定使用 C# 與 WinUI 3。編譯的每個步驟都在[它的自動測試](.github/workflows/windows.yml)裡。
+Windows 版在 [`windows/`](windows)：常駐程式使用 Rust，設定、歷史記錄與編輯器使用 C# 與 WinUI 3。編譯的每個步驟都在[它的自動測試](.github/workflows/windows.yml)裡。
 
 ## 製作
 
