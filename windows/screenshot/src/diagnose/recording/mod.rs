@@ -21,6 +21,7 @@ use super::hand::{chord, click, drag, move_to, press};
 use super::tour::{Done, Tour};
 use super::{stage, studio};
 use crate::app::CLASS;
+use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
 use crate::{recorder, texts};
 
@@ -170,7 +171,9 @@ fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, Recorded)>
     let start = Instant::now();
     sleep(TIME);
     page.show(LAST)?;
-    sleep(TIME);
+    sleep(TIME / 2);
+    draw(tour, area)?;
+    sleep(TIME / 2);
     press_record_key();
     tour.app.wait("film finishing")?;
     let after = start.elapsed().as_secs_f64();
@@ -178,6 +181,15 @@ fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, Recorded)>
     let movie = film::finished(tour, "recording")?;
     tour.keep("recording finished")?;
     Ok((movie, Recorded { most: before.most + after, least: before.least + after }))
+}
+
+/// A line across the middle, which stays there until the recording ends.
+fn draw(tour: &Tour<'_>, area: Area) -> Done {
+    tour.app.ask(Command::Draw)?;
+    sleep(Duration::from_millis(400));
+    let at = |share: i32| Point::new(area.left + area.width() * share / 10, area.top + area.height() / 2);
+    drag(at(3), at(7), || Ok(()))?;
+    tour.keep("recording a drawing")
 }
 
 /// Returns how long the movie is, in seconds.
@@ -201,6 +213,10 @@ fn compare(movie: &Path, area: Size, recorded: Recorded) -> Done<f64> {
     let middle = film::color(&insight, 0, [0.45, 0.45, 0.55, 0.55]);
     if film::distance(middle, COLORS[BEFORE]) > 60 {
         return Err(format!("something is in the middle of the first picture, which is {middle:?}"));
+    }
+    let line = film::color(&insight, insight.strip.0.saturating_sub(1), [0.35, 0.47, 0.65, 0.53]);
+    if film::distance(line, COLORS[LAST]) < 25 {
+        return Err(format!("the line that was drawn in the end is not in the movie, where it is {line:?}"));
     }
     Ok(about.seconds)
 }
