@@ -76,7 +76,7 @@ impl MeasuredBlock {
         };
         // The core measures the height of the capital letters best. In a column it would take all of the letters for a
         // single one.
-        let mut height = if is_vertical {
+        let found = if is_vertical {
             middle(lines.iter().map(Frame::width))
         } else {
             middle(seen.iter().map(|look| look.height)) / scale
@@ -88,15 +88,18 @@ impl MeasuredBlock {
         // Without high letters only the text itself tells how large they are.
         let low = if kind == Kind::Low { Outline::new(text, hand, &style) } else { None };
         let low = low.map(|outline| USUAL_SIZE * middle(lines.iter().map(Frame::height)) / outline.ink.height());
-        let size = clamped(low.unwrap_or(height / usual));
-        if !is_vertical && let Some(reference) = hand.reference(largest, style.family(), kind, size, scale) {
-            height = reference.height(height);
+        let family = style.family();
+        let reference = |size: f64| if is_vertical { None } else { hand.reference(largest, family, kind, size, scale) };
+        // How high letters of a size are that look as high as these.
+        let height_at = |size: f64| reference(size).map_or(found, |reference| reference.height(found));
+        let size = clamped(low.unwrap_or(found / usual));
+        if let Some(reference) = reference(size) {
             style.weight = reference.weight(largest.weight);
         }
-        let first = clamped(low.unwrap_or(height / usual));
+        let first = clamped(low.unwrap_or(height_at(size) / usual));
         style.size = first;
 
-        let sizing = Sizing { original, lines: &lines, height, first };
+        let sizing = Sizing { original, lines: &lines, height_at: &height_at, usual, low, first };
         let (mut outline, mut drawn) = (Outline::new(text, hand, &style), first);
         // The system may have other letters at other sizes, so whatever was far off is compared once more.
         for _ in 0..ROUNDS {
@@ -148,9 +151,14 @@ fn clamped(size: f64) -> f64 {
 struct Sizing<'a> {
     original: &'a Original<'a>,
     lines: &'a [Frame],
-    /// Of capital letters or of characters, in points.
-    height: f64,
-    /// What that says about the size.
+    /// The height of capital letters or of characters, in points, if they are of a size. What the core sees of a few pixels is a
+    /// little different for each.
+    height_at: &'a dyn Fn(f64) -> f64,
+    /// That height, compared with the size.
+    usual: f64,
+    /// What the text itself says about the size when it has no high letters.
+    low: Option<f64>,
+    /// What the height says about the size at first sight.
     first: f64,
 }
 
@@ -166,27 +174,33 @@ impl Sizing<'_> {
         let seen: f64 = self.lines.iter().map(long).sum();
         let by_length = |length: f64| drawn * seen / (length - breaks).max(1.0);
 
-        let mut by_height = self.first;
-        if is_dense && !is_vertical {
-            let (bottom, top) = outline.characters;
-            by_height = drawn * self.height / (top - bottom).max(0.1 * drawn);
-            // The strokes of a few characters, such as 二, are taken for several.
-            if by_height < 0.6 * middle(boxes.iter().map(Frame::height)) / 1.15 {
-                by_height = by_length(outline.ink.width());
+        let by_height = |height: f64| {
+            if !is_dense || is_vertical {
+                return self.low.unwrap_or(height / self.usual);
             }
-        }
+            let (bottom, top) = outline.characters;
+            let size = drawn * height / (top - bottom).max(0.1 * drawn);
+            // The strokes of a few characters, such as 二, are taken for several.
+            let are_several = size < 0.6 * middle(boxes.iter().map(Frame::height)) / 1.15;
+            if are_several { by_length(outline.ink.width()) } else { size }
+        };
 
         // From its beginning to its end a line has many more pixels than from top to bottom. But that only tells the
-        // size when the font is as wide as one that is known.
-        let slack = 0.03 + 0.5 / (self.height * scale);
-        let off = |size: &f64| (size / by_height - 1.0).abs();
-        let sizes = outline.lengths.iter().copied().map(by_length).filter(|size| off(size) <= slack);
-        let size = match sizes.min_by(|one, other| off(one).total_cmp(&off(other))) {
+        // size when the font is as wide as one that is known, and then letters of that size look as high as these.
+        let fits = |size: &f64| {
+            let height = (self.height_at)(clamped(*size));
+            (size / by_height(height) - 1.0).abs() <= 0.03 + 0.5 / (height * scale)
+        };
+        let sizes: Vec<f64> = outline.lengths.iter().copied().map(by_length).filter(fits).collect();
+        // When it may have been either of two fonts nobody can tell which, but between them nothing is far off.
+        let by_lengths = sizes.iter().sum::<f64>() / sizes.len() as f64;
+        let by_height = by_height((self.height_at)(self.first));
+        let size = match sizes.len() {
+            0 => by_height,
             // A sign at the end of a line in Chinese has an empty half that nobody can see, so there the height counts
             // as well.
-            Some(size) if is_dense && self.lines.len() > 1 => (size + by_height) / 2.0,
-            Some(size) => size,
-            None => by_height,
+            _ if is_dense && self.lines.len() > 1 => (by_lengths + by_height) / 2.0,
+            _ => by_lengths,
         };
         // Designers use whole and half points.
         clamped((2.0 * size).round() / 2.0)

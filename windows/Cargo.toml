@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "bridge", "confinement", "displays", "editor", "encoder", "marks", "media", "movie", "output", "painter", "reader", "reading",
+    "bridge", "confinement", "displays", "editor", "encoder", "lettering", "marks", "media", "movie", "output", "painter", "reader", "reading",
     "recorder", "recording", "screenshot", "settings", "translation", "updater",
 ]
 

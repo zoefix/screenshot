@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn a_gradient_is_nothing_at_all() {
-        let color = |x: i32, y: i32| (x as u32 * 255 / 300) << 16 | y as u32 * 2;
+        let color = |x: i32, y: i32| ((x as u32 * 255 / 300) << 16) | (y as u32 * 2);
         assert_eq!(found(color), Part::new(0, 20, 300, 80));
     }
 

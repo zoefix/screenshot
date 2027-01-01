@@ -845,6 +845,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-lettering"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "screenshot-image",
+ "screenshot-reading",
+ "screenshot-translate",
+ "screenshot-translation",
+ "serde_json",
+ "windows",
+ "windows-core 0.101.0",
+ "windows-numerics",
+]
+
+[[package]]
 name = "screenshot-marks"
 version = "0.1.0"
 dependencies = [

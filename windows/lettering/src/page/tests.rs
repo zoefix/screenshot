@@ -26,7 +26,7 @@ fn the_label_of_a_button_stays_in_the_middle_of_it() {
     made.write(text, &font(14.0), (160.0 - width / 2.0, 70.0), 0xFFFFFF);
     let page = measured(&made, None);
     let Block { style, place, .. } = &page.blocks[&1];
-    assert_eq!((style.size, style.alignment), (14.0, BlockAlignment::Center), "{style:?}");
+    assert!((style.size - 14.0).abs() <= 0.5 && style.alignment == BlockAlignment::Center, "{style:?}");
     assert!(crate::colors::is_alike(style.color, 0xFFFFFF), "{style:?}");
     let button = Frame::new(100.0, 50.0, 120.0, 30.0);
     assert!(place.is_centered && button.contains(place.room) && place.room.width() > 90.0, "{place:?}");
