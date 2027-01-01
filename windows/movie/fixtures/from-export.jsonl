@@ -1,0 +1,9 @@
+{"type":"about","movie":{"seconds":12.5,"width":1920,"height":1080,"rate":59.5,"bytes":1234567,"sounds":["system","microphone"]},"strip":[2,1,1]}
+{"type":"progress","share":0.25}
+{"type":"done","bytes":61000000,"width":1280,"height":720,"seconds":6.25}
+{"type":"estimated","bytes":5000000000}
+{"type":"failed","problem":{"kind":"nothing"},"smallest":null}
+{"type":"failed","problem":{"kind":"no-media"},"smallest":null}
+{"type":"failed","problem":{"kind":"no-encoder"},"smallest":null}
+{"type":"failed","problem":{"kind":"disk-full"},"smallest":null}
+{"type":"failed","problem":{"kind":"other","detail":"the movie cannot get that small"},"smallest":1578948}
