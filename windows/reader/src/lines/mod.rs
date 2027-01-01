@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, available_parallelism};
 
-use screenshot_reading::reader::Waiting;
 use screenshot_reading::{Area, Line};
+use screenshot_translation::GoOn;
 
 use self::decoder::Decoder;
 use self::ink::Ink;
@@ -41,14 +41,14 @@ impl Reader {
     }
 
     /// What is written in these areas, in the same order. Those without any text are left out.
-    pub fn read(&self, picture: &Pixels, areas: &[Area], waiting: &Waiting<'_>) -> Result<Vec<Line>, Trouble> {
+    pub fn read(&self, picture: &Pixels<'_>, areas: &[Area], go_on: GoOn<'_>) -> Result<Vec<Line>, Trouble> {
         let mut lines: Vec<(usize, usize)> = areas.iter().map(length).enumerate().collect();
         lines.sort_by_key(|&(_, length)| Reverse(length));
         let (next, found) = (AtomicUsize::new(0), Mutex::new(vec![None; areas.len()]));
         // Each takes the next line that nobody has read yet, the longest ones first.
         let work = |net: Net| -> Result<(), Trouble> {
             while let Some(&(index, own)) = lines.get(next.fetch_add(1, Ordering::Relaxed)) {
-                waiting.check()?;
+                go_on()?;
                 let line = self.line(&net, picture, areas[index], own)?;
                 found.lock().unwrap_or_else(PoisonError::into_inner)[index] = line;
             }
@@ -69,7 +69,7 @@ impl Reader {
     }
 
     /// `own` is how long the line is once it has the right height.
-    fn line(&self, net: &Net, picture: &Pixels, area: Area, own: usize) -> Result<Option<Line>, Trouble> {
+    fn line(&self, net: &Net, picture: &Pixels<'_>, area: Area, own: usize) -> Result<Option<Line>, Trouble> {
         let length = own.next_multiple_of(32).max(SHORTEST);
         let strip = picture.part(area, own, HEIGHT);
         let mut input = vec![0.0; 3 * HEIGHT * length];
@@ -95,7 +95,7 @@ fn length(area: &Area) -> usize {
 }
 
 /// As one plane each for blue, green and red, from -1 to 1. What is already there stays behind the end of the line.
-fn write(line: &Pixels, to: &mut [f32], length: usize) {
+fn write(line: &Pixels<'_>, to: &mut [f32], length: usize) {
     for (channel, plane) in to.chunks_exact_mut(HEIGHT * length).enumerate() {
         for (y, row) in plane.chunks_exact_mut(length).enumerate() {
             for (number, pixel) in row.iter_mut().zip(line.row(y).chunks_exact(4)) {

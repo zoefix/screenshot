@@ -18,14 +18,14 @@ fn brightness(pixel: &[u8]) -> u8 {
 }
 
 impl Luma {
-    pub fn of(picture: &Pixels, columns: &Range<usize>, rows: &Range<usize>) -> Self {
+    pub fn of(picture: &Pixels<'_>, columns: &Range<usize>, rows: &Range<usize>) -> Self {
         let row = |y| &picture.row(y)[columns.start * 4..columns.end * 4];
         let values = rows.clone().flat_map(|y| row(y).chunks_exact(4).map(brightness)).collect();
         Self { width: columns.len(), height: rows.len(), values }
     }
 
     /// All of the picture in another size.
-    pub fn overview(picture: &Pixels, width: usize, height: usize) -> Self {
+    pub fn overview(picture: &Pixels<'_>, width: usize, height: usize) -> Self {
         let whole = Area { x: 0.0, y: 0.0, width: picture.width as f32, height: picture.height as f32 };
         Self::of(&picture.part(whole, width, height), &(0..width), &(0..height))
     }

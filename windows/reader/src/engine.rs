@@ -6,6 +6,7 @@ use std::thread;
 
 use screenshot_reading::reader::{self, Waiting};
 use screenshot_reading::{Picture, Problem, Reading, Urgency};
+use screenshot_translation::GoOn;
 
 use crate::codes;
 use crate::finding::Finder;
@@ -37,13 +38,14 @@ impl Engine {
         Ok(Self { finder: Finder::new(finding), reader: Reader::new(reading, &letters) })
     }
 
-    fn find(&self, picture: Picture, waiting: &Waiting<'_>) -> Result<Reading, Trouble> {
+    /// Everything that is written in a picture. `go_on` ends it early.
+    pub fn find(&self, picture: &Picture, go_on: GoOn<'_>) -> Result<Reading, Trouble> {
         let (width, height, scale) = (picture.width(), picture.height(), picture.scale());
         let picture = Pixels::from(picture);
         let (lines, codes) = thread::scope(|scope| {
-            let codes = scope.spawn(|| codes::find(&picture, waiting));
-            let areas = self.finder.lines(&picture, waiting);
-            let lines = areas.and_then(|areas| self.reader.read(&picture, &areas, waiting));
+            let codes = scope.spawn(|| codes::find(&picture, go_on));
+            let areas = self.finder.lines(&picture, go_on);
+            let lines = areas.and_then(|areas| self.reader.read(&picture, &areas, go_on));
             // The text is worth more than the codes, and whatever is wrong with them must not take it away.
             (lines, codes.join().ok().and_then(Result::ok).unwrap_or_default())
         });
@@ -55,7 +57,7 @@ impl Engine {
 impl reader::Engine for Engine {
     fn read(&mut self, picture: Picture, urgency: Urgency, waiting: &Waiting<'_>) -> Result<Reading, Problem> {
         give_way(urgency);
-        self.find(picture, waiting).map_err(|trouble| {
+        self.find(&picture, &|| waiting.check()).map_err(|trouble| {
             if trouble != Trouble::Stopped {
                 eprintln!("{trouble}");
             }
