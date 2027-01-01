@@ -83,6 +83,9 @@ pub struct Stitcher {
     last: Option<Seen>,
     /// The lines of a picture that scroll, as far as that is known.
     moving: Range<usize>,
+    /// The lines of the last picture that were seen to scroll, and whether each band does.
+    page: Range<usize>,
+    scrolls: Vec<bool>,
     is_full: bool,
 }
 
@@ -105,23 +108,47 @@ impl Stitcher {
             furthest: None,
             last: None,
             moving: 1..layout.lines,
+            page: 0..0,
+            scrolls: vec![false; layout.bands()],
             is_full: false,
             layout,
         })
     }
 
     pub fn add(&mut self, picture: &Image<'_>) -> Result<StitchStep, InvalidArgument> {
-        let size = if self.layout.is_horizontal {
-            (self.layout.lines, self.layout.breadth)
-        } else {
-            (self.layout.breadth, self.layout.lines)
-        };
-        if (picture.width(), picture.height()) != size {
+        if (picture.width(), picture.height()) != self.size() {
             return Err(InvalidArgument);
         }
         let result = self.fit(picture, Arc::new(Marks::read(picture, &self.layout)));
         let position = self.last.as_ref().map_or(0, |last| last.position.max(0) as usize);
         Ok(StitchStep { result, length: self.length, position })
+    }
+
+    /// Nothing has changed for a while, and this is what it looks like. If it is the place where the image ends, its end
+    /// becomes that of the picture: some systems show a page that has moved on before all of it is painted, and an image
+    /// on it may arrive late. Returns whether it is that place.
+    pub fn settle(&mut self, picture: &Image<'_>) -> Result<bool, InvalidArgument> {
+        if (picture.width(), picture.height()) != self.size() {
+            return Err(InvalidArgument);
+        }
+        let marks = Arc::new(Marks::read(picture, &self.layout));
+        // Only lines that have scrolled can tell whether they are where they were.
+        let middle = self.layout.lines / SETTLED;
+        let lines = self.page.start..self.page.end.min(middle);
+        let is_there = |seen: &&Seen| matching::is_in_place(&seen.marks, &marks, &lines, &self.scrolls);
+        let Some(position) = self.furthest.as_ref().filter(is_there).map(|seen| seen.position) else {
+            return Ok(false);
+        };
+        self.write(picture, &marks, middle, position as usize + middle);
+        let seen = Seen { marks, position };
+        (self.last, self.furthest) = (Some(seen.clone()), Some(seen));
+        Ok(true)
+    }
+
+    /// The width and the height of a picture.
+    fn size(&self) -> (usize, usize) {
+        let Layout { lines, breadth, .. } = self.layout;
+        if self.layout.is_horizontal { (lines, breadth) } else { (breadth, lines) }
     }
 
     /// The long image as it is now, which is complete at any time. Fails as long as there is no picture.
@@ -216,6 +243,8 @@ impl Stitcher {
             self.is_full = true;
             return StitchResult::Full;
         }
+        self.scrolls = matching::scrolling(before, now, movement, &self.limits);
+        self.page = shared.clone();
         let fringe = self.fringe.min(shared.len() / 2);
         let from = (lines / SETTLED).saturating_sub(movement).clamp(shared.start + fringe, shared.end - fringe);
         self.moving = moving;
