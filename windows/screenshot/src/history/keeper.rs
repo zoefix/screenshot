@@ -1,7 +1,8 @@
 //! The captures on the disk. Nothing of them stays in memory.
 
 use std::collections::{HashSet, VecDeque};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +24,8 @@ const EFFORT: u8 = 2;
 /// The resolution of a PNG is counted in 72 points per inch, and everything here in 96.
 const POINTS: f64 = 96.0 / 72.0;
 const DAY: u64 = 24 * 60 * 60;
+/// What every PNG begins with.
+const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1A\n";
 
 /// Any thread may have one. All copies of it know the same.
 #[derive(Debug, Clone)]
@@ -92,9 +95,26 @@ impl Keeper {
         self.keep_with(capture, Some(capture.programs.to_vec()), settings)
     }
 
+    /// The same for a capture that is in a file already, as a PNG, such as a long one. Nobody has its pixels in memory, so
+    /// the shot has none and only says how many there are.
+    pub fn keep_png(&self, file: &Path, capture: &Capture<'_>, settings: &Settings) -> Option<String> {
+        let image = fs::read(file).ok().filter(|image| image.starts_with(SIGNATURE))?;
+        self.store(&image, capture, Some(capture.programs.to_vec()), settings)
+    }
+
     /// The same when somebody else knows the programs, or nobody does.
     pub(super) fn keep_with(
         &self,
+        capture: &Capture<'_>,
+        programs: Option<Vec<String>>,
+        settings: &Settings,
+    ) -> Option<String> {
+        self.store(&png(capture.shot)?, capture, programs, settings)
+    }
+
+    fn store(
+        &self,
+        image: &[u8],
         capture: &Capture<'_>,
         programs: Option<Vec<String>>,
         settings: &Settings,
@@ -120,11 +140,10 @@ impl Keeper {
             text: None,
             is_temporary: is_unwanted(*kind, source.program.as_deref(), settings),
         };
-        let image = png(shot)?;
         if entry.is_temporary {
             open(&self.shared.passing).insert(id.clone());
         }
-        if self.add(&entry, &image, marks.as_deref(), preview).is_err() {
+        if self.add(&entry, image, marks.as_deref(), preview).is_err() {
             open(&self.shared.passing).remove(&id);
             return None;
         }
@@ -279,8 +298,6 @@ fn is_unwanted(kind: Kind, program: Option<&str>, settings: &Settings) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use screenshot_model::{MarkArea, MarkStyle, MarkTool, mark_style};
     use screenshot_output::Source;
     use screenshot_settings::OutputStyle;
@@ -361,6 +378,32 @@ mod tests {
         let (entry, marks) = temporary.keeper.outline(&id).unwrap();
         let frame = marks.frame().unwrap();
         assert!(entry.has_marks && marks.marks().len() == 1 && (frame.width, frame.height) == (20.0, 10.0));
+    }
+
+    #[test]
+    fn what_is_a_file_already_stays_as_it_is() {
+        let temporary = Temporary::new();
+        let file = temporary.folder.join("long");
+        let image = [SIGNATURE, b"and everything else"].concat();
+        fs::create_dir_all(&temporary.folder).unwrap();
+        fs::write(&file, &image).unwrap();
+        let shot = Shot { pixels: Vec::new(), width: 900, height: 30_000, scale: 1.5, is_shaped: false };
+        let source = Source { app: Some("Browser".into()), window: None, program: None };
+        let capture = Capture {
+            kind: Kind::Long,
+            shot: &shot,
+            marks: None,
+            style: OutputStyle::Plain,
+            source: &source,
+            programs: &[],
+            preview: &[],
+        };
+        let id = temporary.keeper.keep_png(&file, &capture, &Settings::default()).unwrap();
+        let entry = temporary.entry(&id).unwrap();
+        assert_eq!((entry.kind.as_str(), entry.width, entry.height, entry.scale), ("long", 900, 30_000, 1.5));
+        assert_eq!(fs::read(temporary.keeper.history.image(&id).unwrap()).unwrap(), image);
+        fs::write(&file, "something else").unwrap();
+        assert_eq!(temporary.keeper.keep_png(&file, &capture, &Settings::default()), None);
     }
 
     #[test]

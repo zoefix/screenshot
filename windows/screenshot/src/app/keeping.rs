@@ -177,7 +177,8 @@ impl App {
             self.answer(ToStudio::Problem { problem: problem.to_owned() });
             return Ok(());
         }
-        let text = texts.join("\n\n");
+        // Programs for Windows expect both signs at the end of a line, and some show none of them otherwise.
+        let text = texts.join("\n\n").replace("\r\n", "\n").replace('\n', "\r\n");
         self.copy_patiently(Box::new(move |window| copy_text(window, &text)), 0)?;
         self.answer(ToStudio::Used { captures, action: CaptureAction::Text, files: Vec::new() });
         Ok(())

@@ -91,7 +91,8 @@ internal sealed partial class HistoryWindow
         var files = await Task.Run(() => store.Files(entry.Id));
         if ((files?.Preview ?? files?.Image) is not { } file) return;
         var side = DraggedSide * (_root.XamlRoot?.RasterizationScale ?? 1);
-        _dragPicture = await PictureLoader.LoadCapture(file, (width, height) => side / Math.Max(width, height), CancellationToken.None);
+        _dragPicture = await PictureLoader.LoadCapture(
+            file, (width, height) => side / Math.Max(width, height), CancellationToken.None, CaptureThumbnails.Tallest);
         if (_dragPicture is null) return;
         var middle = new Point(_dragPicture.PixelWidth / 2.0, _dragPicture.PixelHeight / 2.0);
         args.DragUI.SetContentFromSoftwareBitmap(_dragPicture, middle);

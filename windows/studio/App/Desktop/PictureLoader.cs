@@ -78,7 +78,9 @@ internal static class PictureLoader
     /// A picture that this app has written, or null when nobody can read it or wants it any more. Whoever gets it disposes of it.
     /// </summary>
     /// <param name="share">Gets its width and height in pixels, and tells how much of them is enough, from 0 to 1.</param>
-    public static async Task<SoftwareBitmap?> LoadCapture(string file, Func<int, int, double> share, CancellationToken token)
+    /// <param name="tallest">Of a picture that is taller than that, compared with its width, there is only the beginning.</param>
+    public static async Task<SoftwareBitmap?> LoadCapture(
+        string file, Func<int, int, double> share, CancellationToken token, double tallest = double.PositiveInfinity)
     {
         s_pending++;
         try
@@ -91,12 +93,16 @@ internal static class PictureLoader
             var (wide, high) = (decoder.PixelWidth, decoder.PixelHeight);
             if (wide == 0 || high == 0 || Math.Max(wide, high) > LongestCapture || token.IsCancellationRequested) return null;
             var transform = new BitmapTransform { InterpolationMode = BitmapInterpolationMode.Fant };
-            var wanted = share((int)wide, (int)high);
+            var part = Math.Min(wide * tallest, high);
+            var wanted = share((int)wide, (int)Math.Ceiling(part));
             // A few pixels less would only make it soft.
-            if (wanted < 0.98)
+            if (wanted >= 0.98) wanted = 1;
+            var (scaledWidth, scaledHeight) = (Scaled(wide, wanted), Scaled(high, wanted));
+            if (wanted < 1) (transform.ScaledWidth, transform.ScaledHeight) = (scaledWidth, scaledHeight);
+            // This is counted in the pixels that are left.
+            if (part < high)
             {
-                transform.ScaledWidth = Math.Max((uint)Math.Round(wide * wanted), 1);
-                transform.ScaledHeight = Math.Max((uint)Math.Round(high * wanted), 1);
+                transform.Bounds = new BitmapBounds { Width = scaledWidth, Height = Math.Min(Scaled(part, wanted), scaledHeight) };
             }
             return await decoder.GetSoftwareBitmapAsync(
                 BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.IgnoreExifOrientation,
@@ -112,6 +118,8 @@ internal static class PictureLoader
             s_pending--;
         }
     }
+
+    private static uint Scaled(double pixels, double share) => Math.Max((uint)Math.Round(pixels * share), 1);
 
     /// <summary>The other program has written it. The name becomes part of a path, so nothing but an identifier may pass.</summary>
     private static string? Own(string name, string folder) =>

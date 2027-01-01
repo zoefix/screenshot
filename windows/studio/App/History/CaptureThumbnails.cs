@@ -5,6 +5,9 @@ namespace Screenshot.Studio.History;
 /// <summary>Reads the small pictures of captures, for as long as somebody can see them.</summary>
 internal sealed class CaptureThumbnails(ICaptureStore store)
 {
+    /// <summary>Height to width. A long image as a whole would only be a line.</summary>
+    public const double Tallest = 1.5;
+
     /// <summary>More at the same time would mostly wait for each other.</summary>
     private readonly SemaphoreSlim _turns = new(4);
 
@@ -31,7 +34,8 @@ internal sealed class CaptureThumbnails(ICaptureStore store)
         try
         {
             var file = await Task.Run(() => FileOf(entry));
-            var pixels = file is null ? null : await PictureLoader.LoadCapture(file, Share, loading.Token);
+            var tallest = entry.Kind == CaptureKind.Long ? Tallest : double.PositiveInfinity;
+            var pixels = file is null ? null : await PictureLoader.LoadCapture(file, Share, loading.Token, tallest);
             if (pixels is not null) picture = await LoadedPicture.Of(pixels);
         }
         catch (Exception error)
