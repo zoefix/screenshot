@@ -27,12 +27,12 @@ use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    FindWindowExW, FindWindowW, GA_ROOT, GUITHREADINFO, GWLP_USERDATA, GetAncestor, GetClientRect, GetForegroundWindow,
-    GetGUIThreadInfo, GetMenuItemCount, GetMenuItemRect, GetMenuStringW, GetMessageW, GetWindowLongPtrW,
-    GetWindowThreadProcessId, HMENU, MF_BYPOSITION, MF_STRING, MN_GETHMENU, MSG, PostMessageW, PostThreadMessageW,
-    RegisterClassW, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SendMessageTimeoutW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, ShowWindow, TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND,
-    WM_PAINT, WM_QUIT, WNDCLASSW, WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    FindWindowExW, FindWindowW, GA_ROOT, GWLP_USERDATA, GetAncestor, GetClientRect, GetForegroundWindow,
+    GetMenuItemCount, GetMenuItemRect, GetMenuStringW, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, HMENU,
+    MF_BYPOSITION, MF_STRING, MN_GETHMENU, MSG, PostMessageW, PostThreadMessageW, RegisterClassW, SMTO_ABORTIFHUNG,
+    SW_SHOWNOACTIVATE, SendMessageTimeoutW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
+    WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, WM_CLOSE};
 use windows::core::{Error, PCWSTR, Result, w};
@@ -227,13 +227,8 @@ pub fn class_in_front() -> String {
 
 /// Of the window that gets the keys. In the program in front there may be none.
 pub fn class_with_keyboard() -> String {
-    let mut thread = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-    // SAFETY: Only asks, and the structure knows its size.
-    unsafe {
-        let front = GetWindowThreadProcessId(GetForegroundWindow(), None);
-        let _ = GetGUIThreadInfo(front, &mut thread);
-        monitors::class(GetAncestor(thread.hwndFocus, GA_ROOT))
-    }
+    // SAFETY: Only asks.
+    monitors::class(unsafe { GetAncestor(monitors::keyboard().1, GA_ROOT) })
 }
 
 /// Where the window lies on a monitor.

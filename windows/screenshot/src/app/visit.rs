@@ -8,7 +8,7 @@ use screenshot_settings::{OutputStyle, key};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetFocus, UnregisterHotKey, VK_ESCAPE,
+    MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, UnregisterHotKey, VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, KillTimer, PostMessageW, SetForegroundWindow, SetTimer,
@@ -447,28 +447,22 @@ impl App {
 
     /// The keys that are pressed during a selection are meant for it. They must not end up in a program that nobody can see.
     pub(super) fn watch_keyboard(&mut self) -> Result<()> {
-        // SAFETY: Only asks.
-        let front = unsafe { GetForegroundWindow() };
-        let is_here = self.slots.iter().any(|slot| slot.curtain.window == front);
+        let (front, listener) = monitors::keyboard();
+        let is_front = self.slots.iter().any(|slot| slot.curtain.window == front);
         let Some(visit) = &mut self.visit else { return Ok(()) };
-        let was_here = std::mem::replace(&mut visit.has_keyboard, is_here);
-        if is_here {
-            // Whoever has taken it may leave this thread without a window that gets the keys.
-            // SAFETY: The window belongs to this thread.
-            unsafe {
-                if GetFocus() != front {
-                    let _ = SetFocus(Some(front));
-                    self.report.say("refocused", &[now()]);
-                }
-            }
+        let was_here = std::mem::replace(&mut visit.has_keyboard, is_front && listener == front);
+        if visit.has_keyboard {
             return Ok(());
         }
-        if was_here {
+        if is_front {
+            // The system sends the keys nowhere, and keeps doing so until somebody asks for the keyboard once more.
+            self.report.say("unheard", &[now()]);
+        } else if was_here {
             visit.losses += 1;
             self.report.note("lost", &monitors::class(front));
-        }
-        if visit.losses > MOST_LOSSES {
-            return self.end();
+            // Some programs share the input of this one for the moment in which they take the keyboard. Whoever takes it
+            // back during that moment ends up in front, but without any keys. So that waits for the next look.
+            return if visit.losses > MOST_LOSSES { self.end() } else { Ok(()) };
         }
         let curtain = &self.slots[visit.active].curtain;
         if curtain.is_shown() && curtain.take_keyboard() {

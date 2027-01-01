@@ -51,7 +51,7 @@ impl Watched {
         thread::spawn(move || {
             BufReader::new(output).lines().map_while(Result::ok).all(|line| {
                 if let (true, Ok(mut noted)) = (
-                    ["postponed", "lost", "refocused", "taken", "painted"].iter().any(|word| line.starts_with(word)),
+                    ["postponed", "lost", "unheard", "taken", "painted"].iter().any(|word| line.starts_with(word)),
                     noted.lock(),
                 ) {
                     noted.push(line.clone());

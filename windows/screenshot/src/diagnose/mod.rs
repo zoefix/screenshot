@@ -211,7 +211,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) ->
     let (changes, own) = (app.incidents("postponed").len(), monitors.len());
     println!("changes in the system during a selection: {changes}, {own} of them from this check");
     println!("windows that took the keyboard during a selection: {}", counted(&app.incidents("lost")));
-    println!("times that nobody got the keys after that: {}", app.incidents("refocused").len());
+    println!("times that nobody got the keys after that: {}", app.incidents("unheard").len());
     sleep(Duration::from_secs(3));
     let after = app.memory()?;
     println!("memory afterwards: {after}");
