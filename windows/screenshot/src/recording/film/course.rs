@@ -14,8 +14,8 @@ use crate::recording::bar;
 
 /// The hot key of the bar that is there only while the seconds go by.
 const ESCAPE: i32 = 1;
-/// A second of the countdown, how long to wait for a movie that should be finished, and how long it takes until the
-/// other program has certainly stopped looking, all in milliseconds.
+/// A second of the countdown, how long to wait for an answer of the other program, and how long it takes until that one
+/// has certainly stopped looking, all in milliseconds.
 const SECOND: u32 = 1000;
 const PATIENCE: u32 = 30_000;
 const LEAVING: u32 = 300;
@@ -65,6 +65,7 @@ impl Film {
     /// The movie is about to begin with these sounds. Takes away what does not belong into the first picture.
     pub fn start(&mut self, easel: &Easel, settings: &Settings, sounds: Vec<Sound>) -> Result<()> {
         self.stop_counting();
+        self.expect_answer(true);
         if self.board.is_drawing() {
             self.draws_again = true;
             self.draw(easel, settings, false)?;
@@ -82,8 +83,21 @@ impl Film {
         Ok(())
     }
 
+    /// Nobody waits forever for the other program.
+    fn expect_answer(&self, is_expected: bool) {
+        // SAFETY: A timer of a window of this thread.
+        unsafe {
+            if is_expected {
+                SetTimer(Some(self.bar.window()), PATIENCE_TIMER, PATIENCE, None);
+            } else {
+                let _ = KillTimer(Some(self.bar.window()), PATIENCE_TIMER);
+            }
+        }
+    }
+
     /// It has begun.
     pub fn run(&mut self, easel: &Easel, settings: &Settings) -> Result<()> {
+        self.expect_answer(false);
         let draws_again = std::mem::take(&mut self.draws_again);
         self.draw(easel, settings, draws_again)
     }
@@ -126,11 +140,9 @@ impl Film {
     /// Nothing more is recorded. What belongs to the picture stays for a moment, or the movie would show how it goes.
     pub fn finish(&mut self, easel: &Easel, settings: &Settings) -> Result<()> {
         self.frame = None;
-        // SAFETY: Timers of a window of this thread.
-        unsafe {
-            SetTimer(Some(self.bar.window()), PATIENCE_TIMER, PATIENCE, None);
-            SetTimer(Some(self.bar.window()), LEAVE_TIMER, LEAVING, None);
-        }
+        self.expect_answer(true);
+        // SAFETY: A timer of a window of this thread.
+        unsafe { SetTimer(Some(self.bar.window()), LEAVE_TIMER, LEAVING, None) };
         self.draw(easel, settings, false)
     }
 }

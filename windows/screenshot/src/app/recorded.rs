@@ -17,9 +17,9 @@ use crate::texts::{self, Text};
 pub fn words(problem: &Problem) -> Option<(Text, Option<Page>)> {
     match problem {
         Problem::NoMedia => Some((texts::ERROR_RECORD_MEDIA, Some(Page::Features))),
-        Problem::NoCapture => Some((texts::CAPTURE_FAILED, None)),
+        Problem::NoCapture => Some((texts::ERROR_RECORD_CAPTURE, None)),
         Problem::NoEncoder => Some((texts::ERROR_RECORD_ENCODER, None)),
-        Problem::DiskFull => Some((texts::ERROR_RECORD_SPACE, None)),
+        Problem::DiskFull => Some((texts::MOVIE_FAILED_SPACE, None)),
         Problem::SourceGone | Problem::Nothing | Problem::Other { .. } => None,
     }
 }
@@ -28,9 +28,9 @@ impl App {
     /// Something from one of the programs that record. Each has a number, and those that nobody needs any more are not
     /// heard.
     pub(super) fn hear_recorder(&mut self, client: u32, told: Told) -> Result<()> {
-        if !self.filming.as_ref().is_some_and(|filming| filming.crew.is(client)) {
-            return self.hear_replay(client, told);
-        }
+        let filming = self.filming.as_ref().filter(|filming| filming.crew.is(client));
+        let Some(filming) = filming else { return self.hear_replay(client, told) };
+        let is_thrown_away = filming.is_unwanted || filming.is_restarting;
         let (message, pixels) = match told {
             Told::Said(message, pixels) => (message, pixels),
             Told::Gone => return self.lose_recorder(),
@@ -45,6 +45,8 @@ impl App {
             }
             FromRecorder::Started => self.step_film(Event::Started),
             FromRecorder::Progress { seconds, bytes, microphone, .. } => self.show_progress(seconds, bytes, microphone),
+            // It has ended by itself just when somebody has thrown it away, which is told next.
+            FromRecorder::Finished { .. } | FromRecorder::Failed { .. } if is_thrown_away => Ok(()),
             FromRecorder::Finished { movie, ending, poster } => self.take_film(movie, ending, poster, pixels),
             FromRecorder::Discarded => self.go_on_without_movie(),
             FromRecorder::Failed { problem } => self.fail_film(&problem),
@@ -104,9 +106,13 @@ impl App {
 
     fn fail_film(&mut self, problem: &Problem) -> Result<()> {
         let Some(filming) = &mut self.filming else { return Ok(()) };
+        let (phase, monitor) = (filming.film.state.phase(), filming.monitor);
+        // There was nothing that it could begin with. Why that is so it has said before.
+        if phase == Phase::Starting && *problem == Problem::Nothing {
+            return Ok(());
+        }
         // Names no file, and nothing that is on the screen.
         self.report.note("film-problem", &format!("{problem:?}"));
-        let (phase, monitor) = (filming.film.state.phase(), filming.monitor);
         filming.crew.start_over();
         // The replay may have the only encoder that there is.
         if *problem == Problem::NoEncoder && self.hold_replay()? {
@@ -138,10 +144,8 @@ impl App {
         if filming.is_unwanted || filming.is_restarting {
             let begins_again = filming.is_restarting;
             self.go_on_without_movie()?;
-            if begins_again {
-                self.hire();
-            }
-            return Ok(());
+            // The next one gets as much time as this one.
+            return if begins_again { self.start_film() } else { Ok(()) };
         }
         let (phase, monitor) = (filming.film.state.phase(), filming.monitor);
         self.report.note("film-problem", "gone");
@@ -161,8 +165,17 @@ impl App {
         }
     }
 
+    /// The other program says nothing any more. It gets a moment to finish what it has begun, and everything else
+    /// follows from its end, which is always told.
+    pub(super) fn lose_hope(&mut self) {
+        self.report.note("film-problem", "silent");
+        if let Some(filming) = &mut self.filming {
+            filming.crew.let_go();
+        }
+    }
+
     /// The movie has not been finished, but everything is there up to the last moment before that.
-    pub(super) fn rescue_film(&mut self) -> Result<()> {
+    fn rescue_film(&mut self) -> Result<()> {
         let Some(filming) = &mut self.filming else { return Ok(()) };
         filming.film.state.end();
         if filming.crew.let_go() {

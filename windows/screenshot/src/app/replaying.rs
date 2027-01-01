@@ -26,6 +26,9 @@ use crate::recording::{Patience, Target, Workshop, chosen, is_passing, replay_jo
 use crate::report::now;
 use crate::texts;
 
+/// Longer than this nobody waits for a movie of the last seconds, in milliseconds.
+const PATIENCE: u32 = 60_000;
+
 /// What is kept: how, and for how many seconds. It says nothing of the folder.
 type Plan = (RecordJob, u32);
 
@@ -40,10 +43,10 @@ pub struct Replay {
     patience: Patience,
     /// The name of the screen that the user was looking at when they have switched it on.
     display: Option<String>,
-    /// Where the last seconds are being saved.
-    workshop: Option<Workshop>,
-    /// Somebody has asked for them, and waits.
+    /// Somebody waits for a movie of the last seconds.
     is_saving: bool,
+    /// Where it is made.
+    workshop: Option<Workshop>,
     is_locked: bool,
     /// A recording needs the computer for itself.
     is_held: bool,
@@ -51,7 +54,7 @@ pub struct Replay {
     is_told: bool,
 }
 
-/// The same for all screens of a computer that is used at the moment.
+/// All of a screen.
 fn target(monitor: &monitors::Monitor) -> Target {
     Target::whole(monitor.name.clone(), monitor.bounds(), monitor.scale)
 }
@@ -222,16 +225,19 @@ impl App {
             // Names no file, and nothing that is on the screen.
             self.report.note("replay-problem", &format!("{problem:?}"));
         }
-        if self.replay.is_saving {
-            if let Some(workshop) = self.end_saving() {
-                self.clear_away(workshop);
-            }
-            if problem == Some(&Problem::Nothing) {
-                // It still keeps what happens, only there was not enough of it yet.
-                self.tell(texts::REPLAY_NOTHING.get(), index)?;
-                return self.follow_replay();
-            }
-            self.tell(texts::REPLAY_FAILED.get(), index)?;
+        let (was_saving, workshop) = (self.replay.is_saving, self.end_saving());
+        // Before that, the other program does not know that there should be a movie.
+        let was_asked = workshop.is_some();
+        if let Some(workshop) = workshop {
+            self.clear_away(workshop);
+        }
+        if was_saving {
+            let is_early = problem == Some(&Problem::Nothing);
+            self.tell(if is_early { texts::REPLAY_NOTHING } else { texts::REPLAY_FAILED }.get(), index)?;
+        }
+        if was_asked && problem.is_some() {
+            // That was only about the movie. It still keeps what happens.
+            return self.follow_replay();
         }
         match problem.filter(|problem| !is_passing(problem)) {
             Some(problem) => {
@@ -261,9 +267,17 @@ impl App {
         unsafe { SetTimer(Some(self.window), REPLAY_TIMER, pause * 1000, None) };
     }
 
-    /// The pause after a failure is over.
+    /// The pause after a failure is over, or a movie of the last seconds should have been there long ago.
     pub(super) fn renew_replay(&mut self) -> Result<()> {
-        if self.replay.client.is_none() {
+        if self.replay.is_saving {
+            // Nobody can rely on a program that does not answer, and it may not even hear that it should stop.
+            self.report.note("replay-problem", "silent");
+            if let Some(workshop) = self.end_saving() {
+                self.clear_away(workshop);
+            }
+            self.stop_replay();
+            self.tell(texts::REPLAY_FAILED.get(), self.monitor_with_pointer())?;
+        } else if self.replay.client.is_none() {
             self.replay.plan = None;
         }
         self.follow_replay()
@@ -283,6 +297,8 @@ impl App {
             return self.tell(words.get(), index);
         }
         self.replay.is_saving = true;
+        // SAFETY: A timer of this window.
+        unsafe { SetTimer(Some(self.window), REPLAY_TIMER, PATIENCE, None) };
         let (archive, mail) = (self.archive(), self.mail.0.clone());
         thread::spawn(move || {
             let workshop = Workshop::near(&archive.folder(&Source::default()));
@@ -292,6 +308,13 @@ impl App {
     }
 
     fn save_replay_in(&mut self, workshop: io::Result<Workshop>) -> Result<()> {
+        if !self.replay.is_saving {
+            // It was too late for that, and somebody was told so.
+            if let Ok(workshop) = workshop {
+                self.clear_away(workshop);
+            }
+            return Ok(());
+        }
         match (workshop, &self.replay.client) {
             (Ok(workshop), Some(client)) => {
                 let folder = workshop.folder.clone();
@@ -308,7 +331,10 @@ impl App {
     }
 
     fn end_saving(&mut self) -> Option<Workshop> {
-        self.replay.is_saving = false;
+        if std::mem::take(&mut self.replay.is_saving) {
+            // SAFETY: A timer of this window.
+            let _ = unsafe { KillTimer(Some(self.window), REPLAY_TIMER) };
+        }
         self.replay.workshop.take()
     }
 

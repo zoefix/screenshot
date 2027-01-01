@@ -30,7 +30,10 @@ impl App {
                 self.change_film(Change::Fading(!is_fading))
             }
             Some(Wish::Tick) => self.step_film(Event::Tick),
-            Some(Wish::LoseHope) => self.rescue_film(),
+            Some(Wish::LoseHope) => {
+                self.lose_hope();
+                Ok(())
+            }
             None => Ok(()),
         }
     }

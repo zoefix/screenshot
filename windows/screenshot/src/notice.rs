@@ -83,7 +83,7 @@ impl Notice {
         is_secret: bool,
         is_calm: bool,
     ) -> Result<Self> {
-        let (word, scale) = (texts::ACTION_OPEN_SETTINGS.get(), monitor.scale);
+        let (word, scale) = (texts::STUDIO_RECORDING_OPEN_SETTINGS.get(), monitor.scale);
         let (_, width, height) = easel.letters.lay_out_within(text, WORDS, WIDEST)?;
         let button = easel.letters.lay_out(word, WORDS)?.1 + 2.0 * AROUND_WORD;
         let (wide, high) = (width.max(button) + 32.0, height + BUTTON + 3.0 * GAP);

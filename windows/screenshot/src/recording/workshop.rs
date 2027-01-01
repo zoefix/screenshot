@@ -15,6 +15,8 @@ const SUFFIX: &str = ".recording";
 const MOST_NUMBERS: u32 = 9999;
 /// As many folders as the setting remembers.
 const MOST_FOLDERS: usize = 4;
+/// What Windows says about a file that somebody else has open.
+const IN_USE: i32 = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workshop {
@@ -62,14 +64,27 @@ impl Workshop {
         self.folder.join("finished").with_added_extension(extension)
     }
 
-    /// Deletes it with everything in it. Whoever has written the movie may need a moment to let go of it.
-    pub fn close(&self) {
+    /// Waits until nobody writes the movie any more, but not forever. Returns whether that is so.
+    pub fn wait(&self) -> bool {
+        for _ in 0..300 {
+            if !native::is_in_use(&self.movie()) {
+                return true;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    /// Deletes it with everything in it. Whoever has written the movie may need a moment to let go of it. Returns
+    /// whether it is gone.
+    pub fn close(&self) -> bool {
         for _ in 0..50 {
             match fs::remove_dir_all(&self.folder) {
                 Err(error) if error.kind() != ErrorKind::NotFound => sleep(Duration::from_millis(100)),
-                _ => return,
+                _ => return true,
             }
         }
+        false
     }
 }
 
@@ -89,7 +104,6 @@ pub fn bring(file: &Path, place: &Path, name: &str, extension: &str) -> io::Resu
 
 /// Windows refuses to touch what somebody else has open, and virus scanners look at every new file for a moment.
 fn patiently(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
-    const IN_USE: i32 = 32;
     for _ in 0..50 {
         match work() {
             Err(error) if error.kind() == ErrorKind::PermissionDenied || error.raw_os_error() == Some(IN_USE) => {
@@ -125,13 +139,22 @@ pub fn left_behind(list: &str) -> Vec<Workshop> {
 
 #[cfg(windows)]
 mod native {
+    use std::fs::OpenOptions;
     use std::io;
+    use std::os::windows::fs::OpenOptionsExt;
     use std::path::Path;
 
     use windows::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_HIDDEN, MOVEFILE_COPY_ALLOWED, MoveFileExW, SetFileAttributesW,
     };
     use windows::core::HSTRING;
+
+    use super::IN_USE;
+
+    pub fn is_in_use(file: &Path) -> bool {
+        let opened = OpenOptions::new().write(true).share_mode(0).open(file);
+        opened.is_err_and(|error| error.raw_os_error() == Some(IN_USE))
+    }
 
     /// Nobody has to see it. If that does not work, it is only in the way.
     pub fn hide(folder: &Path) {
@@ -160,6 +183,10 @@ mod native {
 mod native {
     use std::io;
     use std::path::Path;
+
+    pub fn is_in_use(_: &Path) -> bool {
+        false
+    }
 
     pub fn hide(_: &Path) {}
 
@@ -202,9 +229,8 @@ mod tests {
             assert_eq!((path.as_path(), fs::read(&path).unwrap()), (target.join(name).as_path(), vec![number as u8]));
         }
         assert!(bring(&workshop.movie(), &target, "Nothing", "mp4").is_err(), "there is no movie any more");
-        workshop.close();
-        assert!(!workshop.folder.exists());
-        workshop.close();
+        assert!(workshop.close() && !workshop.folder.exists());
+        assert!(workshop.close(), "it is gone already");
     }
 
     #[test]
@@ -215,6 +241,17 @@ mod tests {
         assert_eq!(one.converted("gif"), one.folder.join("finished.gif"));
         fs::write(one.movie(), [1, 2, 3]).unwrap();
         assert_eq!((one.size(), other.size()), (3, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn knows_whether_somebody_still_writes_a_movie() {
+        let place = Place::new("use");
+        let workshop = Workshop::near(&place.0).unwrap();
+        let writer = fs::File::create(workshop.movie()).unwrap();
+        assert!(native::is_in_use(&workshop.movie()));
+        drop(writer);
+        assert!(workshop.wait());
     }
 
     #[test]

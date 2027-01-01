@@ -20,7 +20,7 @@ use crate::report::now;
 use crate::texts::{self, Text};
 use crate::thumbnail::{Card, Clip, Kept, largest};
 
-/// Less than this, in bytes, and there is no picture in a movie.
+/// Less than this, in bytes, and there is no picture in a movie. Its file is there before it has begun.
 const LEAST: u64 = 16 * 1024;
 
 /// A movie in the folder where it was made, on its way to the user.
@@ -148,7 +148,8 @@ impl App {
     /// Nobody wants what is in it.
     pub(super) fn clear_away(&mut self, workshop: Workshop) {
         self.forget_workshop(&workshop.folder);
-        thread::spawn(move || workshop.close());
+        // A program that hangs is ended after a while, and holds on to its files until then.
+        thread::spawn(move || (0..6).any(|_| workshop.close()));
     }
 
     // MARK: On the way
@@ -166,8 +167,8 @@ impl App {
                     None => Ok(()),
                 });
             });
-            let (window, folder, monitor) = (window.map(Sendable), reel.workshop.folder, reel.monitor);
-            mail.run(move |app| app.take_movie(window.map(Sendable::get), &folder, delivered, monitor));
+            let (window, workshop, monitor) = (window.map(Sendable), reel.workshop, reel.monitor);
+            mail.run(move |app| app.take_movie(window.map(Sendable::get), workshop, delivered, monitor));
         });
         Ok(())
     }
@@ -197,7 +198,7 @@ impl App {
     fn take_movie(
         &mut self,
         window: Option<HWND>,
-        folder: &Path,
+        workshop: Workshop,
         Delivered { file, is_makeshift }: Delivered,
         monitor: usize,
     ) -> Result<()> {
@@ -211,7 +212,7 @@ impl App {
                 return self.explain(&unsaved(&error), monitor);
             }
         };
-        self.forget_workshop(folder);
+        self.clear_away(workshop);
         if self.settings.get(&key::COPY_RECORDING) {
             self.copy_movie(file.clone())?;
         }
@@ -250,6 +251,11 @@ impl App {
         let (format, mail) = (self.settings.get(&key::RECORD_FORMAT), self.mail.0.clone());
         let scale = self.monitors().get(monitor).map_or(1.0, |monitor| monitor.scale);
         thread::spawn(move || {
+            // If this program has come back quickly, the other one may still be writing, and two at a time would ruin the
+            // movie. Should that never end, the next start has another look.
+            if !workshop.wait() {
+                return;
+            }
             let repaired = recorder::repair(&workshop.movie());
             let (movie, format) = match repaired {
                 Ok(movie) => (Some(movie).filter(|movie| movie.seconds > 0.0), format),
@@ -276,7 +282,7 @@ impl App {
     pub(super) fn rescue_left_behind(&mut self) {
         let origin = self.monitors().first().map(|monitor| monitor.place).unwrap_or_default();
         for workshop in left_behind(&self.settings.get(&key::UNFINISHED_RECORDING)) {
-            if workshop.size() > 0 {
+            if workshop.size() >= LEAST {
                 self.rescue(workshop, 0, origin, texts::RECORD_RESCUED);
             } else {
                 self.clear_away(workshop);

@@ -20,7 +20,7 @@ pub enum Wish {
     Fade,
     /// A second of the countdown has gone by.
     Tick,
-    /// The other program does not finish the movie.
+    /// The other program does not do what it was asked for.
     LoseHope,
 }
 

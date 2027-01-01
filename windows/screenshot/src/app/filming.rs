@@ -216,7 +216,7 @@ impl App {
     }
 
     /// Takes everything off the screen that does not belong into the first picture, and then lets the movie begin.
-    fn start_film(&mut self) -> Result<()> {
+    pub(super) fn start_film(&mut self) -> Result<()> {
         self.notice = None;
         let Some(filming) = &mut self.filming else { return Ok(()) };
         filming.is_clear = false;
@@ -265,9 +265,12 @@ impl App {
     pub(super) fn leave_film(&mut self) {
         let Some(mut filming) = self.filming.take() else { return };
         filming.crew.dismiss();
-        if let Some(workshop) = filming.crew.workshop.take().filter(|_| filming.film.state.is_open()) {
-            self.forget_workshop(&workshop.folder);
-            let _ = fs::remove_dir_all(&workshop.folder);
+        let workshop = filming.crew.workshop.take().filter(|_| filming.film.state.is_open());
+        // If the other program has not let go of it yet, the next start clears it away.
+        if let Some(Workshop { folder }) = workshop
+            && fs::remove_dir_all(&folder).is_ok()
+        {
+            self.forget_workshop(&folder);
         }
     }
 

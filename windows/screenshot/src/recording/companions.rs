@@ -67,7 +67,8 @@ impl Companions {
             }
         }
         let wants_keys = self.keys.is_some();
-        if !is_live || !(shows_clicks || wants_keys) {
+        let is_needed = is_live && (shows_clicks || wants_keys);
+        if !is_needed {
             self.listener = None;
             return self.keys.as_mut().map_or(Ok(()), |(_, panel, _)| panel.clear());
         }

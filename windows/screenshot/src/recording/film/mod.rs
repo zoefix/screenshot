@@ -26,8 +26,8 @@ use crate::monitors::{self, Monitor};
 use crate::notice::Notice;
 use crate::texts;
 
-/// The timers of the bar: for the countdown, for a movie that should be finished, and for what is in the picture until
-/// the other program has stopped looking.
+/// The timers of the bar: for the countdown, for an answer of the other program, and for what is in the picture until
+/// that one has stopped looking.
 const COUNT_TIMER: usize = 1;
 const PATIENCE_TIMER: usize = 2;
 const LEAVE_TIMER: usize = 3;
