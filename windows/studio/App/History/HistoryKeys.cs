@@ -12,6 +12,7 @@ internal static class HistoryKeys
         (Modifiers.None, VirtualKey.Enter) => HistoryAction.Edit,
         (Modifiers.Control, VirtualKey.C) => HistoryAction.Copy,
         (Modifiers.None, VirtualKey.O) => HistoryAction.Read,
+        (Modifiers.None, VirtualKey.T) => HistoryAction.Translate,
         (Modifiers.None, VirtualKey.P) => HistoryAction.Pin,
         (Modifiers.Control, VirtualKey.S) => HistoryAction.Save,
         (Modifiers.None, VirtualKey.Delete) => HistoryAction.Delete,

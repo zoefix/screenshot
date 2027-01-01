@@ -37,6 +37,9 @@ public enum EditorAction
     /// <summary>The text of the image lights up and is copied, or the image gets its light back.</summary>
     Read,
 
+    /// <summary>The image opens with its texts in another language.</summary>
+    Translate,
+
     /// <summary>The look of the image shows at the side, or goes again.</summary>
     ShowLook,
 }
@@ -100,6 +103,7 @@ public static class EditorKeys
         (Modifiers.None, 'I') => new(EditorAction.PickColor),
         (Modifiers.None, 'P') => new(EditorAction.Pin),
         (Modifiers.None, 'O') => new(EditorAction.Read),
+        (Modifiers.None, 'T') => new(EditorAction.Translate),
         (Modifiers.None, >= '0' and <= '9') => new(EditorAction.Tool, Tool: MarkTools.For((char)key)),
         (Modifiers.None, >= NumPad0 and <= NumPad0 + 9) => new(EditorAction.Tool, Tool: MarkTools.For((char)('0' + key - NumPad0))),
         _ => null,
@@ -135,6 +139,7 @@ public static class EditorKeys
         EditorAction.Save => "Ctrl+S",
         EditorAction.Pin => "P",
         EditorAction.Read => "O",
+        EditorAction.Translate => "T",
         EditorAction.Accept => "Enter",
         EditorAction.Leave => "Esc",
         _ => null,

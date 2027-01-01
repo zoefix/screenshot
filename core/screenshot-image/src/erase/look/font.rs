@@ -54,7 +54,7 @@ pub(super) fn interpolated(place: f64, points: &[(f64, f64)]) -> f64 {
 
 /// From the top of the highest character to the bottom of the lowest. Marks and Latin letters are smaller.
 pub(super) fn dense_height(ends: &[Ends]) -> f64 {
-    let highest = ends.iter().map(Ends::height).fold(0.0, f64::max);
+    let highest = highest(ends);
     let characters = || ends.iter().filter(move |ends| ends.height() >= 0.8 * highest);
     let top = characters().map(|ends| ends.top).fold(f64::INFINITY, f64::min);
     let bottom = characters().map(|ends| ends.bottom).fold(f64::NEG_INFINITY, f64::max);
@@ -67,9 +67,7 @@ pub(super) fn dense_height(ends: &[Ends]) -> f64 {
 /// Whatever is as high as capitals counts as such. Without high letters nobody can tell "on" from "OK", and since lines
 /// of nothing but capitals or digits are far more frequent, the letters are taken for these.
 pub(super) fn capital_height(ends: &[Ends], bold: f64, scale: f64, weight_at: &dyn Fn(f64) -> f64) -> f64 {
-    let highest = ends.iter().map(Ends::height).fold(0.0, f64::max);
-    let large: Vec<Ends> = ends.iter().copied().filter(|ends| ends.height() >= 0.5 * highest).collect();
-    let baseline = baseline(&large, highest);
+    let (highest, baseline) = (highest(ends), base(ends));
     let slack = 0.0525 * highest + 0.45;
     let (mut standing, mut hanging) = (Vec::new(), Vec::new());
     for ends in ends.iter().filter(|ends| ends.height() >= 0.4 * highest) {
@@ -100,6 +98,17 @@ pub(super) fn capital_height(ends: &[Ends], bold: f64, scale: f64, weight_at: &d
         }
     }
     best.map_or(highest - bold, |fit| fit.capital_height(&standing))
+}
+
+fn highest(ends: &[Ends]) -> f64 {
+    ends.iter().map(Ends::height).fold(0.0, f64::max)
+}
+
+/// The line that letters stand on.
+pub(super) fn base(ends: &[Ends]) -> f64 {
+    let highest = highest(ends);
+    let large: Vec<Ends> = ends.iter().copied().filter(|ends| ends.height() >= 0.5 * highest).collect();
+    baseline(&large, highest)
 }
 
 /// The highest line that several letters stand on. Round ones reach a little below it, and some letters far.

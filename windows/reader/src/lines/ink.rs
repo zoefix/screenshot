@@ -27,6 +27,18 @@ impl Ink {
         Self { is_empty: contrasts.iter().map(|&contrast| f32::from(contrast) <= QUIET * strongest).collect() }
     }
 
+    /// Where the line begins.
+    pub fn first(&self) -> Option<f32> {
+        self.is_empty.iter().position(|is_empty| !is_empty).map(|column| column as f32)
+    }
+
+    /// How many columns have something in them around a place, without any empty one in between.
+    pub fn stretch(&self, at: f32) -> f32 {
+        let (before, after) = self.is_empty.split_at((at as usize).min(self.is_empty.len()));
+        let count = |columns: &mut dyn Iterator<Item = &bool>| columns.take_while(|is_empty| !**is_empty).count();
+        (count(&mut before.iter().rev()) + count(&mut after.iter())) as f32
+    }
+
     /// The widest stretch of empty columns between two places.
     pub fn gap(&self, from: f32, to: f32) -> Option<(f32, f32)> {
         let last = self.is_empty.len();
@@ -84,6 +96,7 @@ mod tests {
         assert_eq!(ink.gap(0.0, 2.0), None);
         assert_eq!(ink.gap(9.0, 99.0), Some((10.0, 14.0)));
         assert_eq!(ink.gap(6.5, 6.5), None);
+        assert_eq!((ink.first(), ink.stretch(0.5), ink.stretch(9.0), ink.stretch(3.0)), (Some(0.0), 2.0, 2.0, 0.0));
     }
 
     #[test]

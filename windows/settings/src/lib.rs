@@ -7,6 +7,7 @@ mod choices;
 mod hot_key;
 mod keys;
 mod messages;
+mod secret;
 mod store;
 
 pub use choices::{
@@ -18,4 +19,5 @@ pub use keys::{AnyKey, Key, SERVICES, all_keys, key};
 pub use messages::{
     CaptureAction, FromStudio, KeyAction, News, Pane, StudioWindow, ToStudio, UpdateState, read_message, write_message,
 };
+pub use secret::{wipe, wipe_bytes};
 pub use store::{Refused, Settings};

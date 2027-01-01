@@ -5,9 +5,10 @@
 //! picture opaque, and those of an atlas premultiplied.
 
 use std::io::{self, BufRead, ErrorKind, Read, Write};
+use std::mem;
 
 use screenshot_reading::{Problem, picture_length};
-use screenshot_settings::{read_message, write_message};
+use screenshot_settings::{read_message, wipe, write_message};
 use serde::{Deserialize, Serialize};
 
 use crate::{LetterJob, LetteredBlock, ModelAccess, ModelCheck, Outcome, TranslateJob, TranslationPage};
@@ -77,6 +78,18 @@ pub enum Answer {
         id: u32,
         problem: Problem,
     },
+}
+
+impl Request {
+    /// Overwrites the key of a service, once it is on its way.
+    pub(crate) fn forget_key(&mut self) {
+        let access = match self {
+            Self::Translate { job, .. } => job.model.as_mut(),
+            Self::Check { access, .. } => Some(access.as_mut()),
+            _ => None,
+        };
+        access.into_iter().for_each(|access| wipe(mem::take(&mut access.key)));
+    }
 }
 
 /// Something that may have pixels behind it.
@@ -180,9 +193,14 @@ mod tests {
         let mut bytes = Vec::new();
         let translate = Request::Translate { id: 1, width: 2, height: 1, job: job().into() };
         send(&mut bytes, &translate, b"\nABCDEF\n").unwrap();
+        let texts = [(3, "一".to_owned()), (12, "二".to_owned())].into();
+        let letter = LetterJob { scale: 2.0, page: job().page.unwrap(), texts };
+        let letter = Request::Letter { id: 2, width: 1, height: 1, job: letter.into() };
+        send(&mut bytes, &letter, b"ABCD").unwrap();
         send(&mut bytes, &Request::Stop { id: 1 }, &[]).unwrap();
         let mut input = bytes.as_slice();
         assert_eq!(listen(&mut input).unwrap(), Some((translate, b"\nABCDEF\n".to_vec())));
+        assert_eq!(listen(&mut input).unwrap(), Some((letter, b"ABCD".to_vec())));
         assert_eq!(listen(&mut input).unwrap(), Some((Request::Stop { id: 1 }, Vec::new())));
         assert_eq!(listen(&mut input).unwrap(), None);
     }

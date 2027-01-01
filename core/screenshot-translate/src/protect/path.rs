@@ -122,7 +122,7 @@ mod tests {
             ("~/Library/Preferences, then", "~/Library/Preferences"),
             ("./build.sh --all", "./build.sh"),
             ("../src/main.rs", "../src/main.rs"),
-            ("C:\\Users\\zoe\\file.txt", "C:\\Users\\zoe\\file.txt"),
+            ("C:\\Users\\anna\\file.txt", "C:\\Users\\anna\\file.txt"),
             ("D:/Games", "D:/Games"),
             ("\\\\server\\share", "\\\\server\\share"),
             ("$HOME/bin/tool", "$HOME/bin/tool"),

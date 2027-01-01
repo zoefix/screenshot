@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Screenshot.Studio.Messages;
 using Screenshot.Studio.Preferences;
+using Screenshot.Studio.Translation;
 using Xunit;
 
 namespace Screenshot.Studio.Tests;
@@ -63,6 +64,10 @@ public sealed class MessageTests
     [InlineData("""{"type":"update","state":"available","news":{"version":null}}""")]
     [InlineData("""{"type":"about","version":"1.0","saveFolder":null,"backdrops":"","wallpaper":null,"history":""}""")]
     [InlineData("""{"type":"about","version":"1.0","saveFolder":"","backdrops":"","wallpaper":null}""")]
+    [InlineData("""{"type":"model-key","id":-1,"isKept":true,"check":null}""")]
+    [InlineData("""{"type":"model-key","id":1,"isKept":true,"check":{"problem":null}}""")]
+    [InlineData("""{"type":"model-key","id":1,"isKept":true,"check":{"models":[{"id":"m","name":5}]}}""")]
+    [InlineData("""{"type":"assistants","reports":[{"trouble":null}]}""")]
     public void Nonsense_is_no_message(string line) => Assert.Null(MessageReader.Read(Encoding.UTF8.GetBytes(line)));
 
     [Fact]
@@ -77,6 +82,24 @@ public sealed class MessageTests
     {
         var read = Assert.IsType<ToStudio.Formats>(MessageReader.Read("""{"type":"formats","names":["png","jxl","pdf"]}"""u8.ToArray()));
         Check.Same([ImageFormat.Png, ImageFormat.Pdf], read.Names);
+    }
+
+    [Fact]
+    public void A_problem_that_this_version_does_not_know_is_still_one()
+    {
+        var line = """{"type":"model-key","id":1,"isKept":false,"check":{"models":[],"problem":{"type":"full-moon"}}}"""u8;
+        var read = Assert.IsType<ToStudio.ModelKey>(MessageReader.Read(line.ToArray()));
+        Assert.Equal(new ModelProblem(ProblemKind.Other), read.Check?.Problem);
+    }
+
+    /// <summary>It is part of this message and of nothing else, whoever writes that down.</summary>
+    [Fact]
+    public void Nobody_finds_a_key_in_a_log()
+    {
+        var access = new ModelAccess(
+            "openai", "chat", "https://api.openai.com/v1", ModelChoice.None, new ModelOptions(null, null, null, true, ""), "sk-secret");
+        Assert.DoesNotContain("secret", $"{access} {new FromStudio.ModelKey(1, KeyAction.Keep, access)}");
+        Assert.Contains("sk-secret", Encoding.UTF8.GetString(MessageWriter.Write(new FromStudio.ModelKey(1, KeyAction.Keep, access))));
     }
 
     [Fact]
@@ -145,6 +168,15 @@ public sealed class MessageTests
             ["type"] = "used", ["captures"] = JsonSerializer.SerializeToNode(used.Captures),
             ["action"] = CaptureActions.Names.Of(used.Action), ["files"] = JsonSerializer.SerializeToNode(used.Files),
         },
+        ToStudio.ModelKey key => new()
+        {
+            ["type"] = "model-key", ["id"] = key.Id, ["isKept"] = key.IsKept,
+            ["check"] = key.Check is { } check ? Describe(check) : null,
+        },
+        ToStudio.Assistants assistants => new()
+        {
+            ["type"] = "assistants", ["reports"] = new JsonArray([.. assistants.Reports.Select(report => Describe(report))]),
+        },
         ToStudio.Close => new() { ["type"] = "close" },
         _ => throw new ArgumentOutOfRangeException(nameof(message), message, null),
     };
@@ -163,6 +195,45 @@ public sealed class MessageTests
     {
         ["version"] = news.Version, ["title"] = news.Title, ["notes"] = news.Notes, ["page"] = news.Page,
         ["publishedAt"] = news.PublishedAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), ["size"] = news.Size,
+    };
+
+    private static JsonObject Describe(ModelCheck check) => new()
+    {
+        ["models"] = new JsonArray([.. check.Models.Select(model => new JsonObject
+        {
+            ["id"] = model.Id, ["name"] = model.Name, ["traits"] = Describe(model.Traits),
+        })]),
+        ["problem"] = check.Problem is { } problem ? Describe(problem) : null,
+        ["traits"] = check.Traits is { } traits ? Describe(traits) : null,
+        ["seconds"] = check.Seconds,
+    };
+
+    private static JsonObject Describe(ModelTraits traits)
+    {
+        var described = new JsonObject { ["without"] = JsonSerializer.SerializeToNode(traits.Without) };
+        // What nobody knows is not there at all.
+        if (traits.Sees is { } sees) described["sees"] = sees;
+        if (traits.Efforts is { } efforts) described["efforts"] = JsonSerializer.SerializeToNode(efforts);
+        return described;
+    }
+
+    private static JsonObject Describe(ModelProblem problem)
+    {
+        var described = new JsonObject { ["type"] = ModelProblem.Names.Of(problem.Kind) };
+        if (problem.Kind == ProblemKind.TooManyRequests) described["seconds"] = problem.Seconds;
+        if (problem.Kind == ProblemKind.Other) described["status"] = problem.Status;
+        return described;
+    }
+
+    private static JsonObject Describe(AssistantReport report) => new()
+    {
+        ["assistant"] = report.Assistant, ["trouble"] = report.Trouble,
+        ["models"] = new JsonArray([.. report.Models.Select(model => new JsonObject
+        {
+            ["id"] = model.Id, ["name"] = model.Name, ["efforts"] = JsonSerializer.SerializeToNode(model.Efforts),
+            ["effort"] = model.Effort, ["by"] = model.By, ["paid"] = model.IsPaid,
+        })]),
+        ["usual"] = report.Usual is { } usual ? new JsonObject { ["model"] = usual.Model, ["effort"] = usual.Effort } : null,
     };
 
     /// <summary>What this program would have to want to say exactly that.</summary>
@@ -191,6 +262,10 @@ public sealed class MessageTests
                 message.TryGetProperty("scale", out var scale) ? scale.GetDouble() : 1),
             "made" => new FromStudio.Made(Text("path")),
             "import" => new FromStudio.Import(Texts("paths")),
+            "model-key" => new FromStudio.ModelKey(
+                message.GetProperty("id").GetUInt32(), KeyActions.Names.Find(Text("action"))!.Value,
+                ModelJson.ReadAccess(message.GetProperty("access"))),
+            "look-at-assistants" => new FromStudio.LookAtAssistants(),
             var type => throw new InvalidOperationException($"nobody here says {type}"),
         };
     }

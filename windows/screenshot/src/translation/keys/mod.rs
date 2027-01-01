@@ -4,7 +4,7 @@
 #[cfg(windows)]
 mod ring;
 
-use screenshot_settings::KeyAction;
+use screenshot_settings::{KeyAction, wipe};
 use screenshot_translation::{ModelAccess, ModelCheck, ModelProblem, ModelService};
 use serde_json::Value;
 
@@ -65,7 +65,7 @@ pub fn obey(keys: &impl Keys, action: KeyAction, mut access: ModelAccess) -> Ver
         KeyAction::Keep => {
             let is_kept = is_possible(&access.key) && keys.keep(&place, name(&access), &access.key);
             wipe(access.key);
-            known(is_kept || keys.has_key(&place))
+            known(is_kept)
         }
         KeyAction::Forget => known(!keys.forget(&place)),
         KeyAction::Check => {
@@ -101,19 +101,6 @@ fn name(access: &ModelAccess) -> &str {
 
 pub fn failed(problem: ModelProblem) -> ModelCheck {
     ModelCheck { problem: Some(problem), ..ModelCheck::default() }
-}
-
-/// Overwrites a key that nobody needs any more, as far as that is possible.
-pub fn wipe(key: String) {
-    wipe_bytes(&mut key.into_bytes());
-}
-
-/// The same for its bytes.
-pub fn wipe_bytes(bytes: &mut [u8]) {
-    for byte in bytes {
-        // SAFETY: Only writes where the slice is. Nobody reads it again, and without this nothing would be written at all.
-        unsafe { std::ptr::write_volatile(byte, 0) };
-    }
 }
 
 #[cfg(test)]
@@ -213,8 +200,8 @@ pub mod tests {
             let (is_kept, check, asked) = answer(&pocket, KeyAction::Check, access(OWN, key));
             assert!(is_kept && asked.is_none());
             assert_eq!(check.unwrap().problem, Some(ModelProblem::BadKey));
-            // The one before is still there.
-            assert_eq!(answer(&pocket, KeyAction::Keep, access(OWN, key)), (true, None, None));
+            // The one before is still there, but nobody should think that this one is.
+            assert_eq!(answer(&pocket, KeyAction::Keep, access(OWN, key)), (false, None, None));
             assert_eq!(pocket.key("api.openai.com").as_deref(), Some("sk-1"));
         }
     }
@@ -231,12 +218,5 @@ pub mod tests {
         assert!(sent(&|value| value["endpoint"] = json!("x".repeat(5000))).is_none());
         assert!(sent(&|value| value["protocol"] = json!("gopher")).is_none());
         assert!(read(json!({ "service": "openai" })).is_none() && read(Value::Null).is_none());
-    }
-
-    #[test]
-    fn nothing_is_left_of_a_key() {
-        let mut bytes = *b"sk-secret";
-        wipe_bytes(&mut bytes);
-        assert_eq!(bytes, [0; 9]);
     }
 }

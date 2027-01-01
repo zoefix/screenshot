@@ -39,7 +39,9 @@ impl<'a> GlossaryWords<'a> {
             return self.appear_in(text);
         }
         let open: Vec<&str> = open_ranges(text).into_iter().map(|range| &text[range]).collect();
-        let has_nothing_else = |part: &&str| !self.replaced(part, |_| "").contains(char::is_alphabetic);
+        // These are signs of code and of sums, and no punctuation.
+        let counts = |letter: char| letter.is_alphabetic() || "$+<=>^`|~".contains(letter);
+        let has_nothing_else = |part: &&str| !self.replaced(part, |_| "").contains(counts);
         open.iter().any(|part| self.appear_in(part)) && open.iter().all(has_nothing_else)
     }
 

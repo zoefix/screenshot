@@ -50,7 +50,12 @@ Add `--purge` to remove settings and caches as well.
 
 Your browser and Windows will warn you, because we sign the installer ourselves and pay no company to vouch for us. Keep the file, then click **More info** and **Run anyway**. Computers with Smart App Control do not open it at all.
 
-On Windows, you can take, annotate and pin screenshots, hide what nobody should see, get the text out of them, find them again in the history, and record the screen. The shortcut is <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>, and <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>2</kbd> for a recording. Translation and some smaller things you see below are [still to come](#what-comes-next). It has been tried on a real computer with Windows 11, but for Windows 10 only on virtual machines.
+The shortcut is <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>1</kbd>, and <kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>2</kbd> for a recording. Nearly everything you see below works on Windows as well. What is different:
+
+- **Translations need a model or an agent,** because Windows has none of its own. Choose one in the settings first. Only Simplified and Traditional Chinese are turned into each other without one.
+- **Shortcuts and Control Center belong to macOS.** Other programs can use the [addresses](#start-it-from-anywhere) of the app instead.
+- **No MOV, ProRes or transparent MP4,** because Windows has nothing that makes them. Movies with a transparent background are WebP or APNG.
+- **Tried on a real computer with Windows 11,** but for Windows 10 only on virtual machines.
 
 ## Take a screenshot
 
@@ -95,9 +100,9 @@ All of it happens on your Mac, in a program that ends when it is done.
 
 Press <kbd>T</kbd>, before or after you draw an area. The words change right where they are, in the same size and color, as if the page had been made in your language.
 
-- **Free, offline and private.** Your Mac translates 20 languages by itself, usually in less than a second. Nothing leaves it.
+- **Free, offline and private.** Your Mac translates 20 languages by itself, usually in less than a second. Nothing leaves it. Windows cannot do that, so choose one of the next two there.
 - **Better with a model.** Add a key for OpenAI, Anthropic, Google, DeepSeek, Kimi, Qwen, GLM, MiniMax, Grok, Mistral, OpenRouter or any compatible service. The translation of your Mac is there at once, and the model, which sees the whole picture, then improves it sentence by sentence. You choose the model, how long it thinks and what it gets to see.
-- **Or with what you already have.** Codex, Antigravity, DeepSeek Harness and Qwen Code translate on your plan, without a key. Models in Ollama and LM Studio never leave your Mac.
+- **Or with what you already have.** Codex, Antigravity, DeepSeek Harness and Qwen Code translate on your plan, without a key. With the models in Ollama and LM Studio, nothing leaves your computer.
 - **What should stay, stays.** Code, addresses, numbers, shortcuts, icons and the names in your glossary.
 - **Look behind it.** Hold <kbd>⌥</kbd> to see the original, or put both next to each other. Click a sentence to copy or change it.
 - **Careful with secrets.** Card numbers and keys go to a model only if you say so, and even then they are covered. Apps such as your bank can be left out altogether.
@@ -141,7 +146,7 @@ Press <kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd>, or <kbd>R</kbd> in a selection. 
 
 - **Shortcuts, Spotlight and Siri.** Take a screenshot, copy text, translate, record or save the last seconds, as a step of any shortcut.
 - **Control Center.** Add buttons for screenshots, recordings, text and translations there, or right to the menu bar.
-- **Scripts and other apps.** Open an address, for example with `open -g "screenshot://capture/area?delay=3"`.
+- **Scripts and other apps.** Open an address, for example with `open -g "screenshot://capture/area?delay=3"` on a Mac, or `start screenshot://capture/area?delay=3` on Windows.
 
 <details>
 <summary>All addresses</summary>
@@ -160,8 +165,8 @@ Captures can wait 1 to 60 seconds, except for recordings. A recording still begi
 ## Made for everyone
 
 - **Nothing needs a mouse.** Draw an area, put an arrow on it, read it, translate it, record it: every function has a key, and <kbd>?</kbd> shows them all.
-- **VoiceOver finds everything**: windows and areas, each annotation, each translated sentence, thumbnails and pinned images, with all that can be done to them.
-- **It follows your Mac.** Increase contrast, reduce transparency, reduce motion, differentiate without color: what you have set once is true here as well.
+- **VoiceOver and Narrator find everything**: windows and areas, each annotation, each translated sentence, thumbnails and pinned images, with all that can be done to them.
+- **It follows your computer.** Increase contrast, reduce transparency, reduce motion, differentiate without color, and the contrast themes of Windows: what you have set once is true here as well.
 
 ## Light on purpose
 
@@ -182,7 +187,7 @@ The memory check is part of the automatic tests: a change that makes the app gro
 
 - **One permission: Screen & System Audio Recording.** It is used only when you press the shortcut. Microphone, camera and Input Monitoring, for showing keys, are asked for only when you turn these on for a recording. Permission to control your Mac is asked for only if you let scrolling captures scroll by themselves.
 - **You decide what is kept.** Turn the history off, set a limit, or leave out the apps that are nobody's business, such as your bank.
-- **Nothing leaves your Mac unless you ask for it.** No account, no analytics, no server. The app looks for a new version on GitHub, which you can turn off, and talks to a model only if you have chosen one for translations. Your keys are in the keychain, and each goes to its own service and nowhere else.
+- **Nothing leaves your Mac unless you ask for it.** No account, no analytics, no server. The app looks for a new version on GitHub, which you can turn off, and talks to a model only if you have chosen one for translations. Your keys are in the keychain, or in the Credential Manager of Windows, and each goes to its own service and nowhere else.
 - **Updates are verified** against the size and SHA-256 of the release and the Apple developer signature of the installed app before they replace anything. On Windows, a signature that only the maintainer can make takes the place of the one from Apple.
 
 ## Settings
@@ -199,8 +204,7 @@ Built from the system's own controls, in English, 繁體中文, 简体中文 and
 | | |
 | --- | --- |
 | **On the Mac** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording, HDR, Shortcuts, Control Center |
-| **On Windows** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, pinned images, history, scrolling captures, screen recording |
-| **In progress** | Translation on Windows |
+| **On Windows** | Areas, windows, screens, elements, colors, styles, formats, thumbnails, annotations, redaction, text, translation, pinned images, history, scrolling captures, screen recording |
 | **Later** | Linux |
 
 The complete design is in [`spec/`](spec/DESIGN.md) (Traditional Chinese).

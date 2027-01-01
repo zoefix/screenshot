@@ -108,8 +108,10 @@ impl Drop for Translator {
 }
 
 fn write(mut input: impl Write, requests: mpsc::Receiver<(Request, Option<Arc<Picture>>)>) {
-    for (request, picture) in requests {
-        if send(&mut input, &request, picture.as_ref().map_or(&[], |picture| picture.pixels())).is_err() {
+    for (mut request, picture) in requests {
+        let sent = send(&mut input, &request, picture.as_ref().map_or(&[], |picture| picture.pixels()));
+        request.forget_key();
+        if sent.is_err() {
             break;
         }
     }

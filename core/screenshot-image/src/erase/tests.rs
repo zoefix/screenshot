@@ -739,6 +739,7 @@ fn letters_are_measured() {
                 let look = page.look(enlarged(drawn, [1, 2, 1, 1]), scale, false).unwrap();
                 check_look(&look, &drawn, ink, paper, height, weight);
                 assert!(!look.is_monospaced, "{look:?}");
+                assert!((look.base.unwrap() - start.1).abs() < 0.75, "{look:?}, on {}", start.1);
             }
         }
     }

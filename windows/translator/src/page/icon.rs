@@ -17,6 +17,8 @@ const SEARCHES: [&str; 5] = ["search", "find", "搜", "検索", "검색"];
 const SPACE: f32 = 0.28;
 /// The size of the font, compared with the height of a line.
 const SIZE: f32 = 1.0 / 1.2;
+/// No character takes less room than this, compared with the height of a line.
+const NARROWEST: f32 = 0.6;
 /// A single character of which reading is less sure than this may be anything. Of real ones it is far surer.
 const DOUBT: f32 = 0.8;
 
@@ -40,19 +42,20 @@ pub fn front(text: &str, words: &[PlacedWord<'_>]) -> usize {
     let least = if sign.is_alphabetic() { 0.42 } else { 0.33 };
     let gap = next.area.x - first.area.right();
     let is_icon = (has_space && !is_dense(sign) && gap > least * SIZE * first.area.height)
-        || takes_too_much(sign, has_space, first.area.x, others);
+        || takes_too_much(sign, has_space, &first.area, others);
     if is_icon { length } else { 0 }
 }
 
 /// Looks at the way from where the one begins to where the other does, compared with what that would be for a letter.
-/// The places of letters are only right by about a fifth.
-fn takes_too_much(sign: char, has_space: bool, start: f32, others: &[PlacedWord<'_>]) -> bool {
+/// The places of letters are only right by about a fifth, and those beside a dot by less.
+fn takes_too_much(sign: char, has_space: bool, first: &Area, others: &[PlacedWord<'_>]) -> bool {
+    let start = first.x;
     let space = if has_space { SPACE } else { 0.0 };
     if let Some((usual, longest)) = steps(others) {
         // What is between two characters without a space belongs to both of them, half and half. So where the second
         // one begins is better seen from its end.
         let begin = others[0].area.x.max(others[0].area.right() - longest);
-        let own = if is_dense(sign) { longest } else { width(sign) * usual };
+        let own = if is_dense(sign) { longest.max(NARROWEST * first.height) } else { width(sign) * usual };
         let most = match (has_space, is_dense(sign)) {
             (true, _) => 1.3,
             (false, true) => 1.7,
@@ -153,6 +156,15 @@ mod tests {
         // A flag of which reading is sure that it is a P.
         let flag = [piece("P", area(100.0, 30.0, 36.0, 38.0)), piece("Flag", area(92.0, 90.0, 52.0, 26.0))];
         assert_eq!(super::icons(&flag, &[]), [0]);
+    }
+
+    #[test]
+    fn a_character_before_a_narrow_one_is_no_icon() {
+        let words = |next: f32| {
+            [("開", 111.0, 141.0), ("く", 141.0, 141.0 + next), ("...", 141.0 + next, 181.0)]
+                .map(|(text, from, to)| PlacedWord { text, area: area(from, 127.0, to - from, 37.0) })
+        };
+        assert_eq!((front("開く...", &words(14.0)), front("開く...", &words(26.0))), (0, 0));
     }
 
     #[test]

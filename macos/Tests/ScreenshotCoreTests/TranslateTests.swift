@@ -59,7 +59,7 @@ import Testing
             }
         }
         #expect(reason("http://example.com") == .NotEncrypted)
-        #expect(reason("https://zoe:secret@example.com") == .HasCredentials)
+        #expect(reason("https://anna:secret@example.com") == .HasCredentials)
         #expect(reason("http://0x7f000001") == .Malformed)
     }
 

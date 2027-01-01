@@ -1,9 +1,9 @@
 //! What the user wants to have translated, and how often they want to ask for it.
 
+use screenshot_settings::wipe;
 use screenshot_translation::{ModelAccess, Origin, SecretPolicy, TranslateJob};
 
 use super::{Decision, Translation, Worker};
-use crate::translation::keys::wipe;
 use crate::translation::plan::Plan;
 use crate::translation::status::{Role, Status};
 

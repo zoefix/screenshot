@@ -161,7 +161,7 @@ mod tests {
             "Open ⟦1⟧ in ⟦2⟧, or visit ⟦3⟧.",
             &["README.md", "~/Documents", "https://example.com/a?b=c"],
         );
-        keeps("Write to zoe@example.com or @zoefix", "Write to ⟦1⟧ or ⟦2⟧", &["zoe@example.com", "@zoefix"]);
+        keeps("Write to anna@example.com or @annafix", "Write to ⟦1⟧ or ⟦2⟧", &["anna@example.com", "@annafix"]);
         keeps("Use `npm run build` or getName()", "Use ⟦1⟧ or ⟦2⟧", &["`npm run build`", "getName()"]);
         keeps("Version 26.4 needs 1.2.3-beta.1", "Version ⟦1⟧ needs ⟦2⟧", &["26.4", "1.2.3-beta.1"]);
         keeps("Save 50% ($1,299.00) on 16 GB", "Save ⟦1⟧ (⟦2⟧) on ⟦3⟧", &["50%", "$1,299.00", "16 GB"]);
@@ -227,7 +227,7 @@ mod tests {
             "A",
             "x = 5",
             "https://example.com",
-            "zoe@example.com",
+            "anna@example.com",
             "src/main.rs",
             "報告.pdf",
             "let total = items.count;",

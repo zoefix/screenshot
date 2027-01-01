@@ -5,8 +5,8 @@ use screenshot_translate::{is_same, languages};
 
 /// The name of a language in itself, such as 日本語.
 pub fn name_of(tag: &str) -> String {
-    let known = languages().into_iter().find(|language| is_same(&language.tag, tag));
-    known.map_or_else(|| tag.to_owned(), |language| language.name)
+    let name = |tag: String| languages().into_iter().find(|language| language.tag == tag).map(|language| language.name);
+    offered(tag).and_then(name).unwrap_or_else(|| tag.to_owned())
 }
 
 /// What the user wants to read: what they have chosen, or the language of the app. BCP 47.
@@ -33,7 +33,9 @@ fn offered(tag: &str) -> Option<String> {
     if tag.is_empty() {
         return None;
     }
-    languages().into_iter().map(|language| language.tag).find(|known| is_same(known, tag))
+    let tags = || languages().into_iter().map(|language| language.tag);
+    // Portuguese is there twice, for example.
+    tags().find(|known| known.eq_ignore_ascii_case(tag)).or_else(|| tags().find(|known| is_same(known, tag)))
 }
 
 #[cfg(test)]
@@ -54,5 +56,9 @@ mod tests {
             ("ja".into(), "en".into())
         );
         assert_eq!(name_of("zh-TW"), "繁體中文");
+        for language in languages() {
+            settings.set(&key::TRANSLATE_TARGET, language.tag.clone());
+            assert_eq!((target_language(&settings, "en"), name_of(&language.tag)), (language.tag, language.name));
+        }
     }
 }

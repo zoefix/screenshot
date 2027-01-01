@@ -83,6 +83,32 @@ public enum ColorFormat
     Oklch,
 }
 
+/// <summary>Who translates what is on a picture.</summary>
+public enum TranslationEngine
+{
+    /// <summary>Nobody is asked. Only one way of writing Chinese is turned into the other.</summary>
+    System,
+
+    /// <summary>A model in the cloud, with a key of the user.</summary>
+    Cloud,
+
+    /// <summary>A model on this computer.</summary>
+    Local,
+
+    /// <summary>A program on this computer that the user is signed in to, such as Codex.</summary>
+    Assistant,
+}
+
+/// <summary>How a translation begins to be shown.</summary>
+public enum TranslationView
+{
+    /// <summary>In place of the original.</summary>
+    Translation,
+
+    /// <summary>Next to it.</summary>
+    Both,
+}
+
 public enum ThumbnailSide
 {
     Right,
@@ -181,6 +207,13 @@ public static class Choices
 
     public static Names<ColorFormat> Colors { get; } = new(
         (ColorFormat.Hex, "hex"), (ColorFormat.Rgb, "rgb"), (ColorFormat.Oklch, "oklch"));
+
+    public static Names<TranslationEngine> Engines { get; } = new(
+        (TranslationEngine.System, "system"), (TranslationEngine.Cloud, "cloud"), (TranslationEngine.Local, "local"),
+        (TranslationEngine.Assistant, "assistant"));
+
+    public static Names<TranslationView> TranslationViews { get; } = new(
+        (TranslationView.Translation, "translation"), (TranslationView.Both, "both"));
 
     public static Names<ThumbnailSide> Sides { get; } = new((ThumbnailSide.Right, "right"), (ThumbnailSide.Left, "left"));
 

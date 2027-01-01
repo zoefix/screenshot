@@ -63,11 +63,16 @@ internal static class Shots
             Changes = [(Key.RecordsMicrophone, true), (Key.ShowsCamera, true), (Key.ShownKeys, "all")], Fate = MovieFate.Refused,
             Coverage = Coverage.Languages,
         },
+        .. TranslationShots.All,
         Page("privacy", Pane.Privacy),
         // One that is there on most computers, and one that is not there any more.
         Page("privacy-open", Pane.Privacy, Expand) with
         {
-            Changes = [(Key.HistoryExcludedApps, "msedge.exe\nkeepass.exe"), (Key.HistoryDays, 90.0)],
+            Changes =
+            [
+                (Key.HistoryExcludedApps, "msedge.exe\nkeepass.exe"), (Key.HistoryDays, 90.0),
+                (TranslationKey.Consent, "api.example.com\nassistant/codex"),
+            ],
         },
         Page("privacy-off", Pane.Privacy) with { Changes = [(Key.KeepsHistory, false)] },
         Page("about", Pane.About),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gets what screenshot-reader.exe needs to read text: two models of PaddleOCR, and the letters that they know.
+"""Gets what screenshot-reader.exe needs to read text: models of PaddleOCR, and the letters that they know.
 
     python3 -I windows/scripts/models.py <folder>
 
@@ -9,8 +9,10 @@ what is there already is not downloaded again.
     find.onnx      finds the lines in a picture
     read.onnx      reads one line, whatever language it is in
     letters.txt    what it can write, one letter in each line
+    korean.onnx    reads one line in Korean, which the other one does not know
+    korean.txt     what it can write
 
-PP-OCRv6 small by the PaddlePaddle authors, under the Apache License 2.0.
+PP-OCRv6 small and the Korean model of PP-OCRv5 by the PaddlePaddle authors, under the Apache License 2.0.
 """
 
 from __future__ import annotations
@@ -26,15 +28,29 @@ from pathlib import Path
 HUB = "https://huggingface.co/PaddlePaddle"
 FINDING = f"{HUB}/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62"
 READING = f"{HUB}/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513"
+KOREAN = f"{HUB}/korean_PP-OCRv5_mobile_rec_onnx/resolve/5c6f574b8e2230adf4287b33e736d71b9fabd28e"
 
 # The name of each file here, where it comes from, and its SHA-256.
 MODELS = (
     ("find.onnx", f"{FINDING}/inference.onnx", "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"),
     ("read.onnx", f"{READING}/inference.onnx", "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"),
+    ("korean.onnx", f"{KOREAN}/inference.onnx", "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08"),
 )
-# The letters are a part of the settings of the second one.
-SETTINGS = (f"{READING}/inference.yml", "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1")
-COUNT = 18708
+# The letters are a part of the settings of those that read. At the end is how many there are.
+LETTERS = (
+    (
+        "letters.txt",
+        f"{READING}/inference.yml",
+        "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+        18708,
+    ),
+    (
+        "korean.txt",
+        f"{KOREAN}/inference.yml",
+        "f757fa1c40e99edcf27e9cce879b93eb2a51fa46f5ef39095689b8c37dd75998",
+        11945,
+    ),
+)
 ATTEMPTS = 4
 
 
@@ -79,10 +95,10 @@ def letters(settings: str) -> list[str]:
     return result
 
 
-def has_letters(file: Path) -> bool:
+def has_letters(file: Path, count: int) -> bool:
     """Whether the list is there, and all of it."""
     lines = file.read_bytes().split(b"\n") if file.is_file() else []
-    return len(lines) == COUNT + 1 and lines[-1] == b"" and all(lines[:-1])
+    return len(lines) == count + 1 and lines[-1] == b"" and all(lines[:-1])
 
 
 def main() -> None:
@@ -94,13 +110,14 @@ def main() -> None:
         target = folder / name
         if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != wanted:
             write(target, download(url, wanted))
-    target = folder / "letters.txt"
-    if not has_letters(target):
-        known = letters(download(*SETTINGS).decode("utf-8"))
-        write(target, "".join(f"{letter}\n" for letter in known).encode("utf-8"))
-        if not has_letters(target):
-            target.unlink()
-            sys.exit(f"failed: there are {len(known)} letters instead of {COUNT}")
+    for name, url, wanted, count in LETTERS:
+        target = folder / name
+        if not has_letters(target, count):
+            known = letters(download(url, wanted).decode("utf-8"))
+            write(target, "".join(f"{letter}\n" for letter in known).encode("utf-8"))
+            if not has_letters(target, count):
+                target.unlink()
+                sys.exit(f"failed: there are {len(known)} letters in {name} instead of {count}")
 
 
 if __name__ == "__main__":

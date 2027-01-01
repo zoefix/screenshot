@@ -2,14 +2,17 @@
 //! This one is for tests, and for trying the program out on other systems.
 
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpStream};
-use std::time::Instant;
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
 
+use crate::stop::Stop;
 use crate::web::{Arrival, Destination, Head, Web, WebProblem, WebRequest};
 
 /// Of a line in front of an answer, in bytes.
 const LONGEST_LINE: u64 = 1 << 16;
 const MOST_LINES: usize = 200;
+/// How often somebody who waits for an answer looks whether it is still wanted.
+const MOMENT: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Clone, Copy, Default)]
 #[non_exhaustive]
@@ -26,29 +29,48 @@ enum Length {
 
 type Hear<'a> = &'a mut dyn FnMut(Arrival<'_>) -> bool;
 
+/// A connection that can be given up while nothing comes. On Windows nobody can wake up a thread that reads from one.
+struct Incoming<'a> {
+    stream: &'a TcpStream,
+    patience: Duration,
+    stop: &'a Stop,
+}
+
+impl Read for Incoming<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let end = Instant::now() + self.patience;
+        loop {
+            match self.stream.read(buffer) {
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    if self.stop.is_over() || Instant::now() >= end {
+                        return Err(ErrorKind::TimedOut.into());
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
 impl Web for Nearby {
     fn send(&self, request: &WebRequest<'_>, hear: &mut dyn FnMut(Arrival<'_>) -> bool) -> Result<(), WebProblem> {
         let to = Destination::of(request.url).filter(|to| to.is_local && !to.is_encrypted);
         let to = to.ok_or(WebProblem::Unreachable)?;
         let host = to.host.trim_matches(['[', ']']);
         let stream = TcpStream::connect((host, to.port)).map_err(|_| WebProblem::Unreachable)?;
-        let Ok(closing) = stream.try_clone() else { return Err(WebProblem::Unreachable) };
-        let _reminder = request.stop.at_the_end(move || {
-            let _ = closing.shutdown(Shutdown::Both);
-        });
         let result = ask(&stream, &to, request).and_then(|()| answer(&stream, request, hear));
         if request.stop.is_over() {
             return Err(WebProblem::Stopped);
         }
         result.map_err(|error| match error.kind() {
-            ErrorKind::WouldBlock | ErrorKind::TimedOut => WebProblem::Late,
+            ErrorKind::TimedOut => WebProblem::Late,
             _ => WebProblem::Broken,
         })
     }
 }
 
 fn ask(mut stream: &TcpStream, to: &Destination<'_>, request: &WebRequest<'_>) -> io::Result<()> {
-    stream.set_read_timeout(Some(request.patience))?;
+    stream.set_read_timeout(Some(MOMENT))?;
     stream.set_write_timeout(Some(request.patience))?;
     let (method, length) = (if request.body.is_empty() { "GET" } else { "POST" }, request.body.len());
     let (headers, Destination { host, port, path, .. }) = (request.lines().ok_or(ErrorKind::InvalidInput)?, to);
@@ -61,7 +83,8 @@ fn ask(mut stream: &TcpStream, to: &Destination<'_>, request: &WebRequest<'_>) -
 }
 
 fn answer(stream: &TcpStream, request: &WebRequest<'_>, hear: Hear<'_>) -> io::Result<()> {
-    let (mut input, end) = (BufReader::new(stream), Instant::now() + request.longest);
+    let incoming = Incoming { stream, patience: request.patience, stop: request.stop };
+    let (mut input, end) = (BufReader::new(incoming), Instant::now() + request.longest);
     let (mut head, mut length);
     loop {
         let first = line(&mut input)?;

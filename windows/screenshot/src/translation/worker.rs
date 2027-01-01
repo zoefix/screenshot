@@ -5,10 +5,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use screenshot_reading::Picture;
+use screenshot_settings::wipe;
 use screenshot_translation::{Answer, AssistantChoice, LetterJob, Said, TranslateJob, Translator};
 
 use super::assistant::{Conversation, Room};
-use super::keys::wipe;
 use super::work::Worker;
 
 /// Gets everything that the program says, on another thread, with the number of its run.
