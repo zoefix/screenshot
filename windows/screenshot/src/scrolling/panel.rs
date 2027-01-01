@@ -164,7 +164,11 @@ impl Panel {
             fade.InsertKeyFrame(0.0, 0.0)?;
             fade.InsertKeyFrame(1.0, 1.0)?;
             fade.SetDuration(TimeSpan::from_millis(150))?;
-            self.frame.StartAnimation(h!("Opacity"), &fade)?;
+            // Fading all of it as one would also touch what lies in the middle, if only by a hair, and the first picture is
+            // taken just then.
+            for part in self.frame.Children()? {
+                part.StartAnimation(h!("Opacity"), &fade)?;
+            }
         }
         Ok(())
     }

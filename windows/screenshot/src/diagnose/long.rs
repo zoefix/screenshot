@@ -228,6 +228,9 @@ pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&P
     app.wait("copied")?;
     let image = PathBuf::from(app.wait_for_words("kept ")?);
     keep("long image finished")?;
+    if let Some(folder) = pictures {
+        let _ = std::fs::copy(&image, folder.join(format!("{} long image.png", index + 1)));
+    }
     let image = Picture::read(&image).map_err(|error| format!("the image cannot be read: {error}"))?;
     drop(page);
 
@@ -253,7 +256,13 @@ fn compare(image: &Picture, area: Size, rows: i32, scale: f32) -> Result<(), Str
     let first = (MARGIN - 2..=MARGIN + 2).find(|&first| is_row(corner, first + corner));
     let first = first.ok_or("the image does not begin where the page does")?;
     match (0..size.height).find(|&y| !is_row(y, first + y)) {
-        Some(y) => Err(format!("row {y} of {} is {:?}", size.height, image.at(side + size.width / 2, top + y))),
+        Some(y) => {
+            let [blue, green, red] = color(first + y);
+            let wrong = (0..size.width).filter(|&x| image.at(side + x, top + y) != [red, green, blue, 255]);
+            let (count, x) = (wrong.clone().count(), wrong.clone().next().unwrap_or(0));
+            let pixel = image.at(side + x, top + y);
+            Err(format!("row {y} of {} has {count} wrong pixels, the first one at {x}: {pixel:?}", size.height))
+        }
         None => Ok(()),
     }
 }
