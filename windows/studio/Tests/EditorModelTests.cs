@@ -24,6 +24,9 @@ internal sealed class FakeEngine : IEditorEngine
 
     public bool Writes { get; set; } = true;
 
+    /// <summary>How often somebody has waited until everything was written.</summary>
+    public int Waits { get; private set; }
+
     public static JsonElement Json(EditorRequest request)
     {
         using var stream = new MemoryStream();
@@ -41,7 +44,11 @@ internal sealed class FakeEngine : IEditorEngine
 
     public string Styles() => Tools;
 
-    public bool Finish() => Writes;
+    public bool Finish()
+    {
+        Waits++;
+        return Writes;
+    }
 
     /// <summary>What was asked for since the last time.</summary>
     public IReadOnlyList<string> Take()
@@ -305,6 +312,70 @@ public sealed class EditorModelTests
         _model.Choose(OutputStyle.Plain);
         Assert.Null(_model.PointerAt(1, 1));
         Assert.Empty(_engine.Take());
+    }
+
+    [Fact]
+    public void A_smaller_image_has_fewer_pixels()
+    {
+        _engine.State = _engine.State with { Width = 1441, Height = 1 };
+        _model.Ask(EditorRequest.State);
+        Assert.Equal((1441, 1), _model.Pixels);
+        _changes = 0;
+        _model.Scale = 0.5;
+        _model.Scale = 0.5;
+        // As the program counts that makes it, and never nothing at all.
+        Assert.Equal((721, 1), _model.Pixels);
+        Assert.Equal(1, _changes);
+        Assert.Contains(0.25, EditorModel.Scales);
+    }
+
+    [Fact]
+    public void Puts_everything_away_that_is_about_marks()
+    {
+        _engine.Take();
+        _model.PutAway();
+        Assert.Empty(_engine.Take());
+        _engine.State = _engine.State with { HasSelection = true };
+        _model.Ask(EditorRequest.State);
+        _model.PutAway();
+        Check.Same(["state", "deselect"], _engine.Take());
+        _engine.State = _engine.State with { Tool = "pen" };
+        _model.Ask(EditorRequest.State);
+        _model.PutAway();
+        Check.Same(["state", "tool"], _engine.Take());
+        Assert.Equal("pen", _engine.Requests[^1].GetProperty("tool").GetString());
+    }
+
+    [Fact]
+    public void Knows_whether_a_button_is_down()
+    {
+        Assert.True(_model.Press(1, 1, 1));
+        Assert.True(_model.IsPressed);
+        _model.Drag([(2, 2)], keepsShape: false, isCentered: false);
+        Assert.True(_model.IsPressed);
+        _model.Ask(EditorRequest.Release);
+        Assert.False(_model.IsPressed);
+    }
+
+    [Theory]
+    [InlineData(300, 300, 40, 0, 0)]
+    [InlineData(-50, 300, 40, -74, 0)]
+    [InlineData(300, 480, 40, 0, 52)]
+    [InlineData(300, 100, 900, 0, 76)]
+    public void Scrolls_until_a_place_can_be_seen(double x, double y, double height, double across, double down)
+    {
+        _model.Room = (800, 600);
+        _engine.State = _engine.State with { Extent = (3000, 3000), Offset = (1000, 1000), Zoom = 3, IsFitted = false };
+        _model.Ask(EditorRequest.State);
+        _engine.Take();
+        _model.Reveal(new EditorSpot(x, y, 100, height));
+        if (across == 0 && down == 0)
+        {
+            Assert.Empty(_engine.Take());
+            return;
+        }
+        var view = _engine.Requests[^1];
+        Assert.Equal((1000 + across, 1000 + down), (view.GetProperty("x").GetDouble(), view.GetProperty("y").GetDouble()));
     }
 
     [Fact]

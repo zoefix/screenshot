@@ -30,7 +30,10 @@ public abstract record FromStudio
 
     /// <summary>The answer is <see cref="ToStudio.Used"/> or <see cref="ToStudio.Problem"/>.</summary>
     /// <param name="Captures">The identifiers of captures in the history.</param>
-    public sealed record Use(IReadOnlyList<string> Captures, CaptureAction Action) : FromStudio;
+    /// <param name="Scale">
+    /// How many times as many pixels the images get in both directions, if somebody wants them smaller. Counts for copies and for files.
+    /// </param>
+    public sealed record Use(IReadOnlyList<string> Captures, CaptureAction Action, double Scale = 1) : FromStudio;
 
     /// <summary>Files with pictures from elsewhere. Each becomes a capture and opens in the editor.</summary>
     public sealed record Import(IReadOnlyList<string> Paths) : FromStudio;

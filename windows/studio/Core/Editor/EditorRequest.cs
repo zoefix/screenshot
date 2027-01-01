@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Screenshot.Studio.History;
 using Screenshot.Studio.Preferences;
 
 namespace Screenshot.Studio.Editor;
@@ -84,6 +85,10 @@ public sealed class EditorRequest
     public static EditorRequest Pick(double x, double y) =>
         new("pick", ("x", x), ("y", y)) { KeepsTyping = true, ChangesStyles = true };
 
+    /// <summary>Covers places that somebody else has found, in the way the user covers things, and all of them in one step.</summary>
+    /// <param name="places">In pixels of the finished image, without its look.</param>
+    public static EditorRequest Cover(IReadOnlyList<Box> places) => new("cover", ("places", places));
+
     /// <summary>In pixels of the image.</summary>
     public static EditorRequest Move(double dx, double dy) => new("move", ("dx", dx), ("dy", dy));
 
@@ -133,7 +138,22 @@ public sealed class EditorRequest
                 }
                 writer.WriteEndObject();
                 break;
+            case IReadOnlyList<Box> places:
+                writer.WriteStartArray();
+                foreach (var place in places) Write(writer, place);
+                writer.WriteEndArray();
+                break;
             default: throw new ArgumentOutOfRangeException(nameof(value), value, "nobody asks for that");
         }
+    }
+
+    private static void Write(Utf8JsonWriter writer, Box place)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("x", place.Left);
+        writer.WriteNumber("y", place.Top);
+        writer.WriteNumber("width", place.Width);
+        writer.WriteNumber("height", place.Height);
+        writer.WriteEndObject();
     }
 }

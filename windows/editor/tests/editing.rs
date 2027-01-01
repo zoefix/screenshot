@@ -159,6 +159,19 @@ fn everything_that_is_done_is_kept() {
     assert!(!state.is_fitted && state.zoom == 3.0 && state.extent.0 > 1200.0);
     desk.keep("5 turned, and very close");
 
+    // Somebody has found something private, and the picture to cover it in was cropped and turned.
+    let places = json!([
+        { "x": 20.0, "y": 30.0, "width": 90.0, "height": 24.0 }, { "x": 20.0, "y": 90.0, "width": 60.0, "height": 24.0 }
+    ]);
+    let (version, state) = (state.version, desk.ask(json!({ "call": "cover", "places": places })));
+    assert_eq!((state.covered, state.version), (Some(2), version + 1));
+    desk.ask(json!({ "call": "undo" }));
+    let state = desk.ask(json!({ "call": "redo" }));
+    assert_eq!((state.covered, state.version), (None, version + 3));
+    assert_eq!(desk.ask(look("transparent")).version, version + 3, "the look does not count");
+    desk.ask(look("backdrop"));
+    desk.keep("5b covered");
+
     assert!(desk.editing.saver().finish());
     drop(desk);
     let kept = history.entry(ID).unwrap();

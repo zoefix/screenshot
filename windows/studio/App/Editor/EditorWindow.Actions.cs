@@ -82,6 +82,12 @@ internal sealed partial class EditorWindow
             StepOn();
             return;
         }
+        // What is selected of the text comes before the image.
+        if (_place is KeyboardPlace.Canvas or KeyboardPlace.Tools && _canvas.PressText(args.Key, held))
+        {
+            args.Handled = true;
+            return;
+        }
         if ((held, args.Key, _place) == (Modifiers.None, VirtualKey.Escape, KeyboardPlace.Look))
         {
             args.Handled = true;
@@ -113,6 +119,12 @@ internal sealed partial class EditorWindow
                 return true;
             case EditorAction.ShowLook:
                 ToggleLook();
+                return true;
+            case EditorAction.Read:
+                Light();
+                return true;
+            case EditorAction.Leave when _words is { Reader.IsLit: true } words:
+                words.Reader.IsLit = false;
                 return true;
             case EditorAction.Leave:
                 if (!model.Perform(command)) _canvas.TakeKeyboard();
@@ -160,7 +172,9 @@ internal sealed partial class EditorWindow
     {
         try
         {
-            return await model.Keep() ? await _desk.Jobs.Run([_capture], action) : null;
+            if (!await model.Keep()) return null;
+            // What lies in front of everything is as sharp as it was.
+            return await _desk.Jobs.Run(new FromStudio.Use([_capture], action, action == CaptureAction.Pin ? 1 : model.Scale));
         }
         catch (Exception error)
         {

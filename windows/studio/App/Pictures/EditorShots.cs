@@ -41,6 +41,7 @@ internal static class EditorShots
             model.Ask(EditorRequest.Choose("size", "28"));
             editor.Canvas.Write("Aurora\r1, 2, 3");
         }),
+        Of("redaction", Coverage.Single, editor => Draw(ModelOf(editor), "redaction", (0.08, 0.7), (0.36, 0.8))),
         Of("stamp", Coverage.Colors, editor => Draw(ModelOf(editor), "stamp", (0.78, 0.72))),
         Of("lenses", Coverage.Colors, editor =>
         {
@@ -59,6 +60,12 @@ internal static class EditorShots
             model.Ask(EditorRequest.Rotate);
             Draw(model, "ellipse", (0.3, 0.2), (0.7, 0.5));
             model.ZoomTo(2.5);
+        }),
+        Of("lit", Coverage.Single, editor => editor.Light()),
+        Of("half", Coverage.Single, editor =>
+        {
+            ModelOf(editor).Scale = 0.5;
+            editor.Side!.ShowEnd();
         }),
         Of("saved", Coverage.Colors, editor => editor.Status.Tell(
             Texts.Of("editor.saved", "Screenshots"), "\uE73E", [@"C:\Users\you\Pictures\Screenshots\Screenshot.png"])),

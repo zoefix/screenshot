@@ -24,6 +24,9 @@ internal sealed partial class EditorWindow
     private EditorEngine? _engine;
     private EditorModel? _model;
 
+    /// <summary>How many times as many pixels the finished image gets. Stays the same when the capture has to be opened again.</summary>
+    private double _scale = 1;
+
     /// <summary>Goes up whenever the capture is opened or let go. What comes back for an older number is not wanted any more.</summary>
     private int _turn;
     private long? _lost;
@@ -36,6 +39,7 @@ internal sealed partial class EditorWindow
     private void Connect()
     {
         ConnectActions();
+        ConnectReading();
         _canvas.Lost += OnLost;
         Texts.Changed += Speak;
         _desk.Preferences.Changed += OnPreferenceChanged;
@@ -83,11 +87,13 @@ internal sealed partial class EditorWindow
     {
         _ring.Visibility = Visibility.Collapsed;
         _engine = engine;
-        _model = new EditorModel(engine, _desk.Preferences, _desk.About, entry.Style, Accent());
+        _model = new EditorModel(engine, _desk.Preferences, _desk.About, entry.Style, Accent()) { Scale = _scale };
+        _words = new EditorText(_model, token => _desk.Reader.Read(_capture, token));
+        _words.Reader.Changed += ShowReading;
         _model.Changed += Show;
         Introduce();
         Fit(_root.ActualWidth);
-        _canvas.Open(engine, _model);
+        _canvas.Open(engine, _model, _words);
         _canvas.TakeKeyboard();
     }
 
@@ -95,16 +101,20 @@ internal sealed partial class EditorWindow
     private void End()
     {
         _turn++;
+        _rest.Stop();
         _canvas.Close();
         _look?.Leave();
         (_look, _side.Child) = (null, null);
+        // Nobody sees the text any more, so it can go.
+        _words?.Close();
         if (_model is { } model)
         {
+            _scale = model.Scale;
             model.Changed -= Show;
             model.Close();
         }
         _engine?.Dispose();
-        (_engine, _model) = (null, null);
+        (_engine, _model, _words) = (null, null, null);
     }
 
     private void Fail()
@@ -150,7 +160,7 @@ internal sealed partial class EditorWindow
     internal void Reset()
     {
         Forget();
-        (_showsLook, _isPeeking, _notice.IsOpen) = (true, false, false);
+        (_showsLook, _isPeeking, _notice.IsOpen, _scale) = (true, false, false, 1);
         Open();
     }
 

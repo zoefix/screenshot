@@ -11,22 +11,22 @@ public sealed class PictureWordsTests
 {
     private static readonly Pace s_pace = new(500, 4);
 
-    /// <summary>Two lines, in which every letter is 10 pixels wide, and a code.</summary>
-    internal static PictureWords Page(bool isEmpty = false) => PictureWords.Of(writer =>
+    /// <summary>Two lines and a code.</summary>
+    internal static PictureWords Page(bool isEmpty = false) =>
+        isEmpty ? Of(hasCode: false) : Of(hasCode: true, ("The first words", 0), ("see www.example.com", 400));
+
+    /// <param name="lines">How far down they are, in pixels. Every letter is 10 pixels wide.</param>
+    internal static PictureWords Of(bool hasCode, params (string Text, int Top)[] lines) => PictureWords.Of(writer =>
     {
         writer.WriteStartObject();
         writer.WriteNumber("width", 800);
         writer.WriteNumber("height", 600);
         writer.WriteNumber("scale", 2);
         writer.WriteStartArray("lines");
-        if (!isEmpty)
-        {
-            Line("The first words", 0);
-            Line("see www.example.com", 400);
-        }
+        foreach (var (text, top) in lines) Line(text, top);
         writer.WriteEndArray();
         writer.WriteStartArray("codes");
-        if (!isEmpty)
+        if (hasCode)
         {
             writer.WriteStartObject();
             writer.WriteString("text", "https://a.example");
@@ -65,6 +65,16 @@ public sealed class PictureWordsTests
             writer.WriteEndObject();
         }
     });
+
+    [Fact]
+    public void Tells_where_something_private_is()
+    {
+        using var words = Of(hasCode: true, ("Write to anna@example.com today", 100), ("and nothing else", 300));
+        // All of the address, and two points more on each side.
+        Assert.Equal(new Box(86, 96, 168, 28), Assert.Single(words.Secrets()));
+        using var page = Page();
+        Assert.Empty(page.Secrets());
+    }
 
     [Fact]
     public void Knows_what_there_is()

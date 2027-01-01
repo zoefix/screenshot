@@ -19,13 +19,16 @@ public sealed class CaptureJobs(Action<FromStudio> send, TimeSpan patience)
     private readonly SemaphoreSlim _turns = new(1);
     private (FromStudio.Use Order, TaskCompletionSource<JobResult> Answer)? _current;
 
+    /// <summary>With as many pixels as there are.</summary>
+    public Task<JobResult> Run(IReadOnlyList<string> captures, CaptureAction action, CancellationToken token = default) =>
+        Run(new FromStudio.Use(captures, action), token);
+
     /// <summary>Ends when it is done. What was not begun yet can still be cancelled.</summary>
-    public async Task<JobResult> Run(IReadOnlyList<string> captures, CaptureAction action, CancellationToken token = default)
+    public async Task<JobResult> Run(FromStudio.Use order, CancellationToken token = default)
     {
         await _turns.WaitAsync(token);
         try
         {
-            var order = new FromStudio.Use(captures, action);
             var answer = new TaskCompletionSource<JobResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             _current = (order, answer);
             send(order);

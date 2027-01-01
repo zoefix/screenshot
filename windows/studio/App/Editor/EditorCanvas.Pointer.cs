@@ -212,6 +212,7 @@ internal sealed partial class EditorCanvas
     private void Begin(EditorModel model)
     {
         _glide.Stop();
+        LeaveText();
         var (place, moment) = _start;
         var follows = model.Press(place.X, place.Y, _clicks.Press(place.X, place.Y, moment));
         _gesture = follows ? Gesture.Drawing : Gesture.None;
@@ -245,13 +246,16 @@ internal sealed partial class EditorCanvas
         _model?.ScrollTo(offset);
     }
 
-    /// <summary>Whoever draws beyond the edge wants to get there.</summary>
+    /// <summary>Whoever draws or selects beyond the edge wants to get there.</summary>
     /// <returns>Whether the image has moved, and is going to move on.</returns>
     private bool Stray(TimeSpan elapsed)
     {
-        if (!IsDrawing || _model is not { } model || _at is not { } at) return false;
+        if (!(IsDrawing || _text.IsDragging) || _model is not { } model || _at is not { } at) return false;
         var far = Haste * elapsed.TotalSeconds;
-        var before = _drift ?? model.State.Offset;
+        var offset = model.State.Offset;
+        // Somebody may have begun anew somewhere else since the last time.
+        var goesOn = _drift is { } last && Math.Abs(last.X - offset.X) < 1 && Math.Abs(last.Y - offset.Y) < 1;
+        var before = goesOn ? _drift!.Value : offset;
         var now = model.Within((before.X + Beyond(at.X, model.Room.Width) * far, before.Y + Beyond(at.Y, model.Room.Height) * far));
         if (now == before)
         {
@@ -260,7 +264,9 @@ internal sealed partial class EditorCanvas
         }
         _drift = now;
         model.ScrollTo(now);
-        Drag(model, [(at.X, at.Y)]);
+        // The pointer stays where it is, and the image moves below it.
+        if (_text.IsDragging) _text.DragTo(at);
+        else Drag(model, [(at.X, at.Y)]);
         return true;
 
         static double Beyond(double place, double room) => place < 0 ? place : Math.Max(place - room, 0);

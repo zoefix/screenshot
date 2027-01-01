@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Screenshot.Studio.Editor;
+using Screenshot.Studio.History;
 using Screenshot.Studio.Keyboard;
 using Screenshot.Studio.Preferences;
 using Xunit;
@@ -15,7 +16,7 @@ public sealed partial class EditorRequestTests
         EditorRequest.State, EditorRequest.Look(new Dictionary<string, object?>(), OutputStyle.Plain, "", null), EditorRequest.Accent(1),
         EditorRequest.View(null, 0, 0), EditorRequest.Zoom(1, 0, 0, true), EditorRequest.Press(0, 0, 1),
         EditorRequest.Drag(0, 0, true, false), EditorRequest.Release, EditorRequest.Point(0, 0), EditorRequest.Tool("pen"),
-        EditorRequest.Choose("", ""), EditorRequest.Pick(0, 0),
+        EditorRequest.Choose("", ""), EditorRequest.Pick(0, 0), EditorRequest.Cover([]),
         EditorRequest.Undo, EditorRequest.Redo, EditorRequest.Delete, EditorRequest.Duplicate, EditorRequest.Deselect,
         EditorRequest.Move(1, 1), EditorRequest.Resize(1, 1), EditorRequest.Walk(true), EditorRequest.Place, EditorRequest.Type(""),
         EditorRequest.EndTyping(""), EditorRequest.Rotate, EditorRequest.Flip, EditorRequest.BeginCrop, EditorRequest.Ratio("free"),
@@ -40,6 +41,14 @@ public sealed partial class EditorRequestTests
     {
         var known = Members("windows/editor/src/crop.rs", "Ratio").Keys;
         Check.Same(known.Order(StringComparer.Ordinal), CropRatios.All.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Places_are_written_like_all_others()
+    {
+        var places = FakeEngine.Json(EditorRequest.Cover([new Box(1, 2, 3, 4), new Box(5, 6, 7, 8.5)])).GetProperty("places");
+        Assert.Equal(2, places.GetArrayLength());
+        Assert.Equal("{\"x\":5,\"y\":6,\"width\":7,\"height\":8.5}", places[1].GetRawText());
     }
 
     [Fact]
@@ -87,7 +96,7 @@ public sealed class EditorStateTests
             "isChosen":true}]}],"hasSelection":true,"selection":3,"canUndo":true,"canRedo":false,"crop":null,"width":900,"height":560,
             "zoom":0.5,"isFitted":true,"extent":[800,600],"offset":[1.5,2],"content":{"x":10,"y":20,"width":300,"height":200},
             "typing":{"id":3,"text":"Hi","place":{"x":1,"y":2,"width":3,"height":4},"size":20,"color":255,"alignment":"center"},
-            "pointer":"resize-down","isUnsaved":false}
+            "pointer":"resize-down","version":7,"covered":2,"isUnsaved":false}
             """);
         var state = EditorState.Read(json.RootElement);
         Assert.Equal(("text", "text"), (state.Tool, state.StyledTool));
@@ -99,6 +108,8 @@ public sealed class EditorStateTests
         Assert.Equal(new EditorSpot(10, 20, 300, 200), state.Content);
         Assert.Equal(new EditorTyping(3, "Hi", new EditorSpot(1, 2, 3, 4), 20, 255, "center"), state.Typing);
         Assert.Equal("resize-down", state.Pointer);
+        Assert.Equal(7, state.Version);
+        Assert.Equal(2, state.Covered);
         Assert.Null(state.Crop);
         var choice = Assert.Single(Assert.Single(state.Options).Choices);
         Assert.Equal(new EditorChoice("2", "amount.width", "1", null, 5, null, null, true), choice);
@@ -110,12 +121,14 @@ public sealed class EditorStateTests
         using var json = JsonDocument.Parse("""
             {"tool":null,"styledTool":null,"color":null,"options":[],"hasSelection":false,"canUndo":false,"canRedo":false,
             "crop":{"ratio":"square","width":560,"height":560},"width":900,"height":560,"zoom":1,"isFitted":true,"extent":[1,1],
-            "offset":[0,0],"content":{"x":0,"y":0,"width":1,"height":1},"typing":null,"pointer":null,"isUnsaved":true}
+            "offset":[0,0],"content":{"x":0,"y":0,"width":1,"height":1},"typing":null,"pointer":null,"version":0,"covered":null,
+            "isUnsaved":true}
             """);
         var state = EditorState.Read(json.RootElement);
         Assert.Equal(new EditorCrop("square", 560, 560), state.Crop);
         Assert.Null(state.Tool ?? state.StyledTool ?? state.Pointer);
         Assert.Null(state.Color);
+        Assert.Null(state.Covered);
         // An engine that is older than this does not tell.
         Assert.Null(state.Selection);
         Assert.True(state.IsUnsaved);
@@ -144,7 +157,8 @@ public sealed class EditorKeysTests
             ('C', Modifiers.Control, EditorAction.Copy), ('S', Modifiers.Control, EditorAction.Save),
             ('0', Modifiers.Control, EditorAction.Fit), ('1', Modifiers.Control, EditorAction.Actual),
             (Plus, Modifiers.Control, EditorAction.ZoomIn), (Plus, Modifiers.Control | Modifiers.Shift, EditorAction.ZoomIn),
-            ('I', Modifiers.None, EditorAction.PickColor), (Delete, Modifiers.None, EditorAction.Delete),
+            ('I', Modifiers.None, EditorAction.PickColor), ('O', Modifiers.None, EditorAction.Read),
+            ('P', Modifiers.None, EditorAction.Pin), (Delete, Modifiers.None, EditorAction.Delete),
             (Escape, Modifiers.None, EditorAction.Leave), ('5', Modifiers.None, EditorAction.Tool),
         ];
         foreach (var (key, held, action) in all)
@@ -219,7 +233,7 @@ public sealed class MarkToolsTests
         string[] symbols =
         [
             "arrow", "bent", "line", "hollow", "tinted", "solid", "letter", "label", "leading", "center", "trailing", "pixels", "blur",
-            "bar", "flip",
+            "bar", "flip", "secrets",
         ];
         foreach (var parts in MarkTools.All.Select(MarkIcons.Tool).Concat(symbols.Select(MarkIcons.Symbol)))
         {

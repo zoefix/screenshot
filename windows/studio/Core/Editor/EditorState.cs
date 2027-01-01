@@ -55,6 +55,15 @@ public sealed record EditorState
     /// <summary>What the pointer looks like, if somebody has asked for that.</summary>
     public string? Pointer { get; init; }
 
+    /// <summary>
+    /// Goes up whenever something else is in the image: with every change of the marks, and when it is turned or cropped. Its look does not
+    /// count.
+    /// </summary>
+    public long Version { get; init; }
+
+    /// <summary>How many places were covered, if somebody has just asked for that.</summary>
+    public int? Covered { get; init; }
+
     /// <summary>What was done last has not been kept.</summary>
     public bool IsUnsaved { get; init; }
 
@@ -72,7 +81,8 @@ public sealed record EditorState
         Extent = Pair(state.GetProperty("extent")), Offset = Pair(state.GetProperty("offset")),
         Content = Spot(state.GetProperty("content")),
         Typing = Part(state, "typing") is { } typing ? EditorTyping.Read(typing) : null,
-        Pointer = Text(state, "pointer"), IsUnsaved = state.GetProperty("isUnsaved").GetBoolean(),
+        Pointer = Text(state, "pointer"), Version = state.GetProperty("version").GetInt64(), Covered = Number(state, "covered"),
+        IsUnsaved = state.GetProperty("isUnsaved").GetBoolean(),
     };
 
     internal static string? Text(JsonElement state, string name) =>

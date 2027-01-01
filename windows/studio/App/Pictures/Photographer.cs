@@ -213,6 +213,7 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
                 Coverage.Languages => isRoomy,
                 Coverage.Sizes => isUsual,
                 Coverage.Colors => isRoomy && isUsual,
+                Coverage.Single => isRoomy && isUsual && Theme != Dark,
                 _ => true,
             };
         }

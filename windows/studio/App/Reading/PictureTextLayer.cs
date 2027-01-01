@@ -85,6 +85,12 @@ internal sealed partial class PictureTextLayer : UserControl
         _fade.Begin();
     }
 
+    /// <summary>Something lies on the text that comes before it, such as a mark. Gets a place on this element.</summary>
+    public Func<Point, bool>? IsTaken { get; set; }
+
+    /// <summary>Brings a part of this element into view. Without it, whatever scrolls around the element does that.</summary>
+    public Action<Rect>? Bring { get; set; }
+
     /// <summary>In the language that it is now.</summary>
     public void Speak() => AutomationProperties.SetName(this, T("access.text"));
 
@@ -96,9 +102,12 @@ internal sealed partial class PictureTextLayer : UserControl
     {
         // Nobody can see it, and nothing could be found in it.
         if (width <= 0 || height <= 0 || place.Width <= 0 || place.Height <= 0) return;
+        var before = _pose.ScaleX;
         (_pose.TranslateX, _pose.TranslateY) = (place.X, place.Y);
         // Not always the same: a very long picture is shown with whole pixels in both directions.
         (_pose.ScaleX, _pose.ScaleY) = (place.Width / width, place.Height / height);
+        // What reaches beyond the letters is as much as before, however large they are now.
+        if (before != _pose.ScaleX) ShowSelection();
         var image = new Light(new Box(0, 0, width, height), radius);
         if (_image == image) return;
         _image = image;
@@ -117,6 +126,14 @@ internal sealed partial class PictureTextLayer : UserControl
         _reach.Data = words is null ? null : Figures.Of(words.Reach.Select(area => new Light(area, 0)));
         IsTabStop = words is { Everything.Length: > 0 };
         if (_isLit) ShowShade();
+        ShowSelection();
+    }
+
+    /// <summary>Nothing is selected any more.</summary>
+    public void Forget()
+    {
+        if (_words is not { Selected.Count: > 0 } words) return;
+        words.Clear();
         ShowSelection();
     }
 

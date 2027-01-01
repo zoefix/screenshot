@@ -66,8 +66,10 @@ internal sealed partial class EditorWindow : Window, IStudioWindow
 
     public WindowFrame Frame { get; }
 
-    /// <summary>For whoever lays something over the image, such as the text that can be selected in it.</summary>
     internal EditorCanvas Canvas => _canvas;
+
+    /// <summary>The cards at the side.</summary>
+    internal LookPane? Side => _look;
 
     // What is where
 
@@ -155,7 +157,7 @@ internal sealed partial class EditorWindow : Window, IStudioWindow
         _palettes.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
         if (_entry is { } entry)
         {
-            var (width, height) = state is null ? (entry.Width, entry.Height) : (state.Width, state.Height);
+            var (width, height) = _model?.Pixels ?? (entry.Width, entry.Height);
             _header.Introduce(entry.Name(T), FormattableString.Invariant($"{width} × {height} · {_date}"));
         }
         var isUnsaved = state is { IsUnsaved: true };
@@ -167,7 +169,7 @@ internal sealed partial class EditorWindow : Window, IStudioWindow
         if (_model is not { } model || state is null) return;
         _tools.Visibility = state.Crop is null ? Visibility.Visible : Visibility.Collapsed;
         _tools.Show(state, model.IsPicking);
-        _options.Show(state.Options);
+        _options.Show(state.Options, state.StyledTool == "redaction");
         _crop.Show(state.Crop);
         if (_look is { } look)
         {
@@ -175,6 +177,7 @@ internal sealed partial class EditorWindow : Window, IStudioWindow
             look.IsEnabled = state.Crop is null;
             look.Show();
         }
+        Rest();
     }
 
     private static HistoryDates Dates() => new(

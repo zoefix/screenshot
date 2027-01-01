@@ -102,7 +102,7 @@ internal sealed partial class PictureTextLayer
         var point = args.GetCurrentPoint(_ground);
         // A finger may be about to scroll.
         if (_words is not { } words || point.PointerDeviceType == PointerDeviceType.Touch) return;
-        if (!point.Properties.IsLeftButtonPressed) return;
+        if (!point.Properties.IsLeftButtonPressed || IsTakenAt(args)) return;
         args.Handled = true;
         Focus(FocusState.Pointer);
         var pace = new Pace(s_system.DoubleClickTime, Still / Density());
@@ -119,7 +119,8 @@ internal sealed partial class PictureTextLayer
         var at = args.GetCurrentPoint(_ground).Position;
         if (!IsDragging)
         {
-            var cursor = words.At(at.X, at.Y) == Pointed.Target ? s_hand : s_letters;
+            // Without one of its own it is that of whatever is below.
+            var cursor = IsTakenAt(args) ? null : words.At(at.X, at.Y) == Pointed.Target ? s_hand : s_letters;
             if (ProtectedCursor != cursor) ProtectedCursor = cursor;
             return;
         }
@@ -143,9 +144,12 @@ internal sealed partial class PictureTextLayer
 
     private void EndDragging() => IsDragging = false;
 
+    private bool IsTakenAt(PointerRoutedEventArgs args) => IsTaken?.Invoke(args.GetCurrentPoint(this).Position) == true;
+
     private void OnContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
         if (_words is not { } words) return;
+        if (args.TryGetPosition(this, out var place) && IsTaken?.Invoke(place) == true) return;
         if (args.TryGetPosition(_ground, out var at))
         {
             words.Choose(at.X, at.Y);
@@ -197,7 +201,8 @@ internal sealed partial class PictureTextLayer
         var (left, top) = (areas.Min(area => area.Left), areas.Min(area => area.Top));
         var (right, bottom) = (areas.Max(area => area.Right), areas.Max(area => area.Bottom));
         var place = _ground.TransformToVisual(this).TransformBounds(new Rect(left, top, right - left, bottom - top));
-        StartBringIntoView(new BringIntoViewOptions { TargetRect = place, AnimationDesired = !Motion.IsCalm });
+        if (Bring is { } bring) bring(place);
+        else StartBringIntoView(new BringIntoViewOptions { TargetRect = place, AnimationDesired = !Motion.IsCalm });
     }
 
     /// <param name="offer">An address or a code. Without one the menu is about what is selected.</param>

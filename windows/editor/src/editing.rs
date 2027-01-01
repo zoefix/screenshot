@@ -38,6 +38,10 @@ pub struct Editing {
     accent: [u8; 3],
     typing: Option<(u64, String)>,
     pointer: Option<Pointer>,
+    covered: Option<usize>,
+    /// What is in the image, as it was kept last, and how often that has changed.
+    marks: Option<String>,
+    version: u64,
 }
 
 impl fmt::Debug for Editing {
@@ -61,6 +65,7 @@ impl Editing {
         let session = Session::new(original.clone(), marks.as_deref(), Styles::from_text(styles));
         Some(Self {
             canvas: Canvas::new().ok()?,
+            marks: session.marks(),
             session,
             original: Arc::new(original),
             entry,
@@ -75,6 +80,8 @@ impl Editing {
             accent: [0x00, 0x78, 0xD4],
             typing: None,
             pointer: None,
+            covered: None,
+            version: 0,
         })
     }
 
@@ -131,7 +138,7 @@ impl Editing {
 
     /// Does what the window asks for, and says how everything is then.
     pub fn answer(&mut self, request: Request) -> State {
-        self.pointer = None;
+        (self.pointer, self.covered) = (None, None);
         let effect = self.perform(request);
         if let Some(id) = effect.types {
             let text = self.session.controller.document.text(id).unwrap_or_default();
@@ -186,6 +193,14 @@ impl Editing {
                 let layout = self.layout();
                 self.pointer = Some(self.session.pointer(layout.point(x, y), REACH / layout.zoom));
                 Effect::default()
+            }
+            Request::Cover { places } => {
+                let before = self.session.controller.document.marks().len();
+                let effect = self.session.cover(&places);
+                // Not everything that somebody finds has room in a document.
+                let after = self.session.controller.document.marks().len();
+                self.covered = Some(after.saturating_sub(before));
+                effect
             }
             Request::Tool { tool } => {
                 let all = TOOLBAR.into_iter().chain(EXTRA);
@@ -329,6 +344,10 @@ impl Editing {
             return;
         }
         let marks = self.session.marks();
+        if self.marks != marks {
+            self.marks.clone_from(&marks);
+            self.version += 1;
+        }
         self.entry.has_marks = marks.is_some();
         self.saver.save(Change {
             entry: self.entry.clone(),
@@ -367,6 +386,8 @@ impl Editing {
             content: layout.content,
             typing: self.typing_state(&layout),
             pointer: self.pointer.map(pointer_name),
+            version: self.version,
+            covered: self.covered,
             is_unsaved: self.saver.has_failed(),
         }
     }

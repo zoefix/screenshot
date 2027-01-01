@@ -10,6 +10,9 @@ public readonly record struct PicturePlan(double Width, double Height, double Pi
     /// <summary>Compared with the size that it had on the screen.</summary>
     private const double Closest = 4;
 
+    /// <summary>The corners of a window that an image brings along, in points.</summary>
+    private const double WindowCorners = 8;
+
     /// <summary>A graphics card takes no picture with a longer side.</summary>
     private const double LongestSide = 16_000;
 
@@ -31,6 +34,16 @@ public readonly record struct PicturePlan(double Width, double Height, double Pi
         var (wide, high) = (Math.Max(width, 1) / entry.Scale, Math.Max(height, 1) / entry.Scale);
         var room = look.RoomAround(wide, high, entry.Scale);
         return new Box(room.Left, room.Top, wide, high);
+    }
+
+    /// <summary>How round the corners of the image itself are, in its pixels.</summary>
+    /// <param name="width">Of what somebody has made of it, in pixels, like the height.</param>
+    public static double CornersOf(CaptureEntry entry, int width, int height, OutputLook look)
+    {
+        // Whoever turns or crops the image of a window cuts off the corners that it had.
+        var isWhole = (width, height) == (entry.Width, entry.Height);
+        var (wide, high) = (Math.Max(width, 1) / entry.Scale, Math.Max(height, 1) / entry.Scale);
+        return (entry.IsShaped && isWhole ? WindowCorners : look.CornerRadiusFor(wide, high)) * entry.Scale;
     }
 
     /// <summary>

@@ -117,6 +117,24 @@ public sealed class EditorEngineTests : IDisposable
     }
 
     [Fact]
+    public void What_was_found_is_covered_in_one_step()
+    {
+        using var engine = Open();
+        var model = ModelOf(engine);
+        var version = model.State.Version;
+        model.Ask(EditorRequest.Cover([new Box(20, 20, 60, 24), new Box(20, 80, 60, 24)]));
+        Assert.Equal(2, model.State.Covered);
+        Assert.Equal(version + 1, model.State.Version);
+        model.Ask(EditorRequest.Undo);
+        Assert.Null(model.State.Covered);
+        Assert.False(model.State.CanUndo);
+        // Its look is nothing that is in the image.
+        version = model.State.Version;
+        model.Choose(OutputStyle.Backdrop);
+        Assert.Equal(version, model.State.Version);
+    }
+
+    [Fact]
     public void Letters_take_room_while_they_are_typed()
     {
         using var engine = Open();

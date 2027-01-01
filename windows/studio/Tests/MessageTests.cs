@@ -186,7 +186,9 @@ public sealed class MessageTests
             "check-for-updates" => new FromStudio.CheckForUpdates(),
             "install-update" => new FromStudio.InstallUpdate(),
             "skip-version" => new FromStudio.SkipVersion(Text("version")),
-            "use" => new FromStudio.Use(Texts("captures"), CaptureActions.Names.Find(Text("action"))!.Value),
+            "use" => new FromStudio.Use(
+                Texts("captures"), CaptureActions.Names.Find(Text("action"))!.Value,
+                message.TryGetProperty("scale", out var scale) ? scale.GetDouble() : 1),
             "import" => new FromStudio.Import(Texts("paths")),
             var type => throw new InvalidOperationException($"nobody here says {type}"),
         };

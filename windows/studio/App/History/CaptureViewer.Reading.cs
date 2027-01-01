@@ -15,9 +15,6 @@ internal sealed partial class CaptureViewer
     private static readonly TimeSpan s_glance = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan s_frame = TimeSpan.FromMilliseconds(16);
 
-    /// <summary>The corners of a window that an image brings along, in points.</summary>
-    private const double WindowCorners = 8;
-
     private readonly PictureReader _reader = new();
     private readonly PictureTextLayer _text = new();
     private readonly DispatcherQueueTimer _rest = DispatcherQueue.GetForCurrentThread().CreateTimer();
@@ -120,8 +117,7 @@ internal sealed partial class CaptureViewer
     {
         var look = OutputLook.Of(StyleSettings.Of(_desk.Preferences), entry.Style);
         var place = PicturePlan.PlaceOf(entry, files.Width, files.Height, look);
-        var radius = entry.IsShaped ? WindowCorners : look.CornerRadiusFor(place.Width, place.Height);
-        _inside = (files.Width, files.Height, radius * entry.Scale, place);
+        _inside = (files.Width, files.Height, PicturePlan.CornersOf(entry, files.Width, files.Height, look), place);
     }
 
     /// <summary>The finished image has this size now. The layer with the text always has the same.</summary>

@@ -17,7 +17,7 @@ internal sealed partial class HistoryStatus : Compound
     private static readonly TimeSpan s_patience = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan s_moment = TimeSpan.FromSeconds(1.8);
 
-    /// <summary>When there is something to press.</summary>
+    /// <summary>When there is something to press, or more to read.</summary>
     private static readonly TimeSpan s_while = TimeSpan.FromSeconds(5);
 
     private readonly Border _plate = new() { Style = Look("FloatingStyle"), Padding = new Thickness(14, 8, 14, 8) };
@@ -39,7 +39,8 @@ internal sealed partial class HistoryStatus : Compound
 
     /// <summary>Something has worked, or there is not much to say about why it has not.</summary>
     /// <param name="files">What came of it, to be shown in the File Explorer.</param>
-    public void Tell(string text, string glyph, IReadOnlyList<string>? files = null)
+    /// <param name="isImportant">Everybody should have read it before it goes.</param>
+    public void Tell(string text, string glyph, IReadOnlyList<string>? files = null, bool isImportant = false)
     {
         var row = Row(10, Sign(glyph, "ToolSignStyle"), Line(text));
         if (files is { Count: > 0 })
@@ -51,19 +52,19 @@ internal sealed partial class HistoryStatus : Compound
         _isWorking = false;
         Show(row);
         Speaker.Say(_plate, text);
-        After(files is { Count: > 0 } ? s_while : s_moment, Hide);
+        After(isImportant || files is { Count: > 0 } ? s_while : s_moment, Hide);
     }
+
+    /// <summary>Something has begun that may take a while, and nobody can see what it is.</summary>
+    public void Work(string text) => Work(Row(10, Ring(), Line(text)));
 
     /// <summary>Something has begun that may take a while.</summary>
     /// <param name="total">How many parts it has. Nobody knows how far it has come when it is only one.</param>
     /// <param name="cancel">Null when nobody can stop it.</param>
     public void Work(int done, int total, Action? cancel)
     {
-        var ring = new ProgressRing
-        {
-            Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsIndeterminate = total <= 1, Maximum = Math.Max(total, 1), Value = done,
-        };
-        AutomationProperties.SetAccessibilityView(ring, AccessibilityView.Raw);
+        var ring = Ring();
+        if (total > 1) (ring.IsIndeterminate, ring.Maximum, ring.Value) = (false, total, done);
         var row = Row(10, ring);
         if (total > 1)
         {
@@ -77,10 +78,7 @@ internal sealed partial class HistoryStatus : Compound
             stop.Click += (_, _) => cancel();
             row.Children.Add(stop);
         }
-        if (!_isWorking) After(s_patience, () => Show(row));
-        else if (_clock.IsRunning) _next = () => Show(row);
-        else Show(row);
-        _isWorking = true;
+        Work(row);
     }
 
     /// <summary>As if somebody had waited long enough already.</summary>
@@ -97,6 +95,21 @@ internal sealed partial class HistoryStatus : Compound
         _isWorking = false;
         Visibility = Visibility.Collapsed;
         _plate.Child = null;
+    }
+
+    private static ProgressRing Ring()
+    {
+        var ring = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsIndeterminate = true };
+        AutomationProperties.SetAccessibilityView(ring, AccessibilityView.Raw);
+        return ring;
+    }
+
+    private void Work(StackPanel row)
+    {
+        if (!_isWorking) After(s_patience, () => Show(row));
+        else if (_clock.IsRunning) _next = () => Show(row);
+        else Show(row);
+        _isWorking = true;
     }
 
     private static TextBlock Line(string text)

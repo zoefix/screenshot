@@ -149,6 +149,7 @@ internal abstract partial class LookPage : SettingsPage
     {
         Part();
         Section("studio.style.output");
+        AddSize();
         var group = Group("studio.style.format", Glyph("\uE8A5"), _formats.Control);
         _format = group.Header;
         _formats.Chosen += format => Preferences.Set(Key.Format, format);
@@ -166,6 +167,11 @@ internal abstract partial class LookPage : SettingsPage
             },
             Key.Format);
         FollowStyle(ShowFormats);
+    }
+
+    /// <summary>What comes before the format, if there is anything.</summary>
+    protected virtual void AddSize()
+    {
     }
 
     /// <summary>What there is to choose from, and what is wrong with the one that is chosen.</summary>

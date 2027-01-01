@@ -51,7 +51,7 @@ public static class MarkIcons
         _ => [],
     };
 
-    /// <param name="name">As the options of the engine call it (windows/marks/src/options.rs), or <c>flip</c>.</param>
+    /// <param name="name">As the options of the engine call it (windows/marks/src/options.rs), or <c>flip</c> or <c>secrets</c>.</param>
     public static IReadOnlyList<IconPart> Symbol(string name) => name switch
     {
         "arrow" => Tool("arrow"),
@@ -68,6 +68,10 @@ public static class MarkIcons
         "pixels" => [.. Enumerable.Range(0, 9).Select(Pixel)],
         "blur" => [Dot(6.2, 0.22), Dot(4.6, 0.3), Dot(2.9, 0.75)],
         "bar" => [Fill(1.8, 5.2, 12.4, 5.6, 1.2)],
+        "secrets" =>
+        [
+            Lines([(2.9, 3.9), (13.1, 3.9)], [(12, 8), (13.1, 8)], [(2.9, 12.1), (9, 12.1)]), Fill(2.2, 6.2, 8.2, 3.6, 1.1),
+        ],
         "flip" => [Lines([.. Enumerable.Range(0, 4).Select(Dash), [(5.6, 4.4), (5.6, 11.6), (1.7, 11.6), (5.6, 4.4)]]), new([s_corner])],
         _ => [],
     };
