@@ -92,8 +92,7 @@ impl App {
             return self.tell(texts::ERROR_SCROLL.get(), index);
         }
         let area = area.moved(monitor.place.left, monitor.place.top);
-        // Whatever the user thinks of other windows of this program, these must never be in the image.
-        let is_secret = !self.is_check || self.settings.get(&key::EXCLUDE_OWN_WINDOWS);
+        let is_secret = self.settings.get(&key::EXCLUDE_OWN_WINDOWS);
         let start = Start { monitor, index, area, accent: accent(), is_secret, is_calm: self.is_calm };
         self.roll = Some(Roll::new(&self.easel, start)?);
         self.capture_roll();

@@ -87,7 +87,8 @@ keys! {
 
     // Capture
     user DETECT_ELEMENTS: bool = "capture.detectElements", true;
-    user EXCLUDE_OWN_WINDOWS: bool = "capture.excludeOwnWindows", true;
+    // The system can only hide windows from everybody, so remote connections and shared screens do not show them either.
+    user EXCLUDE_OWN_WINDOWS: bool = "capture.excludeOwnWindows", false;
     user HIDE_DESKTOP_ICONS: bool = "capture.hideDesktopIcons", false;
     user SHOW_CURSOR: bool = "capture.showCursor", false;
     user DELAY: u32 = "capture.delay", 3, |seconds| seconds.clamp(1, 60);
