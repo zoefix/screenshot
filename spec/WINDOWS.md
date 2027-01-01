@@ -35,7 +35,7 @@
 
 ### 3.1 行程分工
 
-分工原則和 macOS 版相同（[`ARCHITECTURE.md`](ARCHITECTURE.md) 第 2 節）：會留下記憶體的工作，一律放在用完就結束的行程。錄影與取字的行程還沒有寫。
+分工原則和 macOS 版相同（[`ARCHITECTURE.md`](ARCHITECTURE.md) 第 2 節）：會留下記憶體的工作，一律放在用完就結束的行程。錄影的行程還沒有寫。
 
 | 行程 | 職責 | 技術 | 對應 macOS |
 |---|---|---|---|
@@ -43,7 +43,7 @@
 | `Screenshot Studio.exe` | 設定、編輯器、歷史、修剪、首次引導、更新視窗 | C#、WinUI 3 | `Screenshot Studio` |
 | `screenshot-recorder.exe` | 錄影、回溯錄影、麥克風、相機 | Rust、顯示卡、Media Foundation、WASAPI | `Recorder` |
 | `screenshot-reader.exe` | 取字、QR 碼、翻譯 | Rust、RTen、核心 | `Reader` |
-| `screenshot-encoder.exe` | PNG 以外的格式、有圖片或文字的外觀、外來圖片解碼；之後加上長截圖拼接與動圖 | Rust、WIC、核心 | `Encoder` |
+| `screenshot-encoder.exe` | PNG 以外的格式、有圖片或文字的外觀、外來圖片解碼、長截圖拼接；之後加上動圖 | Rust、WIC、核心 | `Encoder` |
 | `screenshot-updater.exe` | 查詢、下載、核對、安裝更新 | Rust、核心 | `screenshot-updater` |
 | `screenshot-assistants.exe` | 向使用者已登入的 agent 索取譯文 | 核心現有的程式 | `screenshot-assistants` |
 
@@ -99,6 +99,11 @@ macOS 的常駐程式可以直接用系統的圖形框架，在 Windows 上照�
 
 `windows/painter` 以 Direct2D 實作核心的六種繪圖基本動作，在處理器上執行，x64 與 ARM64 的結果一模一樣。標註的幾何、復原與檔案格式都來自 `screenshot-model`，所以標註檔可以和 macOS 版互通。
 
+- **螢幕上看到的就是輸出的圖片**：選取畫面、編輯器與輸出共用同一份繪圖程式。選取畫面每次只重畫有變動的部分，4K 螢幕上中位數 0.6 ms、95% 在 1.9 ms 內（實機）。自我檢查會畫上每一種標註，再把螢幕和圖片逐像素相比。
+- **操作的規則只有一份**：`windows/marks` 把滑鼠與按鍵變成標註，不知道視窗的存在，選取畫面與編輯器都用它。每種工具上次用的樣式以和 macOS 版相同的格式記在設定裡。
+- **在選取畫面上打字**：選取時關掉輸入法，單鍵才能當指令；開始輸入文字時再打開。還沒決定的字直接畫在文字裡，候選字列放在游標下方。這些訊息由系統直接送到視窗，不經過佇列，所以先收下，再依順序處理。
+- **編輯器**：`windows/editor` 是編輯器的核心，負責開啟、標註、裁切、旋轉、縮放、外圍樣式與自動存檔，畫進設定程式的面板。設定程式關窗就結束，所以它可以使用顯示卡。
+
 ### 3.6 錄影
 
 整條路都在顯示卡上：擷取 → 影像處理器轉成 NV12 → 硬體編碼 → 自己的分段 MP4 寫檔器（每秒一段）。
@@ -125,7 +130,7 @@ macOS 的常駐程式可以直接用系統的圖形框架，在 Windows 上照�
 ### 3.8 C# 與核心
 
 - 像素走 C ABI，以 `LibraryImport` 直接呼叫 `sc_*` 函式，不需要任何工具。設定視窗的預覽就是這樣畫的，和實際輸出用同一份程式。
-- 編輯器與歷史需要的控制介面由 `uniffi` 產生，和 macOS 版同一份定義（設計，階段 2）。C# 的產生器正式版只到 `uniffi` 0.32，核心用的是 0.33，所以先固定用[支援 0.33 的 PR #198](https://github.com/NordSecurity/uniffi-bindgen-cs/pull/198) 某一個提交，自己審過再用。
+- 編輯器與歷史走自己的一層 `windows/bridge`：少數幾個 C 函式，要求與回答都是 JSON，指標與長度都先檢查，任何錯誤都不會穿過去。原本打算用 `uniffi` 產生，但 C# 的產生器還不支援核心用的 0.33 版，等它的修改合併、再審一次外來的程式，都不如自己寫這幾個函式單純。
 
 ### 3.9 安裝、更新與簽章
 
@@ -278,7 +283,6 @@ macOS 的常駐程式可以直接用系統的圖形框架，在 Windows 上照�
 | 錄影的記憶體緩慢增加 | 180 秒的測試每分鐘多 0.8 MB。照這個速度兩小時多 96 MB，超過目標；還分不出是暖機還是沒有歸還 | 連續錄影兩小時並找出來源 | 階段 3 |
 | AV1 編碼器會當掉 | NVIDIA 的驅動程式，同一個行程連續開關多個 AV1 編碼器時，6 次有 4 次當掉；只開一個時沒有發生過 | 一個行程只開一個編碼器，AV1 不當預設 | 已避開 |
 | 其他廠牌的編碼器 | Intel、AMD、Qualcomm 都沒有測過 | 照 3.6 的規則實際試編，不行就往下一種退 | 階段 3 |
-| C# 的產生器 | 支援 `uniffi` 0.33 的 PR #198 還沒合併。階段 1 沒有用到 | 固定用一個審過的提交；最差改成手寫 C 介面 | 階段 2 |
 | 自己簽章的安裝檔 | 對 Windows 來說和沒有簽章一樣：SmartScreen 每一版都會警告，開啟「智慧型應用程式控制」的電腦會直接擋下，防毒軟體也可能誤判 | README 與發布說明寫明怎麼繼續；有人回報誤判時送交微軟檢查。需要時再改用下表的其他方式 | 已決定接受 |
 | 日文與夾雜英文的句子 | 91.0% 與 92.9%，英文詞之間的空格有時會不見（上游 #18553） | 由核心依字距補空格；不夠再把 medium 做成可選下載 | 階段 2 |
 | 整個 4K 螢幕取字要 8 秒 | 在忙碌的電腦上量得 | 在閒置的電腦重量，先顯示讀好的部分 | 階段 2 |
@@ -336,7 +340,9 @@ macOS 的常駐程式可以直接用系統的圖形框架，在 Windows 上照�
 | `windows/settings/` | 所有設定項目，以及行程之間的訊息 |
 | `windows/output/`、`windows/encoder/` | 把截圖做成成品：外觀、格式、檔名；PNG 以外的格式由編碼程式處理 |
 | `windows/updater/`、`windows/setup/` | 更新與安裝檔，規格在 [`UPDATES.md`](UPDATES.md) 第 13 節 |
-| `windows/painter/`、`spec/fixtures/marks/` | 標註的繪圖，以及和 macOS 版的比較（階段 2 使用） |
+| `windows/marks/`、`windows/painter/`、`spec/fixtures/marks/` | 標註的操作與繪圖，以及和 macOS 版的比較 |
+| `windows/editor/`、`windows/bridge/` | 編輯器的核心，以及設定程式（C#）呼叫 Rust 的入口 |
+| `windows/reading/`、`windows/reader/` | 圖片裡的文字：整理、選取與敏感資訊；辨識用的程式 |
 | `windows/displays/`、`windows/scripts/` | 只給測試機使用：虛擬螢幕、收拾桌面、收集授權條款 |
 | `spec/strings/windows/` | Windows 專用的文字；同名的鍵會取代共用的那一份 |
 
@@ -360,7 +366,8 @@ windows\target\release\Screenshot.exe --diagnose --rounds 10
 | 選項 | 作用 |
 |---|---|
 | `--rounds 10` | 框選幾次 |
-| `--without-tour` | 不做後面的十二個步驟 |
+| `--without-tour` | 不做後面的步驟 |
+| `--only <文字>` | 只做名稱裡有這段文字的步驟 |
 | `--plain` | 改用 Windows 10 的做法 |
 | `--without-copying` | 不動剪貼簿 |
 | `--pictures <資料夾>` | 留下每一步的圖片 |
