@@ -1,5 +1,9 @@
 //! Makes everything that somebody wants of a shot, here or in the process of the encoder.
 
+pub mod long;
+
+use std::path::{Path, PathBuf};
+
 use screenshot_codec::{PngOptions, WebpOptions, encode_png, encode_webp};
 use screenshot_image::{Backdrop, ColorStop, Image, Look, Renderer};
 use screenshot_settings::ImageFormat;
@@ -9,7 +13,7 @@ use crate::encoder::{Answer, Encoder, Fit, Job, NoSystem, Problem, System, Wants
 use crate::look::OutputLook;
 use crate::picture::Picture;
 use crate::shrink::{fitting, shrink};
-use crate::{Failure, Finished, Order, Shot, Thumbnail, files, limits, pdf, profile, watermark};
+use crate::{Failure, FileOrder, Finished, Order, Shot, Thumbnail, files, limits, opening, pdf, profile, watermark};
 
 /// Of a PNG, from 1, the fastest, to 9, the smallest. People wait for this.
 const EFFORT: u8 = 2;
@@ -67,6 +71,34 @@ pub fn formats(encoder: &dyn Encoder) -> Result<Vec<ImageFormat>, Failure> {
     }
 }
 
+/// Writes an image of this app, which is in a file as a PNG, once more. Returns where it is.
+pub fn convert(encoder: &dyn Encoder, image: &Path, order: &FileOrder) -> Result<PathBuf, Failure> {
+    let png = files::read(image).map_err(files::unsaved)?;
+    let bytes = if order.format == ImageFormat::Png { png } else { converted(encoder, &png, order)? };
+    files::write(&order.path, &bytes).map_err(files::unsaved)
+}
+
+fn converted(encoder: &dyn Encoder, png: &[u8], order: &FileOrder) -> Result<Vec<u8>, Problem> {
+    let quality = order.quality.clamp(0.0, 1.0);
+    let job = Job::Convert { image: png.len() as u64, format: order.format, quality };
+    let (answer, mut parts) = encoder.ask(&job, &[png]).map_err(|error| Problem::Format(error.to_string()))?;
+    let file = match answer {
+        Answer::Converted { .. } => parts.pop().filter(|file| !file.is_empty()),
+        Answer::Failed { problem } => return Err(problem),
+        _ => None,
+    };
+    file.ok_or_else(|| Problem::Format("the encoder has answered another question".into()))
+}
+
+/// What the encoder does for that.
+pub fn rewritten(png: &[u8], format: ImageFormat, quality: f64, system: &dyn System) -> Result<Vec<u8>, Problem> {
+    let (mut picture, resolution) = system.open(png)?;
+    if !format.has_transparency() {
+        picture.lay_on_white();
+    }
+    written(&picture, format, quality, opening::scale(resolution), system)
+}
+
 /// Checks a shot, and leaves one pixel per point if that is what the user wants.
 fn prepared(shot: Shot, is_reduced: bool) -> Result<Shot, Problem> {
     let is_right = limits::length(shot.width, shot.height) == Some(shot.pixels.len());
@@ -93,6 +125,57 @@ fn no_memory() -> Problem {
     Problem::Image("not enough memory".into())
 }
 
+/// An image, and everything that belongs to its look.
+#[derive(Clone, Copy)]
+pub struct Subject<'a> {
+    pub content: Image<'a>,
+    /// Pixels per point.
+    pub scale: f64,
+    pub is_shaped: bool,
+    pub look: &'a OutputLook,
+    /// A file for behind the image, which may be anything.
+    pub picture: Option<&'a [u8]>,
+    pub system: &'a dyn System,
+}
+
+impl Subject<'_> {
+    /// Lets `draw` make something of the image. It gets the look as the core draws it, with a transparent background
+    /// and on white. `fits` says whether a finished image may have so many pixels across and down.
+    fn dressed<T>(
+        &self,
+        fits: impl FnOnce(u32, u32) -> bool,
+        draw: impl FnOnce(&Look<'_>, &Look<'_>) -> Result<T, Problem>,
+    ) -> Result<T, Problem> {
+        let Self { content, scale, is_shaped, look, picture, system } = *self;
+        let size = (content.width(), content.height());
+        let stops = look.stops();
+        let mut clear = look.around(&stops, size, scale, is_shaped);
+        let canvas = clear.canvas(size.0, size.1)?;
+        let (width, height) = (canvas.width as u32, canvas.height as u32);
+        if !fits(width, height) {
+            return Err(Problem::Image(format!("{width} x {height} pixels are too many")));
+        }
+
+        // It may be no picture at all, and then there is the color as well.
+        let picture = picture.and_then(|file| system.read(file, Fit::Cover(width, height)).ok());
+        if let Some(picture) = &picture {
+            clear.backdrop = Backdrop::Image(picture.image()?);
+        }
+        let line = match &look.watermark {
+            Some(text) => watermark::draw(text, &clear, size, system)?,
+            None => None,
+        };
+        if let Some(line) = &line {
+            clear = clear.stamped(line.picture.image()?, line.left, line.top);
+        }
+        let white = match clear.backdrop {
+            Backdrop::None => Look { backdrop: Backdrop::Colors { stops: &WHITE, angle: 0.0 }, ..clear },
+            _ => clear,
+        };
+        draw(&clear, &white)
+    }
+}
+
 /// The work itself, wherever it is done. `picture` is a file for behind the image, and may be anything.
 pub fn make(
     shot: &Shot,
@@ -101,51 +184,33 @@ pub fn make(
     picture: Option<&[u8]>,
     system: &dyn System,
 ) -> Result<Made, Problem> {
-    let content = image(shot)?;
-    let size = (content.width(), content.height());
-    let stops = look.stops();
-    let mut clear = look.around(&stops, size, shot.scale, shot.is_shaped);
-    let canvas = clear.canvas(size.0, size.1)?;
-    let (width, height) = (canvas.width as u32, canvas.height as u32);
-    if limits::length(width, height).is_none() {
-        return Err(Problem::Image(format!("{width} x {height} pixels are too many")));
-    }
+    let (content, scale) = (image(shot)?, shot.scale);
+    let subject = Subject { content, scale, is_shaped: shot.is_shaped, look, picture, system };
+    let fits = |width, height| limits::length(width, height).is_some();
+    subject.dressed(fits, |clear, white| {
+        let canvas = clear.canvas(content.width(), content.height())?;
+        let mut made = Made { size: (canvas.width as u32, canvas.height as u32), ..Made::default() };
+        if wants.png() {
+            made.png = encode_png(&content, Some(clear), &png_options(scale))?;
+        }
+        if wants.for_clipboard {
+            made.bitmap = bitmap::draw(&Renderer::new(content, white)?, scale).ok_or_else(no_memory)?;
+        }
+        if let Some(limit) = wants.thumbnail {
+            made.thumbnail = Some(small(&Renderer::new(content, clear)?, limit).ok_or_else(no_memory)?);
+        }
+        if let Some((format, quality)) = wants.other_file() {
+            let look = if format.has_transparency() { clear } else { white };
+            let picture = drawn(&Renderer::new(content, look)?)?;
+            made.file = written(&picture, format, quality, scale, system)?;
+        }
+        Ok(made)
+    })
+}
 
-    // It may be no picture at all, and then there is the color as well.
-    let picture = picture.and_then(|file| system.read(file, Fit::Cover(width, height)).ok());
-    if let Some(picture) = &picture {
-        clear.backdrop = Backdrop::Image(picture.image()?);
-    }
-    let line = match &look.watermark {
-        Some(text) => watermark::draw(text, &clear, size, system)?,
-        None => None,
-    };
-    if let Some(line) = &line {
-        clear = clear.stamped(line.picture.image()?, line.left, line.top);
-    }
-    let white = match clear.backdrop {
-        Backdrop::None => Look { backdrop: Backdrop::Colors { stops: &WHITE, angle: 0.0 }, ..clear },
-        _ => clear,
-    };
-
-    let mut made = Made { size: (width, height), ..Made::default() };
-    if wants.png() {
-        let pixels_per_point = shot.scale * DOTS_PER_INCH / POINTS_PER_INCH;
-        let options = PngOptions { color_profile: None, pixels_per_point, effort: EFFORT };
-        made.png = encode_png(&content, Some(&clear), &options)?;
-    }
-    if wants.for_clipboard {
-        made.bitmap = bitmap::draw(&Renderer::new(content, &white)?, shot.scale).ok_or_else(no_memory)?;
-    }
-    if let Some(limit) = wants.thumbnail {
-        made.thumbnail = Some(small(&Renderer::new(content, &clear)?, limit).ok_or_else(no_memory)?);
-    }
-    if let Some((format, quality)) = wants.other_file() {
-        let look = if format.has_transparency() { clear } else { white };
-        let picture = drawn(&Renderer::new(content, &look)?)?;
-        made.file = written(&picture, format, quality, shot.scale, system)?;
-    }
-    Ok(made)
+/// `scale` is how many pixels make a point.
+fn png_options(scale: f64) -> PngOptions<'static> {
+    PngOptions { color_profile: None, pixels_per_point: scale * DOTS_PER_INCH / POINTS_PER_INCH, effort: EFFORT }
 }
 
 fn small(renderer: &Renderer<'_>, limit: (u32, u32)) -> Option<Thumbnail> {

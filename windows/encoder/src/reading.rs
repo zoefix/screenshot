@@ -26,6 +26,17 @@ const LONGEST_PROFILE: u32 = 1 << 24;
 
 /// The first picture in a file: upright, in sRGB, and on white where one could see through it.
 pub fn read(file: &[u8], fit: Fit) -> Result<Picture> {
+    let (mut picture, _) = decoded(file, fit)?;
+    picture.lay_on_white();
+    Ok(picture)
+}
+
+/// The same in its own size and as transparent as it is, and how many pixels make an inch, across and down.
+pub fn open(file: &[u8]) -> Result<(Picture, (f64, f64))> {
+    decoded(file, Fit::Within(u32::MAX))
+}
+
+fn decoded(file: &[u8], fit: Fit) -> Result<(Picture, (f64, f64))> {
     // SAFETY: The file stays where it is until everything that reads it is gone.
     unsafe {
         let factory = imaging()?;
@@ -44,12 +55,26 @@ pub fn read(file: &[u8], fit: Fit) -> Result<Picture> {
         let turned = |(width, height)| if (5..=8).contains(&orientation) { (height, width) } else { (width, height) };
         let size = turned(fit.size(turned(whole)));
         let copy = |source: &IWICBitmapSource| pixels(&factory, source, whole, size);
-        let mut picture = match in_srgb(&factory, &frame).and_then(|source| copy(&source).ok()) {
+        let translated =
+            |source: &IWICBitmapSource| in_srgb(&factory, &frame, source).and_then(|source| copy(&source).ok());
+        let has_holes = has_transparency(&factory, &frame.GetPixelFormat()?).unwrap_or(true);
+        let direct = if has_holes { None } else { translated(&frame) };
+        let mut picture = match direct {
             Some(picture) => picture,
             None => copy(&frame)?,
         };
-        picture.lay_on_white();
-        Ok(picture.upright(orientation))
+        // Nobody says what happens to transparent pixels on the way to other colors. But most pictures that could have
+        // some have none, such as those of a whole screen.
+        if has_holes
+            && picture.is_opaque()
+            && let Ok(solid) = WICConvertBitmapSource(&GUID_WICPixelFormat24bppBGR, &frame)
+            && let Some(translated) = translated(&solid)
+        {
+            picture = translated;
+        }
+        let (mut across, mut down) = (0.0, 0.0);
+        let _ = frame.GetResolution(&mut across, &mut down);
+        Ok((picture.upright(orientation), (across, down)))
     }
 }
 
@@ -64,15 +89,15 @@ fn orientation(frame: &IWICBitmapFrameDecode) -> u16 {
     read().unwrap_or(1)
 }
 
-/// The same picture in sRGB, if it says that it has other colors. When this does not work, they are a little off, which
-/// is better than no picture.
-fn in_srgb(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> Option<IWICBitmapSource> {
+/// The pixels of a picture in sRGB, if it says that it has other colors. When this does not work, they are a little
+/// off, which is better than no picture.
+fn in_srgb(
+    factory: &IWICImagingFactory,
+    frame: &IWICBitmapFrameDecode,
+    source: &IWICBitmapSource,
+) -> Option<IWICBitmapSource> {
     // SAFETY: The system is told how many places there are.
     unsafe {
-        // Nobody says what happens to transparent pixels on the way.
-        if has_transparency(factory, &frame.GetPixelFormat().ok()?).ok()? {
-            return None;
-        }
         let mut contexts: Vec<Option<IWICColorContext>> =
             (0..MOST_COLOR_CONTEXTS).map(|_| factory.CreateColorContext().ok()).collect();
         frame.GetColorContexts(&mut contexts, &mut 0).ok()?;
@@ -80,7 +105,7 @@ fn in_srgb(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> Optio
         let srgb = factory.CreateColorContext().ok()?;
         srgb.InitializeFromExifColorSpace(SRGB).ok()?;
         let transform = factory.CreateColorTransformer().ok()?;
-        transform.Initialize(frame, &own, &srgb, &GUID_WICPixelFormat24bppBGR).ok()?;
+        transform.Initialize(source, &own, &srgb, &GUID_WICPixelFormat24bppBGR).ok()?;
         Some(transform.into())
     }
 }

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use screenshot_settings::ImageFormat;
 
@@ -48,6 +48,11 @@ impl Pretended {
 impl System for Pretended {
     fn read(&self, _: &[u8], _: Fit) -> Result<Picture, Problem> {
         self.picture.clone().ok_or_else(|| Problem::Image("this is no picture".into()))
+    }
+
+    /// All files come from a screen with one and a half pixels per point.
+    fn open(&self, file: &[u8]) -> Result<(Picture, (f64, f64)), Problem> {
+        Ok((self.read(file, Fit::Within(u32::MAX))?, (143.99, 143.99)))
     }
 
     fn write(&self, picture: &Picture, format: ImageFormat, _: f64, _: f64) -> Result<Vec<u8>, Problem> {
@@ -98,7 +103,7 @@ impl<S: System> Encoder for Here<S> {
     fn ask(&self, job: &Job, parts: &[&[u8]]) -> io::Result<Reply> {
         let (mut input, mut output) = (Vec::new(), Vec::new());
         send(&mut input, job, parts)?;
-        serve(&mut input.as_slice(), &mut output, &self.0)?;
+        serve(&mut input.as_slice(), &mut output, &self.0, Path::new(""))?;
         receive_reply(&mut output.as_slice())
     }
 }

@@ -17,6 +17,13 @@ pub struct Style {
     pub(crate) picture: Option<PathBuf>,
 }
 
+/// What makes an image stand out from the screen that it lies on. Lengths are points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Edge {
+    pub corner_radius: f64,
+    pub shadow: Shadow,
+}
+
 impl Style {
     /// The style of the settings, or the one that the user has picked for a single image.
     pub fn new(settings: &Settings, surroundings: &Surroundings, picked: Option<OutputStyle>) -> Self {
@@ -27,6 +34,13 @@ impl Style {
         };
         let picture = picture.filter(|_| look.backdrop == Some(Backdrop::Picture));
         Self { look, is_reduced: settings.get(&key::SCALE) == ImageScale::Single, picture }
+    }
+
+    /// The corners and the shadow for an image of this size in points that lies on the screen by itself. Without a
+    /// shadow nobody could tell it from everything around it, so it always has one.
+    pub fn edge(&self, size: (f64, f64), is_shaped: bool) -> Edge {
+        let corner_radius = if is_shaped { SYSTEM_RADIUS } else { self.look.radius_for(size) };
+        Edge { corner_radius, shadow: self.look.shadow.unwrap_or(Shadow::SOFT) }
     }
 }
 
@@ -152,6 +166,23 @@ mod tests {
         settings.set(&key::BACKDROP_PICTURE, "../secret".to_owned());
         let style = Style::new(&settings, &surroundings, Some(OutputStyle::Backdrop));
         assert_eq!((style.picture, style.look.backdrop), (None, Some(Backdrop::Picture)));
+    }
+
+    #[test]
+    fn an_image_on_the_screen_always_has_a_shadow() {
+        let mut settings = Settings::default();
+        let edge = |settings: &Settings, picked, size, is_shaped| {
+            Style::new(settings, &Surroundings::default(), Some(picked)).edge(size, is_shaped)
+        };
+        let large = (800.0, 600.0);
+        let usual = edge(&settings, OutputStyle::Transparent, large, false);
+        assert_eq!(usual, Edge { corner_radius: 16.0, shadow: Shadow::SYSTEM.reaching(28.0).unwrap() });
+        assert_eq!(edge(&settings, OutputStyle::Transparent, (100.0, 50.0), false).corner_radius, 6.5);
+        let plain = edge(&settings, OutputStyle::Plain, large, false);
+        assert_eq!(plain, Edge { corner_radius: 0.0, shadow: Shadow::SOFT });
+        assert_eq!(edge(&settings, OutputStyle::Plain, large, true).corner_radius, SYSTEM_RADIUS);
+        settings.set(&key::SHADOW, ShadowChoice::None);
+        assert_eq!(edge(&settings, OutputStyle::Backdrop, large, false).shadow, Shadow::SOFT);
     }
 
     #[test]

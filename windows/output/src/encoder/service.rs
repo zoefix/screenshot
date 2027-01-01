@@ -1,16 +1,18 @@
 //! What `screenshot-encoder.exe` does with a job.
 
 use std::io::{self, BufRead, ErrorKind, Write};
+use std::path::Path;
 
 use screenshot_settings::{ImageFormat, read_message};
 
-use super::message::{Answer, Job, receive_part, send};
-use super::{Problem, System};
+use super::message::{Answer, Job, receive_file, receive_part, send};
+use super::{Problem, System, long};
 use crate::picture::Picture;
-use crate::{Shot, backdrops, finishing, limits};
+use crate::{Shot, backdrops, finishing, limits, opening};
 
-/// Does the one job that comes in, and answers. There is no answer to something that is no job.
-pub fn serve(input: &mut impl BufRead, output: &mut impl Write, system: &dyn System) -> io::Result<()> {
+/// Does the one job that comes in, and answers. There is no answer to something that is no job. The files of a long
+/// image go into `folder`.
+pub fn serve(input: &mut impl BufRead, output: &mut impl Write, system: &dyn System, folder: &Path) -> io::Result<()> {
     let failed = |problem: Problem| Answer::Failed { problem };
     let job: Job = read_message(input)?.ok_or(ErrorKind::UnexpectedEof)?;
     match job {
@@ -38,12 +40,22 @@ pub fn serve(input: &mut impl BufRead, output: &mut impl Write, system: &dyn Sys
             Ok(file) => send(output, &Answer::Backdrop { file: file.len() as u64 }, &[&file]),
             Err(problem) => send(output, &failed(problem), &[]),
         },
+        Job::Open { picture } => match system.open(&receive_file(input, picture)?) {
+            Ok((picture, resolution)) => {
+                let (width, height, scale) = (picture.width(), picture.height(), opening::scale(resolution));
+                send(output, &Answer::Opened { width, height, scale }, &[picture.pixels()])
+            }
+            Err(problem) => send(output, &failed(problem), &[]),
+        },
+        Job::Convert { image, format, quality } => {
+            match finishing::rewritten(&receive_file(input, image)?, format, quality, system) {
+                Ok(file) => send(output, &Answer::Converted { file: file.len() as u64 }, &[&file]),
+                Err(problem) => send(output, &failed(problem), &[]),
+            }
+        }
+        Job::Long { frames } => long::serve(frames, folder, input, output, system),
         Job::Formats => send(output, &Answer::Formats { formats: formats(system) }, &[]),
     }
-}
-
-fn receive_file(input: &mut impl BufRead, length: u64) -> io::Result<Vec<u8>> {
-    if length > limits::LARGEST_FILE { Err(ErrorKind::FileTooLarge.into()) } else { receive_part(input, length) }
 }
 
 /// Encoders say that they can do something and then do not, so each has to show it.
@@ -88,7 +100,7 @@ mod tests {
         ];
         for strange in strange {
             let mut output = Vec::new();
-            assert!(serve(&mut strange.as_bytes(), &mut output, &NoSystem).is_err(), "{strange}");
+            assert!(serve(&mut strange.as_bytes(), &mut output, &NoSystem, Path::new("")).is_err(), "{strange}");
             assert!(output.is_empty());
         }
     }
@@ -96,7 +108,7 @@ mod tests {
     #[test]
     fn whoever_wants_nothing_learns_the_size() {
         let mut output = Vec::new();
-        serve(&mut (job(1, 0) + "1234").as_bytes(), &mut output, &NoSystem).unwrap();
+        serve(&mut (job(1, 0) + "1234").as_bytes(), &mut output, &NoSystem, Path::new("")).unwrap();
         let answer: Answer = read_message(&mut output.as_slice()).unwrap().unwrap();
         let expected = Answer::Finished { width: 1, height: 1, png: 0, bitmap: 0, thumbnail: None, file: 0 };
         assert_eq!(answer, expected);
