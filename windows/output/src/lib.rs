@@ -62,6 +62,9 @@ pub struct Source {
     /// The program that the window in the picture belongs to, as its users call it.
     pub app: Option<String>,
     pub window: Option<String>,
+    /// Stays the same whatever the program calls itself: the package family of a packaged app, or the file name of the
+    /// program in lower case.
+    pub program: Option<String>,
 }
 
 /// What to make of a shot.
@@ -135,4 +138,18 @@ pub fn add_backdrop(file: &Path, surroundings: &Surroundings) -> Result<String, 
 /// know is to try, which takes a moment.
 pub fn available_formats() -> Result<Vec<ImageFormat>, Failure> {
     Program::default().available_formats()
+}
+
+/// A picture that does not come from this app.
+#[derive(Debug, Clone)]
+pub enum Foreign {
+    File(PathBuf),
+    /// A file that somebody has copied, whatever its format is.
+    Bytes(Vec<u8>),
+}
+
+/// Reads a picture in the process of the encoder, because nobody knows what it does to the decoders.
+pub fn open_picture(picture: Foreign) -> Result<Shot, Failure> {
+    let _ = picture;
+    Err(Failure { text: "open.failed", detail: String::new() })
 }

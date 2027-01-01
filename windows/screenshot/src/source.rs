@@ -23,7 +23,7 @@ pub fn of(window: HWND) -> Source {
     } else {
         path.as_deref().and_then(description).or_else(|| stem.map(str::to_owned))
     };
-    Source { app, window: title }
+    Source { app, window: title, program: None }
 }
 
 fn title(window: HWND) -> Option<String> {

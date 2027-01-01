@@ -162,6 +162,7 @@ impl App {
                 self.tell_studio();
             }
             FromStudio::Use { captures, action } => self.use_captures(captures, action)?,
+            FromStudio::Import { paths } => self.import_files(paths.into_iter().map(PathBuf::from).collect())?,
         }
         Ok(())
     }

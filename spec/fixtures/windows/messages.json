@@ -190,6 +190,20 @@
         "0A1B2C3D-0000-4000-8000-000000000001"
       ],
       "action": "text"
+    },
+    {
+      "type": "use",
+      "captures": [
+        "0A1B2C3D-0000-4000-8000-000000000001",
+        "0A1B2C3D-0000-4000-8000-000000000002"
+      ],
+      "action": "combine-down"
+    },
+    {
+      "type": "import",
+      "paths": [
+        "C:\\Users\\somebody\\Desktop\\Picture.png"
+      ]
     }
   ]
 }

@@ -1,10 +1,12 @@
 //! What the history has to do with everything else.
 
+use std::path::PathBuf;
+
+use screenshot_output::Shot;
 use screenshot_settings::CaptureAction;
 use windows::core::Result;
 
 use super::App;
-use crate::commands::Command;
 
 impl App {
     /// Does something with captures that were chosen in the history or in the editor. `ToStudio::Used` is the answer.
@@ -19,9 +21,14 @@ impl App {
         Ok(())
     }
 
-    /// Opens, pins or reads the image on the clipboard.
-    pub(super) fn use_clipboard(&mut self, command: Command) -> Result<()> {
-        let _ = command;
+    /// A picture from elsewhere becomes a capture, and opens in the editor.
+    pub(super) fn import(&mut self, picture: Shot) -> Result<()> {
+        let _ = picture;
+        Ok(())
+    }
+
+    pub(super) fn import_files(&mut self, files: Vec<PathBuf>) -> Result<()> {
+        let _ = files;
         Ok(())
     }
 }

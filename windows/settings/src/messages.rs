@@ -36,8 +36,12 @@ pub enum CaptureAction {
     Pin,
     /// What is written in them goes to the clipboard.
     Text,
-    /// Files for dragging, which `Exported` names.
+    /// Files for dragging, which `Used` names.
     Export,
+    /// A new capture with all of them next to each other.
+    CombineAcross,
+    /// The same, one below the other.
+    CombineDown,
 }
 
 /// The pages of the settings.
@@ -173,6 +177,10 @@ pub enum FromStudio {
     Use {
         captures: Vec<String>,
         action: CaptureAction,
+    },
+    /// Files with pictures from elsewhere. Each becomes a capture and opens in the editor.
+    Import {
+        paths: Vec<String>,
     },
 }
 

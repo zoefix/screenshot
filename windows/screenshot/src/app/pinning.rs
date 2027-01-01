@@ -5,6 +5,7 @@ use windows::Win32::UI::WindowsAndMessaging::MSG;
 use windows::core::Result;
 
 use super::App;
+use crate::commands::Command;
 use crate::geometry::Area;
 
 /// An image that is going to stay in front of everything.
@@ -38,6 +39,12 @@ impl App {
 
     pub(super) fn close_pins(&mut self) -> Result<()> {
         self.pins.clear();
+        Ok(())
+    }
+
+    /// Opens, pins or reads the image on the clipboard: `import`, `pin` or `read`.
+    pub(super) fn use_clipboard(&mut self, command: Command) -> Result<()> {
+        let _ = command;
         Ok(())
     }
 }
