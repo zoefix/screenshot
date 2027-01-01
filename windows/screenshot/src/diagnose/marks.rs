@@ -6,7 +6,7 @@ use std::time::Duration;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_RETURN, VK_SHIFT};
 
 use super::Times;
-use super::hand::{chord, click, drag, hold, move_to, press};
+use super::hand::{chord, click, drag, hold, move_to, press, write};
 use super::picture::Picture;
 use super::stage;
 use super::tour::{Done, Tour};
@@ -65,8 +65,7 @@ pub fn scribble(app: &Watched, area: Area, round: usize) -> Done {
         move_to(at(area, 0.3, 0.4));
         click();
         app.wait("typing")?;
-        // An input method would keep letters to itself at first, and take the first Escape as well.
-        b"2048".iter().for_each(|&digit| press(key(digit)));
+        write("2048");
         press(VK_ESCAPE);
         press(VK_ESCAPE);
         return app.wait("drawn").map(|_| ());
@@ -100,10 +99,7 @@ pub fn draw(tour: &Tour<'_>) -> Done {
     move_to(at(area, 0.26, 0.74));
     click();
     tour.app.wait("typing")?;
-    for letter in b"marks" {
-        press(key(*letter));
-    }
-    chord(&[VK_SHIFT, key(b'A')]);
+    write("marksA");
     sleep(Duration::from_millis(60));
     tour.keep("marks, a text")?;
     // The text, the mark, and then the tool.
