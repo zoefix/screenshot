@@ -81,7 +81,7 @@ internal static class SampleCaptures
     {
         var place = Path.Combine(folder, id);
         File.Delete(Path.Combine(place, "marks.json"));
-        File.WriteAllBytes(Path.Combine(place, "entry.json"), Describe(SampleOf(id), id));
+        File.WriteAllBytes(Path.Combine(place, "entry.json"), Describe(SampleOf(id) with { HasMarks = false }, id));
     }
 
     /// <summary>The finished image in a file of its own, in a folder of its own.</summary>
