@@ -20,6 +20,7 @@ internal sealed partial class PrivacyPage : SettingsPage
         Card("studio.privacy.pictures", "\uE72E", note: "studio.privacy.pictures.note");
         Card("studio.privacy.nobody", "\uE8F8", note: "studio.privacy.nobody.note");
         Card("studio.privacy.network", "\uE774", note: "studio.privacy.network.note");
+        new ConsentRows(desk).Connect(Group("studio.privacy.models", "\uE8C1", note: "studio.privacy.models.note", opens: true), Binder);
 
         Section("studio.pane.history");
         Card("history.pane.keep", "\uE81C", Binder.Switch(Key.KeepsHistory), "history.pane.keep.note");
@@ -33,7 +34,7 @@ internal sealed partial class PrivacyPage : SettingsPage
         var text = Card("history.pane.text", "\uE8D2", Binder.Switch(Key.HistoryReadsText), "history.pane.text.note");
         // Nobody can find anything where nothing is kept.
         Binder.Follow(() => text.IsEnabled = Preferences.Get(Key.KeepsHistory), Key.KeepsHistory);
-        _programs = new ProgramRows(desk, frame);
+        _programs = new ProgramRows(desk, frame, Key.HistoryExcludedApps, "history.pane.excluded.message");
         _programs.Connect(Group("history.pane.excluded", "\uE71D", _programs.Button, "history.pane.excluded.note"), Binder);
 
         _usage = new UsageControl(desk);

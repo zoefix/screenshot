@@ -10,14 +10,14 @@ internal sealed partial class Binder : IDisposable
     private readonly PreferenceModel _preferences;
     private readonly List<(string Name, Action Show)> _shown = [];
 
-    /// <summary>A control changes because of a setting, so it must not change the setting in return.</summary>
-    private bool _isShowing;
-
     public Binder(PreferenceModel preferences)
     {
         _preferences = preferences;
         preferences.Changed += OnChanged;
     }
+
+    /// <summary>A control changes because of a setting, so it must not change the setting in return.</summary>
+    public bool IsShowing { get; private set; }
 
     /// <summary>Does something now, and again whenever one of the settings has changed.</summary>
     public void Follow(Action show, params ReadOnlySpan<Setting> settings)
@@ -76,26 +76,27 @@ internal sealed partial class Binder : IDisposable
     /// <summary>The user has changed a control.</summary>
     public void Take<T>(Setting<T> setting, T value)
     {
-        if (!_isShowing) _preferences.Set(setting, value);
+        if (!IsShowing) _preferences.Set(setting, value);
     }
 
-    private void OnChanged(string name)
+    /// <summary>Lets controls show something. Whatever they say meanwhile does not come from the user.</summary>
+    public void Show(Action show)
     {
-        // A list, because what happens may add more.
-        foreach (var show in _shown.Where(one => one.Name == name).Select(one => one.Show).Distinct().ToList()) Show(show);
-    }
-
-    private void Show(Action show)
-    {
-        var wasShowing = _isShowing;
-        _isShowing = true;
+        var wasShowing = IsShowing;
+        IsShowing = true;
         try
         {
             show();
         }
         finally
         {
-            _isShowing = wasShowing;
+            IsShowing = wasShowing;
         }
+    }
+
+    private void OnChanged(string name)
+    {
+        // A list, because what happens may add more.
+        foreach (var show in _shown.Where(one => one.Name == name).Select(one => one.Show).Distinct().ToList()) Show(show);
     }
 }

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Screenshot.Studio.Settings.Translating.ModelBrowser"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:translating="using:Screenshot.Studio.Settings.Translating"
+    Width="380"
+    IsTabStop="False">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBox
+            x:Name="Field"
+            Margin="8,8,8,4"
+            IsSpellCheckEnabled="False"
+            MaxLength="200"
+            PreviewKeyDown="OnKeyDown"
+            TextChanged="OnTextChanged"
+            TextCompositionEnded="OnCompositionEnded"
+            TextCompositionStarted="OnCompositionStarted" />
+
+        <ListView
+            x:Name="Lines"
+            Grid.Row="1"
+            MaxHeight="340"
+            Padding="0,0,0,4"
+            IsItemClickEnabled="True"
+            ItemClick="OnLineClicked"
+            SelectionMode="Single">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="translating:ModelLine">
+                    <Grid Padding="0,7,0,8" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="16" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource NameStyle}" Text="{x:Bind Name}" />
+                            <TextBlock Style="{StaticResource NoteStyle}" Text="{x:Bind Note}" Visibility="{x:Bind NoteVisibility}" />
+                        </StackPanel>
+                        <!-- Nothing could be pointed at between the lines of a sign. -->
+                        <Border
+                            Grid.Column="1"
+                            Background="Transparent"
+                            ToolTipService.ToolTip="{x:Bind Sight}"
+                            Visibility="{x:Bind SightVisibility}">
+                            <FontIcon Glyph="&#xE890;" Style="{StaticResource AbilitySignStyle}" />
+                        </Border>
+                        <Border
+                            Grid.Column="2"
+                            Background="Transparent"
+                            ToolTipService.ToolTip="{x:Bind Thought}"
+                            Visibility="{x:Bind ThoughtVisibility}">
+                            <FontIcon Glyph="&#xEA80;" Style="{StaticResource AbilitySignStyle}" />
+                        </Border>
+                        <FontIcon
+                            Grid.Column="3"
+                            FontSize="14"
+                            Glyph="&#xE73E;"
+                            Style="{StaticResource SignStyle}"
+                            Visibility="{x:Bind ChoiceVisibility}" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <Grid Grid.Row="2" Style="{StaticResource ListFooterStyle}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Count" VerticalAlignment="Center" Style="{StaticResource NoteStyle}" />
+            <ProgressRing
+                x:Name="Ring"
+                Grid.Column="1"
+                Width="16"
+                Height="16"
+                MinWidth="0"
+                MinHeight="0"
+                AutomationProperties.AccessibilityView="Raw"
+                Visibility="Collapsed" />
+            <HyperlinkButton x:Name="Again" Grid.Column="2" Click="OnAgainClicked" />
+        </Grid>
+    </Grid>
+</UserControl>
