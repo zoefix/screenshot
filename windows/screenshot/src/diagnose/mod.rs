@@ -308,6 +308,8 @@ fn visit(
         // Whatever takes the keyboard, the keys below still have to arrive.
         stage::take_keyboard()?;
         app.wait("regained")?;
+        // Something else may have taken it just before, and then that was about the other time.
+        stage::wait_for_keyboard(CLASS)?;
     }
     if is_close {
         // Another handle, another shape.
