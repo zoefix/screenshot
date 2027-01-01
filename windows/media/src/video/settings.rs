@@ -1,15 +1,21 @@
 //! What an encoder is asked for beyond the format. It is free to refuse any of it.
 
 use windows::Win32::Media::MediaFoundation::{
-    CODECAPI_AVEncCommonMaxBitRate, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode,
-    CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
-    CODECAPI_AVEncVideoTemporalLayerCount, CODECAPI_AVLowLatencyMode, ICodecAPI,
+    CODECAPI_AVEncCommonMaxBitRate, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonQualityVsSpeed,
+    CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
+    CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVEncVideoTemporalLayerCount, CODECAPI_AVLowLatencyMode, ICodecAPI,
     eAVEncCommonRateControlMode_PeakConstrainedVBR,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::GUID;
 
 use super::Format;
+
+/// From so many pixels in a second on, the encoder has to be as quick as it can. An RTX 5060 takes 60 to 73 pictures of
+/// 5120 × 2880 in a second as it usually works, and 118 like that. Otherwise pictures go missing as soon as something else
+/// needs it, too. In movies of this size nobody sees the difference.
+const MANY: u64 = 3840 * 2160 * 75;
+const QUICKEST: u32 = 0;
 
 /// Has to happen before the encoder gets its format.
 pub fn apply(encoder: &ICodecAPI, format: &Format) {
@@ -28,6 +34,10 @@ pub fn apply(encoder: &ICodecAPI, format: &Format) {
         set(encoder, &key, &VARIANT::from(number));
     }
     set(encoder, &CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
+    let (width, height) = format.size;
+    if u64::from(width) * u64::from(height) * u64::from(format.rate) > MANY {
+        set(encoder, &CODECAPI_AVEncCommonQualityVsSpeed, &VARIANT::from(QUICKEST));
+    }
 }
 
 /// The next picture stands for itself.
