@@ -15,6 +15,13 @@ use crate::{Shot, backdrops, finishing, limits, opening};
 pub fn serve(input: &mut impl BufRead, output: &mut impl Write, system: &dyn System, folder: &Path) -> io::Result<()> {
     let failed = |problem: Problem| Answer::Failed { problem };
     let job: Job = read_message(input)?.ok_or(ErrorKind::UnexpectedEof)?;
+    // A long image has files to write. Everything else only goes out the way that the job has come in.
+    if !matches!(job, Job::Long { .. })
+        && let Err(problem) = system.confine()
+        && matches!(job, Job::Open { .. } | Job::Backdrop { .. })
+    {
+        return send(output, &failed(problem), &[]);
+    }
     match job {
         Job::Finish { width, height, scale, is_shaped, look, wants, picture } => {
             let length = limits::length(width, height).ok_or(ErrorKind::InvalidData)?;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["bridge", "displays", "editor", "encoder", "marks", "output", "painter", "reader", "reading", "screenshot", "settings", "updater"]
+members = ["bridge", "confinement", "displays", "editor", "encoder", "marks", "output", "painter", "reader", "reading", "screenshot", "settings", "updater"]
 
 [workspace.package]
 version = "0.1.0"

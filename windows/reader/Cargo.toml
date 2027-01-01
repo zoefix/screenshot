@@ -21,6 +21,7 @@ rxing = { version = "0.9", default-features = false, features = [
     "pdf417",
     "qrcode",
 ] }
+screenshot-confinement = { path = "../confinement" }
 screenshot-reading = { path = "../reading" }
 screenshot-settings = { path = "../settings" }
 

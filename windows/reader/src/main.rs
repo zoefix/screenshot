@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use screenshot_confinement::confine;
 use screenshot_reading::reader::serve;
 
 use crate::engine::Engine;
@@ -29,7 +30,7 @@ use crate::engine::Engine;
 const REST: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
-    if !system::is_prepared() {
+    if !system::is_prepared() || confine().is_err() {
         return ExitCode::FAILURE;
     }
     let Some(models) = models() else { return ExitCode::FAILURE };
