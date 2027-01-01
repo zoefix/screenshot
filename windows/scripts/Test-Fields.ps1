@@ -73,31 +73,36 @@ function Set-Focus([string]$Title) {
 # Opens something, and looks at what the program makes of it: 'ordinary' or 'unknown'. Nothing of an unknown field is shown.
 # What has the keyboard then has to look like `Focus`, because nothing is known about a field that the keyboard never reaches.
 function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [scriptblock]$Open) {
-    $process = & $Open
-    try {
-        # Programs need a while for their first window, and browsers until they say what is in a page.
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        while ((Get-Focus) -notlike $Focus -and $clock.Elapsed.TotalSeconds -lt 30) {
-            Start-Sleep -Milliseconds 700
-            if ((Get-Focus) -notlike $Focus) { Set-Focus "Field: $Name" }
+    foreach ($attempt in 1..3) {
+        $process = & $Open
+        try {
+            # Programs need a while for their first window, and browsers until they say what is in a page.
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ((Get-Focus) -notlike $Focus -and $clock.Elapsed.TotalSeconds -lt 30) {
+                Start-Sleep -Milliseconds 700
+                if ((Get-Focus) -notlike $Focus) { Set-Focus "Field: $Name" }
+            }
+            $answers = foreach ($try in 1..4) {
+                $script:number++
+                $helper.StandardInput.WriteLine("$number later")
+                Read-Answer $number
+                Start-Sleep -Milliseconds 400
+            }
+            $reached = Get-Focus
+            # A browser does not always let the keyboard into its page.
+            if ($reached -notlike $Focus -and $attempt -lt 3) { continue }
+            # A password must never be taken for something else, however often one looks. A name is known once it was found.
+            $isRight = if ($Expected -eq 'ordinary') { $answers[-1] -eq $Expected } else { $answers -notcontains 'ordinary' }
+            $isRight = $isRight -and $reached -like $Focus
+            if (-not $isRight) { $script:wrong += $Name }
+            "{0}: {1}, {2} ({3})" -f $Name, ($answers -join ' '), $(if ($isRight) { 'right' } else { "WRONG, it should be $Expected" }), $reached | Write-Host
+            return
+        } finally {
+            if ($process) { taskkill.exe /t /f /pid $process.Id 2>&1 | Out-Null }
+            # This one starts another process and goes away. What stays open would be taken for the next one.
+            Get-Process firefox -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
+            Start-Sleep -Milliseconds 600
         }
-        $answers = foreach ($try in 1..4) {
-            $script:number++
-            $helper.StandardInput.WriteLine("$number later")
-            Read-Answer $number
-            Start-Sleep -Milliseconds 400
-        }
-        # A password must never be taken for something else, however often one looks. A name is known once it was found.
-        $isRight = if ($Expected -eq 'ordinary') { $answers[-1] -eq $Expected } else { $answers -notcontains 'ordinary' }
-        $reached = Get-Focus
-        $isRight = $isRight -and $reached -like $Focus
-        if (-not $isRight) { $script:wrong += $Name }
-        "{0}: {1}, {2} ({3})" -f $Name, ($answers -join ' '), $(if ($isRight) { 'right' } else { "WRONG, it should be $Expected" }), $reached | Write-Host
-    } finally {
-        if ($process) { taskkill.exe /t /f /pid $process.Id 2>&1 | Out-Null }
-        # This one starts another process and goes away. What stays open would be taken for the next one.
-        Get-Process firefox -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
-        Start-Sleep -Milliseconds 600
     }
 }
 
