@@ -57,7 +57,7 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             if (kind.Any(shot => Variants(shot).Any())) await TakeWindow(kind.Key.Window, [.. kind], resident);
         }
         await Task.WhenAll(_writing);
-        Directory.Delete(samples, recursive: true);
+        await Remove(samples);
 
         string[] report = [.. _problems, $"{_count} pictures in {clock.Elapsed.TotalSeconds:0} s, {_problems.Count} problems"];
         File.WriteAllLines(Path.Combine(folder, "report.txt"), report);
@@ -67,6 +67,22 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             foreach (var line in report) output.WriteLine(line);
         }
         return _problems.Count == 0 && _count > 0;
+    }
+
+    /// <summary>The last window may still be tidying up in there.</summary>
+    private static async Task Remove(string folder)
+    {
+        for (var tries = 1; Directory.Exists(folder); tries++)
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException) when (tries < 20)
+            {
+                await Task.Delay(50);
+            }
+        }
     }
 
     private async Task TakeWindow(WindowKind kind, IReadOnlyList<Shot> shots, PretendResident resident)
