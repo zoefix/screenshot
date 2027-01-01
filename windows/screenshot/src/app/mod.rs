@@ -8,6 +8,7 @@ mod delivery;
 mod directing;
 mod drawing;
 mod filming;
+mod icon;
 mod keeping;
 mod movies;
 mod outside;
@@ -20,6 +21,7 @@ mod selecting;
 mod visit;
 
 use std::fmt;
+use std::sync::LazyLock;
 use std::sync::mpsc::Receiver;
 
 use screenshot_settings::{Settings, StudioWindow, ToStudio, UpdateState, key};
@@ -27,11 +29,11 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTCLIENT, KillTimer,
-    MSG, MSGF_MENU, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetTimer, TranslateMessage, WM_APP, WM_CLOSE,
-    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_ENTERIDLE, WM_HOTKEY, WM_SETCURSOR, WM_SETTINGCHANGE,
-    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    CS_DBLCLKS, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetMessageW, HTCLIENT, KillTimer, MSG, MSGF_MENU, MSGFLT_ALLOW, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SetTimer, TranslateMessage, WM_APP, WM_CLOSE, WM_DISPLAYCHANGE, WM_ENDSESSION,
+    WM_ENTERIDLE, WM_HOTKEY, WM_MOUSEMOVE, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -53,9 +55,7 @@ use crate::pin::Board;
 use crate::reading::Desk;
 use crate::recording::{Event, hide_menu};
 use crate::report::{Report, now};
-use crate::resident::{
-    HotKeys, Menu, Tray, autostart, give_back_print_screen, hot_keys, instance, is_calm, use_dark_menus,
-};
+use crate::resident::{HotKeys, Tray, autostart, give_back_print_screen, hot_keys, instance, is_calm, use_dark_menus};
 use crate::scrolling::Roll;
 use crate::studio::Studio;
 use crate::texts;
@@ -67,7 +67,12 @@ pub const CLASS: PCWSTR = w!("io.github.zoefix.screenshot");
 const PICTURE: u32 = WM_APP + 1;
 /// Something has arrived from another thread.
 const ARRIVED: u32 = WM_APP + 2;
+/// What the taskbar says about the icon. It calls the procedure, as the system does with most of what it tells, and that
+/// puts it into the queue as the other one.
 const TRAY: u32 = WM_APP + 3;
+const TOUCHED: u32 = WM_APP + 8;
+/// The taskbar has started anew and has forgotten all icons.
+const TASKBAR: u32 = WM_APP + 9;
 /// The monitors or the settings of the system have changed.
 const CHANGED: u32 = WM_APP + 4;
 /// The first pictures are on the screen, so now there is time for the glass.
@@ -110,10 +115,15 @@ const LETTING_GO: u32 = 1000;
 /// Keeping the last seconds of the screen is tried again after a failure.
 const REPLAY_TIMER: usize = 10;
 const HOUR: u32 = 60 * 60 * 1000;
+/// The taskbar has not taken the icon.
+const ICON_TIMER: usize = 11;
+const UNTIL_TASKBAR: u32 = 3000;
 
-/// What the tray icon reports in the lower half of the second parameter: a click, and one on what it has announced.
-const TRAY_CLICK: u32 = 0x0202;
-const TRAY_ANNOUNCEMENT_CLICK: u32 = 0x0405;
+/// How the system says that there is a new taskbar.
+static TASKBAR_CREATED: LazyLock<u32> = LazyLock::new(|| {
+    // SAFETY: Only registers a name.
+    unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
+});
 
 /// How to start.
 #[derive(Debug)]
@@ -197,7 +207,6 @@ pub struct App {
     is_updating: bool,
     mail: (Mailbox, Receiver<Arrival>),
     report: Report,
-    taskbar_restarted: u32,
     command: u32,
 }
 
@@ -259,7 +268,7 @@ impl App {
         texts::use_language(settings.get(&key::LANGUAGE));
         use_dark_menus();
         // SAFETY: The class and the window belong to this thread.
-        let (window, taskbar_restarted) = unsafe {
+        let window = unsafe {
             // For dragging files into other programs.
             OleInitialize(None)?;
             let instance = GetModuleHandleW(None)?;
@@ -286,8 +295,12 @@ impl App {
                 Some(instance.into()),
                 None,
             )?;
+            // Somebody may have started it as an administrator, and then it would not hear the taskbar, which is none.
+            for message in [TRAY, *TASKBAR_CREATED] {
+                let _ = ChangeWindowMessageFilterEx(window, message, MSGFLT_ALLOW, None);
+            }
             SetTimer(Some(window), UPDATE_TIMER, HOUR, None);
-            (window, RegisterWindowMessageW(w!("TaskbarCreated")))
+            window
         };
         let mail = Mailbox::new(window);
         let mut app = Self {
@@ -324,9 +337,9 @@ impl App {
             is_updating: false,
             mail,
             report,
-            taskbar_restarted,
             command: instance::message(),
         };
+        app.show_icon();
         app.follow_settings();
         app.register_keys();
         app.set_up()?;
@@ -483,22 +496,8 @@ impl App {
                 }
             }
             ARRIVED => self.receive()?,
-            TRAY => match second as u32 & 0xFFFF {
-                // Wherever the bar is, and even if nobody can see it, a single click ends a recording.
-                TRAY_CLICK if self.filming.as_ref().is_some_and(|filming| filming.film.state.is_running()) => {
-                    self.step_film(Event::Stop)?;
-                }
-                TRAY_CLICK | WM_CONTEXTMENU if self.visit.is_none() => {
-                    let command = self.tray.ask(&self.menu());
-                    // Nobody has looked at what has arrived while the menu was open.
-                    self.receive()?;
-                    if let Some(command) = command {
-                        self.perform(command)?;
-                    }
-                }
-                TRAY_ANNOUNCEMENT_CLICK => self.perform(Command::Update)?,
-                _ => {}
-            },
+            TOUCHED => self.use_icon(first, second)?,
+            TASKBAR => self.show_icon(),
             // SAFETY: Timers of this window.
             CHANGED => unsafe {
                 SetTimer(Some(self.window), SETTLE_TIMER, SETTLE, None);
@@ -506,7 +505,6 @@ impl App {
             WM_TIMER => self.ring(first)?,
             LOCKED => self.take_lock(first != 0)?,
             WM_CLOSE => return Ok(false),
-            other if other == self.taskbar_restarted => self.tray.add(),
             other if other == self.command => {
                 if let Some(command) = Command::from_number(first) {
                     self.perform(command)?;
@@ -555,40 +553,15 @@ impl App {
                 Ok(())
             }
             REPLAY_TIMER => self.renew_replay(),
+            ICON_TIMER => {
+                self.show_icon();
+                Ok(())
+            }
             UPDATE_TIMER => {
                 self.look_for_updates(false);
                 self.look_after_history()
             }
             _ => Ok(()),
-        }
-    }
-
-    fn menu(&self) -> Menu {
-        let commands = [
-            (Command::Capture, &key::CAPTURE_KEY),
-            (Command::Window, &key::WINDOW_KEY),
-            (Command::Screen, &key::SCREEN_KEY),
-            (Command::Repeat, &key::REPEAT_KEY),
-            (Command::Text, &key::TEXT_KEY),
-            (Command::Record, &key::RECORD_KEY),
-            (Command::StopRecording, &key::RECORD_KEY),
-            (Command::SaveReplay, &key::REPLAY_KEY),
-        ];
-        let label = |(command, name)| Some((command, hot_keys::label(self.settings.get(name)?)));
-        Menu {
-            keys: commands.into_iter().filter_map(label).collect(),
-            can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
-            recent: self.keeper.recent(crate::commands::RECENT as usize),
-            shows_pins: (self.pins.count() > 0).then(|| !self.pins.has_hidden()),
-            filming: self.filming_for_menu(),
-            has_replay: self.settings.get(&key::REPLAY),
-            replay_seconds: self.settings.get(&key::REPLAY_SECONDS),
-            update: match &self.update {
-                UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {
-                    Some(news.version.clone())
-                }
-                _ => None,
-            },
         }
     }
 
@@ -658,6 +631,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
     // SAFETY: Posts to the window that has got the message, or passes on what the system has given.
     unsafe {
         match message {
+            // It also says wherever the mouse is on the icon.
+            TRAY if second.0 as u32 & 0xFFFF != WM_MOUSEMOVE => {
+                let _ = PostMessageW(Some(window), TOUCHED, first, second);
+            }
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 let _ = PostMessageW(Some(window), CHANGED, WPARAM(0), LPARAM(0));
             }
@@ -674,6 +651,9 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
             // Alt must not open a menu that is not there.
             WM_SYSKEYDOWN | WM_SYSKEYUP => return LRESULT(0),
             WM_CLOSE => return LRESULT(0),
+            other if other == *TASKBAR_CREATED => {
+                let _ = PostMessageW(Some(window), TASKBAR, WPARAM(0), LPARAM(0));
+            }
             _ => {}
         }
         DefWindowProcW(window, message, first, second)

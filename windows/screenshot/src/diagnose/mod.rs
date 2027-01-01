@@ -5,10 +5,11 @@
 //! [--without-tour] [--plain] [--only <words>] [--with-system] [--with-share-panel] [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
-//! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
+//! every monitor, opens the settings, and clicks on the icon. With `--plain` the program captures as it does on Windows 10.
 
 mod hand;
 mod history;
+mod icon;
 mod long;
 mod marks;
 mod picture;
@@ -133,7 +134,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
     let print_screen = print_screen_setting();
     let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
-    let result = check(&wishes, &monitors, &app, &folder).map_err(|problem| {
+    let explain = |problem: String, app: &Watched| {
         // What somebody would see who stood there now.
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
             let _ = stage::photograph(monitor.place, &folder.join("problem.png"));
@@ -143,14 +144,24 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         format!(
             "{problem}. Besides, the program has said: \"{words}\". By now a {front} is in front, and \"{focus}\" gets the keys"
         )
-    });
+    };
+    let result = check(&wishes, &monitors, &app, &folder).map_err(|problem| explain(problem, &app));
     drop(app);
     let result = result.and_then(|()| {
         let now = print_screen_setting();
         if now == print_screen { Ok(()) } else { Err(format!("Print Screen was {print_screen}, and now it is {now}")) }
     });
-    let _ = fs::remove_dir_all(&folder);
     drop(stage);
+    // The stage would hide the taskbar.
+    let result = result.and_then(|()| {
+        if wishes.tours && "the icon".contains(wishes.only.as_deref().unwrap_or_default()) {
+            let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
+            icon::check(&app, wishes.pictures.as_deref()).map_err(|problem| explain(problem, &app))
+        } else {
+            Ok(())
+        }
+    });
+    let _ = fs::remove_dir_all(&folder);
     move_to(home);
     result
 }

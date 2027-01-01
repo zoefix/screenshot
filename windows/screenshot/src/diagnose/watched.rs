@@ -176,7 +176,7 @@ impl Watched {
     }
 
     /// Its hidden window. Somebody may have the app open as well, so the name alone does not tell.
-    fn window(&self) -> Result<HWND, String> {
+    pub fn window(&self) -> Result<HWND, String> {
         let (wanted, mut last) = (self.process()?, None);
         // SAFETY: Only asks.
         unsafe {
