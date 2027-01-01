@@ -19,6 +19,7 @@ mod recording;
 mod stage;
 mod studio;
 mod tour;
+mod translation;
 mod usage;
 mod watched;
 
@@ -131,6 +132,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     settings.set(&key::SHOWN_KEYS, ShownKeys::Shortcuts);
     settings.set(&key::REPLACE_SYSTEM_KEYS, wishes.changes_windows);
     settings.set(&key::HIDE_DESKTOP_ICONS, wishes.changes_windows);
+    translation::prepare(&mut settings).map_err(|error| format!("nobody can translate: {error}"))?;
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
     let print_screen = print_screen_setting();
     let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
@@ -258,6 +260,9 @@ fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Pat
     let Some(first) = monitors.first() else { return Ok(()) };
     if "the text of a page".contains(only) {
         reading::check(0, first, app, pictures, wishes.copies)?;
+    }
+    if "the translation of a page".contains(only) {
+        translation::check(0, first, app, pictures, wishes.copies)?;
     }
     if "the history".contains(only) { history::check(folder, 0, first, app, pictures) } else { Ok(()) }
 }

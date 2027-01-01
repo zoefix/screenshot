@@ -15,6 +15,7 @@ pub enum Entry {
     Copy,
     /// What is written in it.
     Read,
+    Translate,
     /// In the editor.
     Edit,
     /// As large as it was, and nothing shines through.
@@ -25,9 +26,10 @@ pub enum Entry {
 }
 
 /// The groups of the menu, and the keys that do the same.
-const ENTRIES: [Option<(Entry, Text, &str)>; 9] = [
+const ENTRIES: [Option<(Entry, Text, &str)>; 10] = [
     Some((Entry::Copy, texts::COPY, "Ctrl+C")),
     Some((Entry::Read, texts::MENU_TEXT, "O")),
+    Some((Entry::Translate, texts::SELECTION_TRANSLATE, "T")),
     Some((Entry::Edit, texts::SELECTION_EDIT, "E")),
     None,
     Some((Entry::Reset, texts::PIN_RESET, "Ctrl+0")),

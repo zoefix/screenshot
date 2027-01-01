@@ -16,7 +16,7 @@ use super::joining::Plan;
 use super::keeper::{Keeper, Stored};
 use super::names::file_name;
 use super::turning::{beginning, size_of};
-use super::{Capture, Kind, clock};
+use super::{Capture, Details, Kind, clock};
 use crate::output::Parcel;
 
 /// Nobody can see anything on an image that is smaller than this.
@@ -47,8 +47,8 @@ pub enum Made {
     List(Vec<PathBuf>),
     /// In the order of the captures.
     Files(Vec<PathBuf>),
-    /// Without the look around them, each with its identifier.
-    Images(Vec<(String, Shot)>),
+    /// Without the look around them, each with its identifier and with everything that is known about it.
+    Images(Vec<(String, Shot, Details)>),
     /// A new capture.
     Capture(String),
 }
@@ -105,8 +105,14 @@ impl Workshop {
             },
             CaptureAction::Save => each(&|id| self.save(id, factor)).map(Made::Files),
             CaptureAction::Export => each(&|id| self.export(id, factor)).map(Made::Files),
+            // There is one translation at a time.
+            CaptureAction::Translate if captures.len() > 1 => Err(failed("nobody can ask for that many")),
             CaptureAction::Pin | CaptureAction::Text | CaptureAction::Translate => {
-                let image = |id: &String| -> Result<(String, Shot), Failure> { Ok((id.clone(), self.image(id)?)) };
+                let image = |id: &String| -> Result<(String, Shot, Details), Failure> {
+                    let stored = self.keeper.load(id)?;
+                    let details = Details::of(&stored.entry);
+                    Ok((id.clone(), edited(stored)?, details))
+                };
                 captures.iter().map(image).collect::<Result<_, _>>().map(Made::Images)
             }
             CaptureAction::CombineAcross => self.combine(captures, false).map(Made::Capture),
@@ -142,8 +148,9 @@ impl Workshop {
         let style = self.settings.get(&key::STYLE);
         let preview = preview(shot, kind, self.style(style)).unwrap_or_default();
         let source = Source { app, ..Source::default() };
-        let capture = Capture { kind, shot, marks: None, style, source: &source, programs: &[], preview: &preview };
-        self.keeper.keep_with(&capture, programs, &self.settings)
+        let programs = programs.as_deref();
+        let capture = Capture { kind, shot, marks: None, style, source: &source, programs, preview: &preview };
+        self.keeper.keep(&capture, &self.settings)
     }
 
     fn style(&self, style: OutputStyle) -> Style {

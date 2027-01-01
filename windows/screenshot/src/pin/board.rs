@@ -36,6 +36,8 @@ pub enum Deed {
     Copy,
     /// Has to have it read. `Board::light` gets the answer.
     Read,
+    /// In place of its text, right on top of it.
+    Translate,
     /// What was selected of its text.
     CopyText(String),
     /// A web page that its text or a code leads to.

@@ -13,10 +13,11 @@ use windows::core::{Error, Result};
 use super::arrivals::Mailbox;
 use super::pinning::Pinned;
 use super::{AGAIN, App, MOST_TRIES};
-use crate::history::{Made, Workshop, copy_files, middle};
+use crate::history::{Details, Made, Workshop, copy_files, middle};
 use crate::monitors;
 use crate::output::copy_text;
 use crate::texts::Text;
+use crate::translation::{Content, Spot};
 
 /// Each of them opens a window.
 const MOST_IMPORTS: usize = 10;
@@ -57,7 +58,7 @@ impl App {
         }
     }
 
-    fn answer(&self, message: ToStudio) {
+    pub(super) fn answer(&self, message: ToStudio) {
         if let Some(studio) = &self.studio {
             studio.say(message);
         }
@@ -93,6 +94,7 @@ impl App {
             }
             Ok(Made::List(list)) => self.copy_patiently(Box::new(move |window| copy_files(window, &list)), 0)?,
             Ok(Made::Files(list)) => files = list,
+            Ok(Made::Images(images)) if action == CaptureAction::Translate => self.translate_first(images)?,
             Ok(Made::Images(images)) => self.pin_in_the_middle(images)?,
             Ok(Made::Capture(id)) => self.show_in_studio(StudioWindow::Editor, Some(id))?,
             Err(failure) => {
@@ -123,18 +125,26 @@ impl App {
     }
 
     /// On the monitor with the pointer, which is where somebody has just asked for it.
-    fn pin_in_the_middle(&mut self, images: Vec<(String, Shot)>) -> Result<()> {
+    fn pin_in_the_middle(&mut self, images: Vec<(String, Shot, Details)>) -> Result<()> {
         let (pointer, monitors) = (monitors::pointer(), self.monitors());
         let index = monitors.iter().position(|monitor| monitor.place.contains(pointer)).unwrap_or(0);
         let Some(monitor) = monitors.get(index) else { return Ok(()) };
         let free = monitor.work.moved(monitor.place.left, monitor.place.top);
-        for (number, (id, shot)) in images.into_iter().enumerate() {
+        for (number, (id, shot, details)) in images.into_iter().enumerate() {
             let factor = f64::from(monitor.scale) / shot.scale;
             let size = (f64::from(shot.width) * factor, f64::from(shot.height) * factor);
             let step = (STEP * monitor.scale * number as f32).round() as i32;
-            self.pin(Pinned { origin: middle(free, size, step), shot, monitor: index, capture: Some(id) })?;
+            let origin = middle(free, size, step);
+            self.pin(Pinned { origin, shot, monitor: index, details, capture: Some(id) })?;
         }
         Ok(())
+    }
+
+    /// There is never more than one of them.
+    fn translate_first(&mut self, images: Vec<(String, Shot, Details)>) -> Result<()> {
+        let Some((_, shot, details)) = images.into_iter().next() else { return Ok(()) };
+        let monitor = self.monitor_at(monitors::pointer());
+        self.translate(Content::new(shot), details, Spot::Middle, monitor)
     }
 
     // MARK: What is written in them

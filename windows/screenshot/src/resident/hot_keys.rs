@@ -11,7 +11,7 @@ use super::print_screen;
 use crate::commands::Command;
 
 /// Their numbers begin at 1.
-const KEYS: [&Key<Option<HotKey>>; 8] = [
+const KEYS: [&Key<Option<HotKey>>; 9] = [
     &key::CAPTURE_KEY,
     &key::WINDOW_KEY,
     &key::SCREEN_KEY,
@@ -20,6 +20,7 @@ const KEYS: [&Key<Option<HotKey>>; 8] = [
     &key::TEXT_KEY,
     &key::RECORD_KEY,
     &key::REPLAY_KEY,
+    &key::TRANSLATE_KEY,
 ];
 const PRINT_SCREEN: i32 = KEYS.len() as i32 + 1;
 const PRINT_SCREEN_KEY: HotKey = HotKey::new(Modifiers(0), VK_SNAPSHOT.0);
@@ -107,6 +108,7 @@ pub fn command(number: usize, settings: &Settings) -> Option<Command> {
         6 => Command::Text,
         7 => Command::Record,
         8 => Command::SaveReplay,
+        9 => Command::Translate,
         _ if number == PRINT_SCREEN as usize => Command::Capture,
         _ => return None,
     })

@@ -246,6 +246,7 @@ impl App {
             match visit.purpose {
                 Purpose::Window => return self.accept(Wish::Copy),
                 Purpose::Text => return self.accept(Wish::Read),
+                Purpose::Translation => return self.accept(Wish::Translate),
                 Purpose::Record => return self.accept(Wish::Record),
                 _ => {}
             }
@@ -300,6 +301,7 @@ impl App {
                 visit.taken = None;
                 let wish = match visit.purpose {
                     Purpose::Text => Wish::Read,
+                    Purpose::Translation => Wish::Translate,
                     Purpose::Record => Wish::Record,
                     _ => Wish::Copy,
                 };
@@ -369,12 +371,14 @@ impl App {
             's' | '\u{13}' if is_chosen => self.accept(Wish::Save),
             'f' if is_chosen => self.change_style(),
             'o' if is_chosen => self.accept(Wish::Read),
+            't' if is_chosen => self.accept(Wish::Translate),
             'p' if is_chosen => self.accept(Wish::Pin),
             'l' if is_chosen => self.accept(Wish::Roll),
             'e' if is_chosen => self.accept(Wish::Edit),
             'r' if is_chosen => self.accept(Wish::Record),
             'i' if is_chosen => self.toggle_picking(),
             'o' if !visit.is_dragging && visit.purpose != Purpose::Window => self.change_purpose(Purpose::Text),
+            't' if !visit.is_dragging && visit.purpose != Purpose::Window => self.change_purpose(Purpose::Translation),
             'r' if !visit.is_dragging && visit.purpose != Purpose::Window => self.change_purpose(Purpose::Record),
             'm' if !visit.is_dragging && !is_chosen => {
                 visit.is_measuring = !visit.is_measuring;
@@ -431,6 +435,7 @@ impl App {
             Button::Color => self.toggle_picking(),
             Button::Undo => self.undo(),
             Button::Read => self.accept(Wish::Read),
+            Button::Translate => self.accept(Wish::Translate),
             Button::Pin => self.accept(Wish::Pin),
             Button::Roll => self.accept(Wish::Roll),
             Button::Record => self.accept(Wish::Record),
@@ -457,15 +462,13 @@ impl App {
         if self.step_back_from_marks()? { Ok(()) } else { self.end() }
     }
 
-    /// Before something is selected: from now on it is going to be read or recorded, or not any more.
+    /// Before something is selected: from now on it is going to be read, translated or recorded, or not any more.
     fn change_purpose(&mut self, wanted: Purpose) -> Result<()> {
         let Some(visit) = &mut self.visit else { return Ok(()) };
         visit.purpose = if visit.purpose == wanted { Purpose::Area } else { wanted };
         visit.is_measuring = false;
         let (active, purpose) = (visit.active, visit.purpose);
-        if purpose == Purpose::Text {
-            self.desk.prepare();
-        }
+        self.prepare_for(purpose);
         self.slots[active].curtain.say(&self.easel, purpose.hint().map(|hint| (hint.get(), "")))?;
         self.show_sheet(None)?;
         self.aim(monitors::pointer())

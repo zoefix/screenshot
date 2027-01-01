@@ -12,6 +12,7 @@ use windows::core::Result;
 use super::{App, CHANGED, REST, REST_TIMER, RESTS, Sendable};
 use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
+use crate::history::Details;
 use crate::monitors::{self, Monitor};
 use crate::output::{Original, Parcel, copied_picture};
 use crate::pin::{Deed, New, Screen, fitting};
@@ -20,6 +21,7 @@ use crate::report::now;
 use crate::resident::accent;
 use crate::texts;
 use crate::thumbnail::Action;
+use crate::translation::{Content, Spot};
 
 /// An image that is going to stay in front of everything.
 #[derive(Debug, Clone)]
@@ -29,6 +31,7 @@ pub struct Pinned {
     /// Where it was on the desktop.
     pub origin: Area,
     pub monitor: usize,
+    pub details: Details,
     /// The one in the history, if it is there already.
     pub capture: Option<String>,
 }
@@ -77,7 +80,7 @@ impl App {
     pub(super) fn pin_and_keep(&mut self, image: Pinned, keep: Option<Keep>) -> Result<()> {
         let monitors = self.monitors();
         let Some(monitor) = monitors.get(image.monitor).or(monitors.first()) else { return Ok(()) };
-        let Pinned { shot, origin, monitor: index, capture } = image;
+        let Pinned { shot, origin, monitor: index, details, capture } = image;
         let scale = f64::from(monitor.scale);
         // Nothing is larger than the screen, and none of what cannot be seen is kept.
         if let Some(size) = fitting((shot.width, shot.height), shot.scale, monitor.work.size(), scale) {
@@ -86,7 +89,7 @@ impl App {
             thread::spawn(move || {
                 let shot = reduced(&shot, size);
                 mail.run(move |app| match shot {
-                    Some(shot) => app.pin_and_keep(Pinned { shot, origin, monitor: index, capture }, keep),
+                    Some(shot) => app.pin_and_keep(Pinned { shot, origin, monitor: index, details, capture }, keep),
                     None => app.tell(texts::CAPTURE_FAILED.get(), index),
                 });
             });
@@ -97,6 +100,7 @@ impl App {
             origin: origin.origin(),
             screen: Screen { id: monitor.handle.0.addr(), place: monitor.place, scale },
             style: Style::new(&self.settings, &self.home.surroundings(), None),
+            details,
             capture,
             accent: accent(),
             is_secret: self.settings.get(&key::EXCLUDE_OWN_WINDOWS),
@@ -185,6 +189,12 @@ impl App {
                 None => self.with_shot(original, monitor, |app, shot| app.import(shot)),
             },
             Deed::Read => return self.read_pin(message.hwnd, original, monitor),
+            Deed::Translate => {
+                let (details, place) = (pin.details.clone(), Spot::Over(pin.pose.place()));
+                self.with_shot(original, monitor, move |app, shot| {
+                    app.translate(Content::new(shot), details, place, monitor)
+                });
+            }
             Deed::CopyText(text) => {
                 self.copy_words(&text)?;
                 return self.tell(texts::READ_COPIED.get(), monitor);
@@ -249,14 +259,14 @@ impl App {
         self.tell(texts::READ_COPIED.get(), monitor)
     }
 
-    /// Pins or reads the image that a thumbnail stands for, where it was. The thumbnail goes, and with it its files, so
-    /// that comes last.
+    /// Pins, reads or translates the image that a thumbnail stands for, where it was. The thumbnail goes, and with it its
+    /// files, so that comes last.
     pub(super) fn use_thumbnail(&mut self, window: HWND, action: Action) -> Result<()> {
         let Some(panel) = self.thumbnails.panel(window) else { return Ok(()) };
         let (kept, origin, monitor) = (panel.kept.clone(), panel.origin, panel.monitor);
         let (mail, window) = (self.mail.0.clone(), Sendable(window));
         thread::spawn(move || {
-            let shot = kept.shot();
+            let (shot, details) = (kept.shot(), kept.details);
             mail.run(move |app| {
                 let (window, monitors) = (window.get(), app.monitors());
                 // A pinned image has the capture from now on.
@@ -265,8 +275,11 @@ impl App {
                 app.report.say("card-closed", &[now()]);
                 app.thumbnails.close(&app.easel, window, &monitors)?;
                 match shot {
-                    Ok(shot) if action == Action::Pin => app.pin(Pinned { shot, origin, monitor, capture }),
-                    Ok(shot) => app.read(shot, origin, monitor),
+                    Ok(shot) => match action {
+                        Action::Pin => app.pin(Pinned { shot, origin, monitor, details, capture }),
+                        Action::Translate => app.translate(Content::new(shot), details, Spot::Over(origin), monitor),
+                        _ => app.read(shot, origin, monitor),
+                    },
                     Err(error) => app.explain(&gone(&error), monitor),
                 }
             });
@@ -313,7 +326,7 @@ impl App {
     }
 
     /// The number of the monitor with a point of the desktop, or the first one.
-    fn monitor_at(&self, point: Point) -> usize {
+    pub(super) fn monitor_at(&self, point: Point) -> usize {
         self.slots.iter().position(|slot| slot.curtain.monitor.place.contains(point)).unwrap_or(0)
     }
 
@@ -327,7 +340,7 @@ impl App {
         self.pins.close_all(&self.easel)
     }
 
-    /// Opens, pins or reads the image on the clipboard: `import`, `pin` or `read`.
+    /// Opens, pins, reads or translates the image on the clipboard.
     pub(super) fn use_clipboard(&mut self, command: Command) -> Result<()> {
         let (mail, monitor) = (self.mail.0.clone(), self.monitor_at(monitors::pointer()));
         thread::spawn(move || {
@@ -345,9 +358,11 @@ impl App {
         let monitors = self.monitors();
         let Some(monitor) = monitors.get(index).or(monitors.first()) else { return Ok(()) };
         let origin = in_the_middle(&shot, monitor);
+        let details = Details::imported();
         match command {
-            Command::ClipboardPin => self.pin(Pinned { shot, origin, monitor: index, capture: None }),
+            Command::ClipboardPin => self.pin(Pinned { shot, origin, monitor: index, details, capture: None }),
             Command::ClipboardText => self.read(shot, origin, index),
+            Command::ClipboardTranslate => self.translate(Content::new(shot), details, Spot::Middle, index),
             _ => self.import(shot),
         }
     }

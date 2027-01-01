@@ -6,11 +6,10 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
-use screenshot_output::{
-    self as output, Failure, Finished, Foreign, LongFinished, Order, Shot, Source, Style, Surroundings,
-};
+use screenshot_output::{self as output, Failure, Finished, Foreign, LongFinished, Order, Shot, Style, Surroundings};
 use screenshot_settings::Settings;
 
+use crate::history::Details;
 use crate::output::{Parcel, new_folder, read_shot, write_shot};
 
 /// Whoever got one by drag and drop may read it later.
@@ -26,7 +25,7 @@ pub struct Kept {
     /// Where the user has saved it.
     pub saved: Option<PathBuf>,
     pub style: Style,
-    pub source: Source,
+    pub details: Details,
     /// The one in the history, which the editor can open.
     pub capture: Option<String>,
     long: Option<Long>,
@@ -69,10 +68,10 @@ impl Kept {
         name: &str,
         shot: &Shot,
         style: Style,
-        source: Source,
+        details: Details,
         capture: Option<String>,
     ) -> io::Result<Self> {
-        let mut kept = Self::empty(place, style, source)?;
+        let mut kept = Self::empty(place, style, details)?;
         kept.capture = capture;
         kept.image = kept.folder.join(name).with_added_extension("png");
         write_shot(&kept.folder.join(SHOT), shot)?;
@@ -80,16 +79,16 @@ impl Kept {
     }
 
     /// For a long image, which is going to grow in `folder`.
-    pub fn empty(place: &Path, style: Style, source: Source) -> io::Result<Self> {
+    pub fn empty(place: &Path, style: Style, details: Details) -> io::Result<Self> {
         let folder = new_folder(place)?;
         let (image, is_movie) = (folder.clone(), false);
-        Ok(Self { folder, image, saved: None, style, source, capture: None, long: None, is_movie })
+        Ok(Self { folder, image, saved: None, style, details, capture: None, long: None, is_movie })
     }
 
     /// For a movie in this file, or for one that is still on its way.
-    pub fn movie(file: Option<PathBuf>, style: Style, source: Source) -> Self {
+    pub fn movie(file: Option<PathBuf>, style: Style, details: Details) -> Self {
         let (folder, image, is_movie) = (PathBuf::new(), file.clone().unwrap_or_default(), true);
-        Self { folder, image, saved: file, style, source, capture: None, long: None, is_movie }
+        Self { folder, image, saved: file, style, details, capture: None, long: None, is_movie }
     }
 
     pub fn folder(&self) -> &Path {
@@ -134,7 +133,7 @@ impl Kept {
 
     /// Writes the file that the user wants.
     pub fn save(&self, settings: &Settings, surroundings: &Surroundings) -> Result<Finished, Failure> {
-        let place = |size| output::destination(settings, surroundings, &self.source, size);
+        let place = |size| output::destination(settings, surroundings, &self.details.source, size);
         if let Some(long) = &self.long {
             let file = output::convert(&self.image, &place(long.size)?)?;
             return Ok(Finished { size: long.size, file: Some(file), ..Finished::default() });
