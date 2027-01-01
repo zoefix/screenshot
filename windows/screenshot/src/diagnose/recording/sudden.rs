@@ -35,12 +35,12 @@ pub fn check(tour: &Tour<'_>) -> Done {
     compare(&movie, recorded, "the program has started again")
 }
 
-/// Shows two colors.
+/// Shows two colors, the second one for so long that some of it is left.
 fn record(tour: &Tour<'_>, page: &Page) -> Done<Recorded> {
     let clock = begin(tour)?;
     sleep(TIME);
     page.show(AFTER)?;
-    sleep(TIME);
+    sleep(2 * TIME);
     Ok(clock.stop())
 }
 

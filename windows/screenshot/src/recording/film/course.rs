@@ -116,6 +116,7 @@ impl Film {
         (self.progress.seconds, self.progress.bytes) = (seconds, bytes);
         // The size changes all the time, and once in a second is often enough to read it.
         if has_ticked {
+            self.come_back();
             self.show(easel, settings)?;
         }
         Ok(has_ticked)

@@ -4,8 +4,9 @@
 use std::fmt;
 
 use windows::UI::Composition::ContainerVisual;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
+use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
 use windows::core::Result;
 
 use super::face::{self, Touched};
@@ -293,6 +294,15 @@ impl Bar {
     pub fn raise(&self) {
         raise(self.look.window);
         raise(self.touch.window);
+    }
+
+    /// Whether something else lies over the button that ends the recording.
+    pub fn is_covered(&self) -> bool {
+        let Some(place) = self.place_of(Button::Stop) else { return false };
+        let middle = POINT { x: (place.left + place.right) / 2, y: (place.top + place.bottom) / 2 };
+        // SAFETY: Only asks.
+        let front = unsafe { WindowFromPoint(middle) };
+        front != self.touch.window && front != self.look.window
     }
 
     /// Moves it. Before it gets into the recorded area it is hidden from all pictures, and only after it has left the

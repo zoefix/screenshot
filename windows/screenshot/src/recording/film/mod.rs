@@ -253,6 +253,13 @@ impl Film {
         [Some(&self.bar), self.tools.as_ref()].into_iter().flatten().for_each(Bar::raise);
     }
 
+    /// Windows of others that always stay in front, such as a small one with a video, may have come over the bar.
+    fn come_back(&self) {
+        if self.bar.is_covered() {
+            self.raise();
+        }
+    }
+
     /// Somebody has clicked, or pressed a key. Clicks on the bar and strokes on the board need no ring.
     pub fn hear(&mut self, easel: &Easel, heard: &Heard) -> Result<()> {
         let places = [Some(&self.bar), self.tools.as_ref()].map(|bar| bar.map(Bar::place));

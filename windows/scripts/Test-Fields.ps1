@@ -117,7 +117,7 @@ if ($Kind -like 'wpf*') {
 '@
     foreach ($kind in @(
         @('name', 'ordinary', ($name -f 'WinForm')), @('password', 'unknown', ($password -f 'WinForm')),
-        @('wpf-name', 'ordinary', ($name -f 'WPF')), @('wpf-password', 'unknown', ($password -f 'WPF'))
+        @('wpf-name', 'ordinary', ($name -f '*')), @('wpf-password', 'unknown', ($password -f '*'))
     )) {
         Test-Field "a $($kind[0]) in a program" $kind[1] $kind[2] {
             Start-Process powershell.exe '-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$form`"", '-Kind', $kind[0] -PassThru
