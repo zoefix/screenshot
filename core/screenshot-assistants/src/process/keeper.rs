@@ -32,6 +32,9 @@ use windows::core::{BOOL, HSTRING, PCWSTR, w};
 const ARGUMENT: &str = "--keep";
 const OPEN: &str = "open";
 const CAGED: &str = "caged";
+/// What is started is a whole app, which would show its windows unless it is told to run a script.
+const APP: &str = "app";
+const PROGRAM: &str = "program";
 const NAME: &str = "screenshot-assistants.exe";
 /// Without a console that people would see.
 pub(super) const UNSEEN: u32 = CREATE_NO_WINDOW.0;
@@ -51,13 +54,17 @@ pub fn keep() -> Option<i32> {
         Some(OPEN) => false,
         _ => return Some(64),
     };
-    let program = args.next()?;
+    let is_app = args.next().as_deref() == Some(OsStr::new(APP));
+    let Some(program) = args.next() else { return Some(64) };
     // Without that nobody is started.
     if together().and_then(|()| if is_caged { lower() } else { Ok(()) }).is_err() {
         return Some(1);
     }
     let mut command = Command::new(program);
     command.args(args).creation_flags(UNSEEN);
+    if is_app {
+        command.env("ELECTRON_RUN_AS_NODE", "1");
+    }
     let code = command.status().map(|status| status.code().unwrap_or(1));
     Some(code.unwrap_or(127))
 }
@@ -71,9 +78,16 @@ pub(super) fn kept(program: &Path, args: &[&OsStr], is_caged: bool) -> io::Resul
     }
     let mut all: Vec<OsString> = vec![ARGUMENT.into(), if is_caged { CAGED } else { OPEN }.into()];
     let kind = program.extension().and_then(OsStr::to_str).unwrap_or_default();
-    if SCRIPTS.iter().any(|script| kind.eq_ignore_ascii_case(script)) {
-        all.push(super::find::node(program).ok_or(io::ErrorKind::NotFound)?.into());
-    }
+    let is_script = SCRIPTS.iter().any(|script| kind.eq_ignore_ascii_case(script));
+    let (runner, is_app) = if is_script {
+        let (runner, is_app) = super::find::runner(program).ok_or(io::ErrorKind::NotFound)?;
+        (Some(runner), is_app)
+    } else {
+        (None, false)
+    };
+    all.push(if is_app { APP } else { PROGRAM }.into());
+    all.extend(runner.map(OsString::from));
+    all.extend(is_app.then(|| "--expose-internals".into()));
     all.push(program.into());
     all.extend(args.iter().map(OsString::from));
     Ok((me, all))

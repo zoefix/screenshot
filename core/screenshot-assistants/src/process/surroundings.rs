@@ -81,7 +81,7 @@ pub(crate) fn basic() -> Surroundings {
 pub(crate) fn with_path(program: &Path) -> Surroundings {
     let mut all = basic();
     #[cfg(windows)]
-    let node = super::find::node(program).and_then(|node| node.parent().map(PathBuf::from));
+    let node = super::find::runner(program).and_then(|(node, _)| node.parent().map(PathBuf::from));
     #[cfg(not(windows))]
     let node = None;
     let folders = program.parent().map(PathBuf::from).into_iter().chain(node).chain(system());
