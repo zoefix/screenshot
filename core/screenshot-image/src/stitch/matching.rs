@@ -107,8 +107,8 @@ pub(super) struct Seam {
 impl Seam {
     pub(super) fn new<M: Mark>(before: &Marks<M>, now: &Marks<M>, movement: usize, limits: &Limits) -> Self {
         let lines = now.lines();
-        let bands = before.bands(&(movement..lines)).into_iter().zip(now.bands(&(0..lines - movement)));
-        let (side_bars, page): (Vec<_>, Vec<_>) = bands.partition(|band| contradicts(*band, limits.tile));
+        let (side_bars, page): (Vec<_>, Vec<_>) =
+            common(before, now, movement).partition(|band| contradicts(*band, limits.tile));
         let shared = agreement(if page.is_empty() { &side_bars } else { &page });
         // Whatever reaches further in is something else.
         let depth = lines / 4;
@@ -116,6 +116,33 @@ impl Seam {
         let end = if shared.end + movement >= lines - depth { shared.end + movement } else { lines };
         Self { shared, moving: start..end }
     }
+}
+
+/// The lines of each band that two pictures have in common after a movement.
+fn common<'a, M: Mark>(
+    before: &'a Marks<M>,
+    now: &'a Marks<M>,
+    movement: usize,
+) -> impl Iterator<Item = (&'a [M], &'a [M])> {
+    let lines = now.lines();
+    before.bands(&(movement..lines)).into_iter().zip(now.bands(&(0..lines - movement)))
+}
+
+/// Which bands have moved with the page.
+pub(super) fn scrolling<M: Mark>(before: &Marks<M>, now: &Marks<M>, movement: usize, limits: &Limits) -> Vec<bool> {
+    common(before, now, movement).map(|band| !contradicts(band, limits.tile)).collect()
+}
+
+/// Whether nothing at all has happened to some lines of a page, in the bands that scroll. There has to be enough on them:
+/// empty paper looks the same wherever it is.
+pub(super) fn is_in_place(before: &Marks, now: &Marks, lines: &Range<usize>, scrolls: &[bool]) -> bool {
+    let pairs = before.bands(lines).into_iter().zip(now.bands(lines));
+    let bands: Vec<_> = pairs.zip(scrolls).filter(|(_, scrolls)| **scrolls).map(|(pair, _)| pair).collect();
+    let marks = |line: usize| bands.iter().filter(|(_, now)| now[line].is_there()).count();
+    let counts = || (0..lines.len()).map(marks).filter(|count| *count > 0);
+    bands.iter().all(|(before, now)| before == now)
+        && counts().sum::<usize>() >= EVIDENCE as usize
+        && counts().take(LINES).count() == LINES
 }
 
 /// Whether two pictures of a band contradict each other nearly everywhere, tile by tile, when they are laid on each

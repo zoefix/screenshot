@@ -100,6 +100,11 @@ pub struct Extent {
 }
 
 pub trait System {
+    /// Gives up every right that none of this needs, before anything from elsewhere is looked at.
+    fn confine(&self) -> Result<(), Problem> {
+        Ok(())
+    }
+
     /// The picture in a file: upright, in sRGB, and on white where one could see through it.
     fn read(&self, file: &[u8], fit: Fit) -> Result<Picture, Problem>;
 

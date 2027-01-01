@@ -56,6 +56,8 @@ pub struct Progress {
 enum Turn {
     /// Behind it come the pixels of the next picture. `preview` is the room for all of the image in small.
     Add { preview: (u32, u32) },
+    /// Nothing has changed since the last picture for a while, so the end of the image may look like that.
+    Settle { preview: (u32, u32) },
     /// There are no more. Behind it comes the file with the picture behind the image, which may be empty.
     Finish { look: Box<OutputLook>, is_reduced: bool, picture: u64, card: (u32, u32), preview: (u32, u32) },
 }
@@ -76,6 +78,10 @@ enum Reply {
         has_bitmap: bool,
         card: (u32, u32),
         preview: u64,
+    },
+    /// Behind it come the pixels of the image in small, if its end is another one now.
+    Settled {
+        preview: Option<(u32, u32)>,
     },
     Failed {
         problem: Problem,

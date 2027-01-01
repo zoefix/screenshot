@@ -41,6 +41,15 @@ pub fn serve(
                     Err(problem) => send(output, &failed(problem), &[])?,
                 }
             }
+            Turn::Settle { preview } => {
+                let (width, height) = (frames.width as usize, frames.height as usize);
+                let settled = Image::new(&pixels, width, height, width * 4).and_then(|last| stitcher.settle(&last));
+                let image = settled.ok().filter(|is_new| *is_new).and_then(|_| stitcher.image().ok());
+                let small = image.and_then(|image| glimpse(&image, preview));
+                let size = small.as_ref().map(|small| (small.width, small.height));
+                let pixels = small.as_ref().map_or(&[][..], |small| small.pixels.as_slice());
+                send(output, &Reply::Settled { preview: size }, &[pixels])?;
+            }
             Turn::Finish { look, is_reduced, picture, card, preview } => {
                 let picture = receive_file(input, picture)?;
                 let picture = Some(picture.as_slice()).filter(|picture| !picture.is_empty());

@@ -15,6 +15,8 @@ use crate::geometry::Area;
 
 /// The selection was on the screen a moment ago, and must not be in the first picture.
 const FRAMES_TO_WAIT: u32 = 3;
+/// So often nothing new has to be there until the page has come to rest.
+const LOOKS_AT_REST: u32 = 2;
 /// A single frame may go wrong, but not so many of them.
 const MOST_TROUBLES: u32 = 10;
 
@@ -25,6 +27,8 @@ pub enum News {
     Looking(f64),
     /// It is in its place. If there was something new, all of the image comes along in small.
     Seen(Progress, f64, Option<Thumbnail>),
+    /// The page has come to rest, and the end of the image looks a little different now.
+    Settled(Thumbnail),
     /// There are no more pictures. What there is can still be finished.
     Over(Failure),
 }
@@ -71,6 +75,8 @@ impl Work {
         }
         let mut pictures = Some(Pictures::new(self.gpu, monitor, self.area, self.place, inbox));
         let (mut pixels, mut troubles) = (Vec::new(), 0);
+        // How often there still has to be nothing new.
+        let mut looks = 0;
         loop {
             let frame = match inbox.wait() {
                 Event::Order(Order::Finish(style)) => return Some((long, *style)),
@@ -80,8 +86,18 @@ impl Work {
             };
             let Some(source) = &mut pictures else { continue };
             let result = match source.look(frame.as_ref(), &mut pixels) {
-                Ok(false) => continue,
+                Ok(false) if looks == 0 => continue,
+                Ok(false) => {
+                    looks -= 1;
+                    if looks == 0
+                        && let Ok(Some(small)) = long.settle(self.preview)
+                    {
+                        tell(News::Settled(small));
+                    }
+                    continue;
+                }
                 Ok(true) => {
+                    looks = LOOKS_AT_REST;
                     tell(News::Looking(seconds()));
                     long.add(&pixels, self.preview)
                 }

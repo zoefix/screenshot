@@ -93,6 +93,17 @@ impl LongImage {
         added.map_err(failed)
     }
 
+    /// Nothing has changed for a while since the last picture. Some programs show a page that has moved on before all of
+    /// it is painted, so the end of the image becomes what it looks like now. If that is another one, all of it comes
+    /// back in small.
+    pub fn settle(&mut self, preview: (u32, u32)) -> Result<Option<Thumbnail>, Failure> {
+        let settled = self.ask(PATIENCE, &Turn::Settle { preview }, &[], |reply, output| match reply {
+            Reply::Settled { preview: size } => size.map(|size| receive_small(output, size, preview)).transpose(),
+            _ => Err(strange()),
+        });
+        settled.map_err(failed)
+    }
+
     /// Makes the files. There are at most so many pixels in a small picture, across and down.
     pub fn finish(mut self, style: &Style, card: (u32, u32), preview: (u32, u32)) -> Result<LongFinished, Failure> {
         // If it is gone, there is a color that takes its place.
