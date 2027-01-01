@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Media;
 
 namespace Screenshot.Studio.History;
 
@@ -22,8 +23,9 @@ internal sealed partial class CaptureCellPeer : FrameworkElementAutomationPeer, 
 
     public bool IsSelected => _cell.IsSelected;
 
-    /// <summary>Nobody can name the list here without a provider of its own, and everything else says enough.</summary>
-    public IRawElementProviderSimple SelectionContainer => null!;
+    /// <summary>The list that it is in.</summary>
+    public IRawElementProviderSimple SelectionContainer =>
+        VisualTreeHelper.GetParent(_cell) is CapturePanel panel ? ProviderFromPeer(CreatePeerForElement(panel)) : null!;
 
     public void Invoke() => _cell.Ask(CellRequest.Open);
 

@@ -1,7 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -45,7 +44,6 @@ internal sealed partial class CaptureGrid : Compound
             BringIntoViewOnFocusChange = false, IsTabStop = false,
         };
         Content = _scroller;
-        AutomationProperties.SetAutomationControlType(_panel, AutomationControlType.List);
 
         _clock = DispatcherQueue.CreateTimer();
         (_clock.Interval, _clock.IsRepeating) = (s_rest, false);
@@ -170,7 +168,7 @@ internal sealed partial class CaptureGrid : Compound
         _panel.Look(offset, offset + _scroller.ViewportHeight);
     }
 
-    /// <summary>The capture at the upper edge, and how far it is from there. Null at the very top, where new captures may push down the others.</summary>
+    /// <summary>The capture at the upper edge, and how far it is from there. Null at the very top, where new ones may push down the others.</summary>
     private (string Id, double Distance)? Anchor()
     {
         var top = _scroller.VerticalOffset;

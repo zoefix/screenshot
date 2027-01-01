@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Screenshot.Studio.Controls;
 using Windows.Foundation;
@@ -103,6 +104,8 @@ internal sealed partial class CapturePanel : Panel
         _band.Arrange(RectOf(_frame));
         return finalSize;
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new CapturePanelPeer(this);
 
     private static Size SizeOf(Box box) => new(box.Width, box.Height);
 

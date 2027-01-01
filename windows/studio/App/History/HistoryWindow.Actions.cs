@@ -101,7 +101,10 @@ internal sealed partial class HistoryWindow
         if (problem is not null) Tell(problem);
     }
 
-    private static string FolderOf(string file) => Path.GetFileName(Path.GetDirectoryName(file)) is { Length: > 0 } name ? name : file;
+    private static string FolderOf(string file) => NameOf(Path.GetDirectoryName(file) ?? file);
+
+    /// <summary>The whole path only where there is nothing else, such as for a disk.</summary>
+    private static string NameOf(string folder) => Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } name ? name : folder;
 
     /// <summary>
     /// The image alone may be shown as such. With marks the file next to it is the original, and nobody should hand on that one by mistake,
@@ -149,14 +152,13 @@ internal sealed partial class HistoryWindow
         else Complain(HistoryFailure.Of(problem));
     }
 
-    /// <summary>A line above the captures, which stays until somebody has read it. Screen readers read it out.</summary>
+    /// <summary>A line above everything, which stays until somebody has read it. Screen readers read it out.</summary>
     internal void Complain(HistoryFailure failure)
     {
-        // It is about something that lies below the large one.
-        if (_viewer.Entry is not null) EndViewing();
         var folder = _desk.Preferences.Get(Key.SaveFolder) is { Length: > 0 } own ? own : _desk.About.SaveFolder;
         _notice.IsOpen = false;
-        (_notice.Title, _notice.Message) = (T(failure.Title), Texts.Of(failure.Note, Path.GetFileName(folder.TrimEnd('\\'))));
+        (_notice.Title, _notice.Message) = (T(failure.Title), Texts.Of(failure.Note, NameOf(folder)));
         _notice.IsOpen = true;
+        Fit(_root.ActualWidth);
     }
 }

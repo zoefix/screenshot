@@ -42,8 +42,8 @@ internal sealed class Desk
     /// <summary>Now it is known which formats this computer can write.</summary>
     public event Action? FormatsChanged;
 
-    /// <summary>One window asks for another one. Gets the capture as well, if it is about one.</summary>
-    public event Action<WindowKind, string?>? Wanted;
+    /// <summary>One window asks for another one. Gets the page or the capture as well, if it is about one.</summary>
+    public event Action<WindowKind, Pane?, string?>? Wanted;
 
     /// <summary>Captures were deleted here, so nobody can edit them any more. Gets their identifiers.</summary>
     public event Action<IReadOnlyCollection<string>>? Deleted;
@@ -82,10 +82,11 @@ internal sealed class Desk
         _link.Send(message);
     }
 
-    public void AskForUpdateWindow() => Wanted?.Invoke(WindowKind.Update, null);
+    public void AskForUpdateWindow() => Wanted?.Invoke(WindowKind.Update, null, null);
 
     /// <param name="capture">The one that the editor opens.</param>
-    public void AskFor(WindowKind window, string? capture = null) => Wanted?.Invoke(window, capture);
+    /// <param name="pane">The page that the settings show.</param>
+    public void AskFor(WindowKind window, string? capture = null, Pane? pane = null) => Wanted?.Invoke(window, pane, capture);
 
     public void TellOfDeleted(IReadOnlyCollection<string> captures) => Deleted?.Invoke(captures);
 

@@ -11,12 +11,18 @@ namespace Screenshot.Studio.History;
 /// <summary>What the mouse and the keys do with a large capture.</summary>
 internal sealed partial class CaptureViewer
 {
-    /// <summary>Of the larger and the smaller step of a zoom.</summary>
+    /// <summary>How much larger or smaller the picture gets each time.</summary>
     private const double Step = 1.25;
+
+    /// <summary>On some keyboards the plus sign needs the Shift key.</summary>
+    private const Modifiers ControlShift = Modifiers.Control | Modifiers.Shift;
 
     // The keys beside the letters, which Windows has no names for.
     private const VirtualKey Plus = (VirtualKey)0xBB;
     private const VirtualKey Minus = (VirtualKey)0xBD;
+
+    /// <summary>While somebody zooms, the picture stays as sharp as it is.</summary>
+    private static readonly TimeSpan s_rest = TimeSpan.FromMilliseconds(220);
 
     private bool HasKeyboard => _scroller.FocusState != FocusState.Unfocused;
 
@@ -36,6 +42,13 @@ internal sealed partial class CaptureViewer
             clock.Start();
         };
         PreviewKeyDown += OnKeyDown;
+        PointerPressed += (_, args) =>
+        {
+            // The button at the side of a mouse, which leads back everywhere.
+            if (!args.GetCurrentPoint(this).Properties.IsXButton1Pressed) return;
+            args.Handled = true;
+            Left?.Invoke();
+        };
         _scroller.DoubleTapped += (_, args) =>
         {
             args.Handled = true;
@@ -67,7 +80,7 @@ internal sealed partial class CaptureViewer
         var isFirst = !args.KeyStatus.WasKeyDown;
         switch (held, args.Key)
         {
-            case (Modifiers.Control, Plus or VirtualKey.Add):
+            case (Modifiers.Control or ControlShift, Plus or VirtualKey.Add):
                 ZoomTo(_scroller.ZoomFactor * Step);
                 break;
             case (Modifiers.Control, Minus or VirtualKey.Subtract):
@@ -80,33 +93,34 @@ internal sealed partial class CaptureViewer
             case (Modifiers.Control, VirtualKey.Number9 or VirtualKey.NumberPad9):
                 ZoomTo(1);
                 break;
-            case (Modifiers.None, VirtualKey.Escape or VirtualKey.Back):
+            case (Modifiers.None, VirtualKey.Escape or VirtualKey.Back or VirtualKey.GoBack):
+            case (Modifiers.Alt, VirtualKey.Left):
                 if (isFirst) Left?.Invoke();
                 break;
-            // A button needs these keys itself.
+            // A button needs this key itself, like the Enter key.
             case (Modifiers.None, VirtualKey.Space) when HasKeyboard:
                 if (isFirst) Left?.Invoke();
                 break;
-            case (Modifiers.None, VirtualKey.Left) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.Left):
                 Stepped?.Invoke(-1);
                 break;
-            case (Modifiers.None, VirtualKey.Right) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.Right):
                 Stepped?.Invoke(1);
                 break;
-            case (Modifiers.None, VirtualKey.Up or VirtualKey.Down) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.Up or VirtualKey.Down):
                 var distance = args.Key == VirtualKey.Down ? 0.15 : -0.15;
                 if (!Scroll(distance)) Stepped?.Invoke(Math.Sign(distance));
                 break;
-            case (Modifiers.None, VirtualKey.PageUp) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.PageUp):
                 Scroll(-0.9);
                 break;
-            case (Modifiers.None, VirtualKey.PageDown) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.PageDown):
                 Scroll(0.9);
                 break;
-            case (Modifiers.None, VirtualKey.Home) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.Home):
                 Scroll(double.NegativeInfinity);
                 break;
-            case (Modifiers.None, VirtualKey.End) when HasKeyboard:
+            case (Modifiers.None, VirtualKey.End):
                 Scroll(double.PositiveInfinity);
                 break;
             default:

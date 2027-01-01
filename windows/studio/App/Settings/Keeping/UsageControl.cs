@@ -43,6 +43,8 @@ internal sealed partial class UsageControl : Compound, INamedControl
     public void Connect(SettingCard card)
     {
         _card = card;
+        // It takes a moment, and then nothing below it should move.
+        card.Description = " ";
         Measure();
     }
 

@@ -8,7 +8,7 @@ namespace Screenshot.Studio.Desktop;
 /// A picture that XAML can show. The garbage collector does not know how large it is, so whoever has it has to dispose of it, and not before
 /// nothing shows it any more.
 /// </summary>
-internal sealed class LoadedPicture : IDisposable
+internal sealed partial class LoadedPicture : IDisposable
 {
     private readonly SoftwareBitmap _pixels;
     private readonly SoftwareBitmapSource _source;

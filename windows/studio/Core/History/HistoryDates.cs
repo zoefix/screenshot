@@ -12,7 +12,8 @@ public sealed class HistoryDates(string language, bool has24Hours, DateTimeOffse
     private static readonly string[] s_shortDays = ["日", "一", "二", "三", "四", "五", "六"];
 
     private readonly CultureInfo _culture = Languages.Culture(language);
-    private readonly DateOnly _today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+
+    public DateOnly Today { get; } = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
 
     private bool IsEnglish => language == Languages.English;
 
@@ -32,9 +33,9 @@ public sealed class HistoryDates(string language, bool has24Hours, DateTimeOffse
     /// <summary>Above the captures of a day: today, yesterday or the date, with the year only if it is another one.</summary>
     public string Title(DateOnly day)
     {
-        if (day == _today) return text("history.today");
-        if (day == _today.AddDays(-1)) return text("history.yesterday");
-        return day.Year == _today.Year ? Format(day, IsEnglish ? "dddd, MMMM d" : "M月d日 dddd") : Full(day);
+        if (day == Today) return text("history.today");
+        if (day == Today.AddDays(-1)) return text("history.yesterday");
+        return day.Year == Today.Year ? Format(day, IsEnglish ? "dddd, MMMM d" : "M月d日 dddd") : Full(day);
     }
 
     public string Time(DateTimeOffset moment) => Local(moment).ToString(TimeFormat, _culture);

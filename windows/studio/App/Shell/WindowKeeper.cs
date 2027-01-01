@@ -30,7 +30,7 @@ internal sealed class WindowKeeper
         {
             if (_windows.Count == 0) Idle?.Invoke();
         };
-        desk.Wanted += (kind, capture) => Show(kind, null, capture);
+        desk.Wanted += Show;
         desk.Deleted += captures =>
         {
             foreach (var capture in captures) Close(WindowKind.Editor, capture);
