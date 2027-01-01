@@ -31,7 +31,7 @@ internal sealed partial class HistoryHeader : Compound
         _count.VerticalAlignment = VerticalAlignment.Bottom;
         _count.Margin = new Thickness(0, 0, 0, 5);
         _count.TextWrapping = TextWrapping.NoWrap;
-        _app.TextWrapping = TextWrapping.NoWrap;
+        (_app.TextWrapping, _app.TextTrimming, _app.MaxWidth) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, 130);
         // The items are made when the menu opens, so they are always right.
         _menu.Opening += (_, _) => Fill();
         _filter = new DropDownButton { Content = Row(8, Sign("\uE71C", "SmallSignStyle"), _app), Flyout = _menu };

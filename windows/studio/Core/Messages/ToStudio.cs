@@ -63,7 +63,7 @@ public abstract record ToStudio
     public sealed record Tried : ToStudio;
 
     /// <summary>What <see cref="FromStudio.Use"/> has asked for is done.</summary>
-    /// <param name="Files">Those of <see cref="CaptureAction.Save"/> and <see cref="CaptureAction.Export"/>, in the order of the captures.</param>
+    /// <param name="Files">Only for <see cref="CaptureAction.Save"/> and <see cref="CaptureAction.Export"/>, one for each capture.</param>
     public sealed record Used(IReadOnlyList<string> Captures, CaptureAction Action, IReadOnlyList<string> Files) : ToStudio;
 
     /// <summary>Ends the program.</summary>

@@ -6,7 +6,7 @@ using static Screenshot.Studio.Controls.Parts;
 
 namespace Screenshot.Studio.History;
 
-/// <summary>Leads to the capture before or after the one that is shown large. It may lie on the picture, so it has a plate of its own.</summary>
+/// <summary>Leads to the capture before or after the large one. It may lie on the picture, so it has a plate of its own.</summary>
 internal sealed partial class StepButton : Compound
 {
     private readonly Button _button;

@@ -53,7 +53,8 @@ public sealed class HistoryDates(string language, bool has24Hours, DateTimeOffse
     {
         List<string> forms =
         [
-            Title(day), Full(day), Format(day, "yyyy-MM-dd"), Format(day, "yyyy'/'M'/'d"), Format(day, "M'/'d"), Format(day, "yyyy'/'MM'/'dd"),
+            Title(day), Full(day),
+            Format(day, "yyyy-MM-dd"), Format(day, "yyyy'/'M'/'d"), Format(day, "M'/'d"), Format(day, "yyyy'/'MM'/'dd"),
         ];
         var weekday = s_shortDays[(int)day.DayOfWeek];
         switch (language)

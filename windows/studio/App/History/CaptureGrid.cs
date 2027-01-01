@@ -168,7 +168,9 @@ internal sealed partial class CaptureGrid : Compound
         _panel.Look(offset, offset + _scroller.ViewportHeight);
     }
 
-    /// <summary>The capture at the upper edge, and how far it is from there. Null at the very top, where new ones may push down the others.</summary>
+    /// <summary>
+    /// The capture at the upper edge, and how far it is from there. Null at the very top, where new captures may push down the others.
+    /// </summary>
     private (string Id, double Distance)? Anchor()
     {
         var top = _scroller.VerticalOffset;

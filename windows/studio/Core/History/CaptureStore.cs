@@ -92,7 +92,8 @@ public sealed class CaptureStore(string root) : ICaptureStore
     private static string? Text(JsonElement entry, string name) =>
         entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static bool Flag(JsonElement entry, string name) => entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+    private static bool Flag(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
     private static Action<Utf8JsonWriter> Limits(int days, int gigabytes) => writer =>
     {

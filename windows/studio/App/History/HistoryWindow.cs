@@ -106,7 +106,7 @@ internal sealed partial class HistoryWindow : Window, IStudioWindow
         _root.SizeChanged += (_, args) => Fit(args.NewSize.Width);
     }
 
-    /// <summary>Puts parts below each other. The last row takes all the room that is left, and the last parts lie on top of each other.</summary>
+    /// <summary>Puts parts below each other. The last ones share the last row, which takes all the room that is left.</summary>
     private static void Lay(Grid grid, ReadOnlySpan<FrameworkElement> parts, int rows)
     {
         for (var row = 0; row < rows; row++)

@@ -57,7 +57,8 @@ public sealed class CaptureStoreTests : IDisposable
     {
         var folder = Add(1, DateTimeOffset.UtcNow);
         var files = _store.Files(Entries.Id(1))!;
-        Assert.Equal((Path.Combine(folder, "image.png"), Path.Combine(folder, "preview.png"), null), (files.Image, files.Preview, files.Marks));
+        Assert.Equal((Path.Combine(folder, "image.png"), Path.Combine(folder, "preview.png")), (files.Image, files.Preview));
+        Assert.Null(files.Marks);
         Assert.Equal((400, 200), (files.Width, files.Height));
         Assert.Null(_store.Files(Entries.Id(9)));
         Assert.True(_store.Size() > 1100);

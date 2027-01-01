@@ -126,7 +126,7 @@ internal sealed class Sketch(int width, int height, double scale)
     }
 
     /// <param name="reach">How far around the shape there is something to paint, in pixels.</param>
-    /// <param name="ink">Gets the row and the distance to the edge, which is less than 0 inside, and gives a color and how much of it.</param>
+    /// <param name="ink">Gets the row and the distance to the edge, which is negative inside. Gives a color and how much of it.</param>
     private void Paint(Shape shape, double reach, Func<double, double, (Rgb Ink, double Share)> ink)
     {
         var (left, right) = Reach(shape.CenterX, shape.HalfWidth + reach, width);

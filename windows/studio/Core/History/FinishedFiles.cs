@@ -32,7 +32,7 @@ public sealed class FinishedFiles(CaptureJobs jobs, Action<string> delete)
         return file;
     }
 
-    /// <summary>Another program has these files now, or is going to read them in a moment. The other program of ours deletes them later.</summary>
+    /// <summary>Another program has these files now, or reads them in a moment. They are tidied up much later.</summary>
     public void GiveAway(IEnumerable<string> files)
     {
         var gone = files.ToHashSet();

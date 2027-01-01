@@ -51,7 +51,10 @@ internal static class Shots
         }) with { IsCovered = true },
         Page("privacy", Pane.Privacy),
         // One that is there on most computers, and one that is not there any more.
-        Page("privacy-open", Pane.Privacy, Expand) with { Changes = [(Key.HistoryExcludedApps, "msedge.exe\nkeepass.exe"), (Key.HistoryDays, 90)] },
+        Page("privacy-open", Pane.Privacy, Expand) with
+        {
+            Changes = [(Key.HistoryExcludedApps, "msedge.exe\nkeepass.exe"), (Key.HistoryDays, 90.0)],
+        },
         Page("privacy-off", Pane.Privacy) with { Changes = [(Key.KeepsHistory, false)] },
         Page("about", Pane.About),
         Page("about-available", Pane.About, subject => Tell(subject, new UpdateState.Available(s_news))),

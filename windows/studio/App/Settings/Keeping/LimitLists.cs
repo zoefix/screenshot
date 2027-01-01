@@ -17,7 +17,7 @@ internal sealed class LimitLists
 {
     private readonly Desk _desk;
     private readonly ChoiceList<int> _days = new(NameOfDays);
-    private readonly ChoiceList<int> _gigabytes = new(size => size == 0 ? T("history.pane.size.none") : Texts.Of("history.pane.size.value", size));
+    private readonly ChoiceList<int> _gigabytes = new(NameOfSize);
 
     public LimitLists(Desk desk, Binder binder)
     {
@@ -42,6 +42,9 @@ internal sealed class LimitLists
         365 => T("history.pane.days.year"),
         _ => Texts.Of("history.pane.days.value", days),
     };
+
+    private static string NameOfSize(int gigabytes) =>
+        gigabytes == 0 ? T("history.pane.size.none") : Texts.Of("history.pane.size.value", gigabytes);
 
     private void Show()
     {
