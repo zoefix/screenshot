@@ -14,9 +14,10 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, MSG, PostThreadMessageW, RegisterClassW, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow,
-    WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GWLP_USERDATA, GetClientRect,
+    GetMessageW, GetWindowLongPtrW, HWND_TOPMOST, MSG, PostThreadMessageW, RegisterClassW, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_ERASEBKGND, WM_PAINT,
+    WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -123,6 +124,19 @@ impl Page {
         // Until it is on the screen for sure.
         sleep(Duration::from_millis(300));
         Ok(Self { place, thread, worker: Some(worker) })
+    }
+}
+
+impl Page {
+    /// Lies above everything else again. When a window closes, the system brings another one to the front.
+    pub fn raise(&self) {
+        // SAFETY: Only moves the page up, which is there as long as this.
+        unsafe {
+            if let Ok(window) = FindWindowW(CLASS, None) {
+                let how = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+                let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, how);
+            }
+        }
     }
 }
 

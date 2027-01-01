@@ -1,8 +1,8 @@
 //! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
 //! clipboard and in memory.
 //!
-//! `Screenshot --diagnose [--rounds 5] [--with-marks] [--pictures <folder>] [--without-copying] [--without-tour] [--plain]
-//! [--only <words>] [--with-system] [--with-share-panel] [--folder <place for temporary files>]`
+//! `Screenshot --diagnose [--rounds 5] [--with-marks] [--with-disturbances] [--pictures <folder>] [--without-copying]
+//! [--without-tour] [--plain] [--only <words>] [--with-system] [--with-share-panel] [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
 //! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
@@ -20,6 +20,7 @@ mod tour;
 mod usage;
 mod watched;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,6 +51,8 @@ struct Wishes {
     rounds: usize,
     /// Draws something on each of these captures as well.
     draws: bool,
+    /// Takes the keyboard away during each of them, and not only during the first one on each monitor.
+    disturbs: bool,
     pictures: Option<PathBuf>,
     copies: bool,
     is_plain: bool,
@@ -68,6 +71,7 @@ fn wishes(arguments: &[&str]) -> Wishes {
     let mut wishes = Wishes {
         rounds: 5,
         draws: false,
+        disturbs: false,
         pictures: None,
         copies: true,
         is_plain: false,
@@ -82,6 +86,7 @@ fn wishes(arguments: &[&str]) -> Wishes {
         match word {
             "--rounds" => wishes.rounds = words.next().and_then(|count| count.parse().ok()).unwrap_or(wishes.rounds),
             "--with-marks" => wishes.draws = true,
+            "--with-disturbances" => wishes.disturbs = true,
             "--pictures" => wishes.pictures = words.next().map(PathBuf::from),
             "--without-copying" => wishes.copies = false,
             "--plain" => wishes.is_plain = true,
@@ -127,8 +132,11 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
             let _ = stage::photograph(monitor.place, &folder.join("problem.png"));
         }
-        let front = stage::class_in_front();
-        format!("{problem}. Then the program has said: \"{}\", and the window in front was a {front}", app.last_words())
+        let (front, focus) = (stage::class_in_front(), stage::class_with_keyboard());
+        let words = app.last_words();
+        format!(
+            "{problem}. Then the program has said: \"{words}\", a {front} was in front, and \"{focus}\" got the keys"
+        )
     });
     drop(app);
     let result = result.and_then(|()| {
@@ -202,7 +210,8 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) ->
     println!("until the window with the frozen picture has the keyboard: {shown}");
     let (changes, own) = (app.incidents("postponed").len(), monitors.len());
     println!("changes in the system during a selection: {changes}, {own} of them from this check");
-    println!("windows that took the keyboard during a selection: {}", app.incidents("lost").join(", "));
+    println!("windows that took the keyboard during a selection: {}", counted(&app.incidents("lost")));
+    println!("times that nobody got the keys after that: {}", app.incidents("refocused").len());
     sleep(Duration::from_secs(3));
     let after = app.memory()?;
     println!("memory afterwards: {after}");
@@ -217,6 +226,13 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) ->
         return Err(format!("more than {LARGEST_IDLE} MB of memory"));
     }
     Ok(())
+}
+
+/// Each of them once, with how many there are.
+fn counted(names: &[String]) -> String {
+    let mut counts = BTreeMap::new();
+    names.iter().for_each(|name| *counts.entry(name).or_insert(0) += 1);
+    counts.into_iter().map(|(name, count)| format!("{name} × {count}")).collect::<Vec<_>>().join(", ")
 }
 
 fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) -> Result<(), String> {
@@ -288,10 +304,12 @@ fn visit(
     sleep(Duration::from_millis(30));
     keep("selected")?;
     let smaller = (pixels(60.0, scale), pixels(40.0, scale));
-    if is_close {
+    if is_close || wishes.disturbs {
         // Whatever takes the keyboard, the keys below still have to arrive.
         stage::take_keyboard()?;
         app.wait("regained")?;
+    }
+    if is_close {
         // Another handle, another shape.
         drag(to, to.moved(-smaller.0, -smaller.1), || Ok(()))?;
     } else if wishes.draws {

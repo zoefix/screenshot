@@ -106,6 +106,7 @@ impl Round<'_> {
     /// Returns where the image is then.
     fn pin(&self) -> Done<Area> {
         let inside = self.page.place.grown(-self.pixels(INSET));
+        self.page.raise();
         move_to(inside.origin());
         sleep(Duration::from_millis(60));
         self.app.forget();

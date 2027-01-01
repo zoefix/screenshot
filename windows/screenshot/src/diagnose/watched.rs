@@ -50,9 +50,10 @@ impl Watched {
         let noted = Arc::clone(&incidents);
         thread::spawn(move || {
             BufReader::new(output).lines().map_while(Result::ok).all(|line| {
-                if let (true, Ok(mut noted)) =
-                    (["postponed", "lost", "taken", "painted"].iter().any(|word| line.starts_with(word)), noted.lock())
-                {
+                if let (true, Ok(mut noted)) = (
+                    ["postponed", "lost", "refocused", "taken", "painted"].iter().any(|word| line.starts_with(word)),
+                    noted.lock(),
+                ) {
                     noted.push(line.clone());
                 }
                 sender.send(line).is_ok()

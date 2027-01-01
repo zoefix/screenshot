@@ -8,7 +8,7 @@ use screenshot_settings::{OutputStyle, key};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, UnregisterHotKey, VK_ESCAPE,
+    GetFocus, MOD_NOREPEAT, RegisterHotKey, ReleaseCapture, SetFocus, UnregisterHotKey, VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, KillTimer, PostMessageW, SetForegroundWindow, SetTimer,
@@ -453,6 +453,14 @@ impl App {
         let Some(visit) = &mut self.visit else { return Ok(()) };
         let was_here = std::mem::replace(&mut visit.has_keyboard, is_here);
         if is_here {
+            // Whoever has taken it may leave this thread without a window that gets the keys.
+            // SAFETY: The window belongs to this thread.
+            unsafe {
+                if GetFocus() != front {
+                    let _ = SetFocus(Some(front));
+                    self.report.say("refocused", &[now()]);
+                }
+            }
             return Ok(());
         }
         if was_here {
