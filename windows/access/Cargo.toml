@@ -1,0 +1,26 @@
+[package]
+name = "screenshot-access"
+description = "Tells screen readers and other aids what is in the windows that Screenshot draws itself."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.101"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.101", features = ["Win32_Graphics_Gdi"] }
+
+[lints]
+workspace = true
