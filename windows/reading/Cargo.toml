@@ -1,0 +1,21 @@
+[package]
+name = "screenshot-reading"
+description = "What is written in a picture, and how to ask screenshot-reader.exe for it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-settings = { path = "../settings" }
+screenshot-text = { path = "../../core/screenshot-text" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = ["Win32_System_Threading"] }
+
+[lints]
+workspace = true

@@ -58,7 +58,12 @@ impl App {
     // MARK: Windows
 
     pub(super) fn show_studio(&mut self, window: StudioWindow) -> Result<()> {
-        self.asked = self.studio.is_some().then(|| (window, now()));
+        self.show_in_studio(window, None)
+    }
+
+    /// `capture` is the one that the editor opens.
+    pub(super) fn show_in_studio(&mut self, window: StudioWindow, capture: Option<String>) -> Result<()> {
+        self.asked = self.studio.is_some().then(|| (window, capture.clone(), now()));
         if self.studio.is_none() {
             let mail = self.mail.0.clone();
             match Studio::start(move |message| mail.post(Arrival::Studio(message))) {
@@ -70,6 +75,7 @@ impl App {
                         save_folder: text(surroundings.save_folder),
                         backdrops: text(surroundings.backdrops),
                         wallpaper: surroundings.wallpaper.map(text),
+                        history: text(self.home.history.clone()),
                     });
                     self.studio = Some(studio);
                     self.tell_studio();
@@ -87,7 +93,7 @@ impl App {
             // Otherwise its window would stay behind the one that is in front.
             // SAFETY: Only names the process.
             let _ = unsafe { AllowSetForegroundWindow(studio.process()) };
-            studio.say(ToStudio::Show { window, pane: None });
+            studio.say(ToStudio::Show { window, pane: None, capture });
             self.report.say("studio", &[now()]);
         }
         Ok(())
@@ -117,7 +123,9 @@ impl App {
             self.register_keys();
             // It was about to end when it was asked for another window, and has never heard of it.
             return match self.asked.take() {
-                Some((window, time)) if milliseconds(time, now()) < SOONEST_END => self.show_studio(window),
+                Some((window, capture, time)) if milliseconds(time, now()) < SOONEST_END => {
+                    self.show_in_studio(window, capture)
+                }
                 _ => Ok(()),
             };
         };
@@ -153,6 +161,7 @@ impl App {
                 self.update = UpdateState::Unknown;
                 self.tell_studio();
             }
+            FromStudio::Use { captures, action } => self.use_captures(captures, action)?,
         }
         Ok(())
     }

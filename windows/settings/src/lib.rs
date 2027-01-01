@@ -15,5 +15,7 @@ pub use choices::{
 };
 pub use hot_key::{HotKey, Modifiers};
 pub use keys::{AnyKey, Key, all_keys, key};
-pub use messages::{FromStudio, News, Pane, StudioWindow, ToStudio, UpdateState, read_message, write_message};
+pub use messages::{
+    CaptureAction, FromStudio, News, Pane, StudioWindow, ToStudio, UpdateState, read_message, write_message,
+};
 pub use store::{Refused, Settings};

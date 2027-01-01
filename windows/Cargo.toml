@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["displays", "encoder", "output", "painter", "screenshot", "settings", "updater"]
+members = ["bridge", "displays", "encoder", "marks", "output", "painter", "reader", "reading", "screenshot", "settings", "updater"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,4 +27,7 @@ strip = true
 opt-level = 2
 
 [profile.dev.package.screenshot-codec]
+opt-level = 2
+
+[profile.dev.package.rten]
 opt-level = 2

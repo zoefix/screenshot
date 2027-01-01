@@ -19,6 +19,25 @@ pub enum StudioWindow {
     /// The steps after the first start.
     Guide,
     Update,
+    History,
+    /// There can be one for each capture.
+    Editor,
+}
+
+/// What can be done with captures of the history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaptureAction {
+    /// The finished image goes to the clipboard.
+    Copy,
+    /// It goes to the folder for screenshots.
+    Save,
+    /// It goes in front of everything.
+    Pin,
+    /// What is written in them goes to the clipboard.
+    Text,
+    /// Files for dragging, which `Exported` names.
+    Export,
 }
 
 /// The pages of the settings.
@@ -87,6 +106,8 @@ pub enum ToStudio {
         backdrops: String,
         /// The picture on the desktop, if there is one.
         wallpaper: Option<String>,
+        /// The folder with the captures that are kept.
+        history: String,
     },
     /// Every setting with its value: at the start, and whenever something has changed, whoever did it.
     Settings {
@@ -96,6 +117,8 @@ pub enum ToStudio {
     Show {
         window: StudioWindow,
         pane: Option<Pane>,
+        /// The one that the editor opens.
+        capture: Option<String>,
     },
     /// The names of the settings with hot keys that another program has already.
     TakenKeys {
@@ -112,6 +135,12 @@ pub enum ToStudio {
     },
     /// The user has captured something in the guide.
     Tried,
+    /// What `Use` has asked for is done. The files are those of `Save` and `Export`, in the order of the captures.
+    Used {
+        captures: Vec<String>,
+        action: CaptureAction,
+        files: Vec<String>,
+    },
     /// Ends the program.
     Close,
 }
@@ -139,6 +168,11 @@ pub enum FromStudio {
     InstallUpdate,
     SkipVersion {
         version: String,
+    },
+    /// The answer is `Used` or `Problem`.
+    Use {
+        captures: Vec<String>,
+        action: CaptureAction,
     },
 }
 

@@ -23,6 +23,8 @@ pub struct Home {
     backdrops: PathBuf,
     /// Images that a thumbnail stands for. They go after a day.
     pub thumbnails: PathBuf,
+    /// The captures that are kept.
+    pub history: PathBuf,
     save_folder: PathBuf,
 }
 
@@ -45,6 +47,7 @@ impl Home {
             settings: roaming.join("settings.json"),
             backdrops: roaming.join("Backdrops"),
             thumbnails: local.join("Thumbnails"),
+            history: local.join("History"),
             save_folder: pictures.join("Screenshots"),
         })
     }
@@ -55,6 +58,7 @@ impl Home {
             settings: folder.join("settings.json"),
             backdrops: folder.join("Backdrops"),
             thumbnails: folder.join("Thumbnails"),
+            history: folder.join("History"),
             save_folder: folder.join("Saved"),
         }
     }

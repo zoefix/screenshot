@@ -5,7 +5,8 @@
       "version": "1.1.0",
       "saveFolder": "C:\\Users\\somebody\\Pictures\\Screenshots",
       "backdrops": "C:\\Users\\somebody\\AppData\\Roaming\\Screenshot\\Backdrops",
-      "wallpaper": null
+      "wallpaper": null,
+      "history": "C:\\Users\\somebody\\AppData\\Local\\Screenshot\\History"
     },
     {
       "type": "settings",
@@ -19,12 +20,26 @@
     {
       "type": "show",
       "window": "settings",
-      "pane": "style"
+      "pane": "style",
+      "capture": null
     },
     {
       "type": "show",
       "window": "guide",
-      "pane": null
+      "pane": null,
+      "capture": null
+    },
+    {
+      "type": "show",
+      "window": "history",
+      "pane": null,
+      "capture": null
+    },
+    {
+      "type": "show",
+      "window": "editor",
+      "pane": null,
+      "capture": "0A1B2C3D-0000-4000-8000-000000000001"
     },
     {
       "type": "taken-keys",
@@ -104,6 +119,26 @@
     },
     {
       "type": "close"
+    },
+    {
+      "type": "used",
+      "captures": [
+        "0A1B2C3D-0000-4000-8000-000000000001",
+        "0A1B2C3D-0000-4000-8000-000000000002"
+      ],
+      "action": "export",
+      "files": [
+        "C:\\Temp\\One.png",
+        "C:\\Temp\\Two.png"
+      ]
+    },
+    {
+      "type": "used",
+      "captures": [
+        "0A1B2C3D-0000-4000-8000-000000000001"
+      ],
+      "action": "copy",
+      "files": []
     }
   ],
   "fromStudio": [
@@ -140,6 +175,21 @@
     {
       "type": "skip-version",
       "version": "1.2.0"
+    },
+    {
+      "type": "use",
+      "captures": [
+        "0A1B2C3D-0000-4000-8000-000000000001",
+        "0A1B2C3D-0000-4000-8000-000000000002"
+      ],
+      "action": "save"
+    },
+    {
+      "type": "use",
+      "captures": [
+        "0A1B2C3D-0000-4000-8000-000000000001"
+      ],
+      "action": "text"
     }
   ]
 }

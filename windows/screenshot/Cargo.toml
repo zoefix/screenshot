@@ -14,11 +14,16 @@ path = "src/main.rs"
 
 [dependencies]
 screenshot-image = { path = "../../core/screenshot-image" }
+screenshot-model = { path = "../../core/screenshot-model" }
+screenshot-marks = { path = "../marks" }
 screenshot-output = { path = "../output" }
+screenshot-reading = { path = "../reading" }
 screenshot-settings = { path = "../settings" }
+screenshot-store = { path = "../../core/screenshot-store" }
 
 [target.'cfg(windows)'.dependencies]
 screenshot-codec = { path = "../../core/screenshot-codec" }
+screenshot-painter = { path = "../painter" }
 windows = { version = "0.101", features = [
     "ApplicationModel_DataTransfer",
     "Foundation_Metadata",

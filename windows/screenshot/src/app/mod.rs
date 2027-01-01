@@ -5,7 +5,11 @@
 
 mod arrivals;
 mod delivery;
+mod keeping;
 mod outside;
+mod pinning;
+mod reading;
+mod scrolling;
 mod selecting;
 mod visit;
 
@@ -24,18 +28,23 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
-use self::arrivals::{Arrival, Mailbox};
+use self::arrivals::Arrival;
+pub use self::arrivals::Mailbox;
 use self::visit::{Slot, Visit};
 use crate::canvas::Easel;
 use crate::commands::Command;
 use crate::freeze::{Gpu, is_discreet};
+use crate::history::Keeper;
 use crate::home::Home;
 use crate::notice::Notice;
 use crate::output::Parcel;
+use crate::pin::Board;
+use crate::reading::Desk;
 use crate::report::{Report, now};
 use crate::resident::{
     HotKeys, Menu, Tray, autostart, give_back_print_screen, hot_keys, instance, is_calm, use_dark_menus,
 };
+use crate::scrolling::Roll;
 use crate::studio::Studio;
 use crate::texts;
 use crate::thumbnail::{self, Stack};
@@ -147,11 +156,19 @@ pub struct App {
     countdown: Option<(u32, Notice)>,
     notice: Option<Notice>,
     thumbnails: Stack,
+    /// The captures that are kept.
+    keeper: Keeper,
+    /// The images that stay in front of everything.
+    pins: Board,
+    /// Has pictures read, and shows what was written in them.
+    desk: Desk,
+    /// A long image that is being made.
+    roll: Option<Roll>,
     /// An image on its way to the clipboard, and how often that was tried.
     parcel: Option<(Parcel, u32)>,
     studio: Option<Studio>,
     /// What it was asked to show last, and when, if it was there already.
-    asked: Option<(StudioWindow, i64)>,
+    asked: Option<(StudioWindow, Option<String>, i64)>,
     update: UpdateState,
     is_updating: bool,
     mail: (Mailbox, Receiver<Arrival>),
@@ -166,13 +183,15 @@ impl fmt::Debug for App {
     }
 }
 
-struct Sendable<T>(T);
+/// Goes to another thread and comes back.
+#[derive(Debug)]
+pub struct Sendable<T>(T);
 // SAFETY: Used only for handles of windows and monitors, which are numbers that any thread may use, for textures of a device
 // that locks itself, and for files of the Windows Runtime, which are agile.
 unsafe impl<T> Send for Sendable<T> {}
 
 impl<T> Sendable<T> {
-    fn get(self) -> T {
+    pub fn get(self) -> T {
         self.0
     }
 }
@@ -240,11 +259,11 @@ impl App {
             SetTimer(Some(window), UPDATE_TIMER, HOUR, None);
             (window, RegisterWindowMessageW(w!("TaskbarCreated")))
         };
+        let mail = Mailbox::new(window);
         let mut app = Self {
             window,
             tray: Tray::new(window, TRAY)?,
             easel: Easel::new(Gpu::new()?)?,
-            home,
             settings,
             keys: HotKeys::new(window),
             taken: Vec::new(),
@@ -261,12 +280,17 @@ impl App {
             countdown: None,
             notice: None,
             thumbnails: Stack::default(),
+            keeper: Keeper::new(home.history.clone()),
+            pins: Board::default(),
+            desk: Desk::new(mail.0.clone()),
+            roll: None,
+            home,
             parcel: None,
             studio: None,
             asked: None,
             update: UpdateState::Unknown,
             is_updating: false,
-            mail: Mailbox::new(window),
+            mail,
             report,
             taskbar_restarted,
             command: instance::message(),
@@ -336,7 +360,9 @@ impl App {
 
     pub fn perform(&mut self, command: Command) -> Result<()> {
         match command {
-            Command::Capture | Command::Window | Command::Screen | Command::Repeat => self.begin(command, now()),
+            Command::Capture | Command::Window | Command::Screen | Command::Repeat | Command::Text => {
+                self.begin(command, now())
+            }
             Command::Delayed(seconds) => self.count_down(seconds),
             Command::OpenFolder => {
                 let folder = self.settings.get(&key::SAVE_FOLDER);
@@ -345,6 +371,11 @@ impl App {
                 thumbnail::open(&folder);
                 Ok(())
             }
+            Command::History => self.show_studio(StudioWindow::History),
+            Command::Recent(index) => self.edit_recent(index as usize),
+            Command::ClipboardEdit | Command::ClipboardPin | Command::ClipboardText => self.use_clipboard(command),
+            Command::HidePins | Command::ShowPins => self.show_pins(command == Command::ShowPins),
+            Command::ClosePins => self.close_pins(),
             Command::Settings => self.show_studio(StudioWindow::Settings),
             Command::Update => self.show_studio(StudioWindow::Update),
             // SAFETY: Posting to the window of this thread.
@@ -363,6 +394,12 @@ impl App {
                 if let Some((window, action)) = self.thumbnails.input(&self.easel, message, &monitors)? {
                     self.act_on_thumbnail(window, action)?;
                 }
+            } else if self.pins.owns(message.hwnd) {
+                self.pin_input(message)?;
+            } else if self.desk.owns(message.hwnd) {
+                self.desk_input(message)?;
+            } else if self.roll.as_ref().is_some_and(|roll| roll.owns(message.hwnd)) {
+                self.roll_input(message)?;
             }
             return Ok(true);
         }
@@ -492,6 +529,7 @@ impl App {
                 }
                 Arrival::Update(state) => self.hear_updater(state),
                 Arrival::Backdrop(result) => self.take_backdrop(result)?,
+                Arrival::Task(task) => task(self)?,
             }
         }
         Ok(())
@@ -501,6 +539,9 @@ impl App {
 impl Drop for App {
     fn drop(&mut self) {
         self.studio = None;
+        self.roll = None;
+        self.desk.close();
+        self.pins.clear();
         self.countdown = None;
         self.notice = None;
         self.thumbnails.clear();
