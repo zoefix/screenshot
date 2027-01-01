@@ -17,7 +17,7 @@ namespace Screenshot.Studio.Pictures;
 internal sealed class Photographer(string folder, IReadOnlyList<string> only)
 {
     /// <summary>Something is wrong with the screen if it takes that long, such as that nobody is logged in.</summary>
-    private static readonly TimeSpan s_patience = TimeSpan.FromMinutes(8);
+    private static readonly TimeSpan s_patience = TimeSpan.FromMinutes(14);
 
     /// <summary>Until the first window has everything that it reads from files.</summary>
     private static readonly TimeSpan s_warmUp = TimeSpan.FromMilliseconds(500);

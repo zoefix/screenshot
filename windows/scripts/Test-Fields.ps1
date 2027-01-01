@@ -30,30 +30,36 @@ function Get-Focus {
 }
 
 # Opens something, and looks at what the program makes of it: 'ordinary' or 'unknown'. Nothing of an unknown field is shown.
-function Test-Field([string]$Name, [string]$Expected, [scriptblock]$Open) {
+# What has the keyboard then has to look like `Focus`, because nothing is known about a field that the keyboard never reaches.
+function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [scriptblock]$Open) {
     $process = & $Open
     try {
-        $found = ''
-        # A window needs a moment until it has the keyboard, and a browser until it says what is in its page.
-        foreach ($try in 1..8) {
-            Start-Sleep -Milliseconds 700
+        # Programs need a while for their first window, and browsers until they say what is in a page.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ((Get-Focus) -notlike $Focus -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 300 }
+        $answers = foreach ($try in 1..4) {
             $script:number++
             $helper.StandardInput.WriteLine("$number later")
-            $found = Read-Answer $number
-            # An ordinary field is known once it was found. A password must never be taken for one, however often one looks.
-            if ($found -eq 'ordinary') { break }
+            Read-Answer $number
+            Start-Sleep -Milliseconds 400
         }
-        $mark = if ($found -eq $Expected) { 'right' } else { $script:wrong += $Name; "WRONG, it should be $Expected" }
-        "{0}: {1}, {2} ({3})" -f $Name, $found, $mark, (Get-Focus) | Write-Host
+        # A password must never be taken for something else, however often one looks. A name is known once it was found.
+        $isRight = if ($Expected -eq 'ordinary') { $answers[-1] -eq $Expected } else { $answers -notcontains 'ordinary' }
+        $reached = Get-Focus
+        $isRight = $isRight -and $reached -like $Focus
+        if (-not $isRight) { $script:wrong += $Name }
+        "{0}: {1}, {2} ({3})" -f $Name, ($answers -join ' '), $(if ($isRight) { 'right' } else { "WRONG, it should be $Expected" }), $reached | Write-Host
     } finally {
         if ($process) { taskkill.exe /t /f /pid $process.Id 2>&1 | Out-Null; Start-Sleep -Milliseconds 400 }
     }
 }
 
+$name = "Edit '*' of '{0}', a password: False"
+$password = "Edit '*' of '{0}', a password: True"
 $pages = [ordered]@{
-    'a name' = 'ordinary', '<input id="field">', 'document'
-    'a password' = 'unknown', '<input id="field" type="password">', 'document'
-    'a password in a frame' = 'unknown', '<iframe srcdoc="<input id=field type=password>"></iframe>', 'frames[0].document'
+    'a name' = 'ordinary', $name, '<input id="field">', 'document'
+    'a password' = 'unknown', $password, '<input id="field" type="password">', 'document'
+    'a password in a frame' = 'unknown', $password, '<iframe srcdoc="<input id=field type=password>"></iframe>', 'frames[0].document'
 }
 $browsers = [ordered]@{
     Edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
@@ -65,12 +71,12 @@ try {
         $path = $browsers[$browser] | Where-Object { Test-Path $_ } | Select-Object -First 1
         if (-not $path) { Write-Host "$browser is not installed"; continue }
         foreach ($page in $pages.Keys) {
-            $expected, $field, $document = $pages[$page]
+            $expected, $focus, $field, $document = $pages[$page]
             $file = Join-Path $folder "$browser $page.html"
             Set-Content $file "<!doctype html><title>$page</title>$field<script>onload = () => setTimeout(() => { focus(); $document.getElementById('field').focus() }, 300)</script>"
             # A new one each time, because a browser that was ended asks whether to restore its pages.
             $profile = Join-Path $folder "$browser $page"
-            Test-Field "$page in $browser" $expected {
+            Test-Field "$page in $browser" $expected ($focus -f $(if ($browser -eq 'Firefox') { 'Gecko' } else { 'Chrome' })) {
                 $address = ([Uri]$file).AbsoluteUri
                 $options = if ($browser -eq 'Firefox') {
                     New-Item -ItemType Directory -Force $profile | Out-Null
@@ -109,17 +115,20 @@ if ($Kind -like 'wpf*') {
     $window.ShowDialog() | Out-Null
 }
 '@
-    foreach ($kind in @(@('name', 'ordinary'), @('password', 'unknown'), @('wpf-name', 'ordinary'), @('wpf-password', 'unknown'))) {
-        Test-Field "a $($kind[0]) in a program" $kind[1] {
+    foreach ($kind in @(
+        @('name', 'ordinary', ($name -f 'WinForm')), @('password', 'unknown', ($password -f 'WinForm')),
+        @('wpf-name', 'ordinary', ($name -f 'WPF')), @('wpf-password', 'unknown', ($password -f 'WPF'))
+    )) {
+        Test-Field "a $($kind[0]) in a program" $kind[1] $kind[2] {
             Start-Process powershell.exe '-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$form`"", '-Kind', $kind[0] -PassThru
         }
     }
 
     # Nobody can tell when these ask for a password.
-    Test-Field 'a console' 'unknown' { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
+    Test-Field 'a console' 'unknown' "Document '' of ''*" { Start-Process conhost.exe 'cmd.exe', '/k', 'title Field' -PassThru }
     if (Get-Command wt.exe -ErrorAction Ignore) {
         # It ends by itself, because all windows of this kind may belong to one process.
-        Test-Field 'a terminal' 'unknown' { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
+        Test-Field 'a terminal' 'unknown' "Text 'TermControl'*" { Start-Process wt.exe '-w', 'new', 'cmd.exe', '/c', 'ping -n 12 127.0.0.1' -PassThru }
     }
 } finally {
     $helper.StandardInput.Close()

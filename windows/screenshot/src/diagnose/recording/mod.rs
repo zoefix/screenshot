@@ -26,6 +26,28 @@ use crate::{recorder, texts};
 const TIME: Duration = Duration::from_millis(1000);
 /// So many pictures of the movie are looked at.
 const PICTURES: u32 = 16;
+/// The clock of this check hears of everything a little later than the one of the movie, in seconds.
+const TOLERANCE: f64 = 0.5;
+
+/// For how many seconds something was recorded: since it was to begin, and since this check knows that it goes on. Slow
+/// computers need a while in between, and all of it is in the movie.
+#[derive(Debug, Clone, Copy)]
+struct Recorded {
+    most: f64,
+    least: f64,
+}
+
+/// Counts from both moments.
+struct Clock {
+    asked: Instant,
+    begun: Instant,
+}
+
+impl Clock {
+    fn stop(&self) -> Recorded {
+        Recorded { most: self.asked.elapsed().as_secs_f64(), least: self.begun.elapsed().as_secs_f64() }
+    }
+}
 
 /// Whether anything can be recorded here at all.
 pub fn is_possible() -> bool {
@@ -46,17 +68,17 @@ pub fn check(tour: &Tour<'_>) -> Done {
         println!("this Windows cannot record, because it has no Media Foundation");
         return Ok(());
     }
-    let (movie, seconds) = record(tour, &page, area)?;
+    let (movie, recorded) = record(tour, &page, area)?;
     println!("monitor {}: memory before {before}, and after a recording {}", tour.index + 1, tour.app.memory()?);
-    compare(&movie, area.size(), seconds)?;
+    let seconds = compare(&movie, area.size(), recorded)?;
     println!("monitor {}: the movie shows {seconds:.1} seconds of its page", tour.index + 1);
+    tour.app.wait("prepared")?;
     if tour.index == 0 {
         open_window(tour)?;
     }
 
     let folder = movie.parent().ok_or("the movie has no folder")?;
     let files = names_in(folder)?;
-    tour.app.wait("prepared")?;
     page.show(BEFORE)?;
     cancel(tour, area)?;
     tour.app.wait("prepared")?;
@@ -102,10 +124,14 @@ fn press_record_key() {
 }
 
 /// Return counts the seconds, and then the movie begins.
-fn begin(tour: &Tour<'_>) -> Done {
+fn begin(tour: &Tour<'_>) -> Done<Clock> {
     stage::wait_for_keyboard(CLASS)?;
     press(VK_RETURN);
-    ["film counting", "film starting", "film running"].iter().try_for_each(|word| tour.app.wait(word).map(drop))
+    tour.app.wait("film counting")?;
+    tour.app.wait("film starting")?;
+    let asked = Instant::now();
+    tour.app.wait("film running")?;
+    Ok(Clock { asked, begun: Instant::now() })
 }
 
 /// Clicks on a button of the bar, whose place the program has said.
@@ -117,11 +143,10 @@ fn use_button(tour: &Tour<'_>, name: &str) -> Done {
     Ok(())
 }
 
-/// Returns the finished file, and for how many seconds something was recorded.
-fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, f64)> {
+/// Returns the finished file as well.
+fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, Recorded)> {
     tour.keep("recording offered")?;
-    begin(tour)?;
-    let start = Instant::now();
+    let clock = begin(tour)?;
     // A ring, and keys that mean nothing to any program.
     move_to(Point::new(area.left + area.width() * 3 / 4, area.top + area.height() * 3 / 4));
     sleep(Duration::from_millis(80));
@@ -131,7 +156,7 @@ fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, f64)> {
     sleep(TIME);
     use_button(tour, "film-pause ")?;
     tour.app.wait("film paused")?;
-    let mut seconds = start.elapsed().as_secs_f64();
+    let before = clock.stop();
     // The other program hears of it a moment later.
     sleep(Duration::from_millis(150));
     page.show(PAUSED)?;
@@ -146,23 +171,24 @@ fn record(tour: &Tour<'_>, page: &Page, area: Area) -> Done<(PathBuf, f64)> {
     sleep(TIME);
     press_record_key();
     tour.app.wait("film finishing")?;
-    seconds += start.elapsed().as_secs_f64();
+    let after = start.elapsed().as_secs_f64();
     tour.app.wait("film over")?;
     let movie = film::finished(tour, "recording")?;
     tour.keep("recording finished")?;
-    Ok((movie, seconds))
+    Ok((movie, Recorded { most: before.most + after, least: before.least + after }))
 }
 
-fn compare(movie: &Path, area: Size, seconds: f64) -> Done {
+/// Returns how long the movie is, in seconds.
+fn compare(movie: &Path, area: Size, recorded: Recorded) -> Done<f64> {
     let insight = film::open(movie, (PICTURES, 160, 160))?;
     let about = &insight.about;
     let is_near = |found: u32, wanted: i32| (found as i32 - wanted).abs() <= 3;
     if !is_near(about.width, area.width) || !is_near(about.height, area.height) {
         return Err(format!("the movie has {} x {} pixels instead of {area:?}", about.width, about.height));
     }
-    // The clock of this check hears of everything a little later than the one of the movie.
-    if (about.seconds - seconds).abs() > 0.5 + seconds * 0.15 {
-        return Err(format!("the movie is {:.2} seconds long instead of {seconds:.2}", about.seconds));
+    let Recorded { most, least } = recorded;
+    if !(least - TOLERANCE..=most + TOLERANCE).contains(&about.seconds) {
+        return Err(format!("the movie is {:.2} seconds long instead of {least:.2} to {most:.2}", about.seconds));
     }
     // Away from the ring and the keys.
     let seen = film::colors(&insight, [0.1, 0.1, 0.3, 0.3]);
@@ -174,7 +200,7 @@ fn compare(movie: &Path, area: Size, seconds: f64) -> Done {
     if film::distance(middle, COLORS[BEFORE]) > 60 {
         return Err(format!("something is in the middle of the first picture, which is {middle:?}"));
     }
-    Ok(())
+    Ok(about.seconds)
 }
 
 /// The window in which a movie is cut, from the card of the newest one.

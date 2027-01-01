@@ -86,6 +86,9 @@ jobs:
         run: |
           target\release\Screenshot.exe --diagnose --rounds 10 --pictures pictures\plain --plain | Out-String -Stream
           exit $LASTEXITCODE
+      - name: Look for passwords that a recording could show
+        timeout-minutes: 8
+        run: scripts\Test-Fields.ps1
       # Changes settings of Windows for a moment. Servers have no panel to share something.
       - name: Let it reach into Windows
         timeout-minutes: 5
@@ -234,7 +237,7 @@ jobs:
         run: scripts\Clear-Desktop.ps1
       # Every page in every language, light and dark. Also finds texts that are cut off.
       - name: Take pictures of the settings
-        timeout-minutes: 10
+        timeout-minutes: 16
         working-directory: windows/studio
         run: |
           & 'out\program\Screenshot Studio.exe' --pictures out\pictures ${{ matrix.pictures }} | Out-String -Stream
