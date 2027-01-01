@@ -39,7 +39,9 @@ fn kind(codec: Codec, first: u8) -> Kind {
         Codec::H264 => match first & 31 {
             7 => Kind::Set(0),
             8 => Kind::Set(1),
-            9 | 12 => Kind::Filling,
+            // The last one belongs to movies in several layers, which this is not. Some encoders put it in front of every
+            // picture all the same, and then the decoder of Windows shows each of them one too late.
+            9 | 12 | 14 => Kind::Filling,
             5 => Kind::Key,
             1..=4 => Kind::Picture,
             _ => Kind::Other,
@@ -171,7 +173,7 @@ mod tests {
         assert!(parameters.is_key(&key));
         assert_eq!(repacked(&mut parameters, &key).unwrap(), [0, 0, 0, 3, 6, 5, 1, 0, 0, 0, 4, 0x65, 1, 2, 3]);
         assert!(parameters.are_complete());
-        let other = stream(&[&[9, 48], &[0x41, 7]]);
+        let other = stream(&[&[9, 48], &[0x6e, 64, 1, 7], &[0x41, 7]]);
         assert!(!parameters.is_key(&other));
         assert_eq!(repacked(&mut parameters, &other).unwrap(), [0, 0, 0, 2, 0x41, 7]);
         assert!(repacked(&mut parameters, &stream(&[&[0x67, 66, 0, 51]])).is_err());

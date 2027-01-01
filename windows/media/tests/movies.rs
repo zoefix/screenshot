@@ -79,11 +79,19 @@ struct Stream {
 }
 
 impl Stream {
-    fn open(path: &Path, number: u32, kind: &GUID, subtype: &GUID) -> Outcome<Self> {
+    /// `place` is the one among those of its kind in the file. Windows 11 lists them from its end, and then the pictures
+    /// are the last ones.
+    fn open(path: &Path, place: usize, kind: &GUID, subtype: &GUID) -> Outcome<Self> {
         let step = "open the movie";
         // SAFETY: All other streams are left out, so that they do not pile up.
         unsafe {
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None).at(step)?;
+            let about = |number| reader.GetNativeMediaType(number, 0)?.GetGUID(&MF_MT_MAJOR_TYPE);
+            let mut kinds: Vec<_> = (0..).map_while(|number| Some((number, about(number).ok()?))).collect();
+            if kinds.last().is_some_and(|(_, kind)| *kind == MFMediaType_Video) {
+                kinds.reverse();
+            }
+            let number = kinds.iter().filter(|(_, found)| found == kind).nth(place).at(step)?.0;
             reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).at(step)?;
             reader.SetStreamSelection(number, true).at(step)?;
             let wanted = MFCreateMediaType().at(step)?;
@@ -131,21 +139,21 @@ fn pictures(path: &Path) -> Outcome<Vec<(i64, u8)>> {
 }
 
 /// Where the loudest moment of a sound is, in milliseconds, and how long all of it is.
-fn loudest(path: &Path, number: u32) -> Outcome<(f64, f64)> {
-    let (mut peak, mut place, mut end) = (0.0, 0, 0);
-    let stream = Stream::open(path, number, &MFMediaType_Audio, &MFAudioFormat_Float)?;
+fn loudest(path: &Path, place: usize) -> Outcome<(f64, f64)> {
+    let (mut peak, mut moment, mut end) = (0.0, 0, 0);
+    let stream = Stream::open(path, place, &MFMediaType_Audio, &MFAudioFormat_Float)?;
     stream.each(|bytes, time| {
         let begin = time * i64::from(RATE) / SECOND;
         for (index, sides) in (begin..).zip(bytes.as_chunks::<8>().0) {
             let value = f32::from_le_bytes([sides[0], sides[1], sides[2], sides[3]]).abs();
             if value > peak {
-                (peak, place) = (value, index);
+                (peak, moment) = (value, index);
             }
             end = index + 1;
         }
     })?;
     let milliseconds = |moments: i64| moments as f64 * 1000.0 / f64::from(RATE);
-    Ok((milliseconds(place), milliseconds(end)))
+    Ok((milliseconds(moment), milliseconds(end)))
 }
 
 fn write(path: &Path, graphics: &Graphics, codec: Codec) -> Outcome<MovieWriter> {
@@ -176,7 +184,7 @@ fn check(path: &Path, codec: Codec) -> Outcome<()> {
             assert!((f64::from(light) - expected).abs() < 6.0, "picture {index} has {light}");
         }
     }
-    for (number, expected) in [(1, 500.5), (2, 1000.5)] {
+    for (number, expected) in [(0, 500.5), (1, 1000.5)] {
         let (place, end) = loudest(path, number)?;
         assert!((place - expected).abs() < 2.0, "sound {number} at {place} ms instead of {expected}");
         assert!((1490.0..1560.0).contains(&end), "sound {number} ends at {end} ms");

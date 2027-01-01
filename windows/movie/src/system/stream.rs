@@ -7,7 +7,7 @@ use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
     MF_MT_SUBTYPE, MF_PD_DURATION, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
-    MF_SOURCE_READERF_ERROR, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Audio,
+    MF_SOURCE_READERF_ERROR, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Audio, MFMediaType_Video,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::core::{GUID, HSTRING};
@@ -145,14 +145,19 @@ pub fn survey(source: &Path) -> Result<Survey, Trouble> {
     })
 }
 
-/// The numbers of all streams that can be heard, in their order.
+/// The numbers of all streams that can be heard, in the order of the file.
 pub fn sounds(source: &Path) -> Result<Vec<u32>, Trouble> {
     Ok(numbers(&open(source, None)?))
 }
 
+/// Windows 11 lists the streams of a file from its end, and calls them by their numbers in that list. Movies begin with
+/// their pictures, so if those come last, everything is the other way around.
 fn numbers(reader: &IMFSourceReader) -> Vec<u32> {
     // SAFETY: Fails when there is no such stream.
     let major = |number: u32| unsafe { reader.GetNativeMediaType(number, 0).ok()?.GetGUID(&MF_MT_MAJOR_TYPE).ok() };
-    let all = (0..MOST_STREAMS).map_while(|number| major(number).map(|kind| (number, kind)));
-    all.filter(|(_, kind)| *kind == MFMediaType_Audio).map(|(number, _)| number).collect()
+    let mut all: Vec<_> = (0..MOST_STREAMS).map_while(|number| major(number).map(|kind| (number, kind))).collect();
+    if all.last().is_some_and(|(_, kind)| *kind == MFMediaType_Video) {
+        all.reverse();
+    }
+    all.into_iter().filter(|(_, kind)| *kind == MFMediaType_Audio).map(|(number, _)| number).collect()
 }
