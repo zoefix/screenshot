@@ -1,5 +1,8 @@
 //! What the mouse and the keyboard do to a pinned image.
 
+use std::ops::ControlFlow;
+
+use screenshot_reading::Pointed;
 use windows::Win32::Foundation::{HWND, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -7,16 +10,19 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LEFT, VK_MENU, VK_NUMPAD0, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_RIGHT, VK_SHIFT, VK_SUBTRACT, VK_UP, VK_W,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, IDC_ARROW, IDC_SIZEALL, LoadCursorW, MSG, SetCursor, WHEEL_DELTA, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_TIMER,
+    GetForegroundWindow, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, LoadCursorW, MSG, SetCursor, WHEEL_DELTA,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP,
+    WM_SYSKEYDOWN, WM_TIMER,
 };
 use windows::core::Result;
 
 use super::board::{
-    Board, Deed, GONE_TIMER, GRIP, GRIP_TIMER, LIFT_TIMER, MONITOR_TIMER, SHARP, SHARP_TIMER, set_timer, stop_timer,
+    Board, Deed, GONE_TIMER, GRIP, GRIP_TIMER, LIFT_TIMER, LIGHT_TIMER, MONITOR_TIMER, SHARP, SHARP_TIMER, set_timer,
+    stop_timer,
 };
 use super::menu::{self, Entry};
 use super::pose::nearest;
+use super::reading::place_of;
 use crate::canvas::Easel;
 use crate::geometry::Point;
 use crate::monitors;
@@ -29,7 +35,7 @@ const LEFT: usize = 1;
 /// A key that no keyboard has.
 const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
-fn is_down(key: VIRTUAL_KEY) -> bool {
+pub fn is_down(key: VIRTUAL_KEY) -> bool {
     // SAFETY: Only asks.
     unsafe { GetKeyState(key.0.into()) < 0 }
 }
@@ -63,22 +69,16 @@ impl Board {
         let Some(index) = self.index(window) else { return Ok(None) };
         match message.message {
             WM_TIMER => self.ring(easel, index, window, message.wParam.0),
-            WM_LBUTTONDOWN => {
-                self.hold(index);
-                Ok(None)
-            }
-            WM_MOUSEMOVE => {
-                self.drag(index, message.wParam);
-                Ok(None)
-            }
-            WM_LBUTTONUP => {
-                self.release(index);
-                Ok(None)
-            }
-            WM_LBUTTONDBLCLK => self.close(easel, index),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.press(easel, index, message),
+            WM_MOUSEMOVE => self.point(easel, index, message).map(|()| None),
+            WM_LBUTTONUP => self.release(easel, index, message),
             WM_RBUTTONUP => {
-                self.pins[index].take_keyboard();
-                match menu::ask(window, self.pins[index].lets_through) {
+                let pin = &mut self.pins[index];
+                pin.take_keyboard();
+                if pin.pointed(place_of(message)) != Pointed::Nothing {
+                    return self.ask_about_text(easel, index, message);
+                }
+                match menu::ask(window, pin.lets_through, pin.words.is_some()) {
                     Some(entry) => self.perform(easel, index, entry),
                     None => Ok(None),
                 }
@@ -111,6 +111,10 @@ impl Board {
                 }
                 Ok(None)
             }
+            LIGHT_TIMER => {
+                stop_timer(window, LIGHT_TIMER);
+                pin.words.as_ref().map_or(Ok(()), |words| words.rest()).map(|()| None)
+            }
             MONITOR_TIMER => {
                 stop_timer(window, MONITOR_TIMER);
                 Ok(self.follow(index))
@@ -122,6 +126,8 @@ impl Board {
     fn perform(&mut self, easel: &Easel, index: usize, entry: Entry) -> Result<Option<Deed>> {
         match entry {
             Entry::Copy => Ok(Some(Deed::Copy)),
+            // Once more ends it.
+            Entry::Read if self.pins[index].words.take().is_some() => Ok(None),
             Entry::Read => Ok(Some(Deed::Read)),
             Entry::Edit => Ok(Some(Deed::Edit)),
             Entry::Reset => {
@@ -152,25 +158,63 @@ impl Board {
 
     // MARK: The mouse
 
-    fn hold(&mut self, index: usize) {
+    fn press(&mut self, easel: &Easel, index: usize, message: &MSG) -> Result<Option<Deed>> {
+        let is_on_text = self.pins[index].pointed(place_of(message)) != Pointed::Nothing;
+        // The first of two clicks may have been on a word right beside.
+        let closes = message.message == WM_LBUTTONDBLCLK && !is_on_text && !self.was_on_text;
+        self.was_on_text = is_on_text;
+        if closes {
+            return self.close(easel, index);
+        }
+        let index = self.take(index);
+        if is_on_text {
+            self.press_text(easel, index, message)?;
+        } else {
+            self.hold(easel, index)?;
+        }
+        Ok(None)
+    }
+
+    /// Somebody works with an image, so it comes to the front of all others. Returns its new number.
+    fn take(&mut self, index: usize) -> usize {
         self.look_around();
-        // The one that somebody works with lies in front of the others.
         let mut pin = self.pins.remove(index);
         pin.land();
         pin.raise();
         pin.take_keyboard();
-        let (pointer, origin) = (monitors::pointer(), pin.pose.place().origin());
-        self.held = Some((pin.id, pointer.moved(-origin.x, -origin.y)));
         // SAFETY: The window belongs to this thread.
         unsafe { SetCapture(pin.window()) };
         self.pins.push(pin);
+        self.pins.len() - 1
     }
 
-    fn drag(&mut self, index: usize, buttons: WPARAM) {
-        let pin = &mut self.pins[index];
+    fn hold(&mut self, easel: &Easel, index: usize) -> Result<()> {
+        let pin = &self.pins[index];
+        let (pointer, origin) = (monitors::pointer(), pin.pose.place().origin());
+        self.held = Some((pin.id, pointer.moved(-origin.x, -origin.y)));
+        self.choose_nothing(easel, index)
+    }
+
+    fn point(&mut self, easel: &Easel, index: usize, message: &MSG) -> Result<()> {
         // Something else may have taken the mouse away meanwhile, and nobody tells.
-        let held = self.held.filter(|(id, _)| *id == pin.id && buttons.0 & LEFT != 0);
-        let cursor = if held.is_some() { IDC_SIZEALL } else { IDC_ARROW };
+        let is_down = message.wParam.0 & LEFT != 0;
+        self.selecting = self.selecting.filter(|_| is_down);
+        if self.selecting == Some(self.pins[index].id) {
+            return self.drag_text(easel, index, message);
+        }
+        self.drag(index, message);
+        Ok(())
+    }
+
+    fn drag(&mut self, index: usize, message: &MSG) {
+        let pin = &mut self.pins[index];
+        let held = self.held.filter(|(id, _)| *id == pin.id && message.wParam.0 & LEFT != 0);
+        let cursor = match pin.pointed(place_of(message)) {
+            _ if held.is_some() => IDC_SIZEALL,
+            Pointed::Nothing => IDC_ARROW,
+            Pointed::Text => IDC_IBEAM,
+            Pointed::Target => IDC_HAND,
+        };
         // SAFETY: The cursor belongs to the system.
         unsafe { SetCursor(LoadCursorW(None, cursor).ok()) };
         let Some((_, at)) = held else {
@@ -190,12 +234,13 @@ impl Board {
         pin.settle();
     }
 
-    fn release(&mut self, index: usize) {
-        // SAFETY: Only gives up what `hold` has taken.
+    fn release(&mut self, easel: &Easel, index: usize, message: &MSG) -> Result<Option<Deed>> {
+        // SAFETY: Only gives up what `take` has taken.
         let _ = unsafe { ReleaseCapture() };
         if self.held.take().is_some() {
             self.stay_visible(index);
         }
+        if self.selecting.take().is_some() { self.release_text(easel, index, message) } else { Ok(None) }
     }
 
     fn stay_visible(&mut self, index: usize) {
@@ -234,6 +279,9 @@ impl Board {
     // MARK: The keyboard
 
     fn key(&mut self, easel: &Easel, index: usize, key: VIRTUAL_KEY) -> Result<Option<Deed>> {
+        if let ControlFlow::Break(deed) = self.key_for_text(easel, index, key)? {
+            return Ok(deed);
+        }
         let step = if is_down(VK_SHIFT) { 10 } else { 1 };
         let (dx, dy) = match key {
             VK_LEFT => (-step, 0),
