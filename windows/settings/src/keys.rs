@@ -170,6 +170,8 @@ keys! {
     user MODEL_CONSENT: String = "translate.consent", String::new();
     // JSON in a text.
     user GLOSSARY: String = "translate.glossary", "[]".to_owned();
+    // The languages that were chosen last for a single translation, one on each line.
+    own TRANSLATE_RECENT: String = "translate.recent", String::new(), short;
     // Programs whose pictures never leave this computer, one on each line.
     user MODEL_EXCLUDED_APPS: String = "translate.excludedApps", String::new();
     // Annotations: how each tool was used last, as JSON in a text.

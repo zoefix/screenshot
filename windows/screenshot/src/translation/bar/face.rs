@@ -8,7 +8,7 @@ use crate::canvas::{Easel, Font, Paint, Pen, Stroke, Weight, white};
 use crate::overlay::ink_on;
 use crate::texts;
 use crate::translation::command::Mode;
-use crate::translation::status::{Notice, Status};
+use crate::translation::status::Status;
 
 const WORDS: Font = Font::Words(13.0, Weight::Strong);
 const SMALL: Font = Font::Words(12.0, Weight::Strong);

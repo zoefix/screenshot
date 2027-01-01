@@ -763,6 +763,8 @@ dependencies = [
  "screenshot-recording",
  "screenshot-settings",
  "screenshot-store",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde_json",
  "windows",
  "windows-collections",
