@@ -44,6 +44,10 @@ impl System for Windows {
         reading::read(file, fit).map_err(no_image)
     }
 
+    fn open(&self, file: &[u8]) -> std::result::Result<(Picture, (f64, f64)), Problem> {
+        reading::open(file).map_err(no_image)
+    }
+
     fn write(
         &self,
         picture: &Picture,

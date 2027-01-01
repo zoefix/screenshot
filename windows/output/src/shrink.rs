@@ -1,12 +1,16 @@
 //! Fewer pixels for the same image. Each of them is the average of the area that it stands for, so thin lines do not
 //! vanish.
 
-use screenshot_image::{Pixel, parallel};
+use screenshot_image::{Image, Pixel, parallel};
 
+use crate::Thumbnail;
 use crate::picture::zeros;
 
 /// Pixels that are worth a thread.
 const SHARE: usize = 1 << 18;
+
+/// Samples for each pixel of a glimpse, in each direction.
+const SAMPLES: usize = 4;
 
 /// The largest size of the same shape that fits, but not larger than it is.
 pub fn fitting(size: (u32, u32), limit: (u32, u32)) -> (u32, u32) {
@@ -93,6 +97,38 @@ pub fn shrink(from: (usize, usize), to: (usize, usize), row: impl Fn(usize, &mut
     Some(pixels)
 }
 
+/// A picture of something in small, made of a few samples for each of its pixels. So most of a long image is never
+/// read, and this takes the same time however long it is.
+pub fn glimpse(image: &Image<'_>, limit: (u32, u32)) -> Option<Thumbnail> {
+    let (width, height) = fitting((image.width() as u32, image.height() as u32), limit);
+    let (columns, rows) = (places(image.width(), width), places(image.height(), height));
+    let mut pixels = zeros(width as usize * height as usize * 4)?;
+    let lines = pixels.chunks_exact_mut(width as usize * 4);
+    for (out, rows) in lines.zip(rows.as_chunks::<SAMPLES>().0) {
+        let rows = rows.map(|row| image.row(row));
+        for (pixel, columns) in out.as_chunks_mut::<4>().0.iter_mut().zip(columns.as_chunks::<SAMPLES>().0) {
+            let mut sums = [0_u32; 4];
+            for row in rows {
+                for &column in columns {
+                    for (sum, channel) in sums.iter_mut().zip(row[column]) {
+                        *sum += u32::from(channel);
+                    }
+                }
+            }
+            let count = (SAMPLES * SAMPLES) as u32;
+            *pixel = sums.map(|sum| ((sum + count / 2) / count) as u8);
+        }
+    }
+    Some(Thumbnail { pixels, width, height })
+}
+
+/// Where to look for each of `count` parts of a length, evenly spread.
+fn places(length: usize, count: u32) -> Vec<usize> {
+    let count = count as usize * SAMPLES;
+    let distance = length as f64 / count as f64;
+    (0..count).map(|index| (((index as f64 + 0.5) * distance) as usize).min(length - 1)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +180,22 @@ mod tests {
         let glass: Vec<Pixel> = (0..301 * 203).map(|index| [(index % 90) as u8, 0, 90, 90]).collect();
         let small = shrunk(&glass, from, to);
         assert!(small.iter().all(|pixel| pixel[2..] == [90, 90] && pixel[0] <= 90));
+    }
+
+    #[test]
+    fn a_glimpse_shows_all_of_it() {
+        // 8 by 1000 pixels: each row knows its place.
+        let pixels: Vec<u8> = (0..1000).flat_map(|y| [(y / 4) as u8, 0, 0, 255].repeat(8)).collect();
+        let image = Image::new(&pixels, 8, 1000, 32).unwrap();
+        let small = glimpse(&image, (50, 100)).unwrap();
+        assert_eq!((small.width, small.height, small.pixels.len()), (1, 100, 400));
+        let column: Vec<u8> = small.pixels.iter().step_by(4).copied().collect();
+        // Ten rows become one, and the level changes with every fourth of them.
+        assert!(column.iter().enumerate().all(|(y, &level)| (f64::from(level) - y as f64 * 2.5).abs() < 3.0));
+        assert_eq!((column[0], column[99]), (1, 248));
+        // Nothing gets larger than it is.
+        let whole = glimpse(&image, (4000, 4000)).unwrap();
+        assert!(whole == Thumbnail { pixels, width: 8, height: 1000 });
     }
 
     /// Large enough for several threads.

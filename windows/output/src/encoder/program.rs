@@ -1,8 +1,8 @@
 //! Has something done by `screenshot-encoder.exe`.
 
-use std::io::{self, BufReader, ErrorKind};
+use std::io::{self, BufReader, ErrorKind, PipeReader, PipeWriter};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, PoisonError};
@@ -11,8 +11,9 @@ use std::{env, thread};
 
 use screenshot_settings::ImageFormat;
 
+use super::long::{Frames, LongImage};
 use super::message::{Job, Reply, receive_reply, send};
-use crate::{Failure, Finished, Order, Shot, Surroundings, backdrops, finishing};
+use crate::{Failure, FileOrder, Finished, Foreign, Order, Shot, Surroundings, backdrops, finishing, opening};
 
 const NAME: &str = if cfg!(windows) { "screenshot-encoder.exe" } else { "screenshot-encoder" };
 
@@ -49,22 +50,38 @@ impl Program {
     pub fn available_formats(&self) -> Result<Vec<ImageFormat>, Failure> {
         finishing::formats(self)
     }
-}
 
-impl Encoder for Program {
-    fn ask(&self, job: &Job, parts: &[&[u8]]) -> io::Result<Reply> {
+    pub fn open_picture(&self, picture: Foreign) -> Result<Shot, Failure> {
+        opening::open(self, picture)
+    }
+
+    pub fn convert(&self, file: &Path, order: &FileOrder) -> Result<PathBuf, Failure> {
+        finishing::convert(self, file, order)
+    }
+
+    pub fn begin_long_image(&self, frames: Frames, folder: &Path) -> Result<LongImage, Failure> {
+        LongImage::begin(self, frames, folder)
+    }
+
+    pub(super) fn command(&self) -> io::Result<Command> {
         let path = match &self.path {
             Some(path) => path.clone(),
             None => env::current_exe()?.with_file_name(NAME),
         };
-        let bytes: u64 = parts.iter().map(|part| part.len() as u64).sum();
-        converse(Command::new(path), job, parts, PATIENCE + Duration::from_secs(bytes / BYTES_PER_SECOND))
+        Ok(Command::new(path))
     }
 }
 
-/// Starts the program, which gets the job and gives its answer over pipes that have no names.
-fn converse(mut command: Command, job: &Job, parts: &[&[u8]], patience: Duration) -> io::Result<Reply> {
-    let (their_input, mut input) = io::pipe()?;
+impl Encoder for Program {
+    fn ask(&self, job: &Job, parts: &[&[u8]]) -> io::Result<Reply> {
+        let bytes: u64 = parts.iter().map(|part| part.len() as u64).sum();
+        converse(self.command()?, job, parts, PATIENCE + Duration::from_secs(bytes / BYTES_PER_SECOND))
+    }
+}
+
+/// Starts the program. What it hears and what it says goes over pipes that have no names.
+pub(super) fn start(mut command: Command) -> io::Result<(Child, PipeWriter, PipeReader)> {
+    let (their_input, input) = io::pipe()?;
     let (output, their_output) = io::pipe()?;
     command.stdin(their_input).stdout(their_output).stderr(Stdio::null());
     #[cfg(windows)]
@@ -72,10 +89,15 @@ fn converse(mut command: Command, job: &Job, parts: &[&[u8]], patience: Duration
         use std::os::windows::process::CommandExt;
         command.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
     }
-    let child = Mutex::new(command.spawn()?);
-    // It holds the other ends of the pipes, and as long as anybody does, nobody notices that the program has ended.
-    drop(command);
+    // The command holds the other ends of the pipes, and as long as anybody does, nobody notices that the program has
+    // ended. So it must not outlive this.
+    Ok((command.spawn()?, input, output))
+}
 
+/// Lets the program do a job and waits for the answer.
+fn converse(command: Command, job: &Job, parts: &[&[u8]], patience: Duration) -> io::Result<Reply> {
+    let (child, mut input, output) = start(command)?;
+    let child = Mutex::new(child);
     let is_late = AtomicBool::new(false);
     let (done, is_done) = mpsc::channel::<()>();
     let (child, is_late) = (&child, &is_late);

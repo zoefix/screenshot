@@ -1,0 +1,369 @@
+//! One pinned image: a window for the image, and another one below it for the shadow, because clicks next to an image
+//! belong to whatever is there.
+
+use std::fmt;
+use std::time::Instant;
+
+use screenshot_output::{Edge, Style};
+use windows::UI::Composition::{
+    CompositionBitmapInterpolationMode, CompositionNineGridBrush, CompositionStretch, ContainerVisual, SpriteVisual,
+};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+    SetWindowPos, ShowWindow,
+};
+use windows::core::{Result, h};
+use windows_time::TimeSpan;
+
+use super::looks::{Halo, Looks, Wanted};
+use super::pose::{Pose, Screen};
+use crate::canvas::{Easel, vector};
+use crate::floating::{Floating, Touch};
+use crate::geometry::{Area, Point, Size};
+use crate::output::Original;
+use crate::texts;
+
+/// How far it lifts off the screen, in points, and how long that takes in milliseconds.
+const LIFT: f64 = 6.0;
+const RISE: f32 = 220.0;
+/// How long it takes to vanish.
+pub const FADE: u32 = 140;
+/// Less than this, and nobody would find it again.
+const FAINTEST: f32 = 0.2;
+/// Around an image that lets clicks through: how thick the line is in points, and its dashes as parts of that.
+const LINE: f32 = 1.5;
+const DASHES: [f32; 2] = [4.0, 3.0];
+
+/// What everything about an image begins with.
+#[derive(Debug)]
+pub struct New {
+    pub original: Original,
+    /// Where it was on the desktop, and on which monitor.
+    pub origin: Point,
+    pub screen: Screen,
+    /// Of the image that gets to the clipboard.
+    pub style: Style,
+    /// The one in the history.
+    pub capture: Option<String>,
+    pub accent: [u8; 3],
+    /// Stays out of the captures of all programs.
+    pub is_secret: bool,
+    pub is_calm: bool,
+}
+
+pub struct Pin {
+    /// Stays the same, whatever windows it has.
+    pub id: u32,
+    face: Floating,
+    picture: SpriteVisual,
+    halo: Floating,
+    shade: SpriteVisual,
+    /// How far the shadow reaches beyond the image: on the left, at the top, on the right and at the bottom.
+    room: [i32; 4],
+    pub pose: Pose,
+    edge: Edge,
+    pub original: Original,
+    pub style: Style,
+    pub capture: Option<String>,
+    /// The editor has the capture as well.
+    pub is_shared: bool,
+    opacity: f32,
+    pub lets_through: bool,
+    pub is_hidden: bool,
+    /// Since when it lifts off the screen.
+    lift: Option<Instant>,
+    /// The window that had the keyboard before.
+    before: Option<HWND>,
+    accent: [u8; 3],
+    is_secret: bool,
+    is_calm: bool,
+}
+
+impl fmt::Debug for Pin {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Pin").field("id", &self.id).field("pose", &self.pose).finish_non_exhaustive()
+    }
+}
+
+fn root(floating: &Floating) -> &ContainerVisual {
+    &floating.target.as_ref().expect("it lives as long as the window").root
+}
+
+/// A window with a single visual, which always has its size.
+fn sheet(easel: &Easel, title: &str, place: Area, touch: Touch, is_secret: bool) -> Result<(Floating, SpriteVisual)> {
+    let floating = Floating::new(easel, title, place, touch, is_secret)?;
+    let sprite = easel.sprite(root(&floating))?;
+    sprite.SetRelativeSizeAdjustment(vector(1.0, 1.0))?;
+    Ok((floating, sprite))
+}
+
+/// Changes how transparent everything in a window is, within so many milliseconds.
+fn fade(easel: &Easel, visual: &ContainerVisual, (from, to): (f32, f32), time: i64) -> Result<()> {
+    let fade = easel.compositor.CreateScalarKeyFrameAnimation()?;
+    fade.InsertKeyFrame(0.0, from)?;
+    fade.InsertKeyFrame(1.0, to)?;
+    fade.SetDuration(TimeSpan::from_millis(time))?;
+    visual.StartAnimation(h!("Opacity"), &fade)
+}
+
+/// The line around an image that lets clicks through.
+fn outline(easel: &Easel, parent: &ContainerVisual, size: Size, radius: f32, line: f32, color: [u8; 3]) -> Result<()> {
+    let (width, height) = (size.width as f32, size.height as f32);
+    let shape = easel.compositor.CreateRoundedRectangleGeometry()?;
+    shape.SetOffset(vector(line / 2.0, line / 2.0))?;
+    shape.SetSize(vector(width - line, height - line))?;
+    shape.SetCornerRadius(vector(radius, radius))?;
+    let stroke = easel.compositor.CreateSpriteShapeWithGeometry(&shape)?;
+    stroke.SetStrokeBrush(&easel.color(color, 1.0)?)?;
+    stroke.SetStrokeThickness(line)?;
+    let dashes = stroke.StrokeDashArray()?;
+    DASHES.into_iter().try_for_each(|length| dashes.Append(length))?;
+    let visual = easel.compositor.CreateShapeVisual()?;
+    visual.SetSize(vector(width, height))?;
+    visual.Shapes()?.Append(&stroke)?;
+    parent.Children()?.InsertAtTop(&visual)
+}
+
+impl Pin {
+    /// Exactly where the image was. `looks` are those that `wanted` asks for.
+    pub fn new(easel: &Easel, id: u32, new: New, pose: Pose, edge: Edge, looks: &Looks) -> Result<Self> {
+        let New { original, style, capture, accent, is_secret, is_calm, .. } = new;
+        let place = pose.place();
+        let (halo, shade) = sheet(easel, "", place, Touch::None, is_secret)?;
+        // Made later, so it lies above its shadow.
+        let (face, picture) = sheet(easel, texts::PIN_NAME.get(), place, Touch::Takes, is_secret)?;
+        let mut pin = Self {
+            id,
+            face,
+            picture,
+            halo,
+            shade,
+            room: [0; 4],
+            pose,
+            edge,
+            original,
+            style,
+            capture,
+            is_shared: false,
+            opacity: 1.0,
+            lets_through: false,
+            is_hidden: false,
+            lift: None,
+            before: None,
+            accent,
+            is_secret,
+            is_calm,
+        };
+        pin.wear(easel, looks)?;
+        Ok(pin)
+    }
+
+    pub fn window(&self) -> HWND {
+        self.face.window
+    }
+
+    pub fn owns(&self, window: HWND) -> bool {
+        window == self.face.window || window == self.halo.window
+    }
+
+    /// What it should look like at its size and on its monitor.
+    pub fn wanted(&self) -> Wanted {
+        wanted(&self.original, &self.pose, self.edge)
+    }
+
+    /// Puts on new pixels, and the shadow that belongs to them.
+    pub fn wear(&mut self, easel: &Easel, looks: &Looks) -> Result<()> {
+        let brush = easel.brush(&easel.upload_transparent(&looks.pixels, looks.size)?)?;
+        // Until there are new pixels for another size, the old ones have to do.
+        brush.SetStretch(CompositionStretch::Fill)?;
+        brush.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::Linear)?;
+        self.picture.SetBrush(&brush)?;
+        match &looks.halo {
+            Some(halo) => {
+                self.shade.SetBrush(&stretched(easel, halo)?)?;
+                self.room = halo.room;
+            }
+            None => self.shade.SetBrush(None)?,
+        }
+        if self.lift.is_none() {
+            self.settle();
+        }
+        Ok(())
+    }
+
+    /// Both windows, at a place for the image.
+    fn put(&self, place: Area) {
+        let [left, top, right, bottom] = self.room;
+        self.halo.move_to(Area {
+            left: place.left - left,
+            top: place.top - top,
+            right: place.right + right,
+            bottom: place.bottom + bottom,
+        });
+        self.face.move_to(place);
+    }
+
+    /// Is there at once, and then lifts off the screen a little, so that it is clear that this is no longer the window
+    /// that it was taken from. Returns whether `step` is needed for that.
+    pub fn appear(&mut self, easel: &Easel) -> Result<bool> {
+        if self.is_calm {
+            self.show(true);
+            return Ok(false);
+        }
+        fade(easel, root(&self.halo), (0.0, 1.0), RISE as i64)?;
+        self.show(true);
+        self.lift = Some(Instant::now());
+        Ok(true)
+    }
+
+    /// Goes on with that. Returns whether it has not arrived yet.
+    pub fn step(&mut self) -> bool {
+        let Some(start) = self.lift else { return false };
+        let share = (start.elapsed().as_secs_f32() * 1000.0 / RISE).min(1.0);
+        let eased = 1.0 - (1.0 - share).powi(3);
+        let height = (LIFT * self.pose.screen().scale).round() as i32;
+        let risen = (height as f32 * eased).round() as i32;
+        if share < 1.0 {
+            self.put(self.pose.place().moved(0, -risen));
+            return true;
+        }
+        self.land();
+        false
+    }
+
+    /// Where it is going to be, as long as nobody moves it.
+    pub fn goal(&self) -> Area {
+        let height = if self.lift.is_some() { LIFT * self.pose.screen().scale } else { 0.0 };
+        self.pose.place().moved(0, -(height.round() as i32))
+    }
+
+    /// It is where it was going to, whether it has arrived there or not.
+    pub fn land(&mut self) {
+        if self.lift.take().is_some() {
+            self.pose.move_by(0, -((LIFT * self.pose.screen().scale).round() as i32));
+            self.put(self.pose.place());
+        }
+    }
+
+    /// Moves both windows to where the image is now.
+    pub fn settle(&self) {
+        self.put(self.pose.place());
+    }
+
+    /// The windows can be closed after `FADE` milliseconds. Whoever had the keyboard gets it back.
+    pub fn leave(&mut self, easel: &Easel) -> Result<()> {
+        self.land();
+        for floating in [&self.face, &self.halo] {
+            fade(easel, root(floating), (self.opacity, 0.0), i64::from(FADE) - 20)?;
+        }
+        // SAFETY: Windows that are gone by now are an error and nothing else.
+        unsafe {
+            if let Some(before) = self.before.take().filter(|_| GetForegroundWindow() == self.face.window) {
+                let _ = SetForegroundWindow(before);
+            }
+        }
+        Ok(())
+    }
+
+    /// For a while, or no longer.
+    pub fn show(&mut self, is_shown: bool) {
+        self.is_hidden = !is_shown;
+        for floating in [&self.halo, &self.face] {
+            if is_shown {
+                floating.show();
+            } else {
+                // SAFETY: The window belongs to this thread.
+                let _ = unsafe { ShowWindow(floating.window, SW_HIDE) };
+            }
+        }
+    }
+
+    /// In front of all others, with its shadow right behind it.
+    pub fn raise(&self) {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: Both windows belong to this thread.
+        unsafe {
+            let _ = SetWindowPos(self.face.window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            let _ = SetWindowPos(self.halo.window, Some(self.face.window), 0, 0, 0, 0, flags);
+        }
+    }
+
+    /// So that the keys work. Whoever had the keyboard before gets it back in the end.
+    pub fn take_keyboard(&mut self) {
+        // SAFETY: The window belongs to this thread.
+        unsafe {
+            let front = GetForegroundWindow();
+            if front == self.face.window {
+                return;
+            }
+            self.before = Some(front).filter(|window| !window.is_invalid());
+            // Letters are commands here. An input method would keep them to write Chinese or Japanese.
+            ImmAssociateContext(self.face.window, HIMC::default());
+            let _ = SetForegroundWindow(self.face.window);
+        }
+    }
+
+    // MARK: How transparent it is, and for whom
+
+    /// From 1, as it was, to something that is hardly there.
+    pub fn set_opacity(&mut self, opacity: f32) -> Result<()> {
+        self.opacity = opacity.clamp(FAINTEST, 1.0);
+        for floating in [&self.face, &self.halo] {
+            root(floating).StopAnimation(h!("Opacity"))?;
+            root(floating).SetOpacity(self.opacity)?;
+        }
+        Ok(())
+    }
+
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+
+    /// Lets clicks through to whatever is below, or takes them again. The system decides about that when a window is
+    /// made, so this takes a new one.
+    pub fn let_through(&mut self, easel: &Easel, lets_through: bool) -> Result<()> {
+        self.land();
+        let (place, touch) = (self.pose.place(), if lets_through { Touch::None } else { Touch::Takes });
+        let (face, picture) = sheet(easel, texts::PIN_NAME.get(), place, touch, self.is_secret)?;
+        picture.SetBrush(&self.picture.Brush()?)?;
+        if lets_through {
+            let scale = self.pose.screen().scale as f32;
+            let radius = (self.edge.corner_radius * self.pose.ratio()) as f32;
+            let line = (LINE * scale).round().max(1.0);
+            outline(easel, root(&face), place.size(), radius, line, self.accent)?;
+        }
+        root(&face).SetOpacity(self.opacity)?;
+        if !self.is_hidden {
+            face.show();
+        }
+        (self.face, self.picture, self.lets_through) = (face, picture, lets_through);
+        self.raise();
+        Ok(())
+    }
+}
+
+/// What an image should look like where it is.
+pub fn wanted(original: &Original, pose: &Pose, edge: Edge) -> Wanted {
+    Wanted {
+        pixels: (original.width, original.height),
+        shown: pose.place().size(),
+        edge,
+        is_shaped: original.is_shaped,
+        scale: pose.screen().scale,
+        zoom: pose.zoom(),
+    }
+}
+
+/// A shadow for images of any size: only its middle and the middle of its edges get longer.
+fn stretched(easel: &Easel, halo: &Halo) -> Result<CompositionNineGridBrush> {
+    let source = easel.brush(&easel.upload_transparent(&halo.pixels, halo.size)?)?;
+    source.SetStretch(CompositionStretch::Fill)?;
+    let brush = easel.compositor.CreateNineGridBrush()?;
+    brush.SetSource(&source)?;
+    let [left, top, right, bottom] = halo.ends.map(|length| length as f32);
+    brush.SetInsetsWithValues(left, top, right, bottom)?;
+    brush.SetIsCenterHollow(true)?;
+    Ok(brush)
+}

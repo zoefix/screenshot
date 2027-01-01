@@ -31,7 +31,6 @@ mod output;
 mod overlay;
 #[cfg(windows)]
 mod pasting;
-#[cfg(windows)]
 mod pin;
 #[cfg(windows)]
 mod reading;
@@ -39,7 +38,6 @@ mod reading;
 mod report;
 #[cfg(windows)]
 mod resident;
-#[cfg(windows)]
 mod scrolling;
 mod selection;
 #[cfg(windows)]

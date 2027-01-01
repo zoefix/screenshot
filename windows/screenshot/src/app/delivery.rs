@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::SetTimer;
 use windows::core::{Error, Result};
 
 use super::arrivals::{Arrival, Image, Mailbox};
-use super::pinning::Pinned;
+use super::pinning::{Keep, Pinned};
 use super::{AGAIN, AGAIN_TIMER, App, MOST_TRIES, NOTICE_TIMER, Sendable};
 use crate::freeze::{Gpu, photograph_window};
 use crate::geometry::Area;
@@ -106,9 +106,9 @@ impl Work {
             Wish::Copy | Wish::Save => self.hand_out(original, mail),
             Wish::Pin => {
                 let (origin, monitor) = (self.delivery.origin, self.delivery.monitor);
-                let capture = self.keep(original.as_ref().unwrap_or(&self.shot));
-                let image = Pinned { shot: self.shot, origin, monitor, capture };
-                mail.run(move |app| app.pin(image));
+                let image = Pinned { shot: self.shot.clone(), origin, monitor, capture: None };
+                let keep: Keep = Box::new(move || self.keep(original.as_ref().unwrap_or(&self.shot)));
+                mail.run(move |app| app.pin_and_keep(image, Some(keep)));
             }
             Wish::Read => {
                 let (origin, monitor) = (self.delivery.origin, self.delivery.monitor);
@@ -146,6 +146,7 @@ impl Work {
         let size = (self.shot.width, self.shot.height);
         let image = self.finish();
         let is_there = image.is_ok();
+        let kept = image.as_ref().ok().and_then(|image| image.kept.as_ref()).map(|kept| kept.image.clone());
         let (delivery, wish) = (Box::new(self.delivery.clone()), self.delivery.wish);
         mail.post(Arrival::Image(delivery.clone(), image.map(Box::new)));
         // The file comes last: whatever goes wrong with it, the image is on the clipboard and in the thumbnail.
@@ -157,8 +158,16 @@ impl Work {
             mail.post(Arrival::Saved(delivery, result));
         }
         // Nobody waits for the history.
-        if is_there && let Some(id) = self.keep(original.as_ref().unwrap_or(&self.shot)) {
-            self.keeper.forget(&id);
+        if is_there && let Some(capture) = self.keep(original.as_ref().unwrap_or(&self.shot)) {
+            mail.run(move |app| {
+                let left = match kept {
+                    Some(image) => app.thumbnails.remember(&app.easel, &image, capture)?,
+                    None => Some(capture),
+                };
+                // There is no thumbnail, so nobody can open it, unless it is in the history for good.
+                left.iter().for_each(|capture| app.keeper.forget(capture));
+                Ok(())
+            });
         }
     }
 
@@ -189,7 +198,7 @@ impl Work {
             Order { style: self.style.clone(), for_clipboard: true, file: None, thumbnail: room.filter(|_| !is_bare) };
         let kept = if wants_thumbnail {
             let name = output::file_name(&self.settings, &self.surroundings, &self.source, size);
-            Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.source.clone()).ok()
+            Kept::new(&self.thumbnails, &name, &self.shot, self.style.clone(), self.source.clone(), None).ok()
         } else {
             None
         };
@@ -343,6 +352,12 @@ impl App {
         let wish = match action {
             Action::Copy => Wish::Copy,
             Action::Save => Wish::Save,
+            Action::Pin | Action::Read => return self.use_thumbnail(window, action),
+            Action::Edit => {
+                let Some(capture) = panel.kept.capture.take() else { return Ok(()) };
+                self.close_thumbnail(window)?;
+                return self.show_in_studio(StudioWindow::Editor, Some(capture));
+            }
             Action::Open => {
                 open(kept.file());
                 return self.close_thumbnail(window);
@@ -361,25 +376,11 @@ impl App {
         let delivery = Box::new(Delivery { wish, monitor, origin: Area::default(), thumbnail: Some(window) });
         let (mail, settings, surroundings) = (self.mail.0.clone(), self.settings.clone(), self.home.surroundings());
         thread::spawn(move || {
-            let gone = |error: std::io::Error| Failure { text: "error.capture", detail: error.kind().to_string() };
-            let order =
-                |file| Order { style: kept.style.clone(), for_clipboard: wish == Wish::Copy, file, thumbnail: None };
-            let shot = kept.shot().map_err(gone);
             if wish == Wish::Save {
-                let result = shot.and_then(|shot| {
-                    let size = (shot.width, shot.height);
-                    let file = output::destination(&settings, &surroundings, &kept.source, size)?;
-                    output::finish(shot, &order(Some(file)))
-                });
-                mail.post(Arrival::Saved(delivery, result));
-            } else {
-                let image = shot.and_then(|shot| output::finish(shot, &order(None))).and_then(|finished| {
-                    let failed = |error: Error| Failure { text: "error.capture", detail: error.to_string() };
-                    let parcel = Parcel::new(&finished.png, &finished.bitmap).map_err(failed)?;
-                    Ok(Image { parcel, finished, kept: None })
-                });
-                mail.post(Arrival::Image(delivery, image.map(Box::new)));
+                return mail.post(Arrival::Saved(delivery, kept.save(&settings, &surroundings)));
             }
+            let image = |parcel| Box::new(Image { parcel, finished: Finished::default(), kept: None });
+            mail.post(Arrival::Image(delivery, kept.parcel().map(image)));
         });
         Ok(())
     }

@@ -402,6 +402,7 @@ impl App {
                 if let Some((window, action)) = self.thumbnails.input(&self.easel, message, &monitors)? {
                     self.act_on_thumbnail(window, action)?;
                 }
+                self.thumbnails.take_gone().iter().for_each(|capture| self.keeper.forget(capture));
             } else if self.pins.owns(message.hwnd) {
                 self.pin_input(message)?;
             } else if self.desk.owns(message.hwnd) {
@@ -505,7 +506,7 @@ impl App {
             keys: commands.into_iter().filter_map(label).collect(),
             can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
             recent: self.keeper.recent(crate::commands::RECENT as usize),
-            shows_pins: None,
+            shows_pins: (self.pins.count() > 0).then(|| !self.pins.has_hidden()),
             update: match &self.update {
                 UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {
                     Some(news.version.clone())

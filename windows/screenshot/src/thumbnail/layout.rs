@@ -1,5 +1,7 @@
-//! How large thumbnails are and where they go. The same rules as on macOS (`ThumbnailLayout`). Lengths are pixels.
+//! How large thumbnails are and where they go, and where their buttons are. The same rules as on macOS
+//! (`ThumbnailLayout`). Lengths are pixels, unless they say otherwise.
 
+use super::Action;
 use crate::geometry::{Area, Point, Size};
 use crate::overlay::placement::pixels;
 
@@ -13,6 +15,14 @@ const MOST: usize = 4;
 /// Room for the shadow around one.
 pub const SHADOW: f32 = 40.0;
 
+/// Round buttons lie in the corners, and those with words in the middle. In points.
+const ROUND: f32 = 26.0;
+const MARGIN: f32 = 8.0;
+const PILL: (f32, f32) = (92.0, 32.0);
+/// From here on there is room for a button in every corner, and from here on for those in the middle as well.
+const CORNERS: (f32, f32) = (150.0, 100.0);
+const ROOMY: (f32, f32) = (190.0, 120.0);
+
 /// How many pixels a picture may have, across and down.
 pub fn largest(scale: f32) -> (u32, u32) {
     (pixels(LARGEST.0, scale) as u32, pixels(LARGEST.1, scale) as u32)
@@ -24,9 +34,26 @@ pub fn card(picture: Size, scale: f32) -> Size {
     Size { width: picture.width.max(width), height: picture.height.max(height) }
 }
 
-/// Whether there is room for a button in every corner.
-pub fn has_room(card: Size, scale: f32) -> bool {
-    card.width >= pixels(150.0, scale) && card.height >= pixels(100.0, scale)
+/// The buttons on a card of this size, each with its left and top edge, its width and its height. All of this is in
+/// points. Whatever has no room is still in the menu. Without a capture there is nothing that the editor could open.
+pub fn buttons(width: f32, height: f32, has_capture: bool) -> Vec<(Action, [f32; 4])> {
+    let (right, bottom) = (width - MARGIN - ROUND, height - MARGIN - ROUND);
+    let round = |action, left: f32, top: f32| (action, [left, top, ROUND, ROUND]);
+    let fits = |(wide, high): (f32, f32)| width >= wide && height >= high;
+    let mut buttons = vec![round(Action::Close, MARGIN, MARGIN), round(Action::Reveal, right, MARGIN)];
+    if fits(ROOMY) {
+        let (left, top) = ((width - PILL.0) / 2.0, (height - MARGIN) / 2.0 - PILL.1);
+        buttons.push((Action::Copy, [left, top, PILL.0, PILL.1]));
+        buttons.push((Action::Save, [left, top + PILL.1 + MARGIN, PILL.0, PILL.1]));
+        buttons.push(round(Action::Pin, right, bottom));
+        if has_capture {
+            buttons.push(round(Action::Edit, MARGIN, bottom));
+        }
+    } else if fits(CORNERS) {
+        buttons.push(round(Action::Copy, MARGIN, bottom));
+        buttons.push(round(Action::Save, right, bottom));
+    }
+    buttons
 }
 
 /// From the newest at the bottom upwards. What does not fit is left out.
@@ -69,5 +96,34 @@ mod tests {
         assert_eq!(super::places(&[size], VISIBLE, 1.0, false)[0].left, 20);
         // A low screen has room for fewer.
         assert_eq!(super::places(&[size; 4], Area { bottom: 420, ..VISIBLE }, 1.0, true).len(), 2);
+    }
+
+    #[test]
+    fn a_card_has_as_many_buttons_as_there_is_room_for() {
+        let names = |width, height, has_capture| -> Vec<Action> {
+            buttons(width, height, has_capture).into_iter().map(|(action, _)| action).collect()
+        };
+        use Action::*;
+        assert_eq!(names(260.0, 180.0, true), [Close, Reveal, Copy, Save, Pin, Edit]);
+        assert_eq!(names(260.0, 180.0, false), [Close, Reveal, Copy, Save, Pin]);
+        assert_eq!(names(160.0, 180.0, true), [Close, Reveal, Copy, Save]);
+        assert_eq!(names(120.0, 84.0, true), [Close, Reveal]);
+    }
+
+    #[test]
+    fn no_button_lies_on_another() {
+        for (width, height) in [(190.0, 120.0), (260.0, 180.0), (150.0, 100.0), (120.0, 84.0)] {
+            let all = buttons(width, height, true);
+            for (index, (_, [left, top, wide, high])) in all.iter().enumerate() {
+                assert!(*left >= 0.0 && *top >= 0.0 && left + wide <= width && top + high <= height);
+                for (_, other) in &all[index + 1..] {
+                    let is_apart = left + wide <= other[0]
+                        || other[0] + other[2] <= *left
+                        || top + high <= other[1]
+                        || other[1] + other[3] <= *top;
+                    assert!(is_apart, "{width} x {height}");
+                }
+            }
+        }
     }
 }

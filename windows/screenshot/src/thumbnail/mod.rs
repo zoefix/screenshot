@@ -5,15 +5,18 @@ mod files;
 mod kept;
 mod layout;
 mod panel;
+pub mod pill;
+
+use std::path::Path;
 
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, KillTimer, MF_SEPARATOR, MF_STRING, MSG,
-    SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IDC_ARROW, KillTimer, LoadCursorW, MF_SEPARATOR,
+    MF_STRING, MSG, SetCursor, SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -52,6 +55,8 @@ pub struct Stack {
     /// Shows a picture on its way.
     flight: Option<(HWND, Floating)>,
     pressed: Option<(HWND, Point)>,
+    /// The captures of those that are gone, until somebody asks.
+    gone: Vec<String>,
     pub is_right: bool,
     pub seconds: u32,
 }
@@ -119,6 +124,7 @@ impl Stack {
             stop_timer(window, REST_TIMER);
             stop_timer(window, DONE_TIMER);
             panel.kept.let_go();
+            self.gone.extend(panel.kept.capture.take());
             if panel.leave(easel, self.is_right)? {
                 set_timer(window, GLIDE_TIMER, FRAME);
             }
@@ -143,9 +149,25 @@ impl Stack {
         Ok(())
     }
 
+    /// It takes longer to keep a capture than to show its thumbnail, which is the one with this image. The capture
+    /// comes back if that has gone already.
+    pub fn remember(&mut self, easel: &Easel, image: &Path, capture: String) -> Result<Option<String>> {
+        match self.panels.iter_mut().find(|panel| panel.kept.image == image) {
+            Some(panel) => panel.remember(easel, capture).map(|()| None),
+            None => Ok(Some(capture)),
+        }
+    }
+
+    /// The captures that nobody can open from a thumbnail any more, each of them once. Whoever takes one over, such as
+    /// the editor, takes it out of `kept` before its thumbnail is closed.
+    pub fn take_gone(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.gone)
+    }
+
     /// At once, because the monitors have changed or the program ends.
     pub fn clear(&mut self) {
         self.panels.iter().for_each(|panel| panel.kept.let_go());
+        self.gone.extend(self.panels.iter_mut().filter_map(|panel| panel.kept.capture.take()));
         self.panels.clear();
         self.leaving.clear();
         self.flight = None;
@@ -177,6 +199,9 @@ impl Stack {
         let Some(panel) = self.panel(window) else { return Ok(None) };
         match message.message {
             WM_MOUSEMOVE => {
+                // Otherwise it would still be that of the window below.
+                // SAFETY: The cursor belongs to the system.
+                unsafe { SetCursor(LoadCursorW(None, IDC_ARROW).ok()) };
                 if !panel.is_hovered() {
                     let size = size_of::<TRACKMOUSEEVENT>() as u32;
                     let mut wanted =
@@ -210,7 +235,10 @@ impl Stack {
                 Ok(action.filter(|_| was_pressed).map(|action| (window, action)))
             }
             WM_LBUTTONDBLCLK => Ok(Some((window, panel.button_at(at).unwrap_or(Action::Open)))),
-            WM_RBUTTONUP => Ok(menu(window).map(|action| (window, action))),
+            WM_RBUTTONUP => {
+                let has_capture = panel.kept.capture.is_some();
+                Ok(menu(window, has_capture).map(|action| (window, action)))
+            }
             _ => Ok(None),
         }
     }
@@ -240,13 +268,17 @@ impl Stack {
     }
 }
 
-/// Everything that can be done with one.
-fn menu(window: HWND) -> Option<Action> {
-    const ACTIONS: [Option<(Action, texts::Text)>; 8] = [
+/// Everything that can be done with one. Without a capture there is nothing that the editor could open.
+fn menu(window: HWND, has_capture: bool) -> Option<Action> {
+    const ACTIONS: [Option<(Action, texts::Text)>; 12] = [
         Some((Action::Copy, texts::COPY)),
+        Some((Action::Read, texts::SELECTION_READ)),
         Some((Action::Save, texts::SAVE)),
-        Some((Action::Share, texts::SHARE)),
         None,
+        Some((Action::Pin, texts::SELECTION_PIN)),
+        Some((Action::Edit, texts::THUMBNAIL_EDIT)),
+        None,
+        Some((Action::Share, texts::SHARE)),
         Some((Action::Open, texts::OPEN)),
         Some((Action::Reveal, texts::REVEAL)),
         None,
@@ -257,6 +289,7 @@ fn menu(window: HWND) -> Option<Action> {
         let list = CreatePopupMenu().ok()?;
         for (index, entry) in ACTIONS.iter().enumerate() {
             let _ = match entry {
+                Some((Action::Edit, _)) if !has_capture => Ok(()),
                 Some((_, text)) => AppendMenuW(list, MF_STRING, index + 1, &HSTRING::from(text.get())),
                 None => AppendMenuW(list, MF_SEPARATOR, 0, PCWSTR::null()),
             };

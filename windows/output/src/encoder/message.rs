@@ -5,7 +5,7 @@ use std::io::{self, BufRead, ErrorKind, Read, Write};
 use screenshot_settings::{ImageFormat, read_message, write_message};
 use serde::{Deserialize, Serialize};
 
-use super::Problem;
+use super::{Frames, Problem};
 use crate::look::OutputLook;
 use crate::{bitmap, limits};
 
@@ -41,6 +41,12 @@ pub enum Job {
     Finish { width: u32, height: u32, scale: f64, is_shaped: bool, look: Box<OutputLook>, wants: Wants, picture: u64 },
     /// Behind it comes the file with a picture that is going to be a backdrop.
     Backdrop { picture: u64 },
+    /// Behind it comes a file with a picture from elsewhere, which somebody wants to work with.
+    Open { picture: u64 },
+    /// Behind it comes an image of this app as a PNG, which somebody wants in another format.
+    Convert { image: u64, format: ImageFormat, quality: f64 },
+    /// Picture after picture is going to follow, for which there are messages of their own.
+    Long { frames: Frames },
     /// Which formats can be written?
     Formats,
 }
@@ -60,6 +66,16 @@ pub enum Answer {
     /// Behind it comes the file.
     Backdrop {
         file: u64,
+    },
+    /// Behind it comes the file.
+    Converted {
+        file: u64,
+    },
+    /// Behind it come the pixels of the picture.
+    Opened {
+        width: u32,
+        height: u32,
+        scale: f64,
     },
     Formats {
         formats: Vec<ImageFormat>,
@@ -83,7 +99,8 @@ impl Answer {
                 };
                 vec![*png, *bitmap, small, *file]
             }
-            Self::Backdrop { file } => vec![*file],
+            Self::Backdrop { file } | Self::Converted { file } => vec![*file],
+            Self::Opened { width, height, .. } => vec![limits::length(*width, *height)? as u64],
             Self::Formats { .. } | Self::Failed { .. } => Vec::new(),
         })
     }
@@ -103,6 +120,11 @@ pub fn receive_part(from: &mut impl Read, length: u64) -> io::Result<Vec<u8>> {
     part.try_reserve_exact(length as usize)?;
     from.by_ref().take(length).read_to_end(&mut part)?;
     if part.len() as u64 == length { Ok(part) } else { Err(ErrorKind::UnexpectedEof.into()) }
+}
+
+/// The same for a file with a picture, which may come from anywhere.
+pub fn receive_file(from: &mut impl Read, length: u64) -> io::Result<Vec<u8>> {
+    if length > limits::LARGEST_FILE { Err(ErrorKind::FileTooLarge.into()) } else { receive_part(from, length) }
 }
 
 pub fn receive_reply(from: &mut impl BufRead) -> io::Result<Reply> {

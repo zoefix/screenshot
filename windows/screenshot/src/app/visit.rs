@@ -237,6 +237,7 @@ impl App {
         if self.visit.is_some() {
             return self.end();
         }
+        self.stop_scrolling();
         if self.is_outdated {
             // It did not work the last time.
             self.set_up()?;

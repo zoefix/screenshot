@@ -9,8 +9,10 @@
 
 mod hand;
 mod history;
+mod long;
 mod marks;
 mod picture;
+mod pins;
 mod reading;
 mod stage;
 mod studio;

@@ -192,7 +192,7 @@ impl OutputLook {
     }
 
     /// Small images get smaller corners, or they would turn into pills.
-    fn radius_for(&self, content: (f64, f64)) -> f64 {
+    pub fn radius_for(&self, content: (f64, f64)) -> f64 {
         self.corner_radius.min(content.0.min(content.1) * 0.13)
     }
 }

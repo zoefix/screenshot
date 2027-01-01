@@ -132,6 +132,28 @@ fn nothing_cuts_the_shadow_off() {
 }
 
 #[test]
+fn an_image_can_be_written_once_more() {
+    let folder = Folder::new();
+    let image = folder.path.join("finished.png");
+    fs::write(&image, b"a PNG").unwrap();
+    let order = |format: ImageFormat| {
+        let path = folder.path.join(format!("Copy.{}", format.extension()));
+        FileOrder { path, format, quality: 0.9 }
+    };
+    // The same format takes nobody.
+    let copy = convert(&Nobody, &image, &order(ImageFormat::Png)).unwrap();
+    assert_eq!(fs::read(copy).unwrap(), b"a PNG");
+
+    let encoder = Here(Pretended { picture: Picture::new(1, 1, vec![0; 4]), ..Pretended::default() });
+    let other = convert(&encoder, &image, &order(ImageFormat::Jpeg)).unwrap();
+    assert_eq!(fs::read(other).unwrap(), Pretended::FILE);
+    assert_eq!(encoder.0.written.borrow()[0].1.pixels(), [255; 4], "paper instead of nothing");
+    let failure = convert(&encoder, &image, &order(ImageFormat::Avif)).unwrap_err();
+    assert_eq!(failure.text, "error.save.format");
+    assert!(!order(ImageFormat::Avif).path.exists());
+}
+
+#[test]
 fn the_line_of_text_is_in_every_file() {
     let look = OutputLook { watermark: Some("Aurora".into()), ..paper() };
     let encoder = Here(Pretended::default());
@@ -253,7 +275,7 @@ fn what_is_no_shot_is_refused() {
         Shot { scale: f64::NAN, ..red() },
         Shot { scale: 0.0, ..red() },
         // Finished it would be too large.
-        Shot { width: 32_768, height: 1, pixels: vec![255; 32_768 * 4], ..red() },
+        Shot { width: 1 << 17, height: 1, pixels: vec![255; 4 << 17], ..red() },
     ] {
         assert_eq!(finish(&Nobody, shot, &copied(usual())).unwrap_err().text, "error.capture");
     }
