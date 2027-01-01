@@ -141,7 +141,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
         let (front, focus) = (stage::class_in_front(), stage::class_with_keyboard());
         let words = app.last_words();
         format!(
-            "{problem}. Then the program has said: \"{words}\", a {front} was in front, and \"{focus}\" got the keys"
+            "{problem}. Besides, the program has said: \"{words}\". By now a {front} is in front, and \"{focus}\" gets the keys"
         )
     });
     drop(app);

@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+use super::stage;
 use super::usage::{self, Memory};
 use crate::app::CLASS;
 use crate::commands::Command;
@@ -148,11 +149,10 @@ impl Watched {
             return Ok(heard.remove(index)[beginning.len()..].trim().to_owned());
         }
         loop {
-            let line = self
-                .lines
-                .borrow()
-                .recv_timeout(Duration::from_secs(10))
-                .map_err(|_| format!("the program never said \"{beginning}\""))?;
+            let line = self.lines.borrow().recv_timeout(Duration::from_secs(10)).map_err(|_| {
+                let (front, focus) = (stage::class_in_front(), stage::class_with_keyboard());
+                format!("the program never said \"{beginning}\", with a {front} in front, and \"{focus}\" got the keys")
+            })?;
             if line.starts_with("failed") || line.starts_with("trouble") {
                 return Err(format!("the program says: {line}"));
             }

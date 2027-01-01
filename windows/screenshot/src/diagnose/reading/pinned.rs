@@ -84,6 +84,7 @@ impl Round<'_> {
         self.select(place)?;
         if is_close {
             (self.keep)("text of an image, selected")?;
+            stage::wait_for_keyboard(CLASS)?;
             // Larger, it would not fit on a small screen any more.
             chord(&[VK_CONTROL, VK_OEM_MINUS]);
             let smaller = area(&self.app.wait("sharp ")?)?;
