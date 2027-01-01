@@ -308,6 +308,16 @@ public sealed class EditorModelTests
     }
 
     [Fact]
+    public void Whoever_closes_the_window_tries_once_more_to_keep_everything()
+    {
+        _engine.State = _engine.State with { IsUnsaved = true };
+        _model.Ask(EditorRequest.Undo);
+        _engine.Take();
+        _model.Close();
+        Check.Same(["state"], _engine.Take());
+    }
+
+    [Fact]
     public void Scrolls_as_far_as_there_is_something_to_see()
     {
         _model.Room = (400, 300);

@@ -55,6 +55,8 @@ public sealed partial class EditorModel
     {
         EndTyping();
         Refresh();
+        // There may be room on the disk by now.
+        if (State.IsUnsaved) Ask(EditorRequest.State);
         _isClosed = true;
     }
 
