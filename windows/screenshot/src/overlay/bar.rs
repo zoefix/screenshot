@@ -20,6 +20,7 @@ pub enum Button {
     Read,
     Pin,
     Roll,
+    Record,
     Edit,
     Style,
     Save,
@@ -68,10 +69,11 @@ const TOOLS: [Option<Button>; 14] = [
     Some(Button::Color),
     Some(Button::Undo),
 ];
-const ACTIONS: [Option<Button>; 8] = [
+const ACTIONS: [Option<Button>; 9] = [
     Some(Button::Read),
     Some(Button::Pin),
     Some(Button::Roll),
+    Some(Button::Record),
     Some(Button::Edit),
     None,
     Some(Button::Style),
@@ -80,7 +82,7 @@ const ACTIONS: [Option<Button>; 8] = [
 ];
 const GROUPS: [&[Option<Button>]; 2] = [&TOOLS, &ACTIONS];
 
-pub(super) fn tool_name(tool: MarkTool) -> Text {
+pub fn tool_name(tool: MarkTool) -> Text {
     match tool {
         MarkTool::Arrow => texts::MARKS_TOOL_ARROW,
         MarkTool::Rectangle => texts::MARKS_TOOL_RECTANGLE,
@@ -108,6 +110,7 @@ impl Button {
             Self::Read => (texts::SELECTION_READ, "O"),
             Self::Pin => (texts::SELECTION_PIN, "P"),
             Self::Roll => (texts::SELECTION_SCROLL, "L"),
+            Self::Record => (texts::SELECTION_RECORD, "R"),
             Self::Edit => (texts::SELECTION_EDIT, "E"),
             Self::Style => (texts::STYLE, "F"),
             Self::Save => (texts::SAVE, "S"),
@@ -132,6 +135,7 @@ impl Button {
             Self::Read => Icon::Text.draw(pen, x, y, ink),
             Self::Pin => symbol("\u{E718}", LARGE_SYMBOL),
             Self::Roll => Icon::Roll.draw(pen, x, y, ink),
+            Self::Record => Icon::Record.draw(pen, x, y, ink),
             Self::Edit => symbol("\u{E8A7}", LARGE_SYMBOL),
             Self::Style => symbol("\u{E790}", LARGE_SYMBOL),
             Self::Save => symbol("\u{E74E}", LARGE_SYMBOL),
@@ -150,7 +154,7 @@ impl Button {
 }
 
 /// Red, green and blue, from 0 to 1.
-pub(super) fn parts(color: u32) -> [f32; 3] {
+pub fn parts(color: u32) -> [f32; 3] {
     let [_, red, green, blue] = color.to_be_bytes().map(|part| f32::from(part) / 255.0);
     [red, green, blue]
 }
@@ -381,7 +385,7 @@ impl Bar {
 }
 
 /// A name and its key above a button, or below it when there is no room.
-pub(super) fn show_tip(
+pub fn show_tip(
     tip: &mut Glass,
     easel: &Easel,
     (name, key): (&str, &str),
@@ -408,7 +412,7 @@ pub(super) fn show_tip(
 }
 
 /// White or black, whichever can be read better on a color.
-pub(super) fn ink_on(color: [f32; 3]) -> Paint {
+pub fn ink_on(color: [f32; 3]) -> Paint {
     let [red, green, blue] =
         color.map(|part| if part <= 0.040_45 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) });
     let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
@@ -433,7 +437,7 @@ mod tests {
         let (places, width) = places_in(&ACTIONS);
         assert_eq!(places[0], (Some(Button::Read), INSET));
         assert_eq!(places[1].1 - places[0].1, BUTTON + SPACE);
-        assert_eq!(places[5].1 - places[4].1, DIVIDER);
-        assert_eq!(width, 2.0 * INSET + 7.0 * BUTTON + 6.0 * SPACE + DIVIDER);
+        assert_eq!(places[6].1 - places[5].1, DIVIDER);
+        assert_eq!(width, 2.0 * INSET + 8.0 * BUTTON + 7.0 * SPACE + DIVIDER);
     }
 }

@@ -26,6 +26,21 @@ pub enum Command {
     HidePins,
     ShowPins,
     ClosePins,
+    /// Goes on with whatever comes next: to choose what is recorded, to begin, and to end it.
+    Record,
+    StopRecording,
+    /// Or goes on with it.
+    PauseRecording,
+    RestartRecording,
+    /// Nobody wants the movie, or nobody wants to make one after all.
+    DiscardRecording,
+    /// Begins or ends drawing on the live screen.
+    Draw,
+    /// Gives the keyboard to the controls of a recording.
+    RecordControls,
+    /// Keeps the last seconds of a screen from now on, or not any more.
+    Replay,
+    SaveReplay,
     Settings,
     Update,
     Quit,
@@ -54,6 +69,15 @@ impl Command {
             Self::HidePins => 14,
             Self::ShowPins => 15,
             Self::ClosePins => 16,
+            Self::Record => 17,
+            Self::StopRecording => 18,
+            Self::PauseRecording => 19,
+            Self::RestartRecording => 20,
+            Self::DiscardRecording => 21,
+            Self::Draw => 22,
+            Self::RecordControls => 23,
+            Self::Replay => 24,
+            Self::SaveReplay => 25,
             Self::Recent(index) => 50 + index as usize,
             Self::Delayed(seconds) => 100 + seconds as usize,
         }
@@ -77,6 +101,15 @@ impl Command {
             14 => Self::HidePins,
             15 => Self::ShowPins,
             16 => Self::ClosePins,
+            17 => Self::Record,
+            18 => Self::StopRecording,
+            19 => Self::PauseRecording,
+            20 => Self::RestartRecording,
+            21 => Self::DiscardRecording,
+            22 => Self::Draw,
+            23 => Self::RecordControls,
+            24 => Self::Replay,
+            25 => Self::SaveReplay,
             50..60 => Self::Recent(number as u32 - 50),
             101..=160 => Self::Delayed(number as u32 - 100),
             _ => return None,
@@ -90,6 +123,7 @@ impl Command {
             "--screen" => Self::Screen,
             "--repeat" => Self::Repeat,
             "--text" => Self::Text,
+            "--record" => Self::Record,
             "--history" => Self::History,
             "--settings" => Self::Settings,
             "--quit" => Self::Quit,
@@ -108,7 +142,9 @@ mod tests {
         let first =
             [Capture, Window, Screen, Repeat, Delayed(1), Delayed(60), Text, OpenFolder, Settings, Update, Quit];
         let second = [History, Recent(0), Recent(RECENT - 1), ClipboardEdit, ClipboardPin, ClipboardText];
-        for command in first.into_iter().chain(second).chain([HidePins, ShowPins, ClosePins]) {
+        let third = [HidePins, ShowPins, ClosePins, Record, StopRecording, PauseRecording, RestartRecording];
+        let fourth = [DiscardRecording, Draw, RecordControls, Replay, SaveReplay];
+        for command in first.into_iter().chain(second).chain(third).chain(fourth) {
             assert_eq!(Command::from_number(command.number()), Some(command));
         }
         assert_eq!(Command::from_number(0), None);

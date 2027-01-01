@@ -17,7 +17,7 @@ pub struct Studio {
 }
 
 /// A program of this app, wherever it was installed.
-fn program(name: &str) -> io::Result<Command> {
+pub fn program(name: &str) -> io::Result<Command> {
     let here = std::env::current_exe()?;
     let folder = here.parent().ok_or(ErrorKind::NotFound)?;
     let mut command = Command::new(folder.join(name));

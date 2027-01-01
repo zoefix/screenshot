@@ -236,6 +236,7 @@ impl App {
             kept,
             monitor: index,
             scale: monitor.scale,
+            clip: None,
             is_secret: self.settings.get(&key::EXCLUDE_OWN_WINDOWS),
             is_calm: self.is_calm,
         };
@@ -258,7 +259,7 @@ impl App {
 }
 
 /// The program whose window has the middle of an area of the desktop.
-fn page_in(area: Area) -> Source {
+pub(super) fn page_in(area: Area) -> Source {
     let middle = area.origin().moved(area.width() / 2, area.height() / 2);
     let window = monitors::windows().into_iter().find(|window| window.place.contains(middle));
     window.map(|window| source::of(window.handle)).unwrap_or_default()

@@ -34,7 +34,7 @@ use crate::overlay::{Curtain, Sheet, is_allowed, pixels};
 use crate::report::now;
 use crate::resident::{accent, is_calm};
 use crate::selection::Selection;
-use crate::texts;
+use crate::texts::{self, Text};
 
 /// The first few times there are hints about the keys.
 const HINTS: u32 = 3;
@@ -55,11 +55,24 @@ pub enum Purpose {
     Area,
     /// Whatever the user selects, to be read at once.
     Text,
+    /// The same, to be recorded.
+    Record,
     /// The window that is clicked, at once.
     Window,
     /// Without asking: a whole monitor, or a part of it.
     Monitor,
     Again(Area),
+}
+
+impl Purpose {
+    /// What the user is told if this is not just a screenshot.
+    pub fn hint(self) -> Option<Text> {
+        match self {
+            Self::Text => Some(texts::READ_HINT),
+            Self::Record => Some(texts::RECORD_HINT),
+            _ => None,
+        }
+    }
 }
 
 /// What is going on between the command and the end of the selection.
@@ -194,8 +207,9 @@ impl App {
         let pointer = monitors::pointer();
         let slot = self.slots.iter().find(|slot| slot.curtain.monitor.place.contains(pointer)).or(self.slots.first());
         let Some(slot) = slot else { return Ok(()) };
-        let is_secret = self.settings.get(&key::EXCLUDE_OWN_WINDOWS);
-        self.countdown = Some((seconds, Notice::seconds(&self.easel, &slot.curtain.monitor, seconds, is_secret)?));
+        let (monitor, is_secret) = (&slot.curtain.monitor, self.settings.get(&key::EXCLUDE_OWN_WINDOWS));
+        let within = monitor.work.moved(monitor.place.left, monitor.place.top);
+        self.countdown = Some((seconds, Notice::seconds(&self.easel, monitor.scale, within, seconds, is_secret)?));
         self.report.say("counting", &[i64::from(seconds)]);
         // SAFETY: A timer and a hot key of this window.
         unsafe {
@@ -252,6 +266,7 @@ impl App {
             Command::Screen => (Purpose::Monitor, None),
             Command::Window => (Purpose::Window, None),
             Command::Text => (Purpose::Text, None),
+            Command::Record => (Purpose::Record, None),
             _ => (Purpose::Area, None),
         };
         let active = active.or_else(|| self.slots.iter().position(at_pointer)).unwrap_or(0);
@@ -342,7 +357,7 @@ impl App {
         let curtain = &self.slots[index].curtain;
         let Some(visit) = &self.visit else { return };
         let is_wanted = match visit.purpose {
-            Purpose::Area | Purpose::Text | Purpose::Window => true,
+            Purpose::Area | Purpose::Text | Purpose::Record | Purpose::Window => true,
             Purpose::Monitor | Purpose::Again(_) => visit.active == index,
         };
         if !is_wanted || curtain.is_shown() {
@@ -376,7 +391,7 @@ impl App {
         let at_once = match visit.purpose {
             Purpose::Monitor => Some(whole),
             Purpose::Again(area) => Some(area),
-            Purpose::Area | Purpose::Text | Purpose::Window => None,
+            Purpose::Area | Purpose::Text | Purpose::Record | Purpose::Window => None,
         };
         if let Some(area) = at_once {
             let pixels = pixels(&self.easel.gpu, &picture, area);
@@ -405,10 +420,12 @@ impl App {
 
     /// Tells those who are new which keys there are.
     fn welcome(&mut self) -> Result<()> {
-        if let Some(visit) = self.visit.as_ref().filter(|visit| visit.purpose == Purpose::Text) {
-            let active = visit.active;
-            self.desk.prepare();
-            return self.slots[active].curtain.say(&self.easel, Some((texts::READ_HINT.get(), "")));
+        let wanted = self.visit.as_ref().and_then(|visit| Some((visit.active, visit.purpose, visit.purpose.hint()?)));
+        if let Some((active, purpose, hint)) = wanted {
+            if purpose == Purpose::Text {
+                self.desk.prepare();
+            }
+            return self.slots[active].curtain.say(&self.easel, Some((hint.get(), "")));
         }
         let shown = self.settings.get(&key::HINTS_SHOWN);
         if shown < HINTS {
@@ -477,10 +494,17 @@ impl App {
     /// Hands on an area of a frozen monitor, and ends the selection.
     pub(super) fn hand_on(&mut self, index: usize, area: Area, pixels: Option<Vec<u8>>, wish: Wish) -> Result<()> {
         self.report.say("confirmed", &[now()]);
-        if wish == Wish::Roll {
-            // Everything has to move again for this.
-            self.end()?;
-            return self.begin_scrolling(index, area);
+        // Everything has to move again for these.
+        match wish {
+            Wish::Roll => {
+                self.end()?;
+                return self.begin_scrolling(index, area);
+            }
+            Wish::Record => {
+                self.end()?;
+                return self.begin_filming(index, area);
+            }
+            _ => {}
         }
         if let (Some(pixels), Some(visit)) = (pixels, &self.visit) {
             let monitor = &self.slots[index].curtain.monitor;

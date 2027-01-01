@@ -51,6 +51,7 @@ const ALL_BEFORE: &[Row] = &[
     (&[Cap::Name("C")], texts::HINT_COLOR),
     (&[Cap::Name("M")], texts::KEYS_RULER),
     (&[Cap::Name("O")], texts::SELECTION_READ),
+    (&[Cap::Name("R")], texts::SELECTION_RECORD),
     (&[Cap::Name("Enter")], texts::HINT_SCREEN),
     (&[Cap::Name("Esc")], texts::CANCEL),
 ];
@@ -61,6 +62,7 @@ const ALL_AFTER: &[Row] = &[
     (&[Cap::Name("O")], texts::SELECTION_READ),
     (&[Cap::Name("P")], texts::SELECTION_PIN),
     (&[Cap::Name("L")], texts::SELECTION_SCROLL),
+    (&[Cap::Name("R")], texts::SELECTION_RECORD),
     (&[Cap::Name("E")], texts::SELECTION_EDIT),
     (&[Cap::Name("F")], texts::STYLE),
     (&[Cap::Name("1"), Cap::Name("…"), Cap::Name("0")], texts::KEYS_TOOLS),

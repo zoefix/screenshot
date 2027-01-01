@@ -760,6 +760,7 @@ dependencies = [
  "screenshot-output",
  "screenshot-painter",
  "screenshot-reading",
+ "screenshot-recording",
  "screenshot-settings",
  "screenshot-store",
  "serde_json",

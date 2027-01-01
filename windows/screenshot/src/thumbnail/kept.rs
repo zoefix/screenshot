@@ -30,6 +30,8 @@ pub struct Kept {
     /// The one in the history, which the editor can open.
     pub capture: Option<String>,
     long: Option<Long>,
+    /// It is in the folder of the user, and nothing of it is deleted here.
+    pub is_movie: bool,
 }
 
 /// A long image, whose pixels nobody wants to have in memory.
@@ -80,7 +82,14 @@ impl Kept {
     /// For a long image, which is going to grow in `folder`.
     pub fn empty(place: &Path, style: Style, source: Source) -> io::Result<Self> {
         let folder = new_folder(place)?;
-        Ok(Self { image: folder.clone(), folder, saved: None, style, source, capture: None, long: None })
+        let (image, is_movie) = (folder.clone(), false);
+        Ok(Self { folder, image, saved: None, style, source, capture: None, long: None, is_movie })
+    }
+
+    /// For a movie in this file, or for one that is still on its way.
+    pub fn movie(file: Option<PathBuf>, style: Style, source: Source) -> Self {
+        let (folder, image, is_movie) = (PathBuf::new(), file.clone().unwrap_or_default(), true);
+        Self { folder, image, saved: file, style, source, capture: None, long: None, is_movie }
     }
 
     pub fn folder(&self) -> &Path {
@@ -143,6 +152,7 @@ impl Kept {
     /// The thumbnail is gone, so nobody can ask for the pixels any more. The finished image stays for a day.
     pub fn let_go(&self) {
         match &self.long {
+            _ if self.is_movie => {}
             None => {
                 let _ = fs::remove_file(self.folder.join(SHOT));
             }
@@ -156,7 +166,9 @@ impl Kept {
 
     /// Nobody wants any of it.
     pub fn discard(&self) {
-        let _ = fs::remove_dir_all(&self.folder);
+        if !self.is_movie {
+            let _ = fs::remove_dir_all(&self.folder);
+        }
     }
 }
 

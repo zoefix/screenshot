@@ -1,5 +1,6 @@
 //! Handing the file of a thumbnail to other programs.
 
+use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
@@ -9,8 +10,9 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::IDataObject;
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_NONE, IDropSource};
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, IDataTransferManagerInterop, ILCreateFromPathW, ILFree, IShellItem, SHCreateItemFromParsingName,
-    SHDoDragDrop, SHOpenFolderAndSelectItems, ShellExecuteW,
+    BHID_DataObject, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    IDataTransferManagerInterop, ILCreateFromPathW, ILFree, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop,
+    SHFILEOPSTRUCTW, SHFileOperationW, SHOpenFolderAndSelectItems, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNORMAL, SetForegroundWindow};
 use windows::core::{HSTRING, Interface, PCWSTR, Ref, Result, factory, w};
@@ -80,4 +82,20 @@ pub fn reveal(file: &Path) {
             ILFree(Some(list));
         }
     }
+}
+
+/// Puts a file into the recycle bin, from where the user can take it back. Where there is none, the system asks first.
+/// This may take a moment, so it belongs on another thread.
+pub fn recycle(file: &Path) {
+    // The names end with an empty one.
+    let names: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
+    let flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT | FOF_NOERRORUI;
+    let mut order = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(names.as_ptr()),
+        fFlags: flags.0 as u16,
+        ..Default::default()
+    };
+    // SAFETY: The structure is complete, and the names live until the call returns.
+    unsafe { SHFileOperationW(&mut order) };
 }

@@ -11,7 +11,13 @@ const VERSION: u16 = 16;
 const MANIFEST: u16 = 24;
 
 /// The numbers under which the program finds its icons.
-const ICONS: [(u16, &str); 3] = [(1, "Screenshot.ico"), (2, "TrayOnDark.ico"), (3, "TrayOnLight.ico")];
+const ICONS: [(u16, &str); 5] = [
+    (1, "Screenshot.ico"),
+    (2, "TrayOnDark.ico"),
+    (3, "TrayOnLight.ico"),
+    (4, "TrayRecording.ico"),
+    (5, "TrayPaused.ico"),
+];
 
 pub fn compile() -> Vec<u8> {
     // Every such file begins with an empty resource.

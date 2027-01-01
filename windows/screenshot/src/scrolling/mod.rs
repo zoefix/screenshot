@@ -20,6 +20,8 @@ mod turning;
 mod worker;
 
 #[cfg(windows)]
+pub use self::desktop::is_out_of_reach;
+#[cfg(windows)]
 pub use self::pictures::Inbox;
 #[cfg(windows)]
 pub use self::roll::{Roll, Start, Wish};
