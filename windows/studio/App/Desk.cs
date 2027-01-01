@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Screenshot.Studio.Desktop;
+using Screenshot.Studio.History;
 using Screenshot.Studio.Keyboard;
 using Screenshot.Studio.Messages;
 using Screenshot.Studio.Preferences;
@@ -11,6 +12,9 @@ namespace Screenshot.Studio;
 /// <summary>What all windows share: the settings, everything else that the other program has said, and the way back to it.</summary>
 internal sealed class Desk
 {
+    /// <summary>As long as it may take to make something of twenty large captures.</summary>
+    private static readonly TimeSpan s_patience = TimeSpan.FromMinutes(3);
+
     private readonly ILink _link;
     private readonly DispatcherQueueTimer _clock;
     private HashSet<string> _taken = [];
@@ -24,6 +28,8 @@ internal sealed class Desk
         _clock.Tick += (_, _) => Preferences.Tick();
         Recorder = new KeyRecorder(
             isPaused => Send(new FromStudio.PauseKeys(isPaused)), (slot, key) => Preferences.Set(slot.Setting(), key));
+        Jobs = new CaptureJobs(Send, s_patience);
+        Captures = new CaptureStore("");
         Preferences.Changed += Follow;
         FollowLanguage();
     }
@@ -36,11 +42,17 @@ internal sealed class Desk
     /// <summary>Now it is known which formats this computer can write.</summary>
     public event Action? FormatsChanged;
 
-    /// <summary>One window asks for another one.</summary>
-    public event Action<WindowKind>? Wanted;
+    /// <summary>One window asks for another one. Gets the page or the capture as well, if it is about one.</summary>
+    public event Action<WindowKind, Pane?, string?>? Wanted;
+
+    /// <summary>Captures were deleted here, so nobody can edit them any more. Gets their identifiers.</summary>
+    public event Action<IReadOnlyCollection<string>>? Deleted;
 
     /// <summary>Something that the user has asked for did not work. Gets the text.</summary>
     public event Action<string>? Failed;
+
+    /// <summary>A picture from elsewhere did not become a capture. Gets the key of a text.</summary>
+    public event Action<string>? ImportFailed;
 
     /// <summary>The user has captured something in the guide.</summary>
     public event Action? Tried;
@@ -49,7 +61,13 @@ internal sealed class Desk
 
     public KeyRecorder Recorder { get; }
 
-    public ToStudio.About About { get; private set; } = new("", "", "", null);
+    public ToStudio.About About { get; private set; } = new("", "", "", null, "");
+
+    /// <summary>The captures that are kept on this computer.</summary>
+    public ICaptureStore Captures { get; private set; }
+
+    /// <summary>What the other program makes of them.</summary>
+    public CaptureJobs Jobs { get; }
 
     public UpdateState Update { get; private set; } = new UpdateState.Unknown();
 
@@ -64,7 +82,13 @@ internal sealed class Desk
         _link.Send(message);
     }
 
-    public void AskForUpdateWindow() => Wanted?.Invoke(WindowKind.Update);
+    public void AskForUpdateWindow() => Wanted?.Invoke(WindowKind.Update, null, null);
+
+    /// <param name="capture">The one that the editor opens.</param>
+    /// <param name="pane">The page that the settings show.</param>
+    public void AskFor(WindowKind window, string? capture = null, Pane? pane = null) => Wanted?.Invoke(window, pane, capture);
+
+    public void TellOfDeleted(IReadOnlyCollection<string> captures) => Deleted?.Invoke(captures);
 
     /// <summary>Everything but what is about the windows themselves.</summary>
     public void Receive(ToStudio message)
@@ -73,6 +97,7 @@ internal sealed class Desk
         {
             case ToStudio.About about:
                 About = about;
+                Captures = new CaptureStore(about.History);
                 break;
             case ToStudio.Settings settings:
                 Preferences.Confirm(settings.Values);
@@ -92,8 +117,14 @@ internal sealed class Desk
                 Formats = formats.Names;
                 FormatsChanged?.Invoke();
                 break;
+            case ToStudio.Used used:
+                Jobs.Take(used);
+                break;
+            case ToStudio.Problem { Text: "open.failed" or "history.open.failed" } refused:
+                ImportFailed?.Invoke(refused.Text);
+                break;
             case ToStudio.Problem problem:
-                Failed?.Invoke(Explain(problem.Text));
+                if (!Jobs.Take(problem)) Failed?.Invoke(Explain(problem.Text));
                 break;
             case ToStudio.Tried:
                 Tried?.Invoke();

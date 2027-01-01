@@ -2,7 +2,8 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Screenshot.Studio.Controls">
+    xmlns:controls="using:Screenshot.Studio.Controls"
+    xmlns:history="using:Screenshot.Studio.History">
 
     <!-- Only what the system has no brush for. With a contrast theme everything uses its colors. -->
     <ResourceDictionary.ThemeDictionaries>
@@ -87,6 +88,11 @@
 
     <Style x:Key="SmallSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
         <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- On a button that is only a sign, among others of its kind. -->
+    <Style x:Key="ToolSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="16" />
     </Style>
 
     <Style x:Key="CautionSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
@@ -284,11 +290,153 @@
         <Setter Property="CornerRadius" Value="0" />
     </Style>
 
+    <!-- The same for a row that is no setting. Its icon is below the sign of the header. -->
+    <Style x:Key="GroupLineStyle" TargetType="Border">
+        <Setter Property="MinHeight" Value="48" />
+        <Setter Property="Padding" Value="18,7,16,7" />
+        <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+
     <Style x:Key="GroupStyle" TargetType="Expander">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <!-- Captures -->
+
+    <!-- Lies on top of captures, and some of them shines through. -->
+    <Style x:Key="FloatingStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+
+    <!-- Above the captures of a day. -->
+    <Style x:Key="DayStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+        <Setter Property="Margin" Value="6,0,0,10" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+    </Style>
+
+    <!-- What somebody draws to select several captures. -->
+    <Style x:Key="BandStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource TintBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ChosenBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <Style x:Key="DropTargetStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource TintBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ChosenBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <!-- Without an outline, a white picture would have no visible end. -->
+    <Style x:Key="PictureOutlineStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource SampleOutlineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <Style x:Key="LargeSignStyle" BasedOn="{StaticResource SignStyle}" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="40" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+
+    <Style TargetType="history:CaptureCell">
+        <Setter Property="IsTabStop" Value="True" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualMargin" Value="-1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="history:CaptureCell">
+                    <Grid x:Name="Root" Background="Transparent">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="44" />
+                        </Grid.RowDefinitions>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Plate.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="SelectionStates">
+                                <VisualState x:Name="Unselected" />
+                                <VisualState x:Name="Selected">
+                                    <VisualState.Setters>
+                                        <Setter Target="Chosen.Background" Value="{ThemeResource TintBrush}" />
+                                        <Setter Target="Chosen.BorderBrush" Value="{ThemeResource ChosenBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Plate" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" />
+                        <Border
+                            x:Name="Chosen"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            BorderThickness="2"
+                            CornerRadius="{TemplateBinding CornerRadius}" />
+                        <FontIcon
+                            x:Name="Missing"
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="28"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Glyph="&#xE8B9;"
+                            Visibility="Collapsed" />
+                        <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Image x:Name="Picture" AutomationProperties.AccessibilityView="Raw" Stretch="Fill" />
+                            <Border x:Name="Outline" Style="{StaticResource PictureOutlineStyle}" />
+                        </Grid>
+                        <StackPanel Grid.Row="1" Margin="6,5,6,0" Spacing="1">
+                            <TextBlock
+                                x:Name="NameText"
+                                HorizontalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap" />
+                            <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="5">
+                                <FontIcon
+                                    x:Name="LongSign"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xEC8F;"
+                                    Visibility="Collapsed" />
+                                <FontIcon
+                                    x:Name="MarksSign"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xE70F;"
+                                    Visibility="Collapsed" />
+                                <TextBlock
+                                    x:Name="TimeText"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Style="{StaticResource NoteStyle}"
+                                    TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- Choices next to each other, one of which lies on top -->

@@ -88,6 +88,17 @@ public sealed class MomentsTests
         Assert.Equal("58.2 MB", Moments.Megabytes(61_000_000));
         Assert.Equal("0.1 MB", Moments.Megabytes(1));
     }
+
+    [Theory]
+    [InlineData(0, "0 KB")]
+    [InlineData(1, "1 KB")]
+    [InlineData(1_000, "1 KB")]
+    [InlineData(999_000, "999 KB")]
+    [InlineData(1_000_000, "1 MB")]
+    [InlineData(61_260_000, "61.3 MB")]
+    [InlineData(2_000_000_000, "2 GB")]
+    [InlineData(12_345_678_900, "12.35 GB")]
+    public void The_history_counts_like_its_limit(long bytes, string size) => Assert.Equal(size, Moments.Size(bytes));
 }
 
 /// <summary>The build has put all texts into one resource, and these tests read what the program reads.</summary>
@@ -159,8 +170,10 @@ public sealed partial class TextTests
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
             .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "obj" or "bin"))
             .Select(File.ReadAllText);
+        var settings = Key.All.Select(setting => setting.Name).ToHashSet();
         foreach (var key in sources.SelectMany(source => Keys().Matches(source)).Select(match => match.Groups[1].Value).Distinct())
         {
+            if (settings.Contains(key)) continue;
             if (!key.Contains('{'))
             {
                 yield return key;
@@ -178,8 +191,10 @@ public sealed partial class TextTests
     [GeneratedRegex("""%(?:[1-9]\$)?[@d]""")]
     private static partial Regex Placeholders();
 
-    /// <summary>Whatever looks like a key. Names of settings do so as well, but they begin differently.</summary>
-    [GeneratedRegex("\"((?:studio|action|history|hint|key|file|error|backdrop)\\.[A-Za-z0-9.\\-{}():_ ]+)\"")]
+    /// <summary>Whatever looks like a key. Names of settings do so as well.</summary>
+    [GeneratedRegex(
+        "\"((?:studio|action|history|editor|read|thumbnail|selection|open|access|menu|hint|key|file|error|backdrop)"
+        + "\\.[A-Za-z0-9.\\-{}():_ ]+)\"")]
     private static partial Regex Keys();
 
     /// <summary>What <see cref="Regex.Escape"/> has made of them.</summary>

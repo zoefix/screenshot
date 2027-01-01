@@ -54,19 +54,22 @@ public sealed class MessageTests
     [InlineData("""{"type":"nonsense"}""")]
     [InlineData("""{"type":5}""")]
     [InlineData("""{"type":"show"}""")]
-    [InlineData("""{"type":"show","window":"history"}""")]
+    [InlineData("""{"type":"show","window":"weather"}""")]
+    [InlineData("""{"type":"used","captures":[],"action":"burn","files":[]}""")]
+    [InlineData("""{"type":"used","captures":["A"],"action":"save"}""")]
     [InlineData("""{"type":"settings","values":5}""")]
     [InlineData("""{"type":"taken-keys","names":[5]}""")]
     [InlineData("""{"type":"update","state":"available"}""")]
     [InlineData("""{"type":"update","state":"available","news":{"version":null}}""")]
-    [InlineData("""{"type":"about","version":"1.0","saveFolder":null,"backdrops":"","wallpaper":null}""")]
+    [InlineData("""{"type":"about","version":"1.0","saveFolder":null,"backdrops":"","wallpaper":null,"history":""}""")]
+    [InlineData("""{"type":"about","version":"1.0","saveFolder":"","backdrops":"","wallpaper":null}""")]
     public void Nonsense_is_no_message(string line) => Assert.Null(MessageReader.Read(Encoding.UTF8.GetBytes(line)));
 
     [Fact]
     public void A_page_that_this_version_does_not_have_leads_to_the_window()
     {
         var read = MessageReader.Read("""{"type":"show","window":"settings","pane":"history"}"""u8.ToArray());
-        Assert.Equal(new ToStudio.Show(WindowKind.Settings, null), read);
+        Assert.Equal(new ToStudio.Show(WindowKind.Settings, null, null), read);
     }
 
     [Fact]
@@ -117,7 +120,7 @@ public sealed class MessageTests
         ToStudio.About about => new()
         {
             ["type"] = "about", ["version"] = about.Version, ["saveFolder"] = about.SaveFolder, ["backdrops"] = about.Backdrops,
-            ["wallpaper"] = about.Wallpaper,
+            ["wallpaper"] = about.Wallpaper, ["history"] = about.History,
         },
         ToStudio.Settings settings => new()
         {
@@ -127,6 +130,7 @@ public sealed class MessageTests
         ToStudio.Show show => new()
         {
             ["type"] = "show", ["window"] = show.Window.ToString().ToLowerInvariant(), ["pane"] = show.Pane?.ToString().ToLowerInvariant(),
+            ["capture"] = show.Capture,
         },
         ToStudio.TakenKeys taken => new() { ["type"] = "taken-keys", ["names"] = JsonSerializer.SerializeToNode(taken.Names) },
         ToStudio.Formats formats => new()
@@ -136,6 +140,11 @@ public sealed class MessageTests
         ToStudio.Update update => Describe(update.State),
         ToStudio.Problem problem => new() { ["type"] = "problem", ["problem"] = problem.Text },
         ToStudio.Tried => new() { ["type"] = "tried" },
+        ToStudio.Used used => new()
+        {
+            ["type"] = "used", ["captures"] = JsonSerializer.SerializeToNode(used.Captures),
+            ["action"] = CaptureActions.Names.Of(used.Action), ["files"] = JsonSerializer.SerializeToNode(used.Files),
+        },
         ToStudio.Close => new() { ["type"] = "close" },
         _ => throw new ArgumentOutOfRangeException(nameof(message), message, null),
     };
@@ -160,6 +169,7 @@ public sealed class MessageTests
     private static FromStudio Order(JsonElement message)
     {
         string Text(string name) => message.GetProperty(name).GetString()!;
+        string[] Texts(string name) => [.. message.GetProperty(name).EnumerateArray().Select(text => text.GetString()!)];
         return Text("type") switch
         {
             "change" => new FromStudio.Change(Text("name"), message.GetProperty("value") switch
@@ -176,6 +186,8 @@ public sealed class MessageTests
             "check-for-updates" => new FromStudio.CheckForUpdates(),
             "install-update" => new FromStudio.InstallUpdate(),
             "skip-version" => new FromStudio.SkipVersion(Text("version")),
+            "use" => new FromStudio.Use(Texts("captures"), CaptureActions.Names.Find(Text("action"))!.Value),
+            "import" => new FromStudio.Import(Texts("paths")),
             var type => throw new InvalidOperationException($"nobody here says {type}"),
         };
     }

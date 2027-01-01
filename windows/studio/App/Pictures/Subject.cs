@@ -1,7 +1,9 @@
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Screenshot.Studio.Controls;
+using Screenshot.Studio.Editor;
 using Screenshot.Studio.Guide;
+using Screenshot.Studio.History;
 using Screenshot.Studio.Messages;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Settings;
@@ -28,6 +30,8 @@ internal sealed partial class Subject : IDisposable
         {
             WindowKind.Guide => new GuideWindow(Desk),
             WindowKind.Update => new UpdateWindow(Desk),
+            WindowKind.History => new HistoryWindow(Desk, SampleCaptures.Time),
+            WindowKind.Editor => new EditorWindow(Desk, SampleCaptures.Marked),
             _ => new SettingsWindow(Desk, Pane.General),
         };
     }
@@ -39,6 +43,8 @@ internal sealed partial class Subject : IDisposable
     public SettingsWindow Settings => (SettingsWindow)_window;
 
     public GuideWindow Guide => (GuideWindow)_window;
+
+    public HistoryWindow History => (HistoryWindow)_window;
 
     /// <summary>As after a fresh start, whatever the picture before was about.</summary>
     /// <param name="language">The name that it has in the settings.</param>
@@ -57,6 +63,7 @@ internal sealed partial class Subject : IDisposable
     {
         Dialogs.Dismiss();
         if (_window is SettingsWindow settings) settings.ShowResults("");
+        if (_window is HistoryWindow history) history.Reset();
         foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(Frame.Root.XamlRoot))
         {
             if (popup.Child is not ContentDialog) popup.IsOpen = false;

@@ -18,7 +18,6 @@ mod floating;
 #[cfg(windows)]
 mod freeze;
 mod geometry;
-#[cfg(windows)]
 mod history;
 #[cfg(windows)]
 mod home;

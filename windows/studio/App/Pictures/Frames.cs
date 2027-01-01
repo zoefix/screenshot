@@ -32,4 +32,10 @@ internal static class Frames
             CompositionTarget.Rendered -= OnRendered;
         }
     }
+
+    /// <summary>Waits until nobody reads files any more, but not forever.</summary>
+    public static async Task Quiet(int most)
+    {
+        for (var count = 0; count < most && PictureLoader.IsBusy; count++) await Next();
+    }
 }

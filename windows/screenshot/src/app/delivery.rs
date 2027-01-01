@@ -157,8 +157,8 @@ impl Work {
             mail.post(Arrival::Saved(delivery, result));
         }
         // Nobody waits for the history.
-        if is_there {
-            self.keep(original.as_ref().unwrap_or(&self.shot));
+        if is_there && let Some(id) = self.keep(original.as_ref().unwrap_or(&self.shot)) {
+            self.keeper.forget(&id);
         }
     }
 
@@ -244,7 +244,13 @@ impl App {
             marks,
             kind,
             keeper: self.keeper.clone(),
-            programs: Vec::new(),
+            programs: match window {
+                Some(window) => source::of(window).program.into_iter().collect(),
+                None => source::programs_in(
+                    delivery.origin,
+                    self.visit.as_ref().map(|visit| visit.windows.as_slice()).unwrap_or_default(),
+                ),
+            },
             source: window.map(source::of).unwrap_or_else(|| self.source_at(delivery.origin)),
             window: window.map(Sendable),
             gpu: self.easel.gpu.clone(),

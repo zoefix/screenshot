@@ -95,7 +95,7 @@ pub fn serve<E: Engine>(
                 let _ = send(&mut **output, &Answer::Busy { id }, &[]);
             };
             match &mut engine {
-                Some(engine) => engine.read(picture, urgency, &Waiting::new(&is_over, &tell)),
+                Some(engine) => engine.read(picture, urgency, &Waiting::new(&is_over, &tell)).map(Reading::tidied),
                 None => Err(Problem::Failed),
             }
         };

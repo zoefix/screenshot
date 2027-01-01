@@ -350,6 +350,9 @@ impl App {
         if name.starts_with("shortcut.") {
             self.register_keys();
         }
+        if name.starts_with("history.") {
+            self.keeper.clean(&self.settings);
+        }
         if name == key::LAUNCH_AT_LOGIN.name && !self.is_check {
             autostart::set(self.settings.get(&key::LAUNCH_AT_LOGIN));
         }
@@ -483,7 +486,7 @@ impl App {
             }
             UPDATE_TIMER => {
                 self.look_for_updates(false);
-                Ok(())
+                self.look_after_history()
             }
             _ => Ok(()),
         }
@@ -501,7 +504,7 @@ impl App {
         Menu {
             keys: commands.into_iter().filter_map(label).collect(),
             can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
-            recent: Vec::new(),
+            recent: self.keeper.recent(crate::commands::RECENT as usize),
             shows_pins: None,
             update: match &self.update {
                 UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {

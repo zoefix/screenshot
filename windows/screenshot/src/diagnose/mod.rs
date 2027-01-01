@@ -8,6 +8,7 @@
 //! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
 
 mod hand;
+mod history;
 mod marks;
 mod picture;
 mod reading;
@@ -19,7 +20,7 @@ mod watched;
 
 use std::fmt;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -119,7 +120,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;
     let print_screen = print_screen_setting();
     let app = Watched::start(&folder, wishes.is_plain, !wishes.copies)?;
-    let result = check(&wishes, &monitors, &app).map_err(|problem| {
+    let result = check(&wishes, &monitors, &app, &folder).map_err(|problem| {
         // What somebody would see who stood there now.
         if let (Some(folder), Some(monitor)) = (&wishes.pictures, monitors.first()) {
             let _ = stage::photograph(monitor.place, &folder.join("problem.png"));
@@ -138,10 +139,10 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     result
 }
 
-fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
+fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) -> Result<(), String> {
     app.wait("prepared")?;
     if wishes.only.is_some() {
-        take_tours(wishes, monitors, app)?;
+        take_tours(wishes, monitors, app, folder)?;
         return app.quit();
     }
     sleep(Duration::from_secs(2));
@@ -185,7 +186,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     }
     if wishes.tours {
         let pictures = wishes.pictures.as_deref();
-        take_tours(wishes, monitors, app)?;
+        take_tours(wishes, monitors, app, folder)?;
         match studio::program() {
             Some(program) => studio::check(&program, app, pictures)?,
             None => println!("there are no settings to open next to this program"),
@@ -216,13 +217,14 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     Ok(())
 }
 
-fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
+fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) -> Result<(), String> {
     let (pictures, only) = (wishes.pictures.as_deref(), wishes.only.as_deref().unwrap_or_default());
     monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures, only))?;
-    match monitors.first().filter(|_| "the text of a page".contains(only)) {
-        Some(monitor) => reading::check(0, monitor, app, pictures, wishes.copies),
-        None => Ok(()),
+    let Some(first) = monitors.first() else { return Ok(()) };
+    if "the text of a page".contains(only) {
+        reading::check(0, first, app, pictures, wishes.copies)?;
     }
+    if "the history".contains(only) { history::check(folder, 0, first, app) } else { Ok(()) }
 }
 
 /// From the hot key to the image on the clipboard.

@@ -37,4 +37,11 @@ internal sealed class SettingGroup
         content.Margin = new Thickness(56, 12, 16, 16);
         _rows.Children.Add(content);
     }
+
+    /// <summary>These rows and no others. They have their margins already.</summary>
+    public void Fill(IReadOnlyList<FrameworkElement> rows)
+    {
+        _rows.Children.Clear();
+        foreach (var row in rows) _rows.Children.Add(row);
+    }
 }

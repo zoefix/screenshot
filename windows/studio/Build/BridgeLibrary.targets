@@ -1,0 +1,19 @@
+<Project>
+
+  <!-- What the windows need of the Rust crates, such as the history. Cargo builds it in the folder windows, from the package
+       screenshot-bridge and as a release. If it is somewhere else, -p:BridgeLibrary= tells. A path that is not complete begins in
+       windows/studio. -->
+  <PropertyGroup>
+    <BridgeLibrary Condition="'$(BridgeLibrary)' == ''">$(RepositoryFolder)windows\target\release\screenshot_bridge.dll</BridgeLibrary>
+    <BridgeLibraryFile>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..', '$(BridgeLibrary)'))</BridgeLibraryFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(BridgeLibraryFile)" Link="screenshot_bridge.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="RequireBridge" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(BridgeLibraryFile)')" Text="There is no $(BridgeLibraryFile). Build screenshot-bridge first, or say where it is with -p:BridgeLibrary=." />
+  </Target>
+
+</Project>

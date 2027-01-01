@@ -44,6 +44,57 @@ internal static unsafe partial class Win32
     [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
     public static partial uint MapVirtualKeyEx(uint code, uint kind, nint layout);
 
+    // Files in the File Explorer
+
+    [LibraryImport("shell32.dll", EntryPoint = "ILCreateFromPathW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint ILCreateFromPath(string path);
+
+    /// <summary>A part of the list, which belongs to whoever has the whole one.</summary>
+    [LibraryImport("shell32.dll")]
+    public static partial nint ILFindLastID(nint list);
+
+    [LibraryImport("shell32.dll")]
+    public static partial void ILFree(nint list);
+
+    [LibraryImport("shell32.dll")]
+    public static partial int SHOpenFolderAndSelectItems(nint folder, uint count, nint* items, uint flags);
+
+    // Programs that run
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EnumWindows(delegate* unmanaged[Stdcall]<nint, nint, int> tell, nint value);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+    public static partial int GetWindowTextLength(nint window);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static partial nint GetWindowLongPtr(nint window, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint FindWindowEx(nint parent, nint after, string kind, string? name);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetWindowThreadProcessId(nint window, uint* process);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool isInherited, uint process);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseHandle(nint handle);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool QueryFullProcessImageName(nint process, uint flags, char* name, uint* length);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial int GetPackageFamilyName(nint process, uint* length, char* name);
+
     // For the pictures that the program takes of itself
 
     [LibraryImport("user32.dll")]

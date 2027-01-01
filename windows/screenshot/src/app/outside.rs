@@ -38,6 +38,7 @@ impl App {
             crate::thumbnail::tidy(&thumbnails);
             output::tidy_backdrops(&settings, &surroundings);
         });
+        let _ = self.look_after_history();
         if self.is_check {
             return;
         }
@@ -63,6 +64,10 @@ impl App {
 
     /// `capture` is the one that the editor opens.
     pub(super) fn show_in_studio(&mut self, window: StudioWindow, capture: Option<String>) -> Result<()> {
+        // Whatever becomes of its thumbnail, somebody works with it now.
+        if let Some(id) = &capture {
+            self.keeper.hold(id);
+        }
         self.asked = self.studio.is_some().then(|| (window, capture.clone(), now()));
         if self.studio.is_none() {
             let mail = self.mail.0.clone();

@@ -46,9 +46,11 @@ impl Strip<'_> {
         // A line begins where its box does, unless there is something else before it, such as a symbol.
         let start = self.middle(first) - width(first) * size / 2.0;
         let end = self.middle(last) + width(last) * size / 2.0;
-        let mut from = if start < size / 2.0 { 0.0 } else { start };
+        // The model sees some letters in what was added at the end.
+        let inside = |place: f32| place.clamp(0.0, self.width);
+        let mut from = if start < size / 2.0 { 0.0 } else { inside(start) };
         for (index, seen) in self.seen.iter().enumerate() {
-            let gap = gaps.get(index).copied().flatten();
+            let gap = gaps.get(index).copied().flatten().map(|(start, end)| (inside(start), inside(end)));
             let to = match (gap, self.seen.get(index + 1)) {
                 (Some((start, _)), _) => start,
                 (None, Some(next)) => {
@@ -58,6 +60,7 @@ impl Strip<'_> {
                 (None, None) if self.width - end < size / 2.0 => self.width,
                 (None, None) => end,
             };
+            let to = inside(to);
             place(seen.text, from, to, &mut letters);
             from = to;
             if let Some((start, end)) = gap {
@@ -239,6 +242,14 @@ mod tests {
             assert!((placed.from - start).abs() <= STEP, "{letter}: {} instead of {start}", placed.from);
             start += pixels(letter) as f32;
         }
+    }
+
+    #[test]
+    fn nothing_is_behind_the_end_of_a_line() {
+        let strip = drawn(&[".".repeat(60).as_str(); HEIGHT]);
+        let seen = [("稱", 3), (".", 7), (".", 8)].map(|(text, step)| Seen { text, first: step, last: step });
+        let placed = Strip { seen: &seen, step: STEP, width: 50.0, height: 48.0, ink: &Ink::of(&strip) }.letters();
+        assert!(placed.iter().all(|placed| placed.from <= placed.to && placed.to <= 50.0), "{placed:?}");
     }
 
     #[test]

@@ -89,7 +89,21 @@ impl Reading {
             && self.lines.len() <= MOST_LINES
             && self.codes.len() <= MOST_CODES
             && self.lines.iter().all(|line| line.is_sound(self.width, self.height))
-            && self.codes.iter().all(|code| !code.text.is_empty() && code.area.is_within(self.width, self.height))
+            && self.codes.iter().all(|code| code.is_sound(self.width, self.height))
+    }
+
+    /// Without what nobody could use. A line that makes no sense must not take all others with it.
+    pub(crate) fn tidied(mut self) -> Self {
+        let (width, height) = (self.width, self.height);
+        self.lines.retain(|line| line.is_sound(width, height));
+        self.codes.retain(|code| code.is_sound(width, height));
+        self
+    }
+}
+
+impl Code {
+    fn is_sound(&self, width: u32, height: u32) -> bool {
+        !self.text.is_empty() && self.area.is_within(width, height)
     }
 }
 
@@ -115,6 +129,17 @@ mod tests {
         for text in [format!("{found:?}"), format!("{:?}", found.lines), format!("{code:?}")] {
             assert!(!text.contains("secret"), "{text}");
         }
+    }
+
+    #[test]
+    fn a_strange_line_goes_alone() {
+        let mut strange = line("behind the edge", 0.0, 0.0);
+        strange.letters[14] = (9.0, 8.0);
+        let found = Reading { codes: vec![Code::default()], ..reading(vec![line("good", 0.0, 0.0), strange]) };
+        assert!(!found.is_sound());
+        let tidied = found.tidied();
+        assert!(tidied.is_sound() && tidied.codes.is_empty());
+        assert_eq!(tidied.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), ["good"]);
     }
 
     #[test]

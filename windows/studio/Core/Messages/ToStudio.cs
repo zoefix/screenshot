@@ -9,6 +9,10 @@ public enum WindowKind
     /// <summary>The steps after the first start.</summary>
     Guide,
     Update,
+    History,
+
+    /// <summary>There can be one for each capture.</summary>
+    Editor,
 }
 
 /// <summary>The pages of the settings, in the order of the sidebar.</summary>
@@ -33,13 +37,15 @@ public abstract record ToStudio
     /// <param name="SaveFolder">Where images go as long as the user has chosen nothing.</param>
     /// <param name="Backdrops">The folder with the user's own backdrops.</param>
     /// <param name="Wallpaper">The picture on the desktop, if there is one.</param>
-    public sealed record About(string Version, string SaveFolder, string Backdrops, string? Wallpaper) : ToStudio;
+    /// <param name="History">The folder with the captures that are kept. It does not have to be there yet.</param>
+    public sealed record About(string Version, string SaveFolder, string Backdrops, string? Wallpaper, string History) : ToStudio;
 
     /// <summary>Every setting with its value: at the start, and whenever something has changed, whoever did it.</summary>
     public sealed record Settings(IReadOnlyDictionary<string, object?> Values) : ToStudio;
 
     /// <summary>Shows a window, or brings it to the front.</summary>
-    public sealed record Show(WindowKind Window, Pane? Pane) : ToStudio;
+    /// <param name="Capture">The one that the editor opens.</param>
+    public sealed record Show(WindowKind Window, Pane? Pane, string? Capture) : ToStudio;
 
     /// <summary>The names of the settings with hot keys that another program has already.</summary>
     public sealed record TakenKeys(IReadOnlyList<string> Names) : ToStudio;
@@ -55,6 +61,10 @@ public abstract record ToStudio
 
     /// <summary>The user has captured something in the guide.</summary>
     public sealed record Tried : ToStudio;
+
+    /// <summary>What <see cref="FromStudio.Use"/> has asked for is done.</summary>
+    /// <param name="Files">Only for <see cref="CaptureAction.Save"/> and <see cref="CaptureAction.Export"/>, one for each capture.</param>
+    public sealed record Used(IReadOnlyList<string> Captures, CaptureAction Action, IReadOnlyList<string> Files) : ToStudio;
 
     /// <summary>Ends the program.</summary>
     public sealed record Close : ToStudio;
