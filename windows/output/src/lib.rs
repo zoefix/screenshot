@@ -27,6 +27,7 @@ use screenshot_settings::ImageFormat;
 
 pub use crate::backdrops::{EXTENSION as BACKDROP_EXTENSION, tidy as tidy_backdrops};
 pub use crate::files::{destination, file_name};
+pub use crate::look::OutputLook;
 pub use crate::style::Style;
 
 use crate::encoder::Program;

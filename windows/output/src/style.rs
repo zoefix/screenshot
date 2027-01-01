@@ -28,6 +28,15 @@ impl Style {
         let picture = picture.filter(|_| look.backdrop == Some(Backdrop::Picture));
         Self { look, is_reduced: settings.get(&key::SCALE) == ImageScale::Single, picture }
     }
+
+    pub fn look(&self) -> &OutputLook {
+        &self.look
+    }
+
+    /// The file with the picture behind the image.
+    pub fn picture(&self) -> Option<&PathBuf> {
+        self.picture.as_ref()
+    }
 }
 
 fn look(settings: &Settings, style: OutputStyle) -> OutputLook {

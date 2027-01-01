@@ -792,6 +792,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-editor"
+version = "0.1.0"
+dependencies = [
+ "screenshot-image",
+ "screenshot-marks",
+ "screenshot-model",
+ "screenshot-output",
+ "screenshot-painter",
+ "serde",
+ "windows",
+ "windows-numerics",
+]
+
+[[package]]
 name = "screenshot-encoder"
 version = "0.1.0"
 dependencies = [

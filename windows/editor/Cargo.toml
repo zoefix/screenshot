@@ -1,0 +1,29 @@
+[package]
+name = "screenshot-editor"
+description = "One capture that somebody draws on, crops and turns in a window of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-image = { path = "../../core/screenshot-image" }
+screenshot-marks = { path = "../marks" }
+screenshot-model = { path = "../../core/screenshot-model" }
+screenshot-output = { path = "../output" }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+screenshot-painter = { path = "../painter" }
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+] }
+windows-numerics = "0.101"
+
+[lints]
+workspace = true
