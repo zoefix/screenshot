@@ -54,6 +54,7 @@ internal sealed partial class CaptureViewer
             }
             _about.Text = Measures(files.Width, files.Height, dates);
             _plan = PlanOf(entry, files);
+            Locate(entry, files);
             _outline.Visibility = Shown(entry.Style != OutputStyle.Transparent);
             Arrange();
             // Of a long image there is only the beginning in small.
@@ -68,6 +69,7 @@ internal sealed partial class CaptureViewer
             if (token.IsCancellationRequested) return;
             if (_file is null) Fail();
             else await Sharpen(isNew: true, token);
+            if (_loaded is not null && !token.IsCancellationRequested) Rest();
         }
         catch (OperationCanceledException)
         {
@@ -155,6 +157,7 @@ internal sealed partial class CaptureViewer
         // The look may be another one than at that time, and the small picture must not be stretched because of it.
         var high = _loaded is { } loaded ? wide * loaded.Height / loaded.Width : plan.Height * _fitting;
         (_frame.Width, _frame.Height) = (wide, high);
+        ArrangeText(wide, high);
         (_page.Width, _page.Height) = (Math.Max(width, wide + 2 * Inset), Math.Max(height, high + 2 * Inset));
         ShowZoom();
     }

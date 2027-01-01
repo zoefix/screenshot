@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Screenshot.Studio.Controls;
 using Screenshot.Studio.Desktop;
+using Screenshot.Studio.Wording;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using static Screenshot.Studio.Controls.Parts;
@@ -33,6 +34,7 @@ internal sealed partial class CaptureViewer : Compound
     private readonly StepButton _previous;
     private readonly StepButton _next;
     private readonly ZoomBar _zoom = new();
+    private Button? _read;
 
     private int _version;
 
@@ -43,6 +45,9 @@ internal sealed partial class CaptureViewer : Compound
         _frame.Children.Add(_picture);
         _frame.Children.Add(_outline);
         _page.Children.Add(_frame);
+        // Beside the picture and not in it, or whoever selects something would drag the whole picture away.
+        (_text.HorizontalAlignment, _text.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+        _page.Children.Add(_text);
         _scroller = new ScrollViewer
         {
             Content = _page, ZoomMode = ZoomMode.Enabled, MinZoomFactor = 1, IsTabStop = true, UseSystemFocusVisuals = true,
@@ -69,6 +74,7 @@ internal sealed partial class CaptureViewer : Compound
         Content = whole;
 
         ListenToEverything();
+        ListenToText();
     }
 
     /// <summary>Somebody wants to do something with the capture.</summary>
@@ -99,8 +105,11 @@ internal sealed partial class CaptureViewer : Compound
         _tools.Children.Clear();
         foreach (var action in new[] { HistoryAction.Edit, HistoryAction.Read, HistoryAction.Pin, HistoryAction.Save, HistoryAction.Delete })
         {
-            _tools.Children.Add(CaptureButtons.Sign(action, one => Wanted?.Invoke(one)));
+            var tool = CaptureButtons.Sign(action, one => Wanted?.Invoke(one));
+            if (action == HistoryAction.Read) _read = tool;
+            _tools.Children.Add(tool);
         }
+        ShowReading(_reader.IsLit);
         // What most people are here for.
         var copy = CaptureButtons.Sign(HistoryAction.Copy, one => Wanted?.Invoke(one));
         copy.Content = Row(8, Sign(CaptureButtons.Glyph(HistoryAction.Copy), "ToolSignStyle"), new TextBlock { Text = T("action.copy") });
@@ -111,6 +120,16 @@ internal sealed partial class CaptureViewer : Compound
         AutomationProperties.SetHelpText(_scroller, T("access.preview.help"));
         AutomationProperties.SetName(_ring, T("history.preview"));
         _zoom.Speak();
+        _text.Speak();
+    }
+
+    /// <summary>The tool that lights up the text is on.</summary>
+    private void ShowReading(bool isOn)
+    {
+        if (_read is null) return;
+        _read.Style = Look(isOn ? "AccentButtonStyle" : "SubtleButtonStyle");
+        var name = T(HistoryAction.Read.Title());
+        AutomationProperties.SetName(_read, isOn ? Texts.Of("access.on", name) : name);
     }
 
     /// <summary>Shows a capture, or the same one after something has happened to it.</summary>
@@ -127,6 +146,7 @@ internal sealed partial class CaptureViewer : Compound
         _previous.Visibility = Shown(hasPrevious);
         _next.Visibility = Shown(hasNext);
         if (!isNew) return;
+        ForgetText();
         if (!isSame)
         {
             Clear();
@@ -140,6 +160,7 @@ internal sealed partial class CaptureViewer : Compound
     {
         Entry = null;
         _loading.Cancel();
+        ForgetText();
         Clear();
     }
 

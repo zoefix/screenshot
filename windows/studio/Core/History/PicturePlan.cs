@@ -25,6 +25,14 @@ public readonly record struct PicturePlan(double Width, double Height, double Pi
         return new PicturePlan(wide + room.Left + room.Right, high + room.Top + room.Bottom, density, entry.Kind == CaptureKind.Long);
     }
 
+    /// <summary>Where the image itself is in the finished one, in points. Everything around it belongs to the look.</summary>
+    public static Box PlaceOf(CaptureEntry entry, int width, int height, OutputLook look)
+    {
+        var (wide, high) = (Math.Max(width, 1) / entry.Scale, Math.Max(height, 1) / entry.Scale);
+        var room = look.RoomAround(wide, high, entry.Scale);
+        return new Box(room.Left, room.Top, wide, high);
+    }
+
     /// <summary>
     /// How large it is shown before anybody has zoomed, compared with its size on the screen. Of a long image only the short side has to fit
     /// in.

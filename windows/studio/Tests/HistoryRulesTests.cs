@@ -60,6 +60,14 @@ public sealed class PicturePlanTests
     }
 
     [Fact]
+    public void The_look_lies_around_the_image()
+    {
+        static Box Place(OutputLook look) => PicturePlan.PlaceOf(s_wide, s_wide.Width, s_wide.Height, look);
+        Assert.Equal(new Box(0, 0, 960, 540), Place(new OutputLook()));
+        Assert.Equal(new Box(50, 50, 960, 540), Place(new OutputLook { Room = Room.All(50) }));
+    }
+
+    [Fact]
     public void It_fits_into_the_window_and_never_grows()
     {
         Assert.Equal(0.5, Plan(s_wide).Fitting((480, 1000)));

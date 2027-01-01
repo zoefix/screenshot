@@ -182,7 +182,8 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     // Which pictures there are
 
     /// <summary>Those of a shot that somebody wants.</summary>
-    private IEnumerable<Variant> Variants(Shot shot) => Variant.All.Where(variant => IsWanted(variant.NameOf(shot)));
+    private IEnumerable<Variant> Variants(Shot shot) =>
+        Variant.All.Where(variant => IsWanted(variant.NameOf(shot)) && (variant.IsUsual || !shot.HasOneLanguage));
 
     private bool IsWanted(string name) => only.Count == 0 || only.Any(words => words.Split('+').All(name.Contains));
 
@@ -198,6 +199,9 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
     {
         public static IReadOnlyList<Variant> All { get; } =
             [.. Every().Select((one, index) => new Variant(one.Size, one.Theme, one.Language, index))];
+
+        /// <summary>One in the light, and one in the dark.</summary>
+        public bool IsUsual => Size == "normal" && Language == Languages.TraditionalChinese;
 
         public string NameOf(Shot shot) => $"{shot.Name}-{Size}-{Theme}-{Language}";
 
