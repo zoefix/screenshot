@@ -1,8 +1,8 @@
 //! Uses the program like a person would, in a process of its own, and looks at what happens on the screen, on the
 //! clipboard and in memory.
 //!
-//! `Screenshot --diagnose [--rounds 5] [--pictures <folder>] [--without-copying] [--without-tour] [--plain] [--with-system]
-//! [--with-share-panel] [--folder <place for temporary files>]`
+//! `Screenshot --diagnose [--rounds 5] [--with-marks] [--pictures <folder>] [--without-copying] [--without-tour] [--plain]
+//! [--only <words>] [--with-system] [--with-share-panel] [--folder <place for temporary files>]`
 //!
 //! First it selects the same area again and again, as often as asked for, and then it goes through everything else once on
 //! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
@@ -44,6 +44,8 @@ const LARGEST_IDLE: f64 = 25.0;
 #[derive(Debug)]
 struct Wishes {
     rounds: usize,
+    /// Draws something on each of these captures as well.
+    draws: bool,
     pictures: Option<PathBuf>,
     copies: bool,
     is_plain: bool,
@@ -61,6 +63,7 @@ struct Wishes {
 fn wishes(arguments: &[&str]) -> Wishes {
     let mut wishes = Wishes {
         rounds: 5,
+        draws: false,
         pictures: None,
         copies: true,
         is_plain: false,
@@ -74,6 +77,7 @@ fn wishes(arguments: &[&str]) -> Wishes {
     while let Some(&word) = words.next() {
         match word {
             "--rounds" => wishes.rounds = words.next().and_then(|count| count.parse().ok()).unwrap_or(wishes.rounds),
+            "--with-marks" => wishes.draws = true,
             "--pictures" => wishes.pictures = words.next().map(PathBuf::from),
             "--without-copying" => wishes.copies = false,
             "--plain" => wishes.is_plain = true,
@@ -152,9 +156,10 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     for (round, (index, monitor, is_close)) in close.chain((1..wishes.rounds).map(|_| (0, first, false))).enumerate() {
         // Not at the same distance from the last picture of the monitor each time.
         sleep(Duration::from_millis(350 + (round as u64 * 37) % 90));
-        let wait = visit(wishes, index, monitor, app, is_close);
+        let wait = visit(wishes, index, monitor, app, is_close, round);
         waits.push(wait.map_err(|problem| format!("time {}: {problem}", round + 1))?);
-        if (round + 1) % 100 == 0 {
+        // Early as well: what gets loaded only once is there after the first few.
+        if matches!(round + 1, 10 | 30) || (round + 1) % 100 == 0 {
             // Until it has let go of everything that only the capture has needed.
             sleep(Duration::from_secs(3));
             println!("memory after {} times: {}", round + 1, app.memory()?);
@@ -216,7 +221,14 @@ fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<()
 }
 
 /// From the hot key to the image on the clipboard.
-fn visit(wishes: &Wishes, index: usize, monitor: &Monitor, app: &Watched, is_close: bool) -> Result<Waits, String> {
+fn visit(
+    wishes: &Wishes,
+    index: usize,
+    monitor: &Monitor,
+    app: &Watched,
+    is_close: bool,
+    round: usize,
+) -> Result<Waits, String> {
     let (place, scale) = (monitor.place, monitor.scale);
     let at = |x: f32, y: f32| {
         let Size { width, height } = monitor.size();
@@ -273,6 +285,8 @@ fn visit(wishes: &Wishes, index: usize, monitor: &Monitor, app: &Watched, is_clo
         app.wait("regained")?;
         // Another handle, another shape.
         drag(to, to.moved(-smaller.0, -smaller.1), || Ok(()))?;
+    } else if wishes.draws {
+        marks::scribble(app, Area::between(from, to), round)?;
     }
     // Somebody may have taken it just now, and the program needs a moment to notice.
     stage::wait_for_keyboard(CLASS)?;

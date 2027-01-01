@@ -10,6 +10,7 @@ use super::hand::{chord, click, drag, hold, move_to, press};
 use super::picture::Picture;
 use super::stage;
 use super::tour::{Done, Tour};
+use super::watched::Watched;
 use crate::app::CLASS;
 use crate::geometry::{Area, Point, Size};
 use crate::report::milliseconds;
@@ -53,6 +54,27 @@ fn choose(tour: &Tour<'_>, tool: u8) -> Done {
     stage::wait_for_keyboard(CLASS)?;
     press(key(tool));
     tour.app.wait("tool").map(|_| ())
+}
+
+/// One kind of mark after the other, so that everything that paints them has to be given back again and again.
+pub fn scribble(app: &Watched, area: Area, round: usize) -> Done {
+    stage::wait_for_keyboard(CLASS)?;
+    let Some(&(tool, [left, top, right, bottom])) = DRAWN.get(round % (DRAWN.len() + 1)) else {
+        press(key(b'6'));
+        app.wait("tool")?;
+        move_to(at(area, 0.3, 0.4));
+        click();
+        app.wait("typing")?;
+        // An input method would keep letters to itself at first, and take the first Escape as well.
+        b"2048".iter().for_each(|&digit| press(key(digit)));
+        press(VK_ESCAPE);
+        press(VK_ESCAPE);
+        return app.wait("drawn").map(|_| ());
+    };
+    press(key(tool));
+    app.wait("tool")?;
+    drag(at(area, left, top), at(area, right, bottom), || Ok(()))?;
+    app.wait("drawn").map(|_| ())
 }
 
 pub fn draw(tour: &Tour<'_>) -> Done {
