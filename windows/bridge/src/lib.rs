@@ -4,14 +4,20 @@
 //! `{"history":{"call":"entry","root":"C:\\…","id":"…"}}` leads to `{"answer":…}`, or to `{"problem":"missing"}`. Another
 //! part of the app gets a module of its own and a line in `Question`. Nothing is remembered between two questions, so any
 //! number of threads may ask at the same time.
+//!
+//! What somebody works with for longer has a pointer of its own. That of a text in a picture is in `reading`.
 
 mod history;
+mod reading;
 mod reply;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::Deserialize;
 
+pub use crate::reading::{
+    Text, screenshot_text_ask, screenshot_text_close, screenshot_text_open, screenshot_text_stop,
+};
 pub use crate::reply::Problem;
 use crate::reply::{Answer, refusal};
 
