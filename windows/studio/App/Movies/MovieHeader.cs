@@ -21,6 +21,8 @@ internal sealed partial class MovieHeader : Compound
     {
         // The name of a file can be as long as somebody wants it to be.
         (_name.TextWrapping, _name.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
+        // Otherwise it would be in the middle of the room that it may take.
+        _name.HorizontalAlignment = HorizontalAlignment.Left;
         _crop = Tool("\uE7A8", MovieAction.Crop);
         _replace = TextButton("", () => Wanted?.Invoke(MovieAction.Replace));
         _save = TextButton("", () => Wanted?.Invoke(MovieAction.Save), "AccentButtonStyle");
