@@ -21,6 +21,9 @@ const LEAST: f32 = 0.8;
 const PROBES: usize = 4;
 /// A word is longer than it is high.
 const SHAPE: f32 = 1.3;
+/// About how much room a letter takes, and what is beside all of them, compared with the height of a line.
+const LETTER: f32 = 0.45;
+const BESIDE: f32 = 0.3;
 
 pub struct Korean {
     folder: PathBuf,
@@ -56,9 +59,10 @@ impl Korean {
     }
 }
 
-/// Those of the lines that the first model is not sure of.
+/// Those of the lines that the first model is not sure of, or has read only a small part of.
 fn doubtful(lines: &[Option<Line>], doubt: f32) -> impl Iterator<Item = usize> {
-    let is_doubtful = move |line: &Option<Line>| line.as_ref().is_none_or(|line| line.confidence < doubt);
+    let is_doubtful =
+        move |line: &Option<Line>| line.as_ref().is_none_or(|line| line.confidence < doubt || is_sparse(line));
     lines.iter().enumerate().filter(move |(_, line)| is_doubtful(line)).map(|(index, _)| index)
 }
 
@@ -95,10 +99,17 @@ pub fn is_korean(letter: char) -> bool {
     matches!(letter, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7A3}')
 }
 
+/// Whether there is room for twice as many letters. Of a date in Korean the first model only reads the digits, and it is
+/// sure of these.
+fn is_sparse(line: &Line) -> bool {
+    let count = line.text.chars().filter(|letter| !letter.is_whitespace()).count() as f32;
+    line.area.width > 2.0 * (count * LETTER + BESIDE) * line.area.height
+}
+
 fn is_better(line: &Line, before: Option<&Line>) -> bool {
     line.confidence >= LEAST
         && line.text.contains(is_korean)
-        && before.is_none_or(|before| before.confidence < line.confidence)
+        && before.is_none_or(|before| before.confidence < line.confidence || is_sparse(before))
 }
 
 #[cfg(test)]
@@ -116,6 +127,20 @@ mod tests {
         assert!(!is_better(&line("화면 모드", 0.7), None));
         assert!(!is_better(&line("Aurora", 0.99), Some(&line("Aurora", 0.96))));
         assert!(!is_better(&line("외", 0.85), Some(&line("외", 0.9))));
+    }
+
+    #[test]
+    fn a_line_with_too_few_letters_may_be_korean() {
+        let long =
+            |text: &str, width: f32| Line { area: Area { width, height: 35.0, ..Area::default() }, ..line(text, 1.0) };
+        assert!(is_sparse(&long("7", 113.0)) && is_sparse(&long(".", 73.0)));
+        assert!(
+            !is_sparse(&long("7", 30.0))
+                && !is_sparse(&long("OK", 52.0))
+                && !is_sparse(&long("S E T T I N G S", 250.0))
+        );
+        assert!(is_better(&line("최근 7일", 0.97), Some(&long("7", 113.0))));
+        assert_eq!(doubtful(&[Some(long("7", 113.0)), Some(long("12:45", 90.0))], DOUBT).collect::<Vec<_>>(), [0]);
     }
 
     #[test]

@@ -13,6 +13,8 @@ use super::korean::is_korean;
 
 /// The least gap between two words in font sizes. Letters of the same word are less than half as far apart.
 const GAP: f32 = 0.2;
+/// What a letter keeps for itself beside it.
+const BESIDE: f32 = 0.05;
 /// A 1 is as wide as all other digits, and has nothing on both sides.
 const AROUND_ONE: f32 = 0.11;
 /// How large the font can be in a line of this height, in shares of it.
@@ -49,7 +51,12 @@ impl Strip<'_> {
         let end = self.middle(last) + width(last) * size / 2.0;
         // The model sees some letters in what was added at the end.
         let inside = |place: f32| place.clamp(0.0, self.width);
-        let mut from = if start < size / 2.0 { 0.0 } else { inside(start) };
+        // The box of a line is a little larger than its letters. Most of all in short lines it matters by how much.
+        let beside = BESIDE * size;
+        let (middle, other) = (self.middle(first), self.middle(last));
+        let edges = (self.ink.first().unwrap_or(0.0) - beside, self.ink.last().unwrap_or(self.width) + beside);
+        let edges = (edges.0.min(middle - size / 4.0), edges.1.max(other + size / 4.0));
+        let mut from = inside(if start < size / 2.0 { edges.0 } else { start });
         for (index, seen) in self.seen.iter().enumerate() {
             let gap = gaps.get(index).copied().flatten().map(|(start, end)| (inside(start), inside(end)));
             let to = match (gap, self.seen.get(index + 1)) {
@@ -59,7 +66,7 @@ impl Strip<'_> {
                     let usual = middle + (self.middle(next) - middle) * share;
                     self.between(seen, next, size).unwrap_or(usual)
                 }
-                (None, None) if self.width - end < size / 2.0 => self.width,
+                (None, None) if self.width - end < size / 2.0 => edges.1,
                 (None, None) => end,
             };
             let to = inside(to);

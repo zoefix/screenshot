@@ -3,14 +3,27 @@
 use std::thread::sleep;
 use std::time::Duration;
 
+use screenshot_settings::{HotKey, Modifiers, Settings, key};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
-    VIRTUAL_KEY, VK_1, VK_CONTROL, VK_SHIFT,
+    VIRTUAL_KEY, VK_CONTROL, VK_F15, VK_F16, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
 
 use crate::geometry::Point;
+
+/// The keys of the program that is checked. No other one has them, above all not the copy that the user has installed: it
+/// would take a picture then, or record.
+const CAPTURE: VIRTUAL_KEY = VK_F15;
+const RECORD: VIRTUAL_KEY = VK_F16;
+
+/// Gives the program these keys.
+pub fn listen(settings: &mut Settings) {
+    let hot_key = |key: VIRTUAL_KEY| Some(HotKey::new(Modifiers::CONTROL.with(Modifiers::SHIFT), key.0));
+    settings.set(&key::CAPTURE_KEY, hot_key(CAPTURE));
+    settings.set(&key::RECORD_KEY, hot_key(RECORD));
+}
 
 fn send(inputs: &[INPUT]) {
     // SAFETY: The structures are complete.
@@ -43,7 +56,11 @@ pub fn press(key: VIRTUAL_KEY) {
 }
 
 pub fn press_hot_key() {
-    chord(&[VK_CONTROL, VK_SHIFT, VK_1]);
+    chord(&[VK_CONTROL, VK_SHIFT, CAPTURE]);
+}
+
+pub fn press_record_key() {
+    chord(&[VK_CONTROL, VK_SHIFT, RECORD]);
 }
 
 pub fn move_to(place: Point) {

@@ -2,18 +2,32 @@
 
 use screenshot_text::{ArrangedBlock, PlacedLine};
 
-use crate::reading::{Code, Reading};
+use crate::area::Area;
+use crate::reading::{Code, Line, Reading};
+
+/// How high lines are for whoever arranges them, compared with the boxes in which they were found. These have more room
+/// around the letters.
+const HEIGHT: f64 = 0.8;
+
+/// From the first letter to the last one. In a column of text all of them are as wide as the box.
+fn placed(line: &Line) -> PlacedLine {
+    let Area { x, y, width, height } = line.area;
+    let mut placed =
+        PlacedLine { text: line.text.clone(), x: x.into(), y: y.into(), width: width.into(), height: height.into() };
+    if let (Some(&(from, _)), Some(&(_, to))) = (line.letters.first(), line.letters.last())
+        && from < to
+        && height <= 1.5 * width
+    {
+        (placed.x, placed.width) = (from.into(), (to - from).into());
+        placed.y += placed.height * (1.0 - HEIGHT) / 2.0;
+        placed.height *= HEIGHT;
+    }
+    placed
+}
 
 impl Reading {
     fn placed(&self) -> Vec<PlacedLine> {
-        let placed = self.lines.iter().map(|line| PlacedLine {
-            text: line.text.clone(),
-            x: line.area.x.into(),
-            y: line.area.y.into(),
-            width: line.area.width.into(),
-            height: line.area.height.into(),
-        });
-        placed.collect()
+        self.lines.iter().map(placed).collect()
     }
 
     /// Lines that belong together, in the order people read them. They name the lines by their numbers.

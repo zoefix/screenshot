@@ -132,6 +132,7 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     let folder = format!("screenshot-check-{}", std::process::id());
     let folder = wishes.folder.clone().unwrap_or_else(std::env::temp_dir).join(folder);
     let mut settings = Settings::default();
+    hand::listen(&mut settings);
     // Its own thumbnails have to be seen by what looks at the screen here, and there is nobody to read hints.
     settings.set(&key::EXCLUDE_OWN_WINDOWS, false);
     settings.set(&key::HINTS_SHOWN, 3);

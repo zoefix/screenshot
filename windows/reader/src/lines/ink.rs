@@ -32,6 +32,11 @@ impl Ink {
         self.is_empty.iter().position(|is_empty| !is_empty).map(|column| column as f32)
     }
 
+    /// Where it ends.
+    pub fn last(&self) -> Option<f32> {
+        self.is_empty.iter().rposition(|is_empty| !is_empty).map(|column| (column + 1) as f32)
+    }
+
     /// How many columns have something in them around a place, without any empty one in between.
     pub fn stretch(&self, at: f32) -> f32 {
         let (before, after) = self.is_empty.split_at((at as usize).min(self.is_empty.len()));
@@ -96,6 +101,7 @@ mod tests {
         assert_eq!(ink.gap(0.0, 2.0), None);
         assert_eq!(ink.gap(9.0, 99.0), Some((10.0, 14.0)));
         assert_eq!(ink.gap(6.5, 6.5), None);
+        assert_eq!(ink.last(), Some(10.0));
         assert_eq!((ink.first(), ink.stretch(0.5), ink.stretch(9.0), ink.stretch(3.0)), (Some(0.0), 2.0, 2.0, 0.0));
     }
 

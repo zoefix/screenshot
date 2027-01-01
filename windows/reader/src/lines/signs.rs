@@ -1,5 +1,5 @@
-//! Signs that the model takes for others next to Japanese: the two slashes in front of a comment in code, and the mark
-//! for a long vowel. How much room they take tells what they are.
+//! Signs that the model takes for others next to Japanese: the two slashes in front of a comment in code, the mark for a
+//! long vowel, and the end of a word such as 開く.
 
 use super::decoder::Seen;
 use super::ink::Ink;
@@ -34,6 +34,8 @@ pub fn corrected<'a>(mut seen: Vec<Seen<'a>>, ink: &Ink, step: f32, size: f32) -
         let is_long = || ink.stretch(middle(&seen[index])) >= LONG_MARK * size;
         if is_katakana(&seen[index - 1]) && (HYPHENS.contains(text) && is_long() || text == "一" && is_followed) {
             seen[index].text = "ー";
+        } else if text == "<" && may_end_with_ku(&seen[index - 1]) && !seen.get(index + 1).is_some_and(is_latin) {
+            seen[index].text = "く";
         }
     }
     seen
@@ -41,6 +43,16 @@ pub fn corrected<'a>(mut seen: Vec<Seen<'a>>, ink: &Ink, step: f32, size: f32) -
 
 fn is_katakana(seen: &Seen<'_>) -> bool {
     seen.text.starts_with(|letter| matches!(letter, '\u{30A1}'..='\u{30FA}' | 'ー'))
+}
+
+/// Hiragana, and the characters of verbs and adverbs that are often on buttons and in menus.
+fn may_end_with_ku(seen: &Seen<'_>) -> bool {
+    const CHARACTERS: &str = "開聞書引置行続動働抜解描着付届除導早多全良高近";
+    seen.text.starts_with(|letter| matches!(letter, '\u{3041}'..='\u{3096}') || CHARACTERS.contains(letter))
+}
+
+fn is_latin(seen: &Seen<'_>) -> bool {
+    seen.text.starts_with(|letter: char| letter.is_ascii_alphanumeric() || letter == '/')
 }
 
 #[cfg(test)]
@@ -77,6 +89,15 @@ mod tests {
         assert_eq!(texts(&[("パ", 1), ("/", 6), ("ノ", 11)], &one), "パ/ノ");
         assert_eq!(texts(&[("/", 1)], &one), "/");
         assert_eq!(texts(&[], &one), "");
+    }
+
+    #[test]
+    fn words_end_with_a_letter() {
+        let ink = line(&[(18, 2), (10, 10), (3, 2)]);
+        assert_eq!(texts(&[("開", 2), ("<", 7), (".", 11)], &ink), "開く.");
+        assert_eq!(texts(&[("ば", 2), ("ら", 5), ("<", 8)], &ink), "ばらく");
+        assert_eq!(texts(&[("説", 2), ("<", 7), (".", 11)], &ink), "説<.");
+        assert_eq!(texts(&[("開", 2), ("<", 7), ("b", 11)], &ink), "開<b");
     }
 
     #[test]
