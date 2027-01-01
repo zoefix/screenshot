@@ -19,6 +19,7 @@ screenshot-marks = { path = "../marks" }
 screenshot-editor = { path = "../editor" }
 screenshot-output = { path = "../output" }
 screenshot-reading = { path = "../reading" }
+screenshot-recording = { path = "../recording" }
 screenshot-settings = { path = "../settings" }
 screenshot-store = { path = "../../core/screenshot-store" }
 
@@ -58,12 +59,14 @@ windows = { version = "0.101", features = [
     "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Threading",
     "Win32_System_SystemServices",
     "Win32_System_Time",
     "Win32_System_WinRT_Composition",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Accessibility",
     "Win32_UI_Controls_RichEdit",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_Ime",

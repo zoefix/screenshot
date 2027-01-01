@@ -25,6 +25,8 @@ use crate::geometry::{Area, Point, Size};
 #[derive(Debug, Clone)]
 pub struct Monitor {
     pub handle: HMONITOR,
+    /// What the system calls it, such as `\\.\DISPLAY1`.
+    pub name: String,
     /// Where it lies on the desktop, in pixels.
     pub place: Area,
     /// Without the taskbar, in the pixels of the monitor.
@@ -75,8 +77,10 @@ pub fn all() -> Vec<Monitor> {
                 let _ = GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut across, &mut down);
             }
             let place = area(info.monitorInfo.rcMonitor);
+            let end = info.szDevice.iter().position(|&unit| unit == 0).unwrap_or(info.szDevice.len());
             Some(Monitor {
                 handle,
+                name: String::from_utf16_lossy(&info.szDevice[..end]),
                 place,
                 work: area(info.monitorInfo.rcWork).moved(-place.left, -place.top),
                 scale: across as f32 / 96.0,

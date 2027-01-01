@@ -14,6 +14,7 @@ mod marks;
 mod picture;
 mod pins;
 mod reading;
+mod recording;
 mod stage;
 mod studio;
 mod tour;
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
-use screenshot_settings::{Language, Settings, key};
+use screenshot_settings::{Language, Settings, ShownKeys, key};
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SNAPSHOT};
 
@@ -122,6 +123,11 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     // Its own thumbnails have to be seen by what looks at the screen here, and there is nobody to read hints.
     settings.set(&key::EXCLUDE_OWN_WINDOWS, false);
     settings.set(&key::HINTS_SHOWN, 3);
+    // A recording that is over soon, with everything in the picture that needs nobody's permission.
+    settings.set(&key::COUNTDOWN, 1);
+    settings.set(&key::RECORD_RATE, 30);
+    settings.set(&key::SHOWS_CLICKS, true);
+    settings.set(&key::SHOWN_KEYS, ShownKeys::Shortcuts);
     settings.set(&key::REPLACE_SYSTEM_KEYS, wishes.changes_windows);
     settings.set(&key::HIDE_DESKTOP_ICONS, wishes.changes_windows);
     settings.save(&folder.join("settings.json")).map_err(|error| format!("cannot prepare the settings: {error}"))?;

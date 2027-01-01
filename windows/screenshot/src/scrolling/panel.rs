@@ -11,7 +11,6 @@ use windows::UI::Composition::{
 use windows::Win32::Foundation::HWND;
 use windows::core::{Result, h};
 use windows_numerics::{Vector2, Vector3};
-use windows_time::TimeSpan;
 
 use super::face::{Button, CORNER, Look, WORDS, draw, text};
 use super::layout::{self, Layout};
@@ -73,16 +72,8 @@ fn extent(size: Size) -> Vector2 {
 /// Darkens everything around an area of the monitor a little, and draws a line around it. Nothing of this lies inside.
 fn surround(easel: &Easel, frame: &ContainerVisual, all: Area, area: Area, line: i32, accent: [u8; 3]) -> Result<()> {
     let outer = area.grown(line);
-    let around = |hole: Area, all: Area| {
-        [
-            Area { bottom: hole.top, ..all },
-            Area { top: hole.bottom, ..all },
-            Area { top: hole.top, bottom: hole.bottom, right: hole.left, ..all },
-            Area { top: hole.top, bottom: hole.bottom, left: hole.right, ..all },
-        ]
-    };
     let (dark, bright) = (easel.color([0; 3], DARKNESS)?, easel.color(accent, 1.0)?);
-    for (parts, brush) in [(around(outer, all), &dark), (around(area, outer), &bright)] {
+    for (parts, brush) in [(all.around(outer), &dark), (outer.around(area), &bright)] {
         for part in parts {
             let sprite = easel.sprite(frame)?;
             sprite.SetBrush(brush)?;
@@ -160,10 +151,7 @@ impl Panel {
         self.touch.show();
         if !self.is_calm {
             self.glass.rise(easel)?;
-            let fade = easel.compositor.CreateScalarKeyFrameAnimation()?;
-            fade.InsertKeyFrame(0.0, 0.0)?;
-            fade.InsertKeyFrame(1.0, 1.0)?;
-            fade.SetDuration(TimeSpan::from_millis(150))?;
+            let fade = easel.glide(0.0, 1.0, 150)?;
             // Fading all of it as one would also touch what lies in the middle, if only by a hair, and the first picture is
             // taken just then.
             for part in self.frame.Children()? {

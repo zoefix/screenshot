@@ -35,6 +35,9 @@ mod pin;
 #[cfg(windows)]
 mod reading;
 #[cfg(windows)]
+mod recorder;
+mod recording;
+#[cfg(windows)]
 mod report;
 #[cfg(windows)]
 mod resident;
@@ -61,6 +64,7 @@ fn main() -> std::process::ExitCode {
     let result = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--diagnose", ref wishes @ ..] => diagnose::run(wishes),
         ["--watched", folder, ref wishes @ ..] => watched(folder, wishes),
+        ["--fields"] => recording::serve(),
         ref arguments => open(arguments),
     };
     match result {

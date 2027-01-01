@@ -401,7 +401,8 @@ fn blink(easel: &Easel, caret: &SpriteVisual) -> Result<()> {
     caret.StartAnimation(h!("Opacity"), &blink)
 }
 
-fn pieces(region: &Region) -> Vec<Region> {
+/// Parts of it that are not too large to be painted one after the other.
+pub fn pieces(region: &Region) -> Vec<Region> {
     let ends = |from: usize, length: usize| {
         (from..from + length).step_by(PIECE).map(move |at| (at, PIECE.min(from + length - at)))
     };

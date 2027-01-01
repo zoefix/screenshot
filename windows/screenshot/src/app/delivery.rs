@@ -18,15 +18,17 @@ use crate::freeze::{Gpu, photograph_window};
 use crate::geometry::Area;
 use crate::history::{Capture, Keeper, Kind};
 use crate::monitors::Monitor;
-use crate::notice::{Notice, reading_time};
+use crate::notice::{Notice, Page, reading_time};
 use crate::output::Parcel;
 use crate::report::now;
 use crate::source;
 use crate::texts::{self, Text};
-use crate::thumbnail::{Action, Card, Kept, largest, open, reveal, shareable};
+use crate::thumbnail::{Action, Card, Kept, largest, open, recycle, reveal, shareable};
 
 /// How large the image in the history is at most, in pixels.
 const PREVIEW: (u32, u32) = (640, 640);
+/// How much longer a notice stays that has a button, in milliseconds.
+const TO_BUTTON: u32 = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wish {
@@ -39,6 +41,8 @@ pub enum Wish {
     Edit,
     /// A long image of what scrolls through the area.
     Roll,
+    /// A movie of what happens there.
+    Record,
 }
 
 /// What was selected.
@@ -122,8 +126,8 @@ impl Work {
                     None => app.tell(texts::HISTORY_OPEN_FAILED.get(), monitor),
                 });
             }
-            // This needs no picture of what was there before.
-            Wish::Roll => {}
+            // These need no picture of what was there before.
+            Wish::Roll | Wish::Record => {}
         }
     }
 
@@ -307,6 +311,7 @@ impl App {
             kept,
             monitor: delivery.monitor,
             scale: monitor.scale,
+            clip: None,
             is_secret: self.settings.get(&key::EXCLUDE_OWN_WINDOWS),
             is_calm: self.is_calm,
         };
@@ -350,6 +355,18 @@ impl App {
         let kept = panel.kept.clone();
         let monitor = panel.monitor;
         let wish = match action {
+            Action::Copy if kept.is_movie => {
+                self.copy_movie(kept.image)?;
+                return self.thumbnails.finish(&self.easel, window, texts::COPIED.get());
+            }
+            Action::Trim => {
+                self.close_thumbnail(window)?;
+                return self.show_movie_in_studio(&kept.image);
+            }
+            Action::Delete => {
+                thread::spawn(move || recycle(&kept.image));
+                return self.close_thumbnail(window);
+            }
             Action::Copy => Wish::Copy,
             Action::Save => Wish::Save,
             Action::Pin | Action::Read => return self.use_thumbnail(window, action),
@@ -385,7 +402,7 @@ impl App {
         Ok(())
     }
 
-    fn close_thumbnail(&mut self, window: HWND) -> Result<()> {
+    pub(super) fn close_thumbnail(&mut self, window: HWND) -> Result<()> {
         self.report.say("card-closed", &[now()]);
         let monitors = self.monitors();
         self.thumbnails.close(&self.easel, window, &monitors)
@@ -430,12 +447,26 @@ impl App {
 
     /// A few words at the bottom of a monitor.
     pub(super) fn tell(&mut self, text: &str, monitor: usize) -> Result<()> {
+        self.say_on(text, None, monitor)
+    }
+
+    /// The same with a button, if there is a page in the settings of Windows that helps.
+    pub(super) fn tell_more(&mut self, (text, page): (Text, Option<Page>), monitor: usize) -> Result<()> {
+        self.say_on(text.get(), page, monitor)
+    }
+
+    fn say_on(&mut self, text: &str, page: Option<Page>, monitor: usize) -> Result<()> {
         let Some(slot) = self.slots.get(monitor).or(self.slots.first()) else { return Ok(()) };
-        let is_secret = self.settings.get(&key::EXCLUDE_OWN_WINDOWS);
-        self.notice = Some(Notice::words(&self.easel, &slot.curtain.monitor, text, is_secret, self.is_calm)?);
+        let (monitor, is_secret) = (&slot.curtain.monitor, self.settings.get(&key::EXCLUDE_OWN_WINDOWS));
+        self.notice = Some(match page {
+            Some(page) => Notice::offer(&self.easel, monitor, (text, page), is_secret, self.is_calm)?,
+            None => Notice::words(&self.easel, monitor, text, is_secret, self.is_calm)?,
+        });
         self.report.note("told", text);
+        // Whoever wants to use the button has to get there first.
+        let extra = if page.is_some() { TO_BUTTON } else { 0 };
         // SAFETY: A timer of this window.
-        unsafe { SetTimer(Some(self.window), NOTICE_TIMER, reading_time(text), None) };
+        unsafe { SetTimer(Some(self.window), NOTICE_TIMER, reading_time(text) + extra, None) };
         Ok(())
     }
 }

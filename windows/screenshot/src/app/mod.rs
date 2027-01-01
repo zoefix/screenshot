@@ -5,11 +5,16 @@
 
 mod arrivals;
 mod delivery;
+mod directing;
 mod drawing;
+mod filming;
 mod keeping;
+mod movies;
 mod outside;
 mod pinning;
 mod reading;
+mod recorded;
+mod replaying;
 mod scrolling;
 mod selecting;
 mod visit;
@@ -23,14 +28,18 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTCLIENT, KillTimer,
-    MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetTimer, TranslateMessage, WM_APP, WM_CLOSE,
-    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSKEYDOWN,
-    WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    MSG, MSGF_MENU, PostMessageW, RegisterClassW, RegisterWindowMessageW, SetTimer, TranslateMessage, WM_APP, WM_CLOSE,
+    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_ENTERIDLE, WM_HOTKEY, WM_SETCURSOR, WM_SETTINGCHANGE,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
 use self::arrivals::Arrival;
 pub use self::arrivals::Mailbox;
+use self::filming::Filming;
+use self::outside::Wanted;
+use self::replaying::Replay;
 use self::visit::{Slot, Visit};
 use crate::canvas::Easel;
 use crate::commands::Command;
@@ -42,6 +51,7 @@ use crate::output::Parcel;
 use crate::overlay;
 use crate::pin::Board;
 use crate::reading::Desk;
+use crate::recording::{Event, hide_menu};
 use crate::report::{Report, now};
 use crate::resident::{
     HotKeys, Menu, Tray, autostart, give_back_print_screen, hot_keys, instance, is_calm, use_dark_menus,
@@ -65,6 +75,8 @@ const FROST: u32 = WM_APP + 5;
 
 /// An input method has said something about the text that is being typed.
 const COMPOSED: u32 = WM_APP + 6;
+/// The screen was locked if the first parameter says so, and otherwise somebody is there again.
+const LOCKED: u32 = WM_APP + 7;
 
 /// Changes come in bunches, so wait until it has been quiet for a while.
 const SETTLE_TIMER: usize = 1;
@@ -95,6 +107,8 @@ const UPDATE_TIMER: usize = 8;
 /// Windows lets go of Print Screen within 200 milliseconds after its setting has changed.
 const PRINT_SCREEN_TIMER: usize = 9;
 const LETTING_GO: u32 = 1000;
+/// Keeping the last seconds of the screen is tried again after a failure.
+const REPLAY_TIMER: usize = 10;
 const HOUR: u32 = 60 * 60 * 1000;
 
 /// What the tray icon reports in the lower half of the second parameter: a click, and one on what it has announced.
@@ -169,11 +183,14 @@ pub struct App {
     desk: Desk,
     /// A long image that is being made.
     roll: Option<Roll>,
+    /// A recording, from the choice of what is in it until its movie is finished.
+    filming: Option<Filming>,
+    replay: Replay,
     /// An image on its way to the clipboard, and how often that was tried.
     parcel: Option<(Parcel, u32)>,
     studio: Option<Studio>,
     /// What it was asked to show last, and when, if it was there already.
-    asked: Option<(StudioWindow, Option<String>, i64)>,
+    asked: Option<(Wanted, i64)>,
     update: UpdateState,
     is_updating: bool,
     mail: (Mailbox, Receiver<Arrival>),
@@ -289,6 +306,8 @@ impl App {
             pins: Board::default(),
             desk: Desk::new(mail.0.clone()),
             roll: None,
+            filming: None,
+            replay: Replay::default(),
             home,
             parcel: None,
             studio: None,
@@ -304,6 +323,8 @@ impl App {
         app.register_keys();
         app.set_up()?;
         app.greet(setup);
+        app.rescue_left_behind();
+        app.begin_replay()?;
         Ok(app)
     }
 
@@ -363,6 +384,13 @@ impl App {
                 self.set_up()?;
             }
         }
+        let is_about_windows = name == key::EXCLUDE_OWN_WINDOWS.name;
+        if name.starts_with("record.") || is_about_windows {
+            self.follow_film()?;
+        }
+        if name.starts_with("record.") || name.starts_with("replay") {
+            self.follow_replay()?;
+        }
         Ok(())
     }
 
@@ -384,6 +412,18 @@ impl App {
             Command::ClipboardEdit | Command::ClipboardPin | Command::ClipboardText => self.use_clipboard(command),
             Command::HidePins | Command::ShowPins => self.show_pins(command == Command::ShowPins),
             Command::ClosePins => self.close_pins(),
+            Command::Record if self.filming.is_some() => {
+                self.step_film(Event::HotKey { countdown: self.settings.get(&key::COUNTDOWN) })
+            }
+            Command::Record => self.begin(command, now()),
+            Command::StopRecording
+            | Command::PauseRecording
+            | Command::RestartRecording
+            | Command::DiscardRecording
+            | Command::Draw
+            | Command::RecordControls => self.command_film(command),
+            Command::Replay => self.toggle_replay(),
+            Command::SaveReplay => self.save_replay(),
             Command::Settings => self.show_studio(StudioWindow::Settings),
             Command::Update => self.show_studio(StudioWindow::Update),
             // SAFETY: Posting to the window of this thread.
@@ -409,6 +449,13 @@ impl App {
                 self.desk_input(message)?;
             } else if self.roll.as_ref().is_some_and(|roll| roll.owns(message.hwnd)) {
                 self.roll_input(message)?;
+            } else if self.filming.as_ref().is_some_and(|filming| filming.film.owns(message.hwnd)) {
+                self.film_input(message)?;
+            } else if let Some(notice) = self.notice.as_ref().filter(|notice| notice.owns(message.hwnd))
+                && let Some(page) = notice.input(message)
+            {
+                self.notice = None;
+                thumbnail::open(page.address().as_ref());
             }
             return Ok(true);
         }
@@ -429,8 +476,15 @@ impl App {
             }
             ARRIVED => self.receive()?,
             TRAY => match second as u32 & 0xFFFF {
+                // Wherever the bar is, and even if nobody can see it, a single click ends a recording.
+                TRAY_CLICK if self.filming.as_ref().is_some_and(|filming| filming.film.state.is_running()) => {
+                    self.step_film(Event::Stop)?;
+                }
                 TRAY_CLICK | WM_CONTEXTMENU if self.visit.is_none() => {
-                    if let Some(command) = self.tray.ask(&self.menu()) {
+                    let command = self.tray.ask(&self.menu());
+                    // Nobody has looked at what has arrived while the menu was open.
+                    self.receive()?;
+                    if let Some(command) = command {
                         self.perform(command)?;
                     }
                 }
@@ -442,6 +496,7 @@ impl App {
                 SetTimer(Some(self.window), SETTLE_TIMER, SETTLE, None);
             },
             WM_TIMER => self.ring(first)?,
+            LOCKED => self.take_lock(first != 0)?,
             WM_CLOSE => return Ok(false),
             other if other == self.taskbar_restarted => self.tray.add(),
             other if other == self.command => {
@@ -461,7 +516,11 @@ impl App {
             let _ = unsafe { KillTimer(Some(self.window), timer) };
         }
         match timer {
-            SETTLE_TIMER => self.settle(),
+            SETTLE_TIMER => {
+                self.settle()?;
+                // It may have been about a screen that has another size now.
+                self.follow_replay()
+            }
             LATE_TIMER => {
                 (0..self.slots.len()).for_each(|index| self.make_do(index));
                 Ok(())
@@ -487,6 +546,7 @@ impl App {
                 self.keys.renew_print_screen();
                 Ok(())
             }
+            REPLAY_TIMER => self.renew_replay(),
             UPDATE_TIMER => {
                 self.look_for_updates(false);
                 self.look_after_history()
@@ -502,6 +562,9 @@ impl App {
             (Command::Screen, &key::SCREEN_KEY),
             (Command::Repeat, &key::REPEAT_KEY),
             (Command::Text, &key::TEXT_KEY),
+            (Command::Record, &key::RECORD_KEY),
+            (Command::StopRecording, &key::RECORD_KEY),
+            (Command::SaveReplay, &key::REPLAY_KEY),
         ];
         let label = |(command, name)| Some((command, hot_keys::label(self.settings.get(name)?)));
         Menu {
@@ -509,6 +572,9 @@ impl App {
             can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
             recent: self.keeper.recent(crate::commands::RECENT as usize),
             shows_pins: (self.pins.count() > 0).then(|| !self.pins.has_hidden()),
+            filming: self.filming_for_menu(),
+            has_replay: self.settings.get(&key::REPLAY),
+            replay_seconds: self.settings.get(&key::REPLAY_SECONDS),
             update: match &self.update {
                 UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {
                     Some(news.version.clone())
@@ -554,6 +620,8 @@ impl Drop for App {
     fn drop(&mut self) {
         self.studio = None;
         self.roll = None;
+        self.leave_film();
+        self.replay = Replay::default();
         self.desk.close();
         self.pins.clear();
         self.countdown = None;
@@ -588,6 +656,11 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
             WM_ENDSESSION if first.0 != 0 => {
                 let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
+            WM_WTSSESSION_CHANGE if matches!(first.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) => {
+                let is_locked = WPARAM((first.0 as u32 == WTS_SESSION_LOCK).into());
+                let _ = PostMessageW(Some(window), LOCKED, is_locked, LPARAM(0));
+            }
+            WM_ENTERIDLE if first.0 as u32 == MSGF_MENU => hide_menu(window, second),
             // The cursor is set whenever the pointer moves.
             WM_SETCURSOR if second.0 as u32 & 0xFFFF == HTCLIENT => return LRESULT(1),
             // Alt must not open a menu that is not there.
