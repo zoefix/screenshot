@@ -217,7 +217,7 @@ function Build-Versions {
 
         $parts = Join-Path $Work "parts-$version"
         New-Item -ItemType Directory $parts | Out-Null
-        foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe') {
+        foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe', 'screenshot-recorder.exe') {
             Copy-Item (Join-Path $Programs $name) $parts
         }
         Copy-Item (Join-Path $Programs 'Models') (Join-Path $parts 'Models') -Recurse

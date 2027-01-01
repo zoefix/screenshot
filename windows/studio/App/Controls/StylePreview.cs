@@ -1,16 +1,12 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Screenshot.Studio.Desktop;
 using Screenshot.Studio.Looks;
 using Screenshot.Studio.Painting;
-using Windows.Foundation;
 using static Screenshot.Studio.Controls.Parts;
 
 namespace Screenshot.Studio.Controls;
@@ -32,13 +28,7 @@ internal sealed partial class StylePreview : Compound
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    private readonly TextBlock _line = new()
-    {
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), FontWeight = FontWeights.Medium, FontSize = Watermark.Largest,
-        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, IsTextScaleFactorEnabled = false,
-        Opacity = 0,
-    };
-
+    private readonly WatermarkLine _line = new();
     private WriteableBitmap? _bitmap;
     private XamlRoot? _root;
     private OutputLook _look = new();
@@ -48,16 +38,14 @@ internal sealed partial class StylePreview : Compound
     /// <summary>Where the picture comes from while one look turns into the next.</summary>
     private (Pose Pose, Ground? Ground) _before;
     private long? _glide;
-    private double _widthAtLargest;
 
     /// <param name="name">What screen readers call it.</param>
     public StylePreview(string name)
     {
         Height = 280;
-        AutomationProperties.SetAccessibilityView(_line, AccessibilityView.Raw);
         AutomationProperties.SetName(_picture, name);
         _stage.Children.Add(_picture);
-        _stage.Children.Add(_line);
+        _stage.Children.Add(_line.Words);
         Content = new Border { Style = Look("WellStyle"), Child = _stage };
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -81,7 +69,7 @@ internal sealed partial class StylePreview : Compound
     /// <param name="glides">False while somebody drags a slider, which the picture must not lag behind.</param>
     internal void Show(OutputLook look, Photo? photo, bool glides)
     {
-        if (look.Watermark != _look.Watermark) Write(look.Watermark);
+        if (look.Watermark != _look.Watermark) _line.Write(look.Watermark);
         var before = Current();
         _look = look;
         _ground = Ground.Of(look, photo);
@@ -161,7 +149,7 @@ internal sealed partial class StylePreview : Compound
         return wide > 0 && height > 2 ? Pose.Of(_look, wide, (height - 2) / density) : default;
     }
 
-    private unsafe void Paint()
+    private void Paint()
     {
         if (_root is null || _pose.Zoom <= 0) return;
         var density = _root.RasterizationScale;
@@ -173,66 +161,11 @@ internal sealed partial class StylePreview : Compound
         }
         (_stage.Width, _stage.Height) = (_picture.Width, _picture.Height) = (width / density, height / density);
 
-        var buffer = _bitmap.PixelBuffer;
-        if (!WindowsRuntimeMarshal.TryGetDataUnsafe(buffer, out var pixels))
-        {
-            throw new InvalidOperationException("The pixels of the preview are out of reach.");
-        }
         var share = Motion.Ease(Progress());
         var pose = share < 1 ? Pose.Between(_before.Pose, _pose, share) : _pose;
         var paper = ActualTheme == ElementTheme.Dark ? Paper.OfNight : Paper.OfDay;
         var accent = Computer.Accent;
-        var sheet = new Sheet((byte*)pixels, width, height, density);
         var scene = new Scene(pose, _before.Ground ?? _ground, _ground, share, paper, new Rgb(accent.R, accent.G, accent.B));
-        var place = _painter.Paint(scene, sheet);
-        PlaceLine(place, sheet, density);
-        GC.KeepAlive(buffer);
-        _bitmap.Invalidate();
-    }
-
-    // The line of text on the backdrop
-
-    private void Write(string? text)
-    {
-        if (text is null)
-        {
-            _widthAtLargest = 0;
-            return;
-        }
-        _line.Text = text;
-        _line.FontSize = Watermark.Largest;
-        _line.Width = double.NaN;
-        _line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        _widthAtLargest = _line.DesiredSize.Width;
-    }
-
-    /// <summary>In the middle between the image and the lower edge, in the color that is easier to read there.</summary>
-    private void PlaceLine(Placement place, Sheet sheet, double density)
-    {
-        var strip = (place.Top + place.Height - place.Edge) / place.Scale;
-        if (_widthAtLargest == 0 || Watermark.Size(strip) is not { } size)
-        {
-            _line.Opacity = 0;
-            return;
-        }
-        var room = Watermark.Width(place.Width / place.Scale, size);
-        var zoom = place.Scale / density;
-        _line.FontSize = Watermark.Fitted(size, _widthAtLargest, room) * zoom;
-        _line.Width = double.NaN;
-        _line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var (width, height) = (Math.Min(_line.DesiredSize.Width, room * zoom), _line.DesiredSize.Height);
-        // Rounded up, or the last letter could give way to dots.
-        _line.Width = Math.Ceiling(width);
-        Canvas.SetLeft(_line, (place.Left + place.Width / 2.0) / density - width / 2);
-        Canvas.SetTop(_line, (place.Edge + (place.Top + place.Height - place.Edge) / 2.0) / density - height / 2);
-
-        var half = (int)(width * density / 2);
-        var middle = place.Left + place.Width / 2;
-        var line = (int)(height * density / 4);
-        var center = (place.Edge + place.Top + place.Height) / 2;
-        var (left, right) = (Math.Max(middle - half, 0), Math.Min(middle + half, sheet.Width));
-        var (red, green, blue) = PreviewPainter.Average(sheet, left, center - line, right, center + line);
-        _line.Foreground = new SolidColorBrush(Watermark.IsWhite(red, green, blue) ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black);
-        _line.Opacity = Watermark.Opacity;
+        Bitmaps.Draw(_bitmap, density, sheet => _line.Place(_painter.Paint(scene, sheet), sheet));
     }
 }

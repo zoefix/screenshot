@@ -13,10 +13,10 @@ use windows_numerics::{Vector2, Vector3};
 use windows_time::TimeSpan;
 
 use super::kept::Kept;
-use super::layout::{self, SHADOW};
+use super::layout::{self, Content, SHADOW};
 use super::pill::{self, INK, Label, Tone};
 use super::{FLIGHT, LEAVING};
-use crate::canvas::{Easel, Font, Weight, vector, white};
+use crate::canvas::{Easel, Font, Pen, Weight, vector, white};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
 use crate::overlay::placement::pixels;
@@ -36,6 +36,10 @@ pub enum Action {
     Share,
     Open,
     Reveal,
+    /// Cuts a movie.
+    Trim,
+    /// A movie goes into the recycle bin.
+    Delete,
     Close,
 }
 
@@ -51,6 +55,8 @@ impl Action {
             Self::Share => "\u{E72D}",
             Self::Open => "\u{E8A7}",
             Self::Reveal => "\u{E838}",
+            Self::Trim => "\u{E8C6}",
+            Self::Delete => "\u{E74D}",
             Self::Close => "\u{E711}",
         }
     }
@@ -58,6 +64,10 @@ impl Action {
 
 const RADIUS: f32 = 14.0;
 const WORDS: Font = Font::Words(12.0, Weight::Strong);
+/// What tells a movie from an image: a sign, and how long it is.
+const LENGTH: Font = Font::Words(11.0, Weight::Strong);
+const PLAY: Font = Font::Symbols(9.0);
+const DARK: [f32; 4] = [0.09, 0.09, 0.1, 0.78];
 /// How long a card takes to make room for another one, in milliseconds.
 const GLIDE: f32 = 250.0;
 
@@ -82,8 +92,20 @@ pub struct Panel {
     said: Option<&'static str>,
     accent: [u8; 3],
     pub monitor: usize,
+    clip: Option<Clip>,
     is_secret: bool,
     is_calm: bool,
+}
+
+/// What a card says about a movie.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    /// How long it is, as people read it.
+    pub length: String,
+    /// In pixels.
+    pub size: Size,
+    /// How many percent of it are done, as long as it is on its way.
+    pub percent: Option<u32>,
 }
 
 /// What a new thumbnail needs to know.
@@ -94,15 +116,18 @@ pub struct Card {
     /// The number of the monitor, and its pixels per point.
     pub monitor: usize,
     pub scale: f32,
+    /// There for a movie.
+    pub clip: Option<Clip>,
     pub is_secret: bool,
     pub is_calm: bool,
 }
 
 impl Panel {
     pub fn new(easel: &Easel, new: Card) -> Result<Self> {
-        let Card { picture, kept, monitor, scale, is_secret, is_calm } = new;
+        let Card { picture, kept, monitor, scale, clip, is_secret, is_calm } = new;
         let content = Size { width: picture.width as i32, height: picture.height as i32 };
-        let size = layout::card(content, scale);
+        // The picture of a movie has been made without knowing how large this is going to be.
+        let size = layout::card(clip.as_ref().map_or(content, |clip| layout::fitted(clip.size, scale)), scale);
         let own = Area::new(Point::default(), size);
         let extent = vector(size.width as f32, size.height as f32);
         let (wide, high) = (size.width as f32 / scale, size.height as f32 / scale);
@@ -124,7 +149,8 @@ impl Panel {
         caster.SetShadow(&cast)?;
 
         // Made later, so it lies above its shadow.
-        let card = Floating::new(easel, texts::THUMBNAIL.get(), own, Touch::Takes, is_secret)?;
+        let title = if clip.is_some() { texts::ACCESS_THUMBNAIL_MOVIE } else { texts::THUMBNAIL };
+        let card = Floating::new(easel, title.get(), own, Touch::Takes, is_secret)?;
         let root = &card.target.as_ref().expect("a new window has one").root;
         let ground = easel.sprite(root)?;
         ground.SetBrush(&paper)?;
@@ -161,6 +187,7 @@ impl Panel {
             said,
             accent: accent(),
             monitor,
+            clip,
             is_secret,
             is_calm,
         };
@@ -275,23 +302,34 @@ impl Panel {
     fn draw(&mut self, easel: &Easel) -> Result<()> {
         let (width, height) = (self.size.width as f32 / self.scale, self.size.height as f32 / self.scale);
         let whole = [0.0, 0.0, width, height];
-        let (is_hovered, hovered, said, accent) = (self.is_hovered, self.hovered, self.said, self.accent);
+        let (is_hovered, hovered, accent) = (self.is_hovered, self.hovered, self.accent);
         let buttons = self.buttons();
+        let percent = self.clip.as_ref().and_then(|clip| clip.percent);
+        // Two of these signs stand for one in the text, which others fill in differently.
+        let share = percent.map(|percent| texts::MOVIE_EXPORTING.with(&percent.to_string()).replace("%%", "%"));
+        let said = self.said.or(share.as_deref());
         let picture = easel.draw(self.size, self.scale, |pen| {
             if is_hovered || said.is_some() {
                 pen.fill(whole, RADIUS, [0.0, 0.0, 0.0, 0.42])?;
             }
             if let Some(said) = said {
                 pen.write_centered(said, WORDS, width / 2.0, height / 2.0, white(1.0))?;
-            } else if is_hovered {
+            }
+            // Otherwise the buttons tell that it is a movie, and need the room.
+            if let Some(clip) = self.clip.as_ref().filter(|clip| !is_hovered || clip.percent.is_some()) {
+                draw_length(easel, pen, &clip.length, height)?;
+            }
+            if is_hovered && self.said.is_none() {
                 for &(action, place) in &buttons {
                     let is_on = hovered == Some(action);
                     let [left, top, width, height] = place;
                     if width > height {
                         // The one that most people want has the color of the system.
-                        let is_first = action == Action::Copy;
-                        let tone = if is_first { Tone::Accent(accent) } else { Tone::Bright };
-                        let word = if is_first { texts::COPY } else { texts::SAVE };
+                        let (tone, word) = match action {
+                            Action::Copy => (Tone::Accent(accent), texts::COPY),
+                            Action::Trim => (Tone::Bright, texts::THUMBNAIL_TRIM),
+                            _ => (Tone::Bright, texts::SAVE),
+                        };
                         pill::draw(easel, pen, place, tone, Label { symbol: None, word: word.get() }, is_on)?;
                         continue;
                     }
@@ -308,7 +346,24 @@ impl Panel {
     /// In points.
     fn buttons(&self) -> Vec<(Action, [f32; 4])> {
         let (width, height) = (self.size.width as f32 / self.scale, self.size.height as f32 / self.scale);
-        layout::buttons(width, height, self.kept.capture.is_some())
+        layout::buttons(width, height, self.content())
+    }
+
+    pub fn content(&self) -> Content {
+        match &self.clip {
+            Some(Clip { percent: Some(_), .. }) => Content::Unfinished,
+            Some(_) => Content::Movie,
+            None => Content::Image { has_capture: self.kept.capture.is_some() },
+        }
+    }
+
+    /// How far a movie is, or that it is done.
+    pub fn show_progress(&mut self, easel: &Easel, percent: Option<u32>) -> Result<()> {
+        match &mut self.clip {
+            Some(clip) if clip.percent != percent => clip.percent = percent,
+            _ => return Ok(()),
+        }
+        self.draw(easel)
     }
 
     /// `at` counts from the corner of the card.
@@ -347,4 +402,17 @@ impl Panel {
         self.said = Some(words);
         self.draw(easel)
     }
+}
+
+/// In the lower left corner, because nothing else tells a movie from an image.
+fn draw_length(easel: &Easel, pen: &Pen<'_>, length: &str, height: f32) -> Result<()> {
+    const AROUND: f32 = 8.0;
+    const SIGN: f32 = 13.0;
+    let words = easel.letters.lay_out(length, LENGTH)?.1;
+    let place = layout::badge(height, words + SIGN + 2.0 * AROUND + 1.0);
+    let [left, top, _, high] = place;
+    let middle = top + high / 2.0;
+    pen.fill(place, high / 2.0, DARK)?;
+    pen.write("\u{E768}", PLAY, left + AROUND, middle, white(1.0))?;
+    pen.write(length, LENGTH, left + AROUND + SIGN, middle - 0.5, white(1.0)).map(|_| ())
 }

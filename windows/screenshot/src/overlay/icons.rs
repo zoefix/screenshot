@@ -23,6 +23,8 @@ pub enum Icon {
     Text,
     /// A long image.
     Roll,
+    /// A movie.
+    Record,
     /// Finds what is private and covers it.
     Secrets,
 }
@@ -181,6 +183,10 @@ impl Icon {
             Self::Roll => {
                 frame([2.9, 1.9, 10.2, 12.2], 2.4)?;
                 line(&UP_AND_DOWN)
+            }
+            Self::Record => {
+                ring((8.0, 8.0), 6.3)?;
+                pen.dot(x, y, 3.1, ink)
             }
             Self::Secrets => {
                 line(&[

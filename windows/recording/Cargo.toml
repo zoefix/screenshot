@@ -1,0 +1,20 @@
+[package]
+name = "screenshot-recording"
+description = "What Screenshot for Windows and its recorder say to each other, and the sizes of movies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-output = { path = "../output" }
+screenshot-settings = { path = "../settings" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

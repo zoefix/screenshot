@@ -22,7 +22,7 @@ TARGETS = ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")
 # The programs, and the libraries of the one with the windows.
 PARTS = (
     (ROOT / "windows", (
-        "screenshot", "screenshot-encoder", "screenshot-reader", "screenshot-updater", "screenshot-bridge",
+        "screenshot", "screenshot-encoder", "screenshot-reader", "screenshot-recorder", "screenshot-updater", "screenshot-bridge",
     )),
     (ROOT / "core", ("screenshot-ffi",)),
 )

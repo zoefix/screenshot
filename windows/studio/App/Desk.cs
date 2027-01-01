@@ -3,6 +3,7 @@ using Screenshot.Studio.Desktop;
 using Screenshot.Studio.History;
 using Screenshot.Studio.Keyboard;
 using Screenshot.Studio.Messages;
+using Screenshot.Studio.Movies;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Reading;
 using Screenshot.Studio.Resident;
@@ -76,6 +77,9 @@ internal sealed class Desk
 
     /// <summary>What the other program makes of them.</summary>
     public CaptureJobs Jobs { get; }
+
+    /// <summary>Whoever plays movies, makes other files of them, and knows the microphones and cameras.</summary>
+    public MovieTools Movies { get; set; } = MovieTools.Usual;
 
     public UpdateState Update { get; private set; } = new UpdateState.Unknown();
 

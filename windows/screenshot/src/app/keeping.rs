@@ -36,7 +36,7 @@ struct Gathering {
 }
 
 /// Puts something on the clipboard, and tells whether that has worked.
-type Copying = Box<dyn Fn(HWND) -> bool + Send>;
+pub(super) type Copying = Box<dyn Fn(HWND) -> bool + Send>;
 
 /// Always true at the mains, and on a computer without a battery.
 fn has_power() -> bool {
@@ -107,7 +107,7 @@ impl App {
     }
 
     /// Another program may just have the clipboard, and then this tries again in a moment.
-    fn copy_patiently(&mut self, copy: Copying, tries: u32) -> Result<()> {
+    pub(super) fn copy_patiently(&mut self, copy: Copying, tries: u32) -> Result<()> {
         if self.leaves_clipboard || copy(self.window) {
             return Ok(());
         }

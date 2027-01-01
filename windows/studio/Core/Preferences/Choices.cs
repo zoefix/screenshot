@@ -89,6 +89,42 @@ public enum ThumbnailSide
     Left,
 }
 
+/// <summary>What a recording becomes.</summary>
+public enum RecordFormat
+{
+    /// <summary>With H.264.</summary>
+    Mp4,
+    Hevc,
+    Gif,
+    Webp,
+    Apng,
+}
+
+public enum CameraShape
+{
+    Circle,
+    Square,
+}
+
+/// <summary>Where the picture of the camera rests in the recorded area.</summary>
+public enum CameraCorner
+{
+    BottomRight,
+    BottomLeft,
+    TopLeft,
+    TopRight,
+}
+
+/// <summary>Which of the keys that are pressed a recording shows.</summary>
+public enum ShownKeys
+{
+    Off,
+
+    /// <summary>Those with Ctrl, Alt or the Windows key, but nothing that is typed.</summary>
+    Shortcuts,
+    All,
+}
+
 /// <summary>What can be chosen, with the names in the file, which are the same on all systems. The app comes with the first one.</summary>
 public sealed class Names<T>
     where T : struct, Enum
@@ -148,6 +184,19 @@ public static class Choices
 
     public static Names<ThumbnailSide> Sides { get; } = new((ThumbnailSide.Right, "right"), (ThumbnailSide.Left, "left"));
 
+    public static Names<RecordFormat> RecordFormats { get; } = new(
+        (RecordFormat.Mp4, "mp4"), (RecordFormat.Hevc, "hevc"), (RecordFormat.Gif, "gif"), (RecordFormat.Webp, "webp"),
+        (RecordFormat.Apng, "apng"));
+
+    public static Names<CameraShape> CameraShapes { get; } = new((CameraShape.Circle, "circle"), (CameraShape.Square, "square"));
+
+    public static Names<CameraCorner> CameraCorners { get; } = new(
+        (CameraCorner.BottomRight, "bottomRight"), (CameraCorner.BottomLeft, "bottomLeft"), (CameraCorner.TopLeft, "topLeft"),
+        (CameraCorner.TopRight, "topRight"));
+
+    public static Names<ShownKeys> ShownKeys { get; } = new(
+        (Preferences.ShownKeys.Off, "off"), (Preferences.ShownKeys.Shortcuts, "shortcuts"), (Preferences.ShownKeys.All, "all"));
+
     /// <summary>Width divided by height, or nothing for whatever comes of it.</summary>
     public static double? Value(this OutputRatio ratio) => ratio switch
     {
@@ -159,6 +208,9 @@ public static class Choices
         OutputRatio.Tall => 9.0 / 16,
         _ => null,
     };
+
+    /// <summary>Hardly any program plays one of them as a movie, and none of them has a sound.</summary>
+    public static bool IsAnimation(this RecordFormat format) => format is RecordFormat.Gif or RecordFormat.Webp or RecordFormat.Apng;
 
     public static bool HasQuality(this ImageFormat format) =>
         format is ImageFormat.Jpeg or ImageFormat.Heic or ImageFormat.Avif or ImageFormat.Webp;

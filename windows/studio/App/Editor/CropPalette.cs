@@ -24,7 +24,14 @@ internal sealed partial class CropPalette : Compound
         (HorizontalAlignment, Visibility) = (HorizontalAlignment.Center, Visibility.Collapsed);
     }
 
-    public event Action<EditorRequest>? Wanted;
+    /// <summary>Somebody wants these proportions. Gets one of <see cref="CropRatios.All"/>.</summary>
+    public event Action<string>? RatioChosen;
+
+    /// <summary>Somebody wants everything back.</summary>
+    public event Action? ResetWanted;
+
+    /// <summary>Somebody has finished. Gets whether what is left counts.</summary>
+    public event Action<bool>? Ended;
 
     /// <summary>In the language that it is now.</summary>
     public void Speak()
@@ -39,14 +46,14 @@ internal sealed partial class CropPalette : Compound
             (button.MinWidth, button.Padding, button.AllowFocusOnInteraction) = (48, new Thickness(10, 4, 10, 5), false);
         }
         _ratios.Index = chosen;
-        _ratios.Chosen += index => Wanted?.Invoke(EditorRequest.Ratio(CropRatios.All[index]));
+        _ratios.Chosen += index => RatioChosen?.Invoke(CropRatios.All[index]);
         _above.Child = _ratios;
 
         _ways.Children.Clear();
         _ways.Children.Add(_size);
-        _ways.Children.Add(Way("editor.crop.reset", EditorRequest.ResetCrop));
-        _ways.Children.Add(Way("action.cancel", EditorRequest.EndCrop(applies: false)));
-        _ways.Children.Add(Way("editor.crop.apply", EditorRequest.EndCrop(applies: true), "AccentButtonStyle"));
+        _ways.Children.Add(Way("editor.crop.reset", () => ResetWanted?.Invoke()));
+        _ways.Children.Add(Way("action.cancel", () => Ended?.Invoke(false)));
+        _ways.Children.Add(Way("editor.crop.apply", () => Ended?.Invoke(true), "AccentButtonStyle"));
     }
 
     /// <param name="crop">Null while nobody is cropping.</param>
@@ -58,9 +65,9 @@ internal sealed partial class CropPalette : Compound
         _size.Text = FormattableString.Invariant($"{crop.Width} × {crop.Height}");
     }
 
-    private Button Way(string name, EditorRequest request, string? style = null)
+    private static Button Way(string name, Action press, string? style = null)
     {
-        var button = TextButton(T(name), () => Wanted?.Invoke(request), style);
+        var button = TextButton(T(name), press, style);
         // The keys go on with the image.
         button.AllowFocusOnInteraction = false;
         return button;

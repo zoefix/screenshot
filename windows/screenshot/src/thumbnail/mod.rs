@@ -20,10 +20,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
-pub use self::files::{open, reveal, share, shareable};
+pub use self::files::{open, recycle, reveal, share, shareable};
 pub use self::kept::{Kept, tidy};
+use self::layout::Content;
 pub use self::layout::largest;
-pub use self::panel::{Action, Card, Panel};
+pub use self::panel::{Action, Card, Clip, Panel};
 use crate::canvas::Easel;
 use crate::floating::Floating;
 use crate::geometry::{Area, Point};
@@ -84,10 +85,17 @@ impl Stack {
         self.panels.iter_mut().find(|panel| panel.window() == window)
     }
 
+    /// It goes away by itself if nobody does anything with it. One that is not finished yet stays.
+    fn rest(&self, panel: &Panel) {
+        if panel.content() != Content::Unfinished {
+            set_timer(panel.window(), REST_TIMER, self.seconds * 1000);
+        }
+    }
+
     /// `origin` is where the picture was on the desktop.
     pub fn add(&mut self, easel: &Easel, card: Card, origin: Area, monitors: &[Monitor]) -> Result<()> {
         let panel = Panel::new(easel, card)?;
-        set_timer(panel.window(), REST_TIMER, self.seconds * 1000);
+        self.rest(&panel);
         self.panels.insert(0, panel);
         self.arrange(easel, monitors, Some(origin))
     }
@@ -147,6 +155,23 @@ impl Stack {
             set_timer(window, DONE_TIMER, DONE);
         }
         Ok(())
+    }
+
+    /// How far a movie is on its way, in percent.
+    pub fn show_progress(&mut self, easel: &Easel, window: HWND, percent: u32) -> Result<()> {
+        self.panel(window).map_or(Ok(()), |panel| panel.show_progress(easel, Some(percent)))
+    }
+
+    /// The movie is in this file now. Returns false if its thumbnail has gone already.
+    pub fn complete(&mut self, easel: &Easel, window: HWND, movie: &Path) -> Result<bool> {
+        let Some(index) = self.panels.iter().position(|panel| panel.window() == window) else { return Ok(false) };
+        let panel = &mut self.panels[index];
+        (panel.kept.image, panel.kept.saved) = (movie.to_owned(), Some(movie.to_owned()));
+        panel.show_progress(easel, None)?;
+        if !panel.is_hovered() {
+            self.rest(&self.panels[index]);
+        }
+        Ok(true)
     }
 
     /// It takes longer to keep a capture than to show its thumbnail, which is the one with this image. The capture
@@ -218,7 +243,9 @@ impl Stack {
             }
             WM_MOUSELEAVE => {
                 panel.point(easel, None)?;
-                set_timer(window, REST_TIMER, self.seconds * 1000);
+                if let Some(panel) = self.panels.iter().find(|panel| panel.window() == window) {
+                    self.rest(panel);
+                }
                 Ok(None)
             }
             WM_LBUTTONDOWN => {
@@ -234,10 +261,14 @@ impl Stack {
                 let was_pressed = self.pressed.take().is_some_and(|(pressed, _)| pressed == window);
                 Ok(action.filter(|_| was_pressed).map(|action| (window, action)))
             }
-            WM_LBUTTONDBLCLK => Ok(Some((window, panel.button_at(at).unwrap_or(Action::Open)))),
+            WM_LBUTTONDBLCLK => {
+                let opens = panel.content() != Content::Unfinished;
+                let action = panel.button_at(at).or(opens.then_some(Action::Open));
+                Ok(action.map(|action| (window, action)))
+            }
             WM_RBUTTONUP => {
-                let has_capture = panel.kept.capture.is_some();
-                Ok(menu(window, has_capture).map(|action| (window, action)))
+                let content = panel.content();
+                Ok(menu(window, content).map(|action| (window, action)))
             }
             _ => Ok(None),
         }
@@ -257,7 +288,8 @@ impl Stack {
         if outwards > 2 * dy.abs() {
             return Ok(Some((window, Action::Close)));
         }
-        let Some(file) = self.panel(window).map(|panel| panel.kept.file().to_owned()) else { return Ok(None) };
+        let panel = self.panel(window).filter(|panel| panel.content() != Content::Unfinished);
+        let Some(file) = panel.map(|panel| panel.kept.file().to_owned()) else { return Ok(None) };
         stop_timer(window, REST_TIMER);
         if files::drag(window, &file)? {
             self.close(easel, window, monitors)?;
@@ -269,8 +301,8 @@ impl Stack {
 }
 
 /// Everything that can be done with one. Without a capture there is nothing that the editor could open.
-fn menu(window: HWND, has_capture: bool) -> Option<Action> {
-    const ACTIONS: [Option<(Action, texts::Text)>; 12] = [
+fn menu(window: HWND, content: Content) -> Option<Action> {
+    const IMAGE: &[Option<(Action, texts::Text)>] = &[
         Some((Action::Copy, texts::COPY)),
         Some((Action::Read, texts::SELECTION_READ)),
         Some((Action::Save, texts::SAVE)),
@@ -284,10 +316,27 @@ fn menu(window: HWND, has_capture: bool) -> Option<Action> {
         None,
         Some((Action::Close, texts::CLOSE)),
     ];
+    const MOVIE: &[Option<(Action, texts::Text)>] = &[
+        Some((Action::Copy, texts::COPY)),
+        Some((Action::Trim, texts::THUMBNAIL_TRIM)),
+        Some((Action::Share, texts::SHARE)),
+        None,
+        Some((Action::Open, texts::OPEN)),
+        Some((Action::Reveal, texts::REVEAL)),
+        None,
+        Some((Action::Delete, texts::HISTORY_DELETE)),
+        Some((Action::Close, texts::CLOSE)),
+    ];
+    const UNFINISHED: &[Option<(Action, texts::Text)>] = &[Some((Action::Close, texts::CLOSE))];
+    let (actions, has_capture) = match content {
+        Content::Image { has_capture } => (IMAGE, has_capture),
+        Content::Movie => (MOVIE, false),
+        Content::Unfinished => (UNFINISHED, false),
+    };
     // SAFETY: The menu lives until its choice is known.
     let chosen = unsafe {
         let list = CreatePopupMenu().ok()?;
-        for (index, entry) in ACTIONS.iter().enumerate() {
+        for (index, entry) in actions.iter().enumerate() {
             let _ = match entry {
                 Some((Action::Edit, _)) if !has_capture => Ok(()),
                 Some((_, text)) => AppendMenuW(list, MF_STRING, index + 1, &HSTRING::from(text.get())),
@@ -303,5 +352,5 @@ fn menu(window: HWND, has_capture: bool) -> Option<Action> {
         chosen.0
     };
     let index = usize::try_from(chosen).ok()?.checked_sub(1)?;
-    ACTIONS.get(index).copied().flatten().map(|(action, _)| action)
+    actions.get(index).copied().flatten().map(|(action, _)| action)
 }

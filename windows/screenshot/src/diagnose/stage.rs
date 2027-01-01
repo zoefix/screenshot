@@ -34,7 +34,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
     WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, WM_CLOSE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, HWND_TOPMOST, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WM_CLOSE,
+};
 use windows::core::{Error, PCWSTR, Result, w};
 
 use super::hand::{click, move_to};
@@ -133,6 +135,38 @@ pub fn wait_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
     Err("the program does not take the keyboard back".into())
 }
 
+/// Clicks where the mouse is, so that a window of this class gets the keyboard. Once in a hundred times nothing comes of a
+/// click, and then people do it again.
+pub fn click_for_keyboard(class: PCWSTR) -> std::result::Result<(), String> {
+    for _ in 0..2 {
+        click();
+        if wait_for_keyboard(class).is_ok() {
+            return Ok(());
+        }
+        println!("a click was in vain, and a {} has the keyboard", class_in_front());
+    }
+    click();
+    wait_for_keyboard(class)
+}
+
+/// Once in a while a window of the system comes in front of another one. Whoever wants to go on there clicks on its title,
+/// which is so many pixels below its upper edge.
+pub fn click_on_title(window: HWND, below: i32) -> std::result::Result<(), String> {
+    println!("a {} was in front of a window that is needed", class_in_front());
+    let mut place = RECT::default();
+    // SAFETY: Both fail without harm if the window has gone.
+    unsafe {
+        let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, how);
+        GetWindowRect(window, &mut place).map_err(|error| error.to_string())?;
+    }
+    move_to(Point::new((place.left + place.right) / 2, place.top + below));
+    sleep(Duration::from_millis(100));
+    click();
+    sleep(Duration::from_millis(300));
+    Ok(())
+}
+
 /// Opens a menu, as programs have them, and leaves it open. It closes by itself when somebody clicks elsewhere.
 pub fn open_menu(at: Point) -> std::result::Result<(), String> {
     // SAFETY: Only posts a message to the page, which has to open its menu itself.
@@ -198,7 +232,8 @@ pub fn close_window_in_front(class: &str) -> std::result::Result<(), String> {
     unsafe {
         let window = GetForegroundWindow();
         PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())?;
-        for _ in 0..200 {
+        // Those of the system take their time on slow machines.
+        for _ in 0..1000 {
             if !IsWindowVisible(window).as_bool() || class_in_front() != class {
                 return Ok(());
             }

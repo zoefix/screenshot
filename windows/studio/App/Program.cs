@@ -83,7 +83,7 @@ internal static class Program
                 switch (message)
                 {
                     case ToStudio.Show show:
-                        keeper.Show(show.Window, show.Pane, show.Capture);
+                        keeper.Show(show);
                         break;
                     case ToStudio.Close:
                         Finish();

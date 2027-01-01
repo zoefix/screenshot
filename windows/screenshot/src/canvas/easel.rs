@@ -10,7 +10,7 @@ use windows::UI::Color;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
     CompositionColorBrush, CompositionDrawingSurface, CompositionGraphicsDevice, CompositionStretch,
-    CompositionSurfaceBrush, Compositor, ContainerVisual, SpriteVisual,
+    CompositionSurfaceBrush, Compositor, ContainerVisual, ScalarKeyFrameAnimation, SpriteVisual,
 };
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct2D::{
@@ -27,6 +27,7 @@ use windows::Win32::System::WinRT::{
 };
 use windows::core::{Interface, Result};
 use windows_numerics::Vector2;
+use windows_time::TimeSpan;
 
 use super::{Letters, Pen};
 use crate::freeze::Gpu;
@@ -130,6 +131,15 @@ impl Easel {
         let sprite = self.compositor.CreateSpriteVisual()?;
         parent.Children()?.InsertAtTop(&sprite)?;
         Ok(sprite)
+    }
+
+    /// A way from one number to another, mostly of an opacity. `time` is in milliseconds.
+    pub fn glide(&self, from: f32, to: f32, time: i64) -> Result<ScalarKeyFrameAnimation> {
+        let way = self.compositor.CreateScalarKeyFrameAnimation()?;
+        way.InsertKeyFrame(0.0, from)?;
+        way.InsertKeyFrame(1.0, to)?;
+        way.SetDuration(TimeSpan::from_millis(time))?;
+        Ok(way)
     }
 
     /// `opacity` goes from 0 to 1.

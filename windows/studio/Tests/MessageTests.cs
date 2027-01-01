@@ -69,7 +69,7 @@ public sealed class MessageTests
     public void A_page_that_this_version_does_not_have_leads_to_the_window()
     {
         var read = MessageReader.Read("""{"type":"show","window":"settings","pane":"history"}"""u8.ToArray());
-        Assert.Equal(new ToStudio.Show(WindowKind.Settings, null, null), read);
+        Assert.Equal(new ToStudio.Show(WindowKind.Settings, null, null, null), read);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class MessageTests
         ToStudio.Show show => new()
         {
             ["type"] = "show", ["window"] = show.Window.ToString().ToLowerInvariant(), ["pane"] = show.Pane?.ToString().ToLowerInvariant(),
-            ["capture"] = show.Capture,
+            ["capture"] = show.Capture, ["movie"] = show.Movie,
         },
         ToStudio.TakenKeys taken => new() { ["type"] = "taken-keys", ["names"] = JsonSerializer.SerializeToNode(taken.Names) },
         ToStudio.Formats formats => new()
@@ -189,6 +189,7 @@ public sealed class MessageTests
             "use" => new FromStudio.Use(
                 Texts("captures"), CaptureActions.Names.Find(Text("action"))!.Value,
                 message.TryGetProperty("scale", out var scale) ? scale.GetDouble() : 1),
+            "made" => new FromStudio.Made(Text("path")),
             "import" => new FromStudio.Import(Texts("paths")),
             var type => throw new InvalidOperationException($"nobody here says {type}"),
         };

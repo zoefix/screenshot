@@ -22,6 +22,8 @@ pub enum StudioWindow {
     History,
     /// There can be one for each capture.
     Editor,
+    /// Cuts a movie and makes other files of it. There can be one for each movie.
+    Movie,
 }
 
 /// What can be done with captures of the history.
@@ -52,6 +54,7 @@ pub enum Pane {
     Shortcuts,
     Capture,
     Style,
+    Recording,
     Privacy,
     About,
 }
@@ -123,6 +126,8 @@ pub enum ToStudio {
         pane: Option<Pane>,
         /// The one that the editor opens.
         capture: Option<String>,
+        /// The path of the one to cut.
+        movie: Option<String>,
     },
     /// The names of the settings with hot keys that another program has already.
     TakenKeys {
@@ -180,6 +185,10 @@ pub enum FromStudio {
         /// How many times as many pixels the images get in both directions, if somebody wants them smaller.
         #[serde(default = "as_it_is", skip_serializing_if = "is_as_it_is")]
         scale: f64,
+    },
+    /// A movie was made in this file. It goes to the clipboard if the user wants that for recordings.
+    Made {
+        path: String,
     },
     /// Files with pictures from elsewhere. Each becomes a capture and opens in the editor.
     Import {

@@ -2,12 +2,17 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use crate::Result;
 use crate::keys::Keys;
 use crate::password::Password;
 
 const HDIUTIL: &str = "/usr/bin/hdiutil";
+/// How often to ask a volume to go, and how long to wait in between.
+const TRIES: u32 = 10;
+const PAUSE: Duration = Duration::from_millis(500);
 const FILE: &str = "Screenshot 金鑰.txt";
 /// What stands before the keys.
 const MARK: &str = "KEYS ";
@@ -101,9 +106,15 @@ fn hdiutil(wishes: &[&str], image: &Path, password: &Password) -> Result<String>
     if answer.status.success() { Ok(String::from_utf8(answer.stdout)?) } else { Err("hdiutil has failed".into()) }
 }
 
+/// The system may be looking into a new volume, and then it cannot go for a moment.
 fn detach(folder: &Path) -> bool {
-    let mut command = Command::new(HDIUTIL);
-    command.arg("detach").arg(folder).arg("-quiet").status().is_ok_and(|status| status.success())
+    (0..TRIES).any(|time| {
+        if time > 0 {
+            thread::sleep(PAUSE);
+        }
+        let mut command = Command::new(HDIUTIL);
+        command.arg("detach").arg(folder).arg("-quiet").status().is_ok_and(|status| status.success())
+    })
 }
 
 /// Where the volume is, from the list that `hdiutil` gives.

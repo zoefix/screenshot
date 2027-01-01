@@ -25,6 +25,12 @@ pub struct Edge {
 }
 
 impl Style {
+    /// For a look that somebody else has put together, such as the one around a movie. `picture` is the file behind it.
+    pub fn with(look: OutputLook, picture: Option<PathBuf>) -> Self {
+        let picture = picture.filter(|_| look.backdrop == Some(Backdrop::Picture));
+        Self { look, is_reduced: false, picture }
+    }
+
     /// The style of the settings, or the one that the user has picked for a single image.
     pub fn new(settings: &Settings, surroundings: &Surroundings, picked: Option<OutputStyle>) -> Self {
         let look = look(settings, picked.unwrap_or_else(|| settings.get(&key::STYLE)));

@@ -82,6 +82,8 @@ keys! {
     user REPEAT_KEY: Option<HotKey> = "shortcut.repeat", None, usable;
     user DELAYED_KEY: Option<HotKey> = "shortcut.delayed", None, usable;
     user TEXT_KEY: Option<HotKey> = "shortcut.text", None, usable;
+    user RECORD_KEY: Option<HotKey> = "shortcut.record", Some(HotKey::new(CONTROL_SHIFT, 0x32)), usable;
+    user REPLAY_KEY: Option<HotKey> = "shortcut.replay", None, usable;
     // Print Screen opens this app instead of the Snipping Tool.
     user REPLACE_SYSTEM_KEYS: bool = "shortcut.replaceSystem", false;
 
@@ -119,6 +121,38 @@ keys! {
     user SCALE: ImageScale = "output.scale", ImageScale::Native;
     user COPY_WHEN_SAVING: bool = "output.copyWhenSaving", true;
 
+    // Recording
+    user RECORD_FORMAT: RecordFormat = "record.format", RecordFormat::Mp4;
+    user RECORD_RATE: u32 = "record.framesPerSecond", 60, |rate| rate.clamp(5, 120);
+    user RECORD_SCALE: ImageScale = "record.scale", ImageScale::Native;
+    // Seconds before a recording begins, 0 for none.
+    user COUNTDOWN: u32 = "record.countdown", 3, |seconds| seconds.min(10);
+    user RECORDS_SYSTEM_SOUND: bool = "record.systemSound", true;
+    user RECORDS_MICROPHONE: bool = "record.microphone", false;
+    // The identifiers are empty for the devices that the system prefers.
+    user MICROPHONE: String = "record.microphoneID", String::new(), short;
+    user RECORDS_POINTER: bool = "record.pointer", true;
+    user SHOWS_CLICKS: bool = "record.clicks", false;
+    user SHOWS_CAMERA: bool = "record.camera", false;
+    user CAMERA: String = "record.cameraID", String::new(), short;
+    user CAMERA_SHAPE: CameraShape = "record.cameraShape", CameraShape::Circle;
+    user CAMERA_IS_MIRRORED: bool = "record.cameraMirrored", true;
+    // The diameter in points.
+    user CAMERA_SIZE: f64 = "record.cameraSize", 144.0, |size| size.clamp(72.0, 480.0);
+    user CAMERA_CORNER: CameraCorner = "record.cameraCorner", CameraCorner::BottomRight;
+    user SHOWN_KEYS: ShownKeys = "record.keys", ShownKeys::Off;
+    // What is drawn during a recording goes away by itself after a few seconds.
+    user DRAWING_FADES: bool = "record.drawingFades", false;
+    user COPY_RECORDING: bool = "record.copy", true;
+
+    // The last seconds of a display are kept all the time, to save something that has just happened.
+    user REPLAY: bool = "replay", false;
+    user REPLAY_SECONDS: u32 = "replay.seconds", 30, |seconds| match seconds {
+        0..=22 => 15,
+        23..=45 => 30,
+        _ => 60,
+    };
+
     // Annotations: how each tool was used last, as JSON in a text.
     own MARK_STYLES: String = "marks.styles", String::new();
     // The same for the editor, which has a memory of its own.
@@ -146,6 +180,8 @@ keys! {
     own PRINT_SCREEN_BEFORE: Option<i64> = "state.printScreenBefore", None;
     // How often there was a hint about the keys.
     own HINTS_SHOWN: u32 = "state.hintsShown", 0;
+    // The folder of a movie that is being made, to rescue it after a sudden end.
+    own UNFINISHED_RECORDING: String = "state.unfinishedRecording", String::new(), short;
     // The last area, to capture it again: left, top, width and height on the desktop in pixels.
     own LAST_AREA: Option<[i32; 4]> = "state.lastArea", None;
 }

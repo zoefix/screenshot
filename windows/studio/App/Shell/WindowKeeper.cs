@@ -3,14 +3,15 @@ using Screenshot.Studio.Editor;
 using Screenshot.Studio.Guide;
 using Screenshot.Studio.History;
 using Screenshot.Studio.Messages;
+using Screenshot.Studio.Movies;
 using Screenshot.Studio.Settings;
 using Screenshot.Studio.Updating;
 
 namespace Screenshot.Studio.Shell;
 
 /// <summary>
-/// Opens the windows, of which there is one of each kind at most, except for the editor, which there can be for each capture. Notices when
-/// all of them are gone.
+/// Opens the windows, of which there is one of each kind at most. Only an editor can be there for each capture, and a window to cut for
+/// each movie. Notices when all of them are gone.
 /// </summary>
 internal sealed class WindowKeeper
 {
@@ -18,7 +19,7 @@ internal sealed class WindowKeeper
     private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(1.5);
 
     private readonly Desk _desk;
-    private readonly Dictionary<(WindowKind Kind, string? Capture), IStudioWindow> _windows = [];
+    private readonly Dictionary<(WindowKind Kind, string? Subject), IStudioWindow> _windows = [];
     private readonly DispatcherQueueTimer _clock;
 
     public WindowKeeper(Desk desk)
@@ -30,7 +31,7 @@ internal sealed class WindowKeeper
         {
             if (_windows.Count == 0) Idle?.Invoke();
         };
-        desk.Wanted += Show;
+        desk.Wanted += (kind, pane, capture) => Show(new ToStudio.Show(kind, pane, capture, null));
         desk.Deleted += captures =>
         {
             foreach (var capture in captures) Close(WindowKind.Editor, capture);
@@ -42,23 +43,31 @@ internal sealed class WindowKeeper
     /// <summary>Nobody has needed a window for a while.</summary>
     public event Action? Idle;
 
-    /// <summary>Shows a window, or brings it to the front if it is there already.</summary>
-    /// <param name="pane">A page of the settings. Without one they stay where they are.</param>
-    /// <param name="capture">The one that the editor opens. Without one there is nothing to edit.</param>
-    public void Show(WindowKind kind, Pane? pane, string? capture)
+    /// <summary>
+    /// Shows a window, or brings it to the front if it is there already. Without a page the settings stay where they are, and without a
+    /// capture or a movie there is nothing to work on.
+    /// </summary>
+    public void Show(ToStudio.Show wish)
     {
         _clock.Stop();
         try
         {
-            if (kind == WindowKind.Editor && !HistoryChange.IsId(capture)) return;
-            var key = (kind, kind == WindowKind.Editor ? capture : null);
+            var subject = wish.Window switch
+            {
+                WindowKind.Editor => wish.Capture,
+                WindowKind.Movie => wish.Movie,
+                _ => null,
+            };
+            if (wish.Window == WindowKind.Editor && !HistoryChange.IsId(subject)) return;
+            if (wish.Window == WindowKind.Movie && (subject is null || !Path.IsPathFullyQualified(subject))) return;
+            var key = (wish.Window, subject);
             if (_windows.TryGetValue(key, out var window))
             {
-                if (window is SettingsWindow settings && pane is { } wanted) settings.Open(wanted);
+                if (window is SettingsWindow settings && wish.Pane is { } wanted) settings.Open(wanted);
             }
             else
             {
-                _windows[key] = window = Make(kind, pane, capture);
+                _windows[key] = window = Make(wish.Window, wish.Pane, subject);
                 window.Frame.Closed += () =>
                 {
                     _windows.Remove(key);
@@ -85,12 +94,14 @@ internal sealed class WindowKeeper
         if (_windows.TryGetValue((kind, capture), out var window)) window.Frame.Window.Close();
     }
 
-    private IStudioWindow Make(WindowKind kind, Pane? pane, string? capture) => kind switch
+    /// <param name="subject">The capture or the movie that it is about.</param>
+    private IStudioWindow Make(WindowKind kind, Pane? pane, string? subject) => kind switch
     {
         WindowKind.Guide => new GuideWindow(_desk),
         WindowKind.Update => new UpdateWindow(_desk),
         WindowKind.History => new HistoryWindow(_desk, TimeProvider.System),
-        WindowKind.Editor => new EditorWindow(_desk, capture!),
+        WindowKind.Editor => new EditorWindow(_desk, subject!),
+        WindowKind.Movie => new MovieWindow(_desk, subject!),
         _ => new SettingsWindow(_desk, pane ?? Pane.General),
     };
 }

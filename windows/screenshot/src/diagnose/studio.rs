@@ -44,23 +44,26 @@ pub fn program() -> Option<PathBuf> {
 pub fn check(program: &Path, app: &Watched, pictures: Option<&Path>) -> Result<(), String> {
     for time in ["for the first time", "once more"] {
         let picture = pictures.map(|folder| folder.join("settings.png"));
-        open(program, Command::Settings, &format!("the window of the settings {time}"), app, picture)?;
+        let name = format!("the window of the settings {time}");
+        open(program, &name, app, picture, || app.ask(Command::Settings), |_| Ok(()))?;
     }
     Ok(())
 }
 
 /// Opens a window, closes it again as soon as there is something in it, and waits until nothing is left of the program.
-/// `name` is what people call it, and `picture` a file for what it looks like.
+/// `name` is what people call it, `picture` a file for what it looks like, `ask` does what makes it open, and `work` is what
+/// to do in it.
 pub fn open(
     program: &Path,
-    command: Command,
     name: &str,
     app: &Watched,
     picture: Option<PathBuf>,
+    ask: impl FnOnce() -> Result<(), String>,
+    work: impl FnOnce(HWND) -> Result<(), String>,
 ) -> Result<(), String> {
     app.forget();
     let start = now();
-    app.ask(command)?;
+    ask()?;
     let (window, process) = wait_for(|| window_of(program)).ok_or_else(|| format!("{name} does not open"))?;
     let visible = milliseconds(start, now());
     let drawn = wait_for(|| photograph(window).filter(|(pixels, _)| is_drawn(pixels)));
@@ -75,6 +78,7 @@ pub fn open(
     if time > LONGEST_WAIT {
         println!("that is more than the {LONGEST_WAIT} ms that people get to wait at most");
     }
+    work(window)?;
 
     // SAFETY: Only asks it to close, as its user does.
     unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())? };

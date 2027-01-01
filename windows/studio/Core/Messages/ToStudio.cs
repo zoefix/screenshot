@@ -13,6 +13,9 @@ public enum WindowKind
 
     /// <summary>There can be one for each capture.</summary>
     Editor,
+
+    /// <summary>There can be one for each movie.</summary>
+    Movie,
 }
 
 /// <summary>The pages of the settings, in the order of the sidebar.</summary>
@@ -22,6 +25,7 @@ public enum Pane
     Shortcuts,
     Capture,
     Style,
+    Recording,
     Privacy,
     About,
 }
@@ -45,7 +49,8 @@ public abstract record ToStudio
 
     /// <summary>Shows a window, or brings it to the front.</summary>
     /// <param name="Capture">The one that the editor opens.</param>
-    public sealed record Show(WindowKind Window, Pane? Pane, string? Capture) : ToStudio;
+    /// <param name="Movie">The path of the one to cut.</param>
+    public sealed record Show(WindowKind Window, Pane? Pane, string? Capture, string? Movie) : ToStudio;
 
     /// <summary>The names of the settings with hot keys that another program has already.</summary>
     public sealed record TakenKeys(IReadOnlyList<string> Names) : ToStudio;

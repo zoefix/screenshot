@@ -20,7 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_C, VK_CONTROL, VK_ESC
 use windows::core::PWSTR;
 
 use self::page::{Page, Words, words};
-use super::hand::{chord, click, drag, move_to, press, press_hot_key};
+use super::hand::{chord, drag, move_to, press, press_hot_key};
 use super::stage;
 use super::watched::Watched;
 use crate::geometry::{Area, Point};
@@ -113,8 +113,7 @@ fn show_card(
     keep("text")?;
 
     // Whoever clicks into the text wants to work with it.
-    click();
-    stage::wait_for_keyboard(CARD)?;
+    stage::click_for_keyboard(CARD)?;
     chord(&[VK_CONTROL, VK_A]);
     sleep(Duration::from_millis(60));
     keep("selected text")?;

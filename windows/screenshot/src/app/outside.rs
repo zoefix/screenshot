@@ -1,6 +1,6 @@
 //! The other programs of the app: the one with the windows, and the one that looks for new versions.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,16 @@ use crate::texts;
 const SOMETIMES: f64 = 6.0 * 60.0 * 60.0;
 /// The program with the windows stays for a longer time than this after it has shown one, in milliseconds.
 const SOONEST_END: f64 = 1000.0;
+
+/// What the program with the windows is asked to show.
+#[derive(Debug, Clone)]
+pub struct Wanted {
+    window: StudioWindow,
+    /// The one that the editor opens.
+    capture: Option<String>,
+    /// The path of the one to cut.
+    movie: Option<String>,
+}
 
 fn seconds_since_1970() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |time| time.as_secs_f64())
@@ -64,11 +74,21 @@ impl App {
 
     /// `capture` is the one that the editor opens.
     pub(super) fn show_in_studio(&mut self, window: StudioWindow, capture: Option<String>) -> Result<()> {
+        self.ask_studio(Wanted { window, capture, movie: None })
+    }
+
+    /// Opens a movie to be cut, or to make another file of it.
+    pub(super) fn show_movie_in_studio(&mut self, movie: &Path) -> Result<()> {
+        let movie = Some(movie.to_string_lossy().into_owned());
+        self.ask_studio(Wanted { window: StudioWindow::Movie, capture: None, movie })
+    }
+
+    fn ask_studio(&mut self, wanted: Wanted) -> Result<()> {
         // Whatever becomes of its thumbnail, somebody works with it now.
-        if let Some(id) = &capture {
+        if let Some(id) = &wanted.capture {
             self.keeper.hold(id);
         }
-        self.asked = self.studio.is_some().then(|| (window, capture.clone(), now()));
+        self.asked = self.studio.is_some().then(|| (wanted.clone(), now()));
         if self.studio.is_none() {
             let mail = self.mail.0.clone();
             match Studio::start(move |message| mail.post(Arrival::Studio(message))) {
@@ -98,14 +118,15 @@ impl App {
             // Otherwise its window would stay behind the one that is in front.
             // SAFETY: Only names the process.
             let _ = unsafe { AllowSetForegroundWindow(studio.process()) };
-            studio.say(ToStudio::Show { window, pane: None, capture });
+            let Wanted { window, capture, movie } = wanted;
+            studio.say(ToStudio::Show { window, pane: None, capture, movie });
             self.report.say("studio", &[now()]);
         }
         Ok(())
     }
 
     /// Everything that may have changed.
-    fn tell_studio(&self) {
+    pub(super) fn tell_studio(&self) {
         if let Some(studio) = &self.studio {
             studio.say(ToStudio::Settings { values: self.settings.values() });
             studio.say(ToStudio::TakenKeys { names: self.taken.iter().map(|&name| name.to_owned()).collect() });
@@ -128,9 +149,7 @@ impl App {
             self.register_keys();
             // It was about to end when it was asked for another window, and has never heard of it.
             return match self.asked.take() {
-                Some((window, capture, time)) if milliseconds(time, now()) < SOONEST_END => {
-                    self.show_in_studio(window, capture)
-                }
+                Some((wanted, time)) if milliseconds(time, now()) < SOONEST_END => self.ask_studio(wanted),
                 _ => Ok(()),
             };
         };
@@ -167,6 +186,13 @@ impl App {
                 self.tell_studio();
             }
             FromStudio::Use { captures, action, scale } => self.use_captures(captures, action, scale)?,
+            FromStudio::Made { path } => {
+                self.report.note("made", &path);
+                let path = PathBuf::from(path);
+                if self.settings.get(&key::COPY_RECORDING) && path.is_absolute() && path.is_file() {
+                    self.copy_movie(path)?;
+                }
+            }
             FromStudio::Import { paths } => self.import_files(paths.into_iter().map(PathBuf::from).collect())?,
         }
         Ok(())

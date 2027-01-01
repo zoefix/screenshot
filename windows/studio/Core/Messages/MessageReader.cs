@@ -31,7 +31,9 @@ public static class MessageReader
             Text(message, "history")),
         "settings" => new ToStudio.Settings(Values(message.GetProperty("values"))),
         "show" => Window(Text(message, "window")) is { } window
-            ? new ToStudio.Show(window, TextOrNull(message, "pane") is { } pane ? PaneNamed(pane) : null, TextOrNull(message, "capture"))
+            ? new ToStudio.Show(
+                window, TextOrNull(message, "pane") is { } pane ? PaneNamed(pane) : null, TextOrNull(message, "capture"),
+                TextOrNull(message, "movie"))
             : null,
         "taken-keys" => new ToStudio.TakenKeys(Texts(message, "names")),
         "update" => State(message) is { } state ? new ToStudio.Update(state) : null,
@@ -95,6 +97,7 @@ public static class MessageReader
         "update" => WindowKind.Update,
         "history" => WindowKind.History,
         "editor" => WindowKind.Editor,
+        "movie" => WindowKind.Movie,
         _ => null,
     };
 
@@ -104,6 +107,7 @@ public static class MessageReader
         "shortcuts" => Pane.Shortcuts,
         "capture" => Pane.Capture,
         "style" => Pane.Style,
+        "recording" => Pane.Recording,
         "privacy" => Pane.Privacy,
         "about" => Pane.About,
         _ => null,

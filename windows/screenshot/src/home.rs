@@ -25,6 +25,8 @@ pub struct Home {
     pub thumbnails: PathBuf,
     /// The captures that are kept.
     pub history: PathBuf,
+    /// The last seconds of a screen, as long as the user wants them.
+    pub replay: PathBuf,
     save_folder: PathBuf,
 }
 
@@ -48,6 +50,7 @@ impl Home {
             backdrops: roaming.join("Backdrops"),
             thumbnails: local.join("Thumbnails"),
             history: local.join("History"),
+            replay: local.join("Replay"),
             save_folder: pictures.join("Screenshots"),
         })
     }
@@ -59,6 +62,7 @@ impl Home {
             backdrops: folder.join("Backdrops"),
             thumbnails: folder.join("Thumbnails"),
             history: folder.join("History"),
+            replay: folder.join("Replay"),
             save_folder: folder.join("Saved"),
         }
     }

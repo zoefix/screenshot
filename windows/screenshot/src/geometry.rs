@@ -90,6 +90,16 @@ impl Area {
         (!shared.is_empty()).then_some(shared)
     }
 
+    /// What is left of it around a hole: above, below, to the left and to the right of it.
+    pub fn around(self, hole: Self) -> [Self; 4] {
+        [
+            Self { bottom: hole.top, ..self },
+            Self { top: hole.bottom, ..self },
+            Self { top: hole.top, bottom: hole.bottom, right: hole.left, ..self },
+            Self { top: hole.top, bottom: hole.bottom, left: hole.right, ..self },
+        ]
+    }
+
     /// The same size, as far inside the bounds as possible.
     pub fn kept_within(self, bounds: Self) -> Self {
         let dx = (bounds.right - self.right).min(0).max(bounds.left - self.left);
@@ -122,6 +132,18 @@ mod tests {
         let large = Area::new(Point::new(5, 5), Size { width: 3000, height: 100 });
         assert_eq!(large.kept_within(MONITOR).left, 0);
         assert_eq!(Point::new(-5, 2000).within(MONITOR), Point::new(0, 1080));
+    }
+
+    #[test]
+    fn what_is_around_a_hole_leaves_nothing_out() {
+        let hole = Area { left: 100, top: 200, right: 700, bottom: 500 };
+        let parts = MONITOR.around(hole);
+        let pixels = |area: Area| area.width() * area.height();
+        assert_eq!(parts.into_iter().map(pixels).sum::<i32>(), pixels(MONITOR) - pixels(hole));
+        assert!(parts.iter().all(|part| part.shared_with(hole).is_none()));
+        assert_eq!(parts[3], Area { left: 700, top: 200, right: 1920, bottom: 500 });
+        // Nothing is around something that is just as large.
+        assert!(MONITOR.around(MONITOR).into_iter().all(Area::is_empty));
     }
 
     #[test]

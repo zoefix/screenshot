@@ -5,6 +5,7 @@ using Screenshot.Studio.Editor;
 using Screenshot.Studio.Guide;
 using Screenshot.Studio.History;
 using Screenshot.Studio.Messages;
+using Screenshot.Studio.Movies;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Settings;
 using Screenshot.Studio.Shell;
@@ -28,12 +29,14 @@ internal sealed partial class Subject : IDisposable
         Desk.Receive(PretendResident.Formats);
         // Nobody reads anything here, and what the user has copied stays where it is.
         (Desk.Reader, Desk.CopyText) = (new SampleReader(), _ => Task.FromResult(true));
+        Desk.Movies = SampleMovie.Tools;
         _window = kind switch
         {
             WindowKind.Guide => new GuideWindow(Desk),
             WindowKind.Update => new UpdateWindow(Desk),
             WindowKind.History => new HistoryWindow(Desk, SampleCaptures.Time),
             WindowKind.Editor => new EditorWindow(Desk, SampleCaptures.Marked),
+            WindowKind.Movie => new MovieWindow(Desk, SampleMovie.Place),
             _ => new SettingsWindow(Desk, Pane.General),
         };
     }
@@ -50,6 +53,8 @@ internal sealed partial class Subject : IDisposable
 
     public EditorWindow Editor => (EditorWindow)_window;
 
+    public MovieWindow Movie => (MovieWindow)_window;
+
     /// <summary>Something that is in the way for one picture only.</summary>
     public IDisposable? Obstacle { get; set; }
 
@@ -65,6 +70,7 @@ internal sealed partial class Subject : IDisposable
         Desk.Receive(_resident.Settings);
         Desk.Receive(new ToStudio.TakenKeys([]));
         Desk.Receive(new ToStudio.Update(new UpdateState.Current()));
+        if (_window is MovieWindow movie) movie.Reset();
         if (_window is not EditorWindow editor) return;
         // Somebody has drawn on it for the picture before. It opens anew with the settings of this one.
         editor.Forget();

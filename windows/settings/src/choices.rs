@@ -53,6 +53,20 @@ choices! {
     ColorFormat { Hex = "hex", Rgb = "rgb", Oklch = "oklch" }
 
     ThumbnailSide { Right = "right", Left = "left" }
+
+    /// `Mp4` is H.264, which plays everywhere.
+    RecordFormat { Mp4 = "mp4", Hevc = "hevc", Gif = "gif", Webp = "webp", Apng = "apng" }
+
+    CameraShape { Circle = "circle", Square = "square" }
+
+    /// Where the window of the camera rests in the recorded area.
+    CameraCorner {
+        BottomRight = "bottomRight", BottomLeft = "bottomLeft", TopLeft = "topLeft", TopRight = "topRight",
+    }
+
+    /// Which of the keys that are pressed a recording shows. `Shortcuts` are those with Ctrl, Alt or the Windows key and the
+    /// function keys, but nothing that is typed.
+    ShownKeys { Off = "off", Shortcuts = "shortcuts", All = "all" }
 }
 
 impl OutputRatio {

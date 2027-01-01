@@ -19,6 +19,7 @@ pub const SHADOW: f32 = 40.0;
 const ROUND: f32 = 26.0;
 const MARGIN: f32 = 8.0;
 const PILL: (f32, f32) = (92.0, 32.0);
+const BADGE: f32 = 22.0;
 /// From here on there is room for a button in every corner, and from here on for those in the middle as well.
 const CORNERS: (f32, f32) = (150.0, 100.0);
 const ROOMY: (f32, f32) = (190.0, 120.0);
@@ -28,32 +29,65 @@ pub fn largest(scale: f32) -> (u32, u32) {
     (pixels(LARGEST.0, scale) as u32, pixels(LARGEST.1, scale) as u32)
 }
 
+/// How large a picture of a movie is shown that has so many pixels. It fills the card as well as it can, but never gets
+/// larger than it is.
+pub fn fitted(movie: Size, scale: f32) -> Size {
+    let (width, height) = (movie.width.max(1) as f32, movie.height.max(1) as f32);
+    let (most_across, most_down) = (LARGEST.0 * scale, LARGEST.1 * scale);
+    let factor = (most_across / width).min(most_down / height).min(1.0);
+    Size { width: (width * factor).round().max(1.0) as i32, height: (height * factor).round().max(1.0) as i32 }
+}
+
 /// The card that the picture lies on.
 pub fn card(picture: Size, scale: f32) -> Size {
     let (width, height) = (pixels(SMALLEST.0, scale), pixels(SMALLEST.1, scale));
     Size { width: picture.width.max(width), height: picture.height.max(height) }
 }
 
+/// What a card stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    /// Without a capture there is nothing that the editor could open.
+    Image { has_capture: bool },
+    /// It is in the user's folder already.
+    Movie,
+    /// A movie that is still on its way.
+    Unfinished,
+}
+
 /// The buttons on a card of this size, each with its left and top edge, its width and its height. All of this is in
-/// points. Whatever has no room is still in the menu. Without a capture there is nothing that the editor could open.
-pub fn buttons(width: f32, height: f32, has_capture: bool) -> Vec<(Action, [f32; 4])> {
+/// points. Whatever has no room is still in the menu. The lower left corner of a movie belongs to its length.
+pub fn buttons(width: f32, height: f32, content: Content) -> Vec<(Action, [f32; 4])> {
     let (right, bottom) = (width - MARGIN - ROUND, height - MARGIN - ROUND);
     let round = |action, left: f32, top: f32| (action, [left, top, ROUND, ROUND]);
     let fits = |(wide, high): (f32, f32)| width >= wide && height >= high;
-    let mut buttons = vec![round(Action::Close, MARGIN, MARGIN), round(Action::Reveal, right, MARGIN)];
+    let close = round(Action::Close, MARGIN, MARGIN);
+    let second = match content {
+        Content::Unfinished => return vec![close],
+        Content::Movie => Action::Trim,
+        Content::Image { .. } => Action::Save,
+    };
+    let mut buttons = vec![close, round(Action::Reveal, right, MARGIN)];
     if fits(ROOMY) {
         let (left, top) = ((width - PILL.0) / 2.0, (height - MARGIN) / 2.0 - PILL.1);
         buttons.push((Action::Copy, [left, top, PILL.0, PILL.1]));
-        buttons.push((Action::Save, [left, top + PILL.1 + MARGIN, PILL.0, PILL.1]));
-        buttons.push(round(Action::Pin, right, bottom));
-        if has_capture {
+        buttons.push((second, [left, top + PILL.1 + MARGIN, PILL.0, PILL.1]));
+        buttons.push(round(if content == Content::Movie { Action::Delete } else { Action::Pin }, right, bottom));
+        if content == (Content::Image { has_capture: true }) {
             buttons.push(round(Action::Edit, MARGIN, bottom));
         }
+    } else if fits(CORNERS) && content == Content::Movie {
+        buttons.push(round(Action::Trim, right, bottom));
     } else if fits(CORNERS) {
         buttons.push(round(Action::Copy, MARGIN, bottom));
         buttons.push(round(Action::Save, right, bottom));
     }
     buttons
+}
+
+/// Where the length of a movie stands, which is so wide, in points.
+pub fn badge(height: f32, wide: f32) -> [f32; 4] {
+    [MARGIN, height - MARGIN - BADGE, wide, BADGE]
 }
 
 /// From the newest at the bottom upwards. What does not fit is left out.
@@ -99,9 +133,30 @@ mod tests {
     }
 
     #[test]
+    fn a_movie_fills_its_card_but_never_grows() {
+        let size = |width, height| Size { width, height };
+        assert_eq!(fitted(size(1920, 1080), 1.0), size(260, 146));
+        assert_eq!(fitted(size(1080, 1920), 2.0), size(203, 360));
+        assert_eq!(fitted(size(64, 32), 2.0), size(64, 32));
+        assert_eq!(fitted(size(0, 0), 1.0), size(1, 1));
+    }
+
+    #[test]
+    fn a_movie_can_be_cut_and_deleted() {
+        let names = |width, height, content| -> Vec<Action> {
+            buttons(width, height, content).into_iter().map(|(action, _)| action).collect()
+        };
+        use Action::*;
+        assert_eq!(names(260.0, 146.0, Content::Movie), [Close, Reveal, Copy, Trim, Delete]);
+        assert_eq!(names(150.0, 100.0, Content::Movie), [Close, Reveal, Trim]);
+        assert_eq!(names(260.0, 146.0, Content::Unfinished), [Close], "there is nothing yet");
+    }
+
+    #[test]
     fn a_card_has_as_many_buttons_as_there_is_room_for() {
         let names = |width, height, has_capture| -> Vec<Action> {
-            buttons(width, height, has_capture).into_iter().map(|(action, _)| action).collect()
+            let buttons = buttons(width, height, Content::Image { has_capture });
+            buttons.into_iter().map(|(action, _)| action).collect()
         };
         use Action::*;
         assert_eq!(names(260.0, 180.0, true), [Close, Reveal, Copy, Save, Pin, Edit]);
@@ -112,8 +167,10 @@ mod tests {
 
     #[test]
     fn no_button_lies_on_another() {
-        for (width, height) in [(190.0, 120.0), (260.0, 180.0), (150.0, 100.0), (120.0, 84.0)] {
-            let all = buttons(width, height, true);
+        let sizes = [(190.0, 120.0), (260.0, 180.0), (150.0, 100.0), (120.0, 84.0)];
+        let contents = [Content::Image { has_capture: true }, Content::Movie];
+        for ((width, height), content) in sizes.into_iter().flat_map(|size| contents.map(|content| (size, content))) {
+            let all = buttons(width, height, content);
             for (index, (_, [left, top, wide, high])) in all.iter().enumerate() {
                 assert!(*left >= 0.0 && *top >= 0.0 && left + wide <= width && top + high <= height);
                 for (_, other) in &all[index + 1..] {
