@@ -205,6 +205,7 @@ mod tests {
 
     use super::*;
     use crate::translation::helper::Helper;
+    use crate::translation::status::Notice;
 
     #[test]
     fn what_is_in_the_way_is_said_without_being_asked() {

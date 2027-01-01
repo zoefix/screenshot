@@ -936,8 +936,11 @@ dependencies = [
  "rten-tensor",
  "rxing",
  "screenshot-confinement",
+ "screenshot-lettering",
  "screenshot-reading",
  "screenshot-settings",
+ "screenshot-translation",
+ "screenshot-translator",
  "windows",
 ]
 
@@ -1009,6 +1012,20 @@ dependencies = [
  "screenshot-reading",
  "screenshot-settings",
  "screenshot-translate",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "screenshot-translator"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "screenshot-codec",
+ "screenshot-image",
+ "screenshot-reading",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde",
  "serde_json",
 ]
