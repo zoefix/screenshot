@@ -231,8 +231,10 @@ impl App {
         if !drawing.is_pressed {
             return Ok(false);
         }
+        let start = now();
         let effect = drawing.controller.drag(marks.point(at), is_proportional, is_from_center);
         self.act(effect)?;
+        self.report.say("painted", &[start, now()]);
         Ok(true)
     }
 

@@ -8,6 +8,7 @@
 //! every monitor, and opens the settings. With `--plain` the program captures as it does on Windows 10.
 
 mod hand;
+mod marks;
 mod picture;
 mod stage;
 mod studio;
@@ -51,6 +52,8 @@ struct Wishes {
     changes_windows: bool,
     /// Opens the panel of the system, which only such computers should show.
     shares: bool,
+    /// Takes only the steps of the tour that have these words in their name, for whoever works on one of them.
+    only: Option<String>,
     folder: Option<PathBuf>,
 }
 
@@ -63,6 +66,7 @@ fn wishes(arguments: &[&str]) -> Wishes {
         tours: true,
         changes_windows: false,
         shares: false,
+        only: None,
         folder: None,
     };
     let mut words = arguments.iter();
@@ -75,6 +79,7 @@ fn wishes(arguments: &[&str]) -> Wishes {
             "--without-tour" => wishes.tours = false,
             "--with-system" => wishes.changes_windows = true,
             "--with-share-panel" => wishes.shares = true,
+            "--only" => wishes.only = words.next().map(|&name| name.to_owned()),
             "--folder" => wishes.folder = words.next().map(PathBuf::from),
             _ => {}
         }
@@ -127,6 +132,10 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
 
 fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
     app.wait("prepared")?;
+    if wishes.only.is_some() {
+        take_tours(wishes, monitors, app)?;
+        return app.quit();
+    }
     sleep(Duration::from_secs(2));
     println!("memory while it waits: {}", app.memory()?);
     let before = app.work()?;
@@ -167,7 +176,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
     }
     if wishes.tours {
         let pictures = wishes.pictures.as_deref();
-        monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures))?;
+        take_tours(wishes, monitors, app)?;
         match studio::program() {
             Some(program) => studio::check(&program, app, pictures)?,
             None => println!("there are no settings to open next to this program"),
@@ -196,6 +205,11 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
         return Err(format!("more than {LARGEST_IDLE} MB of memory"));
     }
     Ok(())
+}
+
+fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
+    let (pictures, only) = (wishes.pictures.as_deref(), wishes.only.as_deref().unwrap_or_default());
+    monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures, only))
 }
 
 /// From the hot key to the image on the clipboard.
@@ -295,7 +309,8 @@ impl Times {
     fn new(mut times: Vec<f64>) -> Self {
         times.sort_by(f64::total_cmp);
         let count = times.len();
-        let share = |share: f64| times[((count as f64 * share).ceil() as usize).clamp(1, count) - 1];
+        let at = |share: f64| ((count as f64 * share).ceil() as usize).max(1) - 1;
+        let share = |share: f64| times.get(at(share)).copied().unwrap_or(f64::NAN);
         Self { middle: share(0.5), most: share(0.95), longest: share(1.0), count }
     }
 }

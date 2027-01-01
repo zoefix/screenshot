@@ -378,7 +378,7 @@ unsafe fn paint_page(context: HDC, area: RECT, scale: f32) {
 }
 
 /// What can be seen in a part of the desktop, as BGRA without gaps.
-fn look_at(area: Area) -> Option<Vec<u8>> {
+pub fn look_at(area: Area) -> Option<Vec<u8>> {
     let copy = |pixels: &[u8]| {
         let mut pixels = pixels.to_vec();
         pixels.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);

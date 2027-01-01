@@ -51,7 +51,7 @@ impl Watched {
         thread::spawn(move || {
             BufReader::new(output).lines().map_while(Result::ok).all(|line| {
                 if let (true, Ok(mut noted)) =
-                    (["postponed", "lost", "taken"].iter().any(|word| line.starts_with(word)), noted.lock())
+                    (["postponed", "lost", "taken", "painted"].iter().any(|word| line.starts_with(word)), noted.lock())
                 {
                     noted.push(line.clone());
                 }
@@ -65,6 +65,13 @@ impl Watched {
     pub fn incidents(&self, word: &str) -> Vec<String> {
         let all = self.incidents.lock().map(|all| all.clone()).unwrap_or_default();
         all.iter().filter_map(|line| Some(line.strip_prefix(word)?.trim().to_owned())).collect()
+    }
+
+    /// Whether it has said something like this already, and nobody has waited for it.
+    pub fn has_said(&self, beginning: &str) -> bool {
+        let mut heard = self.heard.borrow_mut();
+        heard.extend(self.lines.try_iter());
+        heard.iter().any(|line| line.starts_with(beginning))
     }
 
     /// What it has said that nobody has waited for, for when it did not do what it should.

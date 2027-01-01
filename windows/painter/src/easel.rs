@@ -7,8 +7,8 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_BITMAP_OPTIONS, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ,
-    D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+    D2D1_BITMAP_OPTIONS, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_NONE,
+    D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_MAP_OPTIONS_READ, D2D1_PRIMITIVE_BLEND_ADD,
     D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap1, ID2D1Device,
     ID2D1DeviceContext, ID2D1Factory1,
@@ -116,8 +116,9 @@ impl Easel {
         }
     }
 
-    /// Lets `draw` draw over what is in the top left corner of a sheet, and nowhere else. Nothing there is transparent
-    /// afterwards: pictures of a screen do not always say so themselves.
+    /// Lets `draw` draw over what is in the top left corner of a sheet. Nothing there is transparent afterwards: pictures of
+    /// a screen do not always say so themselves. There is no clip, because a highlight has to copy what is below it, which
+    /// the system refuses then.
     pub fn paint_on(
         &self,
         sheet: &Sheet,
@@ -131,7 +132,6 @@ impl Easel {
             context.SetTarget(&sheet.bitmap);
             context.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             context.BeginDraw();
-            context.PushAxisAlignedClip(&part, D2D1_ANTIALIAS_MODE_ALIASED);
             let black = context.CreateSolidColorBrush(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, None);
             let result = black.and_then(|black| {
                 // Adds to what is there, so only the opacity changes.
@@ -140,7 +140,6 @@ impl Easel {
                 context.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
                 draw(context)
             });
-            context.PopAxisAlignedClip();
             let ended = context.EndDraw(None, None);
             context.SetTarget(None);
             result.and(ended)
