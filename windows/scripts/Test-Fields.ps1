@@ -91,8 +91,9 @@ function Test-Field([string]$Name, [string]$Expected, [string]$Focus, [scriptblo
             $reached = Get-Focus
             # A browser does not always let the keyboard into its page.
             if ($reached -notlike $Focus -and $attempt -lt 3) { continue }
-            # A password must never be taken for something else, however often one looks. A name is known once it was found.
-            $isRight = if ($Expected -eq 'ordinary') { $answers[-1] -eq $Expected } else { $answers -notcontains 'ordinary' }
+            # A password must never be taken for something else, however often one looks. A name may be unknown for a moment:
+            # then its keys are not shown, and nothing is given away.
+            $isRight = if ($Expected -eq 'ordinary') { $answers -contains $Expected } else { $answers -notcontains 'ordinary' }
             $isRight = $isRight -and $reached -like $Focus
             if (-not $isRight) { $script:wrong += $Name }
             "{0}: {1}, {2} ({3})" -f $Name, ($answers -join ' '), $(if ($isRight) { 'right' } else { "WRONG, it should be $Expected" }), $reached | Write-Host

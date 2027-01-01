@@ -58,7 +58,7 @@ pub use poster::Poster;
 #[cfg(windows)]
 pub use sound_writer::SoundWriter;
 #[cfg(windows)]
-pub use system::{System, Urgent, is_available};
+pub use system::{System, Urgent, come_first, is_available};
 
 /// Other systems have nothing of what this is for.
 #[cfg(not(windows))]

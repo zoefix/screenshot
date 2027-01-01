@@ -5,9 +5,9 @@ use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFShutd
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::System::Threading::{
-    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, GetCurrentProcess,
-    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
-    PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, GetCurrentProcess, HIGH_PRIORITY_CLASS,
+    NORMAL_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+    PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation,
 };
 use windows::core::{PCWSTR, init_mta, w};
 
@@ -69,6 +69,15 @@ impl Drop for Urgent {
             let _ = unsafe { AvRevertMmThreadCharacteristics(task) };
         }
     }
+}
+
+/// For a process that records what happens now. An encoder on a graphics card hardly needs the processor, but often and
+/// at once: while others keep it busy, half of the pictures would go missing. One that runs on the processor, and is
+/// slow, takes all that it gets, and has to share.
+pub fn come_first(is_slow: bool) {
+    let class = if is_slow { NORMAL_PRIORITY_CLASS } else { HIGH_PRIORITY_CLASS };
+    // SAFETY: The handle stands for this process and needs no closing. It works as well at its usual priority.
+    let _ = unsafe { SetPriorityClass(GetCurrentProcess(), class) };
 }
 
 /// Until this is dropped, this process can wait for a single millisecond. Usually each wait takes up to 15.6, and the

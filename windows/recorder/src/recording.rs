@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use screenshot_media::clock::{MILLISECOND, SECOND, now};
-use screenshot_media::{Graphics, MovieWriter, Plan, rescue};
+use screenshot_media::{Graphics, MovieWriter, Plan, come_first, rescue};
 use screenshot_recording::{Device, Ending, FromRecorder, Problem, RecordJob, Recorded, Sound, UNFINISHED};
 
 use crate::awake::Awake;
@@ -74,6 +74,7 @@ impl Recording {
             // Nothing is in it yet.
             let _ = fs::remove_file(&file);
         })?;
+        come_first(writer.is_slow());
         let watch = Watch::start(job.folder.clone());
         Ok(Self { job, flow, writer, watch, phase: Phase::Ready, told: 0, _awake: None })
     }

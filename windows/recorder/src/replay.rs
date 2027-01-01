@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use screenshot_media::clock::{MILLISECOND, SECOND, now};
-use screenshot_media::{Failure, Graphics, Keeper, Outcome, Plan, Written};
+use screenshot_media::{Failure, Graphics, Keeper, Outcome, Plan, Written, come_first};
 use screenshot_recording::{Device, Ending, FromRecorder, Problem, RecordJob, Recorded, Sound, UNFINISHED};
 
 use crate::bell::Bell;
@@ -89,6 +89,7 @@ impl Replay {
         };
         let names: Vec<&str> = sounds.into_iter().map(name).collect();
         let keeper = Keeper::create(&job.folder, &plan, seconds, graphics, &names).map_err(|_| Problem::NoEncoder)?;
+        come_first(keeper.is_slow());
         let watch = Watch::start(job.folder.clone());
         flow.begin();
         Ok(Self {

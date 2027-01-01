@@ -117,7 +117,7 @@ fn main() -> screenshot_media::Outcome<()> {
     use std::time::Duration;
 
     use screenshot_media::clock::{MILLISECOND, SECOND, now};
-    use screenshot_media::{At, Failure, Graphics, MovieWriter, Plan, RATE, System, Urgent};
+    use screenshot_media::{At, Failure, Graphics, MovieWriter, Plan, RATE, System, Urgent, come_first};
     use screenshot_recording::Codec;
 
     const MEGABYTE: f64 = 1024.0 * 1024.0;
@@ -139,6 +139,7 @@ fn main() -> screenshot_media::Outcome<()> {
     let plan = Plan { codec, source: size, size, rate, bit_rate: None, sounds: 1 };
     let mut writer = MovieWriter::create(Path::new(file), &plan, &graphics)?;
     println!("a movie with {:?} pixels, slow: {}", writer.size(), writer.is_slow());
+    come_first(writer.is_slow());
 
     let time = |index: i64| index * SECOND / i64::from(rate);
     let place = |time: i64| time * i64::from(RATE) / SECOND;
