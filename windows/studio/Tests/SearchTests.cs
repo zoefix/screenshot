@@ -22,8 +22,10 @@ public sealed partial class SearchTests
     public void Everything_that_the_user_can_change_can_be_found()
     {
         var found = Catalogue.All.SelectMany(entry => entry.Settings).ToHashSet();
-        // The editor remembers by itself how its tools were used last.
-        Assert.All(Key.All.Where(setting => setting != Key.EditorMarkStyles), setting => Assert.Contains(setting, found));
+        // These are remembered where they are used: the tools of the editor, the picture of the camera, and the pen during a recording.
+        Setting[] remembered = [Key.EditorMarkStyles, Key.CameraSize, Key.CameraCorner, Key.DrawingFades];
+        Assert.All(Key.All.Except(remembered), setting => Assert.Contains(setting, found));
+        Assert.All(remembered, setting => Assert.DoesNotContain(setting, found));
     }
 
     [Theory]
@@ -49,6 +51,11 @@ public sealed partial class SearchTests
     [InlineData("網路銀行", "history.pane.excluded")]
     [InlineData("全部刪除", "history.pane.used")]
     [InlineData("刪除前", "history.pane.asks")]
+    [InlineData("錄影 倒數", "record.countdown")]
+    [InlineData("麥克風", "record.microphone")]
+    [InlineData("鏡像", "record.camera")]
+    [InlineData("HEVC", "movie.format")]
+    [InlineData("回溯", "replay")]
     public void Finds_what_people_look_for(string query, string name) => Assert.Equal(name, Names(query).First());
 
     [Fact]

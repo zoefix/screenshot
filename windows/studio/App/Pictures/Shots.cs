@@ -6,7 +6,7 @@ using Screenshot.Studio.Settings.Pages;
 
 namespace Screenshot.Studio.Pictures;
 
-/// <summary>Every page of the settings, every step of the guide, and every state of an update, of the history and of the editor.</summary>
+/// <summary>Every page of the settings, every step of the guide, and every state of an update and of the windows to work in.</summary>
 internal static class Shots
 {
     private static readonly News s_news = new(
@@ -49,6 +49,20 @@ internal static class Shots
             subject.Settings.Page!.UpdateLayout();
             ((StylePage)subject.Settings.Page).Presets.Keep();
         }) with { IsCovered = true },
+        Page("recording", Pane.Recording) with { Changes = [(Key.RecordsMicrophone, true)] },
+        Page("recording-open", Pane.Recording, Expand) with
+        {
+            Changes = [(Key.RecordsMicrophone, true), (Key.Microphone, "{2}"), (Key.ShowsCamera, true), (Key.Replay, true)],
+        },
+        Page("recording-animation", Pane.Recording) with
+        {
+            Changes = [(Key.RecordFormat, "gif"), (Key.ShownKeys, "shortcuts")], Coverage = Coverage.Languages,
+        },
+        Page("recording-refused", Pane.Recording) with
+        {
+            Changes = [(Key.RecordsMicrophone, true), (Key.ShowsCamera, true), (Key.ShownKeys, "all")], Fate = MovieFate.Refused,
+            Coverage = Coverage.Languages,
+        },
         Page("privacy", Pane.Privacy),
         // One that is there on most computers, and one that is not there any more.
         Page("privacy-open", Pane.Privacy, Expand) with
@@ -88,6 +102,7 @@ internal static class Shots
         .. HistoryShots.All,
         .. ReadingShots.All,
         .. EditorShots.All,
+        .. MovieShots.All,
     ];
 
     /// <summary>Two looks that somebody could have kept, the way the other program stores them.</summary>

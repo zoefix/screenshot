@@ -40,6 +40,9 @@ public abstract record Backdrop
 
         /// <summary>In degrees, clockwise. 0 runs left to right.</summary>
         public const double Angle = 40;
+
+        /// <summary>The same everywhere.</summary>
+        public bool IsPlain => First == Middle && Middle == Last;
     }
 
     /// <summary>The picture on the desktop.</summary>

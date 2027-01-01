@@ -35,6 +35,9 @@ public abstract record FromStudio
     /// </param>
     public sealed record Use(IReadOnlyList<string> Captures, CaptureAction Action, double Scale = 1) : FromStudio;
 
+    /// <summary>A movie was made in this file, or something else of one. The clipboard gets it if the user wants that.</summary>
+    public sealed record Made(string Path) : FromStudio;
+
     /// <summary>Files with pictures from elsewhere. Each becomes a capture and opens in the editor.</summary>
     public sealed record Import(IReadOnlyList<string> Paths) : FromStudio;
 }

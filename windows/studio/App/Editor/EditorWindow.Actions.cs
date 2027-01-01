@@ -33,7 +33,9 @@ internal sealed partial class EditorWindow
         _header.ZoomWanted += zoom => _model?.ZoomTo(zoom);
         _tools.Wanted += command => Perform(command);
         _options.Chosen += (option, choice) => _model?.Ask(EditorRequest.Choose(option, choice));
-        _crop.Wanted += request => _model?.Ask(request);
+        _crop.RatioChosen += ratio => _model?.Ask(EditorRequest.Ratio(ratio));
+        _crop.ResetWanted += () => _model?.Ask(EditorRequest.ResetCrop);
+        _crop.Ended += applies => _model?.Ask(EditorRequest.EndCrop(applies));
         _notice.Closed += (_, _) => Fit(_root.ActualWidth);
 
         _root.PreviewKeyDown += OnKeyDown;

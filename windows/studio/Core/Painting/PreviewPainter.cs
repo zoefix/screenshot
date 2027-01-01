@@ -99,7 +99,7 @@ public sealed unsafe class PreviewPainter
     }
 
     /// <param name="stops">Room for three, which has to stay as long as the result is used, like the photo.</param>
-    private static ScLook Describe(Pose pose, Ground ground, ScColorStop* stops, byte* photo)
+    internal static ScLook Describe(Pose pose, Ground ground, ScColorStop* stops, byte* photo)
     {
         var look = new ScLook
         {
@@ -136,7 +136,7 @@ public sealed unsafe class PreviewPainter
         new() { Position = position, Red = color.Red, Green = color.Green, Blue = color.Blue, Alpha = 255 };
 
     /// <summary>Shows where the finished image is transparent, and how far it goes.</summary>
-    private static void LayUnder(Sheet sheet, Placement place, Paper paper)
+    internal static void LayUnder(Sheet sheet, Placement place, Paper paper)
     {
         var square = Math.Max((int)Math.Round(Square * sheet.Density), 1);
         for (var row = 0; row < place.Height; row++)
@@ -160,7 +160,7 @@ public sealed unsafe class PreviewPainter
     /// <summary>
     /// A line of one pixel along the inside of the finished image, which may be as light or as dark as what is around it.
     /// </summary>
-    private static void Outline(Sheet sheet, Placement place, Paper paper)
+    internal static void Outline(Sheet sheet, Placement place, Paper paper)
     {
         for (var row = 0; row < place.Height; row++)
         {

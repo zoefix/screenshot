@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- On the bar to cut a movie -->
+
+    <!-- One of the small pictures, and what is there before it comes. -->
+    <Style x:Key="TrimCellStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+    </Style>
+
+    <!-- What is going to be cut off. -->
+    <Style x:Key="TrimShadeStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Opacity" Value="0.74" />
+    </Style>
+
+    <!-- Around the part that stays, between the two handles. -->
+    <Style x:Key="TrimFrameStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0,2.5,0,2.5" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <!-- As long as all of it stays there is nothing to point at. -->
+    <Style x:Key="QuietTrimFrameStyle" BasedOn="{StaticResource TrimFrameStyle}" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+    </Style>
+
+    <Style x:Key="TrimHandleStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
+
+    <Style x:Key="QuietTrimHandleStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+    </Style>
+
+    <!-- Says that one can take hold of it. -->
+    <Style x:Key="TrimNotchStyle" TargetType="Border">
+        <Setter Property="Width" Value="2.5" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+        <Setter Property="CornerRadius" Value="1.25" />
+    </Style>
+
+    <!-- It lies on pictures of any color, so it is light with a dark edge, in the light and in the dark. -->
+    <Style x:Key="PlayheadStyle" TargetType="Border">
+        <Setter Property="Width" Value="5" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Background" Value="White" />
+        <Setter Property="BorderBrush" Value="#73000000" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="2.5" />
+    </Style>
+
+    <!-- Where the playhead is. Every figure is as wide as the others, so nothing moves while the movie plays. -->
+    <Style x:Key="TimeStyle" BasedOn="{StaticResource BodyStrongTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+
+    <!-- In the middle of the window while something is being made. -->
+    <Style x:Key="ProgressCardStyle" TargetType="Border">
+        <Setter Property="Width" Value="300" />
+        <Setter Property="Padding" Value="28,24" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+
+</ResourceDictionary>

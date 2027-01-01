@@ -117,6 +117,47 @@ public static class Catalogue
         new(Pane.Style, "studio.style.scale") { Settings = [Key.Scale], Texts = ["studio.scale.native", "studio.scale.single"] },
         new(Pane.Style, "studio.style.copy") { Settings = [Key.CopyWhenSaving], Texts = ["studio.style.output"] },
 
+        new(Pane.Recording, "movie.format")
+        {
+            Settings = [Key.RecordFormat],
+            Texts = [.. Choices.RecordFormats.All.Select(format => $"record.format.{Choices.RecordFormats.Of(format)}")],
+            Words = ["MP4", "H.264", "HEVC", "H.265", "GIF", "WebP", "APNG"],
+        },
+        new(Pane.Recording, "record.rate") { Settings = [Key.RecordRate], Words = ["FPS"] },
+        new(Pane.Recording, "studio.style.scale") { Settings = [Key.RecordScale], Texts = ["studio.scale.native", "studio.scale.single"] },
+        new(Pane.Recording, "record.systemSound") { Settings = [Key.RecordsSystemSound], Texts = ["studio.recording.sound"] },
+        new(Pane.Recording, "record.microphone")
+        {
+            Settings = [Key.RecordsMicrophone, Key.Microphone], Texts = ["studio.recording.sound", "studio.recording.microphone"],
+        },
+        new(Pane.Recording, "record.camera")
+        {
+            Settings = [Key.ShowsCamera, Key.Camera, Key.CameraShape, Key.CameraIsMirrored],
+            Texts =
+            [
+                "studio.recording.camera.note", "studio.recording.camera", "record.camera.shape", "record.camera.mirrored",
+                .. Choices.CameraShapes.All.Select(shape => $"record.camera.shape.{Choices.CameraShapes.Of(shape)}"),
+            ],
+            Words = ["Webcam"],
+        },
+        new(Pane.Recording, "record.pointer") { Settings = [Key.RecordsPointer] },
+        new(Pane.Recording, "record.clicks") { Settings = [Key.ShowsClicks], Texts = ["studio.recording.clicks.note"] },
+        new(Pane.Recording, "record.keys")
+        {
+            Settings = [Key.ShownKeys],
+            Texts =
+            [
+                .. Choices.ShownKeys.All.Select(Choices.ShownKeys.Of)
+                    .SelectMany(name => new[] { $"record.keys.{name}", $"studio.recording.keys.{name}" }),
+            ],
+        },
+        new(Pane.Recording, "record.countdown") { Settings = [Key.Countdown], Texts = ["record.countdown.none"] },
+        new(Pane.Recording, "studio.recording.copy") { Settings = [Key.CopyRecording], Texts = ["studio.recording.copy.note"] },
+        new(Pane.Recording, "replay")
+        {
+            Settings = [Key.Replay, Key.ReplaySeconds], Texts = ["studio.recording.replay.note", "studio.recording.replay.seconds"],
+        },
+
         new(Pane.Privacy, "studio.privacy.pictures") { Texts = ["studio.privacy.pictures.note"] },
         new(Pane.Privacy, "studio.privacy.nobody") { Texts = ["studio.privacy.nobody.note"] },
         new(Pane.Privacy, "studio.privacy.network") { Texts = ["studio.privacy.network.note"], Words = ["GitHub"] },

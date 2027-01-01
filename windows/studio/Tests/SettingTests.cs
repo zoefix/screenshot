@@ -40,7 +40,7 @@ public sealed partial class SettingTests
     public void Both_have_the_same_limits()
     {
         var limits = s_agreed.Select(one => (one.Name, Limits: Clamps().Match(one.Rest))).Where(one => one.Limits.Success).ToList();
-        Assert.Equal(6, limits.Count);
+        Assert.Equal(8, limits.Count);
         foreach (var (name, match) in limits)
         {
             var setting = Key.All.First(one => one.Name == name);
@@ -61,7 +61,11 @@ public sealed partial class SettingTests
         Compare("ImageScale", Choices.Scales);
         Compare("ColorFormat", Choices.Colors);
         Compare("ThumbnailSide", Choices.Sides);
-        Assert.Equal(9, s_choices.Count);
+        Compare("RecordFormat", Choices.RecordFormats);
+        Compare("CameraShape", Choices.CameraShapes);
+        Compare("CameraCorner", Choices.CameraCorners);
+        Compare("ShownKeys", Choices.ShownKeys);
+        Assert.Equal(13, s_choices.Count);
 
         static void Compare<T>(string name, Names<T> names)
             where T : struct, Enum
@@ -90,6 +94,15 @@ public sealed partial class SettingTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(0, 15)]
+    [InlineData(22, 15)]
+    [InlineData(23, 30)]
+    [InlineData(45, 30)]
+    [InlineData(46, 60)]
+    [InlineData(600, 60)]
+    public void The_last_seconds_have_three_lengths(double wanted, int kept) => Assert.Equal(kept, Key.ReplaySeconds.Read(wanted));
 
     // Formats
 
@@ -128,7 +141,8 @@ public sealed partial class SettingTests
 
     private static double Number(string text) => double.Parse(text, CultureInfo.InvariantCulture);
 
-    [GeneratedRegex("""^    (?<who>user|own) \w+: (?<type>[^=]+?) = "(?<name>[^"]+)", (?<rest>.+);$""", RegexOptions.Multiline)]
+    /// <summary>What may become of other values can go on in the next line.</summary>
+    [GeneratedRegex("""^    (?<who>user|own) \w+: (?<type>[^=]+?) = "(?<name>[^"]+)", (?<rest>.+)[;{]$""", RegexOptions.Multiline)]
     private static partial Regex Settings();
 
     [GeneratedRegex(@"\.clamp\((?<least>[\d.]+), (?<most>[\d.]+)\)")]

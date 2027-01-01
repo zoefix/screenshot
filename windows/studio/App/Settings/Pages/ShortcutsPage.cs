@@ -67,6 +67,8 @@ internal sealed partial class ShortcutsPage : SettingsPage
         HotKeySlot.Screen => "\uE7F4",
         HotKeySlot.Repeat => "\uE8EE",
         HotKeySlot.Text => "\uE8D2",
+        HotKeySlot.Record => "\uE714",
+        HotKeySlot.Replay => "\uE81C",
         _ => "\uE916",
     };
 
