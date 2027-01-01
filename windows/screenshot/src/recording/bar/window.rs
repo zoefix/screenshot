@@ -255,6 +255,11 @@ impl Bar {
         Ok(())
     }
 
+    /// Takes the name of the button away, because a menu opens in the same place.
+    pub fn hush(&self) -> Result<()> {
+        self.tip.show(false)
+    }
+
     /// The name of the button in use, and its key, on the side that is away from the recorded area.
     pub(super) fn explain(&mut self, easel: &Easel) -> Result<()> {
         let button = self.hands.hovered.or(self.hands.focused).and_then(|button| self.layout.find(button));

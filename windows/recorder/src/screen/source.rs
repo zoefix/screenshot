@@ -109,8 +109,24 @@ impl Screen {
             let painter = Painter::new(&self.graphics).ok()?;
             Some(Box::new(Dimmer { painter, canvases: Canvases::new(&self.graphics), white }))
         });
-        let wishes = Wishes { shows_pointer: self.shows_pointer, distance, is_bright: dimmer.is_some() };
-        if let Ok(service) = Service::open(&self.graphics, target, wishes, &self.bell) {
+        let open = |accepts_border: bool| {
+            let (shows_pointer, is_bright) = (self.shows_pointer, dimmer.is_some());
+            let wishes = Wishes { shows_pointer, distance, is_bright, accepts_border };
+            Service::open(&self.graphics, target, wishes, &self.bell)
+        };
+        // Windows 10 puts a border around the display for as long as the service looks at it. The other way has none, but it
+        // knows nothing of brighter displays.
+        if let Source::Display { name, .. } = &self.source
+            && dimmer.is_none()
+        {
+            if let Ok(service) = open(false) {
+                return Ok(Way::Service(service, None));
+            }
+            if let Ok(duplicate) = Duplicate::open(&self.graphics, name, self.shows_pointer, distance, &self.bell) {
+                return Ok(Way::Duplicate(duplicate));
+            }
+        }
+        if let Ok(service) = open(true) {
             return Ok(Way::Service(service, dimmer));
         }
         match &self.source {

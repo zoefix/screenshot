@@ -79,6 +79,7 @@ impl App {
         // Otherwise the menu would stay open when somebody clicks elsewhere.
         let has_taken = film.take_keyboard();
         let (window, bar, side) = (film.bar().window(), film.bar().place(), film.bar().far_side());
+        film.bar().hush()?;
         let choice = ask(window, lines, place, bar, side);
         if has_taken {
             film.give_keyboard_back(&self.easel)?;

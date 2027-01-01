@@ -37,6 +37,8 @@ pub struct Wishes {
     pub distance: i64,
     /// With all of the brightness of the display, and not only as much as others have.
     pub is_bright: bool,
+    /// Goes on even if the system insists on a yellow border around everything that is recorded.
+    pub accepts_border: bool,
 }
 
 #[derive(Debug)]
@@ -98,7 +100,7 @@ impl Service {
         let session = pool.CreateCaptureSession(&item)?;
         // Older systems do not know all of this, and record as well as they can.
         let _ = session.SetIsCursorCaptureEnabled(wishes.shows_pointer);
-        let _ = session.SetIsBorderRequired(false);
+        session.SetIsBorderRequired(false).or_else(|error| if wishes.accepts_border { Ok(()) } else { Err(error) })?;
         let _ = session.SetMinUpdateInterval(TimeSpan::from_ticks(wishes.distance));
         // The menus of a window belong to it.
         let _ = session.SetIncludeSecondaryWindows(matches!(target, Target::Window(_)));
