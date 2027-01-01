@@ -60,7 +60,8 @@ public static class ExportReader
         if (!makesSense) return null;
         return new MovieAbout(
             seconds, width, height, rate, Math.Max(movie.GetProperty("bytes").GetInt64(), 0),
-            [.. sounds.EnumerateArray().Select(sound => s_sounds.Find(sound.GetString()) ?? MovieSound.System)]);
+            [.. sounds.EnumerateArray().Select(sound => s_sounds.Find(sound.GetString()) ?? MovieSound.System)],
+            !movie.TryGetProperty("hasCard", out var card) || card.ValueKind != JsonValueKind.False);
     }
 
     private static StripSize? Strip(JsonElement strip) =>

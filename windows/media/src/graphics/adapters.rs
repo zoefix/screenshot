@@ -26,6 +26,11 @@ impl PartialEq for Adapter {
     }
 }
 
+/// Whether there is any graphics card.
+pub fn has_card() -> bool {
+    Adapter::all().is_ok_and(|all| !all.is_empty())
+}
+
 /// What draws this display although there is no chip behind it. Only a device of its own can copy the display.
 pub fn without_chip(display: &str) -> Option<IDXGIAdapter1> {
     // SAFETY: Returns an object that belongs to the caller.

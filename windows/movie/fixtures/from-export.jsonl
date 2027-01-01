@@ -1,4 +1,4 @@
-{"type":"about","movie":{"seconds":12.5,"width":1920,"height":1080,"rate":59.5,"bytes":1234567,"sounds":["system","microphone"]},"strip":[2,1,1]}
+{"type":"about","movie":{"seconds":12.5,"width":1920,"height":1080,"rate":59.5,"bytes":1234567,"sounds":["system","microphone"],"hasCard":false},"strip":[2,1,1]}
 {"type":"progress","share":0.25}
 {"type":"done","bytes":61000000,"width":1280,"height":720,"seconds":6.25}
 {"type":"estimated","bytes":5000000000}

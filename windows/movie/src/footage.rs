@@ -75,6 +75,8 @@ impl Footage {
             rate: self.rate,
             bytes: self.bytes,
             sounds,
+            // The movie does not know. Whoever opens it on a computer without one says so.
+            has_card: true,
         }
     }
 }

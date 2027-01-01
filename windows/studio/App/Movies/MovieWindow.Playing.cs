@@ -20,6 +20,9 @@ internal sealed partial class MovieWindow
     /// <summary>Everybody knows by now that only small pictures of the movie can be shown.</summary>
     private bool _hasToldSo;
 
+    /// <summary>Windows does not know this kind of movie.</summary>
+    private bool _isUnplayable;
+
     /// <summary>The playhead follows the movie, and not the other way around.</summary>
     private bool _isFollowing;
     private bool _isClosed;
@@ -60,7 +63,7 @@ internal sealed partial class MovieWindow
     /// <param name="replaced">The file that has taken the place of the movie, if there is one.</param>
     private async void Begin(string? replaced = null)
     {
-        _isPlayable = _stage.ShowsStills = _hasToldSo = _unplayable.IsOpen = false;
+        _isPlayable = _isUnplayable = _stage.ShowsStills = _hasToldSo = _unplayable.IsOpen = false;
         _nothing.Hide();
         WaitVisibly();
         var opening = replaced is null ? _model.Open() : _model.Reopen(replaced);
@@ -77,6 +80,8 @@ internal sealed partial class MovieWindow
     private void OnChanged()
     {
         if (_model.Phase != MoviePhase.Loading) _ring.Visibility = Visibility.Collapsed;
+        // It plays without a graphics card as well, but what Windows has for that only shows black then.
+        if (_model.About is { HasCard: false }) _stage.ShowsStills = true;
         // The cards at the side say what there is to choose, and nobody knows that before.
         var hasChanged = (_pane is not null) != (_model.Phase == MoviePhase.Ready);
         if (hasChanged) MakePane();
@@ -114,14 +119,14 @@ internal sealed partial class MovieWindow
     private void OnFailed()
     {
         Pause();
-        (_isPlayable, _stage.ShowsStills) = (false, true);
+        (_isPlayable, _isUnplayable, _stage.ShowsStills) = (false, true, true);
         _model.Recognize(MovieFormat.Hevc);
     }
 
     /// <summary>A file that nobody can open at all has a sign of its own.</summary>
     private void TellSo()
     {
-        if (_hasToldSo || !_stage.ShowsStills || _model.Phase != MoviePhase.Ready) return;
+        if (_hasToldSo || !_isUnplayable || _model.Phase != MoviePhase.Ready) return;
         _hasToldSo = _unplayable.IsOpen = true;
         Fit(_root.ActualWidth);
     }

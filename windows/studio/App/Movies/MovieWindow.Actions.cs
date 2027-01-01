@@ -172,7 +172,7 @@ internal sealed partial class MovieWindow
         // It had to let go of a movie that is still there.
         void GoOn()
         {
-            if (!_isPlayable && !_stage.ShowsStills) _player.Open(movie);
+            if (!_isPlayable && !_isUnplayable) _player.Open(movie);
         }
     }
 

@@ -17,7 +17,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-use screenshot_media::{Failure, Graphics, System, is_available};
+use screenshot_media::{Failure, Graphics, System, has_card, is_available};
 use screenshot_recording::{MovieAbout, Problem};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::core::HSTRING;
@@ -106,7 +106,7 @@ impl Workshop {
 impl Maker for Workshop {
     fn open(&mut self, source: &Path, strip: strip::Size, wish: &Wish<'_>) -> Result<(MovieAbout, Strip), Trouble> {
         let reel = Reel::open(source, || self.prepare())?;
-        let about = reel.footage.about();
+        let about = MovieAbout { has_card: has_card(), ..reel.footage.about() };
         let Some(size) = strip::size(strip, reel.footage.size)? else { return Ok((about, Strip::default())) };
         let strip = self.graphics().and_then(|graphics| opening::strip(source, &reel.footage, size, &graphics, wish));
         match self.checked(strip) {

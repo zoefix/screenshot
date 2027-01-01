@@ -69,6 +69,7 @@ public sealed class MovieMessageTests
         var movie = about.Movie;
         Assert.Equal((12.5, 1920, 1080, 59.5, 1_234_567L), (movie.Seconds, movie.Width, movie.Height, movie.Rate, movie.Bytes));
         Check.Same([MovieSound.System, MovieSound.Microphone], movie.Sounds);
+        Assert.False(movie.HasCard);
         Check.Same(
             [
                 new FromExport.Progress(0.25), new FromExport.Done(61_000_000, 1280, 720, 6.25), new FromExport.Estimated(5_000_000_000),

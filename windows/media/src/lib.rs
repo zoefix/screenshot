@@ -48,7 +48,7 @@ pub use planes::{Nv12, develop};
 #[cfg(windows)]
 pub use developer::Developer;
 #[cfg(windows)]
-pub use graphics::{Graphics, Locked};
+pub use graphics::{Graphics, Locked, has_card};
 #[cfg(windows)]
 pub use keeper::{Clip, Keeper};
 #[cfg(windows)]

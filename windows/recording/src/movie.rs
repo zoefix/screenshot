@@ -166,6 +166,8 @@ pub struct MovieAbout {
     pub bytes: u64,
     /// In the order of the tracks. Movies from elsewhere have only `System`.
     pub sounds: Vec<Sound>,
+    /// Whether this computer has a graphics card. Without one, a window that plays the movie stays black.
+    pub has_card: bool,
 }
 
 #[cfg(test)]

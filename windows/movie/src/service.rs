@@ -195,7 +195,8 @@ mod tests {
         fn open(&mut self, source: &Path, strip: strip::Size, wish: &Wish<'_>) -> Result<(MovieAbout, Strip), Trouble> {
             Self::work(source, wish, &mut |_| {})?;
             let sounds = vec![Sound::System];
-            let about = MovieAbout { seconds: 2.5, width: 64, height: 32, rate: 30.0, bytes: 9, sounds };
+            let about =
+                MovieAbout { seconds: 2.5, width: 64, height: 32, rate: 30.0, bytes: 9, sounds, has_card: true };
             // Whatever these bytes look like, they are no message.
             Ok((about, Strip { size: strip, pixels: b"\n{}\n".repeat((strip.0 * strip.1 * strip.2) as usize) }))
         }

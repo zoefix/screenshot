@@ -56,7 +56,8 @@ public enum MovieSound
 /// <param name="Rate">Pictures in each second, on average.</param>
 /// <param name="Bytes">Of the whole file.</param>
 /// <param name="Sounds">In the order of its tracks.</param>
-public sealed record MovieAbout(double Seconds, int Width, int Height, double Rate, long Bytes, IReadOnlyList<MovieSound> Sounds);
+/// <param name="HasCard">Whether this computer has a graphics card. Without one, a window that plays the movie stays black.</param>
+public sealed record MovieAbout(double Seconds, int Width, int Height, double Rate, long Bytes, IReadOnlyList<MovieSound> Sounds, bool HasCard = true);
 
 /// <summary>How many small pictures of a movie somebody wants, and how many pixels each of them may have.</summary>
 public readonly record struct StripSize(int Count, int Width, int Height);

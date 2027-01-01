@@ -177,7 +177,7 @@ internal sealed partial class MovieWindow : Window, IStudioWindow
         _desktop.IsHitTestVisible = !isBusy;
         // Somebody who crops has other buttons in the same place.
         _controls.Visibility = Shown(crop is null);
-        (_controls.IsEnabled, _controls.CanPlay) = (!isBusy, !_stage.ShowsStills);
+        (_controls.IsEnabled, _controls.CanPlay) = (!isBusy, !_isUnplayable);
         _crop.Show(crop is null ? null : new EditorCrop(crop.Ratio, crop.Area.Width, crop.Area.Height));
         _progress.Show(_model.Progress);
         if (!isReady) return;

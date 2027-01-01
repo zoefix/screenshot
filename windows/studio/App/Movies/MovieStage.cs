@@ -94,7 +94,7 @@ internal sealed partial class MovieStage : Compound
     /// <summary>Somebody has finished cropping. Gets whether what is left counts.</summary>
     public event Action<bool>? CropEnded;
 
-    /// <summary>Nothing can play the movie, so small pictures of it have to do.</summary>
+    /// <summary>Nobody would see the movie itself, so small pictures of it have to do.</summary>
     public bool ShowsStills { get; set; }
 
     /// <summary>In the language that it is now.</summary>
