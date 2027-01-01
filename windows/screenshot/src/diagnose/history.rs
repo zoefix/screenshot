@@ -1,4 +1,4 @@
-//! Captures something, and looks for it in the history.
+//! Captures something, looks for it in the history, and opens it in the editor.
 
 use std::path::Path;
 use std::thread::sleep;
@@ -9,9 +9,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 use super::hand::{drag, move_to, press, press_hot_key};
 use super::picture::Picture;
-use super::stage;
 use super::watched::Watched;
+use super::{stage, studio};
 use crate::app::CLASS;
+use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
 
@@ -38,6 +39,14 @@ pub fn check(home: &Path, index: usize, monitor: &Monitor, app: &Watched) -> Res
     }
     let preview = history.preview(&entry.id).ok_or("the capture has no preview")?;
     Picture::read(&preview).map_err(|error| format!("the preview cannot be read: {error}"))?;
+
+    match studio::program() {
+        Some(program) => studio::open(&program, Command::Recent(0), "the editor", app, None)?,
+        None => println!("there is no editor to open next to this program"),
+    }
+    if history.entry(&entry.id).as_ref() != Some(&entry) {
+        return Err("the capture is another one after somebody has only looked at it".into());
+    }
 
     history.remove(std::slice::from_ref(&entry.id)).map_err(|error| format!("the capture stays: {error}"))?;
     if history.entry(&entry.id).is_some() || home.join("History").join(&entry.id).exists() {

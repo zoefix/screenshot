@@ -105,10 +105,10 @@ internal sealed partial class HistoryWindow
         if (problem is not null) Tell(problem);
     }
 
-    private static string FolderOf(string file) => NameOf(Path.GetDirectoryName(file) ?? file);
+    internal static string FolderOf(string file) => NameOf(Path.GetDirectoryName(file) ?? file);
 
     /// <summary>The whole path only where there is nothing else, such as for a disk.</summary>
-    private static string NameOf(string folder) => Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } name ? name : folder;
+    internal static string NameOf(string folder) => Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } name ? name : folder;
 
     /// <summary>
     /// The image alone may be shown as such. With marks the file next to it is the original, and nobody should hand on that one by mistake,

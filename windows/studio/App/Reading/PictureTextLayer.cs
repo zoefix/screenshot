@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Screenshot.Studio.Desktop;
 using Screenshot.Studio.History;
 using Windows.Foundation;
@@ -38,6 +39,7 @@ internal sealed partial class PictureTextLayer : UserControl
     private Light _image;
     private PictureWords? _words;
     private bool _isLit;
+    private Storyboard? _fade;
 
     public PictureTextLayer()
     {
@@ -63,10 +65,24 @@ internal sealed partial class PictureTextLayer : UserControl
         {
             if (_isLit == value) return;
             _isLit = value;
-            _shade.OpacityTransition = Motion.IsCalm ? null : new ScalarTransition { Duration = value ? s_darkening : s_lightening };
             if (value) ShowShade();
-            _shade.Opacity = value ? 1 : 0;
+            Fade(value ? 1 : 0, value ? s_darkening : s_lightening);
         }
+    }
+
+    /// <summary>The shade comes or goes. A transition of the element itself would end the program if nothing was shown yet.</summary>
+    private void Fade(double opacity, TimeSpan time)
+    {
+        _fade?.Stop();
+        _fade = null;
+        var from = _shade.Opacity;
+        _shade.Opacity = opacity;
+        if (Motion.IsCalm || !IsLoaded) return;
+        var fade = new DoubleAnimation { From = from, To = opacity, Duration = time };
+        Storyboard.SetTarget(fade, _shade);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        _fade = new Storyboard { Children = { fade } };
+        _fade.Begin();
     }
 
     /// <summary>In the language that it is now.</summary>

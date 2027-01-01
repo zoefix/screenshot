@@ -6,7 +6,7 @@ using Windows.Foundation;
 
 namespace Screenshot.Studio.Pictures;
 
-/// <summary>Every state of the window with the captures, and the place of the editor.</summary>
+/// <summary>Every state of the window with the captures.</summary>
 internal static class HistoryShots
 {
     public static IReadOnlyList<Shot> All { get; } =
@@ -15,10 +15,10 @@ internal static class HistoryShots
         Of("selected", history =>
         {
             foreach (var place in new[] { 1, 3, 4 }) history.Model.Selection.Press(place, adds: true, extends: false);
-        }),
-        Of("filtered", history => history.Seek(new HistoryFilter("", "Microsoft Edge"))),
+        }) with { Coverage = Coverage.Sizes },
+        Of("filtered", history => history.Seek(new HistoryFilter("", "Microsoft Edge"))) with { Coverage = Coverage.Sizes },
         // It is written in the pictures and nowhere else.
-        Of("found", history => history.Seek(new HistoryFilter("started", null))),
+        Of("found", history => history.Seek(new HistoryFilter("started", null))) with { Coverage = Coverage.Colors },
         Of("nothing", history => history.Seek(new HistoryFilter("xyz", null))) with { Changes = [(Key.HistoryReadsText, true)] },
         Of("nothing-text", history => history.Seek(new HistoryFilter("xyz", null))),
         Of("menu", history =>
@@ -37,19 +37,20 @@ internal static class HistoryShots
         {
             history.Status.Work(3, 12, () => { });
             history.Status.Hurry();
-        }),
+        }) with { Coverage = Coverage.Colors },
         Of("saved", history => history.Status.Tell(
             Texts.Of("history.saved", 12, "Screenshots"), "\uE73E", [@"C:\Users\you\Pictures\Screenshots\Screenshot.png"])),
-        Of("drop", history => history.ShowTarget()),
+        Of("drop", history => history.ShowTarget()) with { Coverage = Coverage.Languages },
 
         Of("large", history => View(history, SampleCaptures.Marked)),
-        Of("large-closer", history => View(history, SampleCaptures.Marked)) with { Then = subject => subject.History.Viewer.ZoomTo(2.5) },
-        Of("large-long", history => View(history, SampleCaptures.Long)),
+        Of("large-closer", history => View(history, SampleCaptures.Marked)) with
+        {
+            Coverage = Coverage.Colors, Then = subject => subject.History.Viewer.ZoomTo(2.5),
+        },
+        Of("large-long", history => View(history, SampleCaptures.Long)) with { Coverage = Coverage.Colors },
 
         Of("empty") with { HasNoCaptures = true },
         Of("off") with { HasNoCaptures = true, Changes = [(Key.KeepsHistory, false)] },
-
-        new("editor", WindowKind.Editor, _ => { }),
     ];
 
     private static Shot Of(string name, Action<HistoryWindow>? arrange = null) =>

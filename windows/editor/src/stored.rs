@@ -88,11 +88,17 @@ impl Saver {
         let waiting = Arc::new(Waiting::default());
         let known = Arc::clone(&waiting);
         thread::spawn(move || {
-            for change in changes {
+            while let Ok(mut change) = changes.recv() {
+                let mut done = 1;
+                // Each of them says everything, so only the newest of those that wait already has to be written.
+                while let Ok(newer) = changes.try_recv() {
+                    change = newer;
+                    done += 1;
+                }
                 let result = write(&history, &change);
                 known.has_failed.store(result.is_none(), Ordering::Relaxed);
                 let mut count = known.count.lock().unwrap_or_else(PoisonError::into_inner);
-                *count -= 1;
+                *count -= done;
                 known.is_done.notify_all();
             }
         });

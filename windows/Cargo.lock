@@ -780,6 +780,7 @@ dependencies = [
  "screenshot-store",
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

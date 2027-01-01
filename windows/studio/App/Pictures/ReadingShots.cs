@@ -19,7 +19,7 @@ internal static class ReadingShots
     /// <param name="then">What happens after the key that lights it up.</param>
     private static Shot Of(string name, Action<HistoryWindow> then) => new($"history-text-{name}", WindowKind.History, Arrange)
     {
-        HasOneLanguage = true,
+        Coverage = Coverage.Colors,
         Then = subject =>
         {
             // Everything that it waits for is there already.

@@ -15,7 +15,7 @@ use crate::layout::Spot;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "call", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Request {
-    /// Only the state.
+    /// Only the state. Tries once more to write what could not be written.
     State,
     /// The values of all settings, and where pictures for the backdrop are. Comes first, and again when something changes.
     Look {
@@ -122,6 +122,8 @@ pub struct State {
     pub color: Option<u32>,
     pub options: Vec<OptionState>,
     pub has_selection: bool,
+    /// The number of the mark that is selected.
+    pub selection: Option<u64>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub crop: Option<CropState>,

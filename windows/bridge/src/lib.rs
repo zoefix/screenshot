@@ -5,8 +5,11 @@
 //! part of the app gets a module of its own and a line in `Question`. Nothing is remembered between two questions, so any
 //! number of threads may ask at the same time.
 //!
-//! What somebody works with for longer has a pointer of its own. That of a text in a picture is in `reading`.
+//! What somebody works with for longer has a pointer of its own. That of a text in a picture is in `reading`, and that of a
+//! capture that somebody draws on is in `editor`.
 
+#[cfg(windows)]
+mod editor;
 mod history;
 mod reading;
 mod reply;

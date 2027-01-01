@@ -13,11 +13,15 @@ namespace Screenshot.Studio.Settings.Appearance;
 internal sealed class PresetButton
 {
     private readonly PreferenceModel _preferences;
+    private readonly Func<OutputStyle> _style;
+    private readonly Action<OutputStyle> _choose;
     private readonly MenuFlyout _menu = new() { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
 
-    public PresetButton(PreferenceModel preferences)
+    /// <param name="style">That of the images that this is about.</param>
+    /// <param name="choose">Gives them another one. Everything else about a look is in the settings.</param>
+    public PresetButton(PreferenceModel preferences, Func<OutputStyle> style, Action<OutputStyle> choose)
     {
-        _preferences = preferences;
+        (_preferences, _style, _choose) = (preferences, style, choose);
         // The items are made when the menu opens, so they are always right.
         _menu.Opening += (_, _) => Fill();
         Control = new DropDownButton { Content = T("studio.presets"), Flyout = _menu };
@@ -44,14 +48,14 @@ internal sealed class PresetButton
         // What there is by now, because the question may have been open for long.
         var presets = StylePresets.Of(_preferences);
         var name = StylePresets.Cleaned(field.Text);
-        presets.Keep(new StylePreset(name.Length > 0 ? name : free, _preferences.Get(Key.Style), StyleSettings.Of(_preferences)));
+        presets.Keep(new StylePreset(name.Length > 0 ? name : free, _style(), StyleSettings.Of(_preferences)));
         presets.StoreIn(_preferences);
     }
 
     private void Fill()
     {
         var presets = StylePresets.Of(_preferences);
-        var look = OutputLook.Of(_preferences);
+        var look = OutputLook.Of(StyleSettings.Of(_preferences), _style());
         _menu.Items.Clear();
         foreach (var preset in presets.All)
         {
@@ -82,7 +86,7 @@ internal sealed class PresetButton
     private void Choose(StylePreset preset)
     {
         preset.Settings.StoreIn(_preferences);
-        _preferences.Set(Key.Style, preset.Style);
+        _choose(preset.Style);
     }
 
     private async void Remove(string name)

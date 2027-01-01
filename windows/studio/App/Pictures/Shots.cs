@@ -6,7 +6,7 @@ using Screenshot.Studio.Settings.Pages;
 
 namespace Screenshot.Studio.Pictures;
 
-/// <summary>Every page of the settings, every step of the guide, every state of an update and everything of the history.</summary>
+/// <summary>Every page of the settings, every step of the guide, and every state of an update, of the history and of the editor.</summary>
 internal static class Shots
 {
     private static readonly News s_news = new(
@@ -87,6 +87,7 @@ internal static class Shots
 
         .. HistoryShots.All,
         .. ReadingShots.All,
+        .. EditorShots.All,
     ];
 
     /// <summary>Two looks that somebody could have kept, the way the other program stores them.</summary>

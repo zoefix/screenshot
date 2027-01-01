@@ -148,7 +148,12 @@ impl Editing {
         let scale = self.original.scale;
         let done = |effect: Option<Effect>| effect.unwrap_or_default();
         match request {
-            Request::State => Effect::default(),
+            Request::State => {
+                if self.saver.has_failed() {
+                    self.session.give_back_changes();
+                }
+                Effect::default()
+            }
             Request::Look { settings, style, backdrops, wallpaper } => {
                 self.follow(&settings, style, &backdrops, wallpaper);
                 Effect::default()
@@ -349,6 +354,7 @@ impl Editing {
             color: controller.style().map(|style| style.color),
             options: options_of(controller),
             has_selection: controller.document.selection().is_some(),
+            selection: controller.document.selection().map(|selection| selection.id),
             can_undo: controller.document.can_undo(),
             can_redo: controller.document.can_redo(),
             crop,

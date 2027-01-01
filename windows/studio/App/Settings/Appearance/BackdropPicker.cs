@@ -34,7 +34,7 @@ internal sealed partial class BackdropPicker : Compound, INamedControl
 
     private readonly Desk _desk;
     private readonly WindowFrame _frame;
-    private readonly ChoiceRow _row = new() { ColumnSpacing = 4 };
+    private readonly ChoiceRow _row;
     private readonly Border _wallpaper = Swatches.Of("\uE7F4");
     private readonly Border _picture = Swatches.Of("\uE710");
     private readonly SolidColorBrush _solid = new();
@@ -55,9 +55,11 @@ internal sealed partial class BackdropPicker : Compound, INamedControl
     /// </summary>
     private string? _before;
 
-    public BackdropPicker(Desk desk, WindowFrame frame)
+    /// <param name="isNarrow">There is not room for all samples in one row.</param>
+    public BackdropPicker(Desk desk, WindowFrame frame, bool isNarrow)
     {
         (_desk, _frame) = (desk, frame);
+        _row = new ChoiceRow { ColumnSpacing = 4, RowSpacing = 4, PerRow = isNarrow ? 4 : int.MaxValue };
         foreach (var choice in s_choices)
         {
             _row.Add(Sample(choice), Look("SwatchStyle"), T($"studio.backdrop.{Choices.Backdrops.Of(choice)}"));
