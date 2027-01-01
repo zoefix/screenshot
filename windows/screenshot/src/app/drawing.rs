@@ -167,12 +167,13 @@ impl App {
                     let scale = area.width() as f64 / found.width.max(0.001);
                     let places: Vec<MarkArea> = reading
                         .secrets()
-                        .into_iter()
+                        .iter()
+                        .flat_map(|secret| &secret.areas)
                         .map(|place| MarkArea {
-                            x: found.x + place.x / scale,
-                            y: found.y + place.y / scale,
-                            width: place.width / scale,
-                            height: place.height / scale,
+                            x: found.x + f64::from(place.x) / scale,
+                            y: found.y + f64::from(place.y) / scale,
+                            width: f64::from(place.width) / scale,
+                            height: f64::from(place.height) / scale,
                         })
                         .collect();
                     drawing.controller.cover(&places);

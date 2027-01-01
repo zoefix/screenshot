@@ -79,6 +79,9 @@ def collect(packages: Path | None) -> str:
         parts.append((f"{name} {version}", license_name, page, common.notice_of(package, license_name)))
     title, license_name, page, owner = common.STANDARD_LIBRARY
     parts.append((title, license_name, page, f"{owner}\n\n{common.MIT}"))
+    terms = (ROOT / "core/screenshot-translate/data/LICENSE").read_text(encoding="utf-8").strip()
+    page = "https://github.com/PaddlePaddle/PaddleOCR"
+    parts.append(("PP-OCRv6 small", "Apache-2.0", page, f"Copyright (c) 2025 PaddlePaddle Authors\n\n{terms}"))
     parts += nuget(packages) if packages else []
     line = "=" * 80
     head = "Screenshot contains the following software by other people. Many thanks to everybody who has worked on it."

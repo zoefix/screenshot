@@ -10,6 +10,7 @@
 mod hand;
 mod marks;
 mod picture;
+mod reading;
 mod stage;
 mod studio;
 mod tour;
@@ -217,7 +218,11 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), Str
 
 fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched) -> Result<(), String> {
     let (pictures, only) = (wishes.pictures.as_deref(), wishes.only.as_deref().unwrap_or_default());
-    monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures, only))
+    monitors.iter().enumerate().try_for_each(|(index, monitor)| tour::take(index, monitor, app, pictures, only))?;
+    match monitors.first().filter(|_| "the text of a page".contains(only)) {
+        Some(monitor) => reading::check(0, monitor, app, pictures, wishes.copies),
+        None => Ok(()),
+    }
 }
 
 /// From the hot key to the image on the clipboard.

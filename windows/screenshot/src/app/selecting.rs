@@ -456,6 +456,9 @@ impl App {
         visit.purpose = if reads { Purpose::Text } else { Purpose::Area };
         visit.is_measuring = false;
         let active = visit.active;
+        if reads {
+            self.desk.prepare();
+        }
         let hint = reads.then_some((texts::READ_HINT.get(), ""));
         self.slots[active].curtain.say(&self.easel, hint)?;
         self.show_sheet(None)?;

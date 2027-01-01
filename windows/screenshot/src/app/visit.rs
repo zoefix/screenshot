@@ -406,6 +406,7 @@ impl App {
     fn welcome(&mut self) -> Result<()> {
         if let Some(visit) = self.visit.as_ref().filter(|visit| visit.purpose == Purpose::Text) {
             let active = visit.active;
+            self.desk.prepare();
             return self.slots[active].curtain.say(&self.easel, Some((texts::READ_HINT.get(), "")));
         }
         let shown = self.settings.get(&key::HINTS_SHOWN);
