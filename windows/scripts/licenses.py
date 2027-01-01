@@ -19,9 +19,11 @@ common = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(common)
 
 TARGETS = ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")
-# The programs, and the library that draws the preview in the settings.
+# The programs, and the libraries of the one with the windows.
 PARTS = (
-    (ROOT / "windows", ("screenshot", "screenshot-encoder", "screenshot-updater")),
+    (ROOT / "windows", (
+        "screenshot", "screenshot-encoder", "screenshot-reader", "screenshot-updater", "screenshot-bridge",
+    )),
     (ROOT / "core", ("screenshot-ffi",)),
 )
 MICROSOFT = "Microsoft Software License Terms"

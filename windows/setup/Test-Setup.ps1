@@ -215,7 +215,10 @@ function Build-Versions {
 
         $parts = Join-Path $Work "parts-$version"
         New-Item -ItemType Directory $parts | Out-Null
-        Copy-Item (Join-Path $Programs 'Screenshot.exe'), (Join-Path $Programs 'screenshot-encoder.exe') $parts
+        foreach ($name in 'Screenshot.exe', 'screenshot-encoder.exe', 'screenshot-reader.exe') {
+            Copy-Item (Join-Path $Programs $name) $parts
+        }
+        Copy-Item (Join-Path $Programs 'Models') (Join-Path $parts 'Models') -Recurse
         Copy-Item (Join-Path $workspace 'target\debug\screenshot-updater.exe') $parts
         Copy-Item $Studio (Join-Path $parts 'studio') -Recurse
         Set-Content (Join-Path $parts "studio\Only in $version.txt") $version

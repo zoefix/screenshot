@@ -495,11 +495,14 @@ impl App {
             (Command::Window, &key::WINDOW_KEY),
             (Command::Screen, &key::SCREEN_KEY),
             (Command::Repeat, &key::REPEAT_KEY),
+            (Command::Text, &key::TEXT_KEY),
         ];
         let label = |(command, name)| Some((command, hot_keys::label(self.settings.get(name)?)));
         Menu {
             keys: commands.into_iter().filter_map(label).collect(),
             can_repeat: self.settings.get(&key::LAST_AREA).is_some(),
+            recent: Vec::new(),
+            shows_pins: None,
             update: match &self.update {
                 UpdateState::Available { news } | UpdateState::Failed { news: Some(news), .. } => {
                     Some(news.version.clone())
