@@ -1,0 +1,28 @@
+[package]
+name = "screenshot-movie"
+description = "Makes other files of the movies of Screenshot for Windows: parts of them, animations and sounds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-codec = { path = "../../core/screenshot-codec" }
+screenshot-image = { path = "../../core/screenshot-image" }
+screenshot-media = { path = "../media" }
+screenshot-output = { path = "../output" }
+screenshot-recording = { path = "../recording" }
+screenshot-settings = { path = "../settings" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+] }
+
+[lints]
+workspace = true

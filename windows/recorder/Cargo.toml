@@ -1,0 +1,18 @@
+[package]
+name = "screenshot-recorder"
+description = "Records the screen and sounds for Screenshot for Windows, in a process of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+screenshot-media = { path = "../media" }
+screenshot-movie = { path = "../movie" }
+screenshot-recording = { path = "../recording" }
+screenshot-settings = { path = "../settings" }
+
+[lints]
+workspace = true

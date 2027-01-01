@@ -98,7 +98,7 @@ impl App {
             // Otherwise its window would stay behind the one that is in front.
             // SAFETY: Only names the process.
             let _ = unsafe { AllowSetForegroundWindow(studio.process()) };
-            studio.say(ToStudio::Show { window, pane: None, capture });
+            studio.say(ToStudio::Show { window, pane: None, capture, movie: None });
             self.report.say("studio", &[now()]);
         }
         Ok(())
@@ -167,6 +167,7 @@ impl App {
                 self.tell_studio();
             }
             FromStudio::Use { captures, action, scale } => self.use_captures(captures, action, scale)?,
+            FromStudio::Made { path } => drop(path),
             FromStudio::Import { paths } => self.import_files(paths.into_iter().map(PathBuf::from).collect())?,
         }
         Ok(())

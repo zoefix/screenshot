@@ -10,8 +10,8 @@ mod messages;
 mod store;
 
 pub use choices::{
-    BackdropChoice, ColorFormat, ImageFormat, ImageScale, Language, OutputRatio, OutputStyle, ShadowChoice,
-    ThumbnailSide,
+    BackdropChoice, CameraCorner, CameraShape, ColorFormat, ImageFormat, ImageScale, Language, OutputRatio,
+    OutputStyle, RecordFormat, ShadowChoice, ShownKeys, ThumbnailSide,
 };
 pub use hot_key::{HotKey, Modifiers};
 pub use keys::{AnyKey, Key, all_keys, key};

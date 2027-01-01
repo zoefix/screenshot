@@ -21,25 +21,36 @@
       "type": "show",
       "window": "settings",
       "pane": "style",
-      "capture": null
+      "capture": null,
+      "movie": null
     },
     {
       "type": "show",
       "window": "guide",
       "pane": null,
-      "capture": null
+      "capture": null,
+      "movie": null
     },
     {
       "type": "show",
       "window": "history",
       "pane": null,
-      "capture": null
+      "capture": null,
+      "movie": null
     },
     {
       "type": "show",
       "window": "editor",
       "pane": null,
-      "capture": "0A1B2C3D-0000-4000-8000-000000000001"
+      "capture": "0A1B2C3D-0000-4000-8000-000000000001",
+      "movie": null
+    },
+    {
+      "type": "show",
+      "window": "movie",
+      "pane": null,
+      "capture": null,
+      "movie": "C:\\Users\\somebody\\Videos\\Recording.mp4"
     },
     {
       "type": "taken-keys",
@@ -206,6 +217,10 @@
         "0A1B2C3D-0000-4000-8000-000000000002"
       ],
       "action": "combine-down"
+    },
+    {
+      "type": "made",
+      "path": "C:\\Users\\somebody\\Videos\\Recording 2.gif"
     },
     {
       "type": "import",

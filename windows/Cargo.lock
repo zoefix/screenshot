@@ -850,12 +850,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "screenshot-media"
+version = "0.1.0"
+dependencies = [
+ "screenshot-recording",
+ "windows",
+ "windows-core 0.101.0",
+]
+
+[[package]]
 name = "screenshot-model"
 version = "0.1.0"
 dependencies = [
  "kurbo",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "screenshot-movie"
+version = "0.1.0"
+dependencies = [
+ "screenshot-codec",
+ "screenshot-image",
+ "screenshot-media",
+ "screenshot-output",
+ "screenshot-recording",
+ "screenshot-settings",
+ "windows",
 ]
 
 [[package]]
@@ -906,6 +928,26 @@ dependencies = [
  "serde",
  "serde_json",
  "windows",
+]
+
+[[package]]
+name = "screenshot-recorder"
+version = "0.1.0"
+dependencies = [
+ "screenshot-media",
+ "screenshot-movie",
+ "screenshot-recording",
+ "screenshot-settings",
+]
+
+[[package]]
+name = "screenshot-recording"
+version = "0.1.0"
+dependencies = [
+ "screenshot-output",
+ "screenshot-settings",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
