@@ -16,6 +16,7 @@ use super::message::{Job, Reply, receive_reply, send};
 use crate::{Failure, FileOrder, Finished, Foreign, Order, Shot, Surroundings, backdrops, finishing, opening};
 
 const NAME: &str = if cfg!(windows) { "screenshot-encoder.exe" } else { "screenshot-encoder" };
+const STUDIO: &str = "Studio";
 
 /// Nobody has to wait longer than this for something that still works.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -66,10 +67,17 @@ impl Program {
     pub(super) fn command(&self) -> io::Result<Command> {
         let path = match &self.path {
             Some(path) => path.clone(),
-            None => env::current_exe()?.with_file_name(NAME),
+            None => beside(&env::current_exe()?),
         };
         Ok(Command::new(path))
     }
+}
+
+/// The program is next to the one that stays open. The windows that close are in a folder of their own below that.
+fn beside(program: &Path) -> PathBuf {
+    let folder = program.parent().unwrap_or(program);
+    let is_below = folder.file_name().is_some_and(|name| name == STUDIO);
+    folder.parent().filter(|_| is_below).unwrap_or(folder).join(NAME)
 }
 
 impl Encoder for Program {
@@ -138,6 +146,14 @@ mod tests {
 
     use super::*;
     use crate::encoder::Answer;
+
+    #[test]
+    fn finds_the_program_from_both_folders() {
+        let app = Path::new("Programs").join("Screenshot");
+        let expected = app.join(NAME);
+        assert_eq!(beside(&app.join("Screenshot.exe")), expected);
+        assert_eq!(beside(&app.join(STUDIO).join("Screenshot Studio.exe")), expected);
+    }
 
     fn shell(script: &str) -> Command {
         let mut command = Command::new("/bin/sh");
