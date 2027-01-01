@@ -202,7 +202,7 @@ internal sealed partial class MovieStage : Compound
         (_outline.Visibility, _around.Visibility) = (Shown(false), Shown(true));
         _line.Write(look.Watermark);
 
-        var shadow = look.Shadow ?? new Shadow(0, 0, 0);
+        var shadow = look.Shadow ?? new Looks.Shadow(0, 0, 0);
         var pose = new Pose(zoom, look.CornerRadiusFor(width, height), around, shadow.Sigma, shadow.OffsetY, shadow.Opacity);
         var paper = view.IsDark ? Paper.OfNight : Paper.OfDay;
         PixelArea hole = default;
