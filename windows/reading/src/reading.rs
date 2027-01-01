@@ -83,7 +83,7 @@ impl fmt::Debug for Code {
 
 impl Reading {
     /// Whether everything fits together. It comes from a process that looks at pictures from anywhere.
-    pub(crate) fn is_sound(&self) -> bool {
+    pub fn is_sound(&self) -> bool {
         limits::length(self.width, self.height).is_some()
             && limits::SCALES.contains(&self.scale)
             && self.lines.len() <= MOST_LINES

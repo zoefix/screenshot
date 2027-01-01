@@ -6,6 +6,7 @@ use std::ops::Range;
 use crate::area::Area;
 use crate::links::{Link, links};
 use crate::reading::{Code, Reading};
+use crate::texts::joined;
 use crate::words::Words;
 
 /// How far beside a line somebody may point at it, as a share of its height.
@@ -14,6 +15,8 @@ const REACH: f32 = 0.25;
 /// Places in the text are in bytes, and always lie between two letters. Those in the picture are in pixels.
 #[derive(Clone, Default, PartialEq)]
 pub struct PictureText {
+    /// Of the picture.
+    size: (u32, u32),
     text: String,
     lines: Vec<TextLine>,
     /// What each paragraph, and each cell of a table, has of the text.
@@ -48,6 +51,11 @@ impl TextLine {
         let (first, last) = (self.letters.first(), self.letters.last());
         first.map_or(0, |letter| letter.range.start)..last.map_or(0, |letter| letter.range.end)
     }
+
+    /// Where somebody can point at it.
+    fn reach(&self) -> Area {
+        self.area.grown(REACH * self.area.width.min(self.area.height))
+    }
 }
 
 impl PictureText {
@@ -76,11 +84,22 @@ impl PictureText {
                 ranges.push(first.range().start..lines.last().map_or(0, |last| last.range().end));
             }
         }
-        Self { links: links(&text), codes: reading.codes.clone(), blocks: ranges, lines, text }
+        let (size, codes) = ((reading.width, reading.height), reading.codes.clone());
+        Self { size, links: links(&text), codes, blocks: ranges, lines, text }
+    }
+
+    /// The width and the height of the picture.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
     }
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// What goes to the clipboard when somebody wants all of it: the text, or what the codes say when there is none.
+    pub fn copied(&self) -> String {
+        if self.text.is_empty() { joined(&self.codes) } else { self.text.clone() }
     }
 
     /// Whether there is nothing to select. There may still be codes.
@@ -102,9 +121,14 @@ impl PictureText {
         &self.blocks
     }
 
-    /// Everything that lights up when the picture was read: one for each line.
+    /// One for each line.
     pub fn line_areas(&self) -> Vec<Area> {
         self.lines.iter().map(|line| line.area).collect()
+    }
+
+    /// Everything that the pointer can be about. The rest belongs to the picture.
+    pub fn reach(&self) -> Vec<Area> {
+        self.lines.iter().map(TextLine::reach).chain(self.codes.iter().map(|code| code.area)).collect()
     }
 
     /// Nothing for places that are not those of this text.
@@ -116,8 +140,7 @@ impl PictureText {
 
     /// Whether there is text here, or right beside.
     pub fn has_text(&self, at: (f32, f32)) -> bool {
-        let is_near = |line: &TextLine| line.area.grown(REACH * line.area.width.min(line.area.height)).contains(at);
-        self.lines.iter().any(is_near)
+        self.lines.iter().any(|line| line.reach().contains(at))
     }
 
     /// The place between two letters that is closest to a point, wherever that is. Nothing without any text.
@@ -264,6 +287,7 @@ mod tests {
         assert_eq!((page.place((130.0, 0.0)), page.place((110.0, 200.0))), (Some(0), Some(7)));
         assert_eq!(page.place((121.0, 80.0)), Some(2));
         assert!(page.has_text((97.0, 52.0)) && !page.has_text((90.0, 52.0)));
+        assert_eq!(page.reach(), [Area { x: 95.0, y: 45.0, width: 80.0, height: 30.0 }]);
     }
 
     #[test]
@@ -288,6 +312,7 @@ mod tests {
         let code = Code { text: "https://example.com".into(), is_qr: true, area: area(10.0, 10.0, 50.0) };
         let page = PictureText::new(&Reading { codes: vec![code.clone()], ..reading(Vec::new()) });
         assert!(page.is_empty() && page.code_at((20.0, 20.0)) == Some(&code) && page.code_at((0.0, 0.0)).is_none());
+        assert_eq!((page.copied(), page.reach()), (code.text.clone(), vec![code.area]));
         assert!(page.place((0.0, 0.0)).is_none() && page.areas(&(0..5)).is_empty() && page.part(&(0..9)).is_empty());
 
         let page = PictureText::new(&reading(vec![line("see www.example.com", 0.0, 0.0)]));
