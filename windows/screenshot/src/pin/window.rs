@@ -67,6 +67,8 @@ pub struct Pin {
     pub original: Original,
     pub style: Style,
     pub capture: Option<String>,
+    /// The editor has the capture as well.
+    pub is_shared: bool,
     opacity: f32,
     pub lets_through: bool,
     pub is_hidden: bool,
@@ -144,6 +146,7 @@ impl Pin {
             original,
             style,
             capture,
+            is_shared: false,
             opacity: 1.0,
             lets_through: false,
             is_hidden: false,

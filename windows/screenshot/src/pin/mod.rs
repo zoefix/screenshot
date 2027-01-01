@@ -5,6 +5,8 @@
 
 #[cfg(windows)]
 mod board;
+#[cfg(windows)]
+mod hands;
 mod looks;
 #[cfg(windows)]
 mod menu;

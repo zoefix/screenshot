@@ -4,17 +4,20 @@ use std::thread;
 
 use screenshot_output::{self as output, Failure, Order, Shot, Style, shrunk};
 use screenshot_settings::{StudioWindow, key};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{MSG, SetTimer, WM_RBUTTONUP};
 use windows::core::Result;
 
-use super::{App, CHANGED, REST, REST_TIMER, RESTS};
+use super::{App, CHANGED, REST, REST_TIMER, RESTS, Sendable};
 use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::output::{Original, Parcel, copied_picture};
 use crate::pin::{Deed, New, Screen, fitting};
+use crate::report::now;
 use crate::resident::accent;
 use crate::texts;
+use crate::thumbnail::Action;
 
 /// An image that is going to stay in front of everything.
 #[derive(Debug, Clone)]
@@ -24,9 +27,12 @@ pub struct Pinned {
     /// Where it was on the desktop.
     pub origin: Area,
     pub monitor: usize,
-    /// The one in the history.
+    /// The one in the history, if it is there already.
     pub capture: Option<String>,
 }
+
+/// Writes an image into the history, and returns its identifier there.
+pub type Keep = Box<dyn FnOnce() -> Option<String> + Send>;
 
 fn gone(error: &std::io::Error) -> Failure {
     Failure { text: "error.capture", detail: error.kind().to_string() }
@@ -41,19 +47,33 @@ fn reduced(shot: &Shot, size: (u32, u32)) -> Option<Shot> {
     Some(Shot { pixels, width: size.0, height: size.1, scale: shot.scale, is_shaped: shot.is_shaped })
 }
 
+/// How large an image with so many pixels is on a monitor, where a point may have another number of them.
+fn shown((width, height): (u32, u32), scale: f64, screen_scale: f64) -> Size {
+    let side = |pixels: u32| (f64::from(pixels) / scale * screen_scale).round() as i32;
+    Size { width: side(width), height: side(height) }
+}
+
 /// Where a picture goes that comes from nowhere on the screen: into the middle of a monitor.
 fn in_the_middle(shot: &Shot, monitor: &Monitor) -> Area {
-    let room = monitor.work.moved(monitor.place.left, monitor.place.top);
-    let scale = f64::from(monitor.scale);
-    let size = fitting((shot.width, shot.height), shot.scale, room.size(), scale).unwrap_or((shot.width, shot.height));
-    let side = |pixels: u32| (f64::from(pixels) / shot.scale * scale).round() as i32;
-    let size = Size { width: side(size.0), height: side(size.1) };
+    let (room, scale) = (free(monitor), f64::from(monitor.scale));
+    let all = (shot.width, shot.height);
+    let size = shown(fitting(all, shot.scale, room.size(), scale).unwrap_or(all), shot.scale, scale);
     let (x, y) = ((room.width() - size.width) / 2, (room.height() - size.height) / 2);
     Area::new(room.origin().moved(x, y), size)
 }
 
+/// The part of the desktop that a monitor has for windows.
+fn free(monitor: &Monitor) -> Area {
+    monitor.work.moved(monitor.place.left, monitor.place.top)
+}
+
 impl App {
     pub(super) fn pin(&mut self, image: Pinned) -> Result<()> {
+        self.pin_and_keep(image, None)
+    }
+
+    /// The image is on the screen before `keep` begins, because nobody wants to wait for the history.
+    pub(super) fn pin_and_keep(&mut self, image: Pinned, keep: Option<Keep>) -> Result<()> {
         let monitors = self.monitors();
         let Some(monitor) = monitors.get(image.monitor).or(monitors.first()) else { return Ok(()) };
         let Pinned { shot, origin, monitor: index, capture } = image;
@@ -61,12 +81,13 @@ impl App {
         // Nothing is larger than the screen, and none of what cannot be seen is kept.
         if let Some(size) = fitting((shot.width, shot.height), shot.scale, monitor.work.size(), scale) {
             let mail = self.mail.0.clone();
-            let corner = origin.kept_within(monitor.work.moved(monitor.place.left, monitor.place.top)).origin();
+            let origin = Area::new(origin.origin(), shown(size, shot.scale, scale)).kept_within(free(monitor));
             thread::spawn(move || {
-                if let Some(shot) = reduced(&shot, size) {
-                    let origin = Area::new(corner, origin.size());
-                    mail.run(move |app| app.pin(Pinned { shot, origin, monitor: index, capture }));
-                }
+                let shot = reduced(&shot, size);
+                mail.run(move |app| match shot {
+                    Some(shot) => app.pin_and_keep(Pinned { shot, origin, monitor: index, capture }, keep),
+                    None => app.tell(texts::CAPTURE_FAILED.get(), index),
+                });
             });
             return Ok(());
         }
@@ -92,6 +113,13 @@ impl App {
                 mail.run(move |app| {
                     app.pins.stow(id, stowed);
                     app.rest_soon();
+                    Ok(())
+                });
+            }
+            if let Some(capture) = keep.and_then(|keep| keep()) {
+                mail.run(move |app| {
+                    // Somebody may have closed the image meanwhile.
+                    app.pins.remember(id, capture).iter().for_each(|capture| app.keeper.forget(capture));
                     Ok(())
                 });
             }
@@ -123,6 +151,7 @@ impl App {
 
     fn act_on_pin(&mut self, message: &MSG, deed: Deed) -> Result<()> {
         if deed == Deed::Closed {
+            self.pins.take_gone().iter().for_each(|capture| self.keeper.forget(capture));
             self.report.say("unpinned", &[self.pins.count() as i64]);
             self.rest_soon();
             return Ok(());
@@ -146,27 +175,46 @@ impl App {
             return Ok(());
         }
         let Some(pin) = self.pins.pin(message.hwnd) else { return Ok(()) };
-        let (original, style, capture) = (pin.original.clone(), pin.style.clone(), pin.capture.clone());
+        let (original, style) = (pin.original.clone(), pin.style.clone());
         let (place, middle) = (pin.pose.place(), pin.pose.middle_pixel());
         let monitor = self.monitor_at(middle);
-        match (deed, capture) {
-            (Deed::Edit, Some(capture)) => self.show_in_studio(StudioWindow::Editor, Some(capture)),
-            // It is not in the history, so the editor gets it as something new.
-            (Deed::Edit, None) => {
-                self.with_shot(original, monitor, |app, shot| app.import(shot));
-                Ok(())
-            }
+        match deed {
+            Deed::Edit => match self.pins.share(message.hwnd) {
+                Some(capture) => return self.show_in_studio(StudioWindow::Editor, Some(capture)),
+                // It is not in the history, so the editor gets it as something new.
+                None => self.with_shot(original, monitor, |app, shot| app.import(shot)),
+            },
             // Later the words light up in the image itself, where they can be selected. This is the place for it: the
             // pin is still there, and `place` is where its pixels are on the desktop.
-            (Deed::Read, _) => {
-                self.with_shot(original, monitor, move |app, shot| app.read(shot, place, monitor));
-                Ok(())
-            }
-            _ => {
-                self.copy_pin(original, style, monitor);
-                Ok(())
-            }
+            Deed::Read => self.with_shot(original, monitor, move |app, shot| app.read(shot, place, monitor)),
+            _ => self.copy_pin(original, style, monitor),
         }
+        Ok(())
+    }
+
+    /// Pins or reads the image that a thumbnail stands for, where it was. The thumbnail goes, and with it its files, so
+    /// that comes last.
+    pub(super) fn use_thumbnail(&mut self, window: HWND, action: Action) -> Result<()> {
+        let Some(panel) = self.thumbnails.panel(window) else { return Ok(()) };
+        let (kept, origin, monitor) = (panel.kept.clone(), panel.origin, panel.monitor);
+        let (mail, window) = (self.mail.0.clone(), Sendable(window));
+        thread::spawn(move || {
+            let shot = kept.shot();
+            mail.run(move |app| {
+                let (window, monitors) = (window.get(), app.monitors());
+                // A pinned image has the capture from now on.
+                let panel = app.thumbnails.panel(window).filter(|_| action == Action::Pin && shot.is_ok());
+                let capture = panel.and_then(|panel| panel.kept.capture.take());
+                app.report.say("card-closed", &[now()]);
+                app.thumbnails.close(&app.easel, window, &monitors)?;
+                match shot {
+                    Ok(shot) if action == Action::Pin => app.pin(Pinned { shot, origin, monitor, capture }),
+                    Ok(shot) => app.read(shot, origin, monitor),
+                    Err(error) => app.explain(&gone(&error), monitor),
+                }
+            });
+        });
+        Ok(())
     }
 
     /// Reads the pixels of a pinned image from their file, which takes a moment, and goes on with them.

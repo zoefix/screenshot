@@ -72,6 +72,8 @@ pub struct Panel {
     pub kept: Kept,
     /// On the desktop, or where it is going.
     pub place: Area,
+    /// Where the picture was on the desktop.
+    pub origin: Area,
     glide: Option<(Point, Instant)>,
     scale: f32,
     is_hovered: bool,
@@ -151,6 +153,7 @@ impl Panel {
             size,
             kept,
             place,
+            origin: own,
             glide,
             scale,
             is_hovered,
@@ -172,7 +175,7 @@ impl Panel {
     /// Appears at its place. The picture flies there from `origin`, for which the window that comes back is needed for a
     /// moment.
     pub fn enter(&mut self, easel: &Easel, place: Area, origin: Area, monitor: Area) -> Result<Option<Floating>> {
-        self.place = place;
+        (self.place, self.origin) = (place, origin);
         self.put(place.origin());
         let flight = if self.is_calm { None } else { Some(self.fly(easel, origin, monitor)?) };
         let delay = if self.is_calm { 0 } else { i64::from(FLIGHT) - 60 };
@@ -332,6 +335,12 @@ impl Panel {
 
     pub fn is_hovered(&self) -> bool {
         self.is_hovered
+    }
+
+    /// The editor can open it from now on, for which there is a button.
+    pub fn remember(&mut self, easel: &Easel, capture: String) -> Result<()> {
+        self.kept.capture = Some(capture);
+        self.draw(easel)
     }
 
     pub fn say(&mut self, easel: &Easel, words: &'static str) -> Result<()> {

@@ -7,6 +7,8 @@ mod layout;
 mod panel;
 pub mod pill;
 
+use std::path::Path;
+
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
@@ -145,6 +147,15 @@ impl Stack {
             set_timer(window, DONE_TIMER, DONE);
         }
         Ok(())
+    }
+
+    /// It takes longer to keep a capture than to show its thumbnail, which is the one with this image. The capture
+    /// comes back if that has gone already.
+    pub fn remember(&mut self, easel: &Easel, image: &Path, capture: String) -> Result<Option<String>> {
+        match self.panels.iter_mut().find(|panel| panel.kept.image == image) {
+            Some(panel) => panel.remember(easel, capture).map(|()| None),
+            None => Ok(Some(capture)),
+        }
     }
 
     /// The captures that nobody can open from a thumbnail any more, each of them once. Whoever takes one over, such as
