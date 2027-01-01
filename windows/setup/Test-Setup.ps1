@@ -82,9 +82,11 @@ function Get-Resident {
     Get-Process -Name Screenshot -ErrorAction Ignore | Where-Object Path -EQ "$app\Screenshot.exe" | Select-Object -First 1
 }
 
-function Open-App {
+# Like Windows does when somebody signs in, or by hand.
+function Open-App([switch] $ByHand) {
     if (Get-Resident) { return }
-    Start-Process "$app\Screenshot.exe" -WorkingDirectory $app
+    $how = if ($ByHand) { @{} } else { @{ ArgumentList = '--at-login' } }
+    Start-Process "$app\Screenshot.exe" -WorkingDirectory $app @how
     $isThere = {
         $name = $null
         $isOpen = [Threading.Mutex]::TryOpenExisting('Local\io.github.zoefix.screenshot', [ref] $name)
@@ -274,6 +276,12 @@ function Test-FirstStart {
     Confirm-That 'the guide does not come again' { -not (Get-Studio) }
     Start-Process "$app\Screenshot.exe" '--quit'
     $null = Wait-For { -not (Get-Resident) }
+    Open-App -ByHand
+    Confirm-That 'it shows its settings to whoever opens it' {
+        Wait-For { ($window = Get-Studio) -and $window.MainWindowHandle -ne [IntPtr]::Zero }
+    }
+    Start-Process "$app\Screenshot.exe" '--quit'
+    Confirm-That '  and they end with it' { Wait-For { -not (Get-Resident) -and -not (Get-Studio) } }
 }
 
 function Test-Install {

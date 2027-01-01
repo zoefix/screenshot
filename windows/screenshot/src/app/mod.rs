@@ -113,6 +113,8 @@ pub struct Start {
     /// Only says that something was copied.
     pub leaves_clipboard: bool,
     pub first: Option<Command>,
+    /// Somebody has opened it, and not Windows or the setup.
+    pub is_by_hand: bool,
     pub setup: Option<Setup>,
 }
 
@@ -202,9 +204,12 @@ impl<T> Sendable<T> {
 }
 
 pub fn run(start: Start) -> Result<()> {
-    let first = start.first;
+    let (first, is_by_hand) = (start.first, start.is_by_hand);
     let mut app = App::new(start)?;
     app.report.say("ready", &[now()]);
+    // Whoever opens the app wants to see more of it than an icon that Windows may even hide. The first time that is the
+    // guide, which is open by now.
+    let first = first.or((is_by_hand && app.studio.is_none()).then_some(Command::Settings));
     if let Some(command) = first
         && let Err(error) = app.perform(command)
     {
