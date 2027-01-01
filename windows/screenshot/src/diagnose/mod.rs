@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
-use screenshot_settings::{Settings, key};
+use screenshot_settings::{Language, Settings, key};
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN, VK_SNAPSHOT};
 
@@ -35,6 +35,7 @@ use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
 use crate::report::{milliseconds, now};
 use crate::resident::print_screen_setting;
+use crate::texts;
 
 /// What the specification asks for.
 const LONGEST_WAIT: f64 = 100.0;
@@ -89,6 +90,8 @@ fn wishes(arguments: &[&str]) -> Wishes {
 
 pub fn run(arguments: &[&str]) -> Result<(), String> {
     let wishes = wishes(arguments);
+    // The program that is checked has the language of the system as well.
+    texts::use_language(Language::System);
     let monitors = monitors::all();
     for monitor in &monitors {
         let Area { left, top, .. } = monitor.place;

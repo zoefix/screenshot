@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB};
 
 use super::hand::{chord, click, drag, move_to, press, press_hot_key, right_click};
 use super::picture::Picture;
@@ -16,6 +14,7 @@ use crate::app::CLASS;
 use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::Monitor;
+use crate::texts;
 
 pub(super) type Done<T = ()> = Result<T, String>;
 
@@ -33,13 +32,14 @@ const PANEL: &str = "ApplicationFrameWindow";
 /// `index` is the number of the monitor. Takes only the steps with `only` in their name.
 pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>, only: &str) -> Done {
     let tour = Tour { index, monitor, app, pictures };
-    let steps: [(&str, Step<'a>); 16] = [
+    let steps: [(&str, Step<'a>); 17] = [
         ("a part of a window", Tour::element),
         ("a window", Tour::window),
         ("the whole monitor", Tour::screen),
         ("the same area again", Tour::repeat),
         ("a file", Tour::file),
         ("the thumbnail", Tour::thumbnail),
+        ("the menu of a thumbnail", Tour::choose),
         ("a thumbnail in another program", Tour::drop),
         ("the keys", Tour::keys),
         ("a color", Tour::color),
@@ -207,14 +207,22 @@ impl Tour<'_> {
     }
 
     /// The system opens its own panel, which another program shows. Servers have none.
+    fn choose(&self) -> Done {
+        let card = self.card()?;
+        move_to(Point::new(card.left + card.width() / 2, card.top + card.height() / 2));
+        right_click();
+        sleep(Duration::from_millis(400));
+        stage::choose(texts::COPY.get())?;
+        self.app.wait("copied").map(|_| ())
+    }
+
     fn share(&self) -> Done {
         let card = self.card()?;
         move_to(Point::new(card.left + card.width() / 2, card.top + card.height() / 2));
         right_click();
         sleep(Duration::from_millis(400));
         self.keep("thumbnail menu")?;
-        // The third entry of the menu.
-        [VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN].into_iter().for_each(press);
+        stage::choose(texts::SHARE.get())?;
         self.app.wait("sharing")?;
         sleep(Duration::from_millis(1500));
         self.keep("share panel")?;
