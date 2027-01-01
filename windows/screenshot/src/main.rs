@@ -91,6 +91,7 @@ fn open(arguments: &[&str]) -> Result<(), String> {
         return Ok(());
     }
     let home = home::Home::of_user().ok_or("the folders of the user are unknown")?;
+    let setup = app::Setup::from_arguments(arguments);
     app::run(app::Start {
         report: report::Report::new(false),
         home,
@@ -98,7 +99,8 @@ fn open(arguments: &[&str]) -> Result<(), String> {
         is_check: false,
         leaves_clipboard: false,
         first: command,
-        setup: app::Setup::from_arguments(arguments),
+        is_by_hand: !is_at_login && setup.is_none(),
+        setup,
     })
     .map_err(|error| error.to_string())
 }
@@ -113,6 +115,7 @@ fn watched(folder: &str, wishes: &[&str]) -> Result<(), String> {
         is_check: true,
         leaves_clipboard: wishes.contains(&"--without-clipboard"),
         first: None,
+        is_by_hand: false,
         setup: None,
     })
     .map_err(|error| error.to_string())
