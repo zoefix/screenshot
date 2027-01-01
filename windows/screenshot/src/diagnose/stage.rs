@@ -198,7 +198,8 @@ pub fn close_window_in_front(class: &str) -> std::result::Result<(), String> {
     unsafe {
         let window = GetForegroundWindow();
         PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())?;
-        for _ in 0..200 {
+        // Those of the system take their time on slow machines.
+        for _ in 0..1000 {
             if !IsWindowVisible(window).as_bool() || class_in_front() != class {
                 return Ok(());
             }
