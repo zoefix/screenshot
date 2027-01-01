@@ -46,6 +46,12 @@ pub struct Panel {
     monitor: Monitor,
     accent: [u8; 3],
     is_calm: bool,
+    /// The user wants no capture to show it.
+    is_secret: bool,
+    /// The user has hold of it and may drag it anywhere.
+    is_held: bool,
+    /// No capture shows it now.
+    is_hidden: bool,
     /// Catches the pointer, exactly where the panel is.
     touch: Floating,
     // Goes last. It lies over the whole monitor, and the pointer goes through it.
@@ -97,7 +103,9 @@ impl Panel {
     pub fn new(easel: &Easel, start: Start) -> Result<Self> {
         let Start { monitor, area, accent, is_secret, is_calm, .. } = start;
         let scale = monitor.scale;
-        let sky = Floating::new(easel, "", monitor.place, Touch::None, is_secret)?;
+        // Until it has its place, nobody knows whether it would be in the image.
+        let is_hidden = true;
+        let sky = Floating::new(easel, "", monitor.place, Touch::None, is_hidden)?;
         let frame = easel.container()?;
         root(&sky).Children()?.InsertAtTop(&frame)?;
         let inside = area.moved(-monitor.place.left, -monitor.place.top);
@@ -109,7 +117,7 @@ impl Panel {
         small.SetClip(&easel.compositor.CreateGeometricClipWithGeometry(&corners)?)?;
         let tip = Glass::new(easel, root(&sky), scale)?;
         // Made later, so it lies above everything that can be seen.
-        let touch = Floating::new(easel, texts::SELECTION_SCROLL.get(), area, Touch::Takes, is_secret)?;
+        let touch = Floating::new(easel, texts::SELECTION_SCROLL.get(), area, Touch::Takes, is_hidden)?;
         let (preview, look, hovered, place) = (None, None, None, Area::default());
         Ok(Self {
             frame,
@@ -125,6 +133,9 @@ impl Panel {
             monitor,
             accent,
             is_calm,
+            is_secret,
+            is_held: false,
+            is_hidden,
             touch,
             sky,
         })
@@ -230,9 +241,26 @@ impl Panel {
         pixels(points, self.monitor.scale)
     }
 
+    /// Captures may see it, and with them whoever uses this computer from afar, as long as it cannot get into the image.
+    fn hide(&mut self) {
+        let is_in_the_way = layout::is_in_the_way(self.place, self.area, self.monitor.scale);
+        let is_hidden = self.is_secret || self.is_held || is_in_the_way;
+        if std::mem::replace(&mut self.is_hidden, is_hidden) != is_hidden {
+            self.sky.set_secret(is_hidden);
+            self.touch.set_secret(is_hidden);
+        }
+    }
+
+    /// The user takes hold of it, or lets it go.
+    pub fn hold(&mut self, is_held: bool) {
+        self.is_held = is_held;
+        self.hide();
+    }
+
     /// Moves everything that belongs to the panel. `place` is on the desktop.
     fn put(&mut self, place: Area) -> Result<()> {
         self.place = place;
+        self.hide();
         self.touch.move_to(place);
         let corner = self.on_monitor(place.origin());
         self.glass.move_to(corner)?;
@@ -291,9 +319,9 @@ impl Panel {
         self.show(easel, state)
     }
 
-    /// The name of a button that has none on it, above the panel, or below the button when there is no room.
+    /// The name of a button that has none on it, above the panel, or below the button when there is no room. It is never
+    /// wider than the panel, so that it stays out of the area next to it.
     fn explain(&mut self, easel: &Easel) -> Result<()> {
-        const HEIGHT: f32 = 24.0;
         let name = match (self.hovered, self.look) {
             (Some(Button::Play), Some(look)) if look.is_playing => texts::SCROLL_AUTO_PAUSE,
             (Some(Button::Play), Some(_)) => texts::SCROLL_AUTO_START,
@@ -301,15 +329,16 @@ impl Panel {
             _ => return self.tip.show(false),
         };
         let width = easel.letters.lay_out(name.get(), TIP)?.1;
-        let size = Size { width: self.pixels(width + 20.0), height: self.pixels(HEIGHT) };
-        self.tip.draw(easel, size, HEIGHT / 2.0, |pen| {
-            pen.write(name.get(), TIP, 10.0, HEIGHT / 2.0, white(1.0)).map(|_| ())
+        let size = Size { width: self.pixels(width + 20.0), height: self.pixels(layout::NAME) };
+        self.tip.draw(easel, size, layout::NAME / 2.0, |pen| {
+            pen.write(name.get(), TIP, 10.0, layout::NAME / 2.0, white(1.0)).map(|_| ())
         })?;
         let button = self.place_of(self.hovered.unwrap_or(Button::Play));
-        let (gap, limits) = (self.pixels(6.0), self.work());
+        let (gap, limits) = (self.pixels(layout::NAME_GAP), self.work());
         let above = self.place.top - gap - size.height;
         let y = if above >= limits.top { above } else { button.bottom + gap };
-        let x = (button.left + (button.width() - size.width) / 2).min(limits.right - size.width).max(limits.left);
+        let middle = button.left + (button.width() - size.width) / 2;
+        let x = middle.min(self.place.right - size.width).max(self.place.left);
         let corner = self.on_monitor(Point::new(x, y));
         self.tip.move_to(corner)?;
         self.tip.show(true)

@@ -25,7 +25,7 @@ public static class Key
 
     // Capture
     public static Setting<bool> DetectElements { get; } = Flag("capture.detectElements", true);
-    public static Setting<bool> ExcludeOwnWindows { get; } = Flag("capture.excludeOwnWindows", true);
+    public static Setting<bool> ExcludeOwnWindows { get; } = Flag("capture.excludeOwnWindows", false);
     public static Setting<bool> HideDesktopIcons { get; } = Flag("capture.hideDesktopIcons", false);
     public static Setting<bool> ShowCursor { get; } = Flag("capture.showCursor", false);
     public static Setting<int> Delay { get; } = Whole("capture.delay", 3, 1, 60);

@@ -5,8 +5,8 @@ use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindo
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowDisplayAffinity, SetWindowPos,
-    ShowWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    ShowWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{HSTRING, Result};
 
@@ -53,14 +53,22 @@ impl Floating {
             let yes = TRUE;
             let size = size_of_val(&yes) as u32;
             let _ = DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, (&raw const yes).cast(), size);
-            if is_secret {
-                let _ = SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
-            }
             window
         };
         let mut floating = Self { window, target: None };
+        if is_secret {
+            floating.set_secret(true);
+        }
         floating.target = Some(easel.target(window)?);
         Ok(floating)
+    }
+
+    /// Keeps it out of the captures of all programs from the next frame on, or lets them see it again.
+    pub fn set_secret(&self, is_secret: bool) {
+        // SAFETY: The window belongs to this thread.
+        unsafe {
+            let _ = SetWindowDisplayAffinity(self.window, if is_secret { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+        }
     }
 
     pub fn move_to(&self, place: Area) {

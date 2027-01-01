@@ -18,6 +18,9 @@ const LENGTH: f32 = 16.0;
 /// Between the panel and the area, and between the panel and the edges of the monitor.
 const DISTANCE: f32 = 16.0;
 const EDGE: f32 = 12.0;
+/// The names of buttons are as high, above the panel and with a little space below them.
+pub const NAME: f32 = 24.0;
+pub const NAME_GAP: f32 = 6.0;
 /// The panel gets higher by as much while the image grows.
 const GROWTH: f32 = PREVIEW.1 + 2.0 * GAP + LENGTH;
 
@@ -99,6 +102,13 @@ pub fn beside(size: Size, area: Area, work: Area, scale: f32) -> Point {
     Point::new(x, area.top.min(lowest).max(limits.top))
 }
 
+/// Whether the panel would be in pictures of the area, with its shadow and the names above it. Next to the area it is not.
+pub fn is_in_the_way(panel: Area, area: Area, scale: f32) -> bool {
+    let (across, above) = (pixels(DISTANCE, scale), pixels(NAME + NAME_GAP, scale));
+    let Area { left, top, right, bottom } = panel.grown(across);
+    Area { left, top: top - above, right, bottom }.shared_with(area).is_some()
+}
+
 /// The same place for a panel that has become higher or lower. It grows downwards as long as there is room.
 pub fn resized(place: Area, size: Size, work: Area, scale: f32) -> Area {
     let limits = work.grown(-pixels(EDGE, scale));
@@ -136,6 +146,18 @@ mod tests {
         assert_eq!(preview(1200, 9000, 1.0), (43.0, 320.0));
         assert_eq!(preview(1200, 60_000, 2.0), (12.0, 320.0), "otherwise it would be a line");
         assert_eq!(preview(100, 100, 2.0), (50.0, 50.0));
+    }
+
+    #[test]
+    fn the_panel_is_in_the_way_only_where_it_would_be_seen() {
+        let is_in_the_way = |area: Area| is_in_the_way(Area::new(beside(SIZE, area, WORK, 1.0), SIZE), area, 1.0);
+        assert!(!is_in_the_way(area(300, 200, 1100, 900)) && !is_in_the_way(area(900, 200, 1800, 900)));
+        // There is no room next to these.
+        assert!(is_in_the_way(area(0, 0, 1920, 1040)) && is_in_the_way(area(200, 200, 1750, 900)));
+        // Names of buttons appear above it.
+        let (panel, above) = (area(300, 500, 512, 690), |bottom| area(300, 100, 900, bottom));
+        assert!(super::is_in_the_way(panel, above(455), 1.0) && !super::is_in_the_way(panel, above(454), 1.0));
+        assert!(!super::is_in_the_way(panel, area(300, 706, 900, 900), 1.0));
     }
 
     #[test]
