@@ -1,7 +1,7 @@
 //! The program as the app uses it for a translation: a process of its own, which asks a service. This one is on this
 //! computer, and only pretends to have a model.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -13,14 +13,16 @@ use screenshot_translation::{
 };
 use screenshot_translator::pretend::{Habits, Pretend};
 
-fn program() -> &'static Path {
-    env!("CARGO_BIN_EXE_screenshot-reader").as_ref()
+/// Next to this test when it runs on another computer than the one that has built it.
+fn program() -> PathBuf {
+    let built = PathBuf::from(env!("CARGO_BIN_EXE_screenshot-reader"));
+    if built.is_file() { built } else { std::env::current_exe().unwrap().with_file_name(built.file_name().unwrap()) }
 }
 
 /// Everything that the program says, apart from signs of life.
 fn start() -> (Translator, Receiver<Answer>) {
     let (sender, answers) = mpsc::channel();
-    let translator = Translator::start_at(program().to_owned(), move |said| {
+    let translator = Translator::start_at(program(), move |said| {
         if let Some((answer, _)) = said.filter(|(answer, _)| !matches!(answer, Answer::Busy { .. })) {
             let _ = sender.send(answer);
         }
