@@ -11,12 +11,12 @@ use windows::Win32::UI::WindowsAndMessaging::MSG;
 use windows::core::Result;
 
 use super::board::{Board, Deed, LIGHT_TIMER, set_timer};
-use super::hands::is_down;
 use super::menu::{self, Choice};
 use super::window::Pin;
 use super::words::{LIGHTENING, WORDS, Words};
 use crate::canvas::Easel;
 use crate::geometry::Point;
+use crate::keyboard::is_down;
 use crate::reading::Errand;
 
 /// Where the pointer was in the window.

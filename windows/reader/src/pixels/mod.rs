@@ -2,32 +2,35 @@
 
 mod blend;
 
+use std::borrow::Cow;
+
 use screenshot_reading::{Area, Picture};
 
 use self::blend::Blend;
 
 /// From the top left, each pixel as blue, green, red, and a byte that nobody looks at.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Pixels {
+pub struct Pixels<'a> {
     pub width: usize,
     pub height: usize,
-    bytes: Vec<u8>,
+    /// Those of the picture itself, or of a part that was made out of it.
+    bytes: Cow<'a, [u8]>,
 }
 
-impl From<Picture> for Pixels {
-    fn from(picture: Picture) -> Self {
+impl<'a> From<&'a Picture> for Pixels<'a> {
+    fn from(picture: &'a Picture) -> Self {
         let (width, height) = (picture.width() as usize, picture.height() as usize);
-        Self { width, height, bytes: picture.into_pixels() }
+        Self { width, height, bytes: picture.pixels().into() }
     }
 }
 
-impl Pixels {
+impl Pixels<'_> {
     pub fn row(&self, y: usize) -> &[u8] {
         &self.bytes[y * self.width * 4..][..self.width * 4]
     }
 
     /// A part of it, in another size if need be. What reaches beyond the picture repeats its last pixels.
-    pub fn part(&self, area: Area, width: usize, height: usize) -> Self {
+    pub fn part(&self, area: Area, width: usize, height: usize) -> Pixels<'static> {
         let is_same_size = area.width == width as f32 && area.height == height as f32;
         let is_inside =
             area.x >= 0.0 && area.y >= 0.0 && area.right() <= self.width as f32 && area.bottom() <= self.height as f32;
@@ -35,7 +38,7 @@ impl Pixels {
             let (left, top) = (area.x as usize * 4, area.y as usize);
             let mut bytes = Vec::with_capacity(width * height * 4);
             (top..top + height).for_each(|y| bytes.extend_from_slice(&self.row(y)[left..left + width * 4]));
-            return Self { width, height, bytes };
+            return Pixels { width, height, bytes: bytes.into() };
         }
 
         let across = Blend::new(area.x, area.width, width, self.width);
@@ -70,7 +73,7 @@ impl Pixels {
                 }
             }
         }
-        Self { width, height, bytes }
+        Pixels { width, height, bytes: bytes.into() }
     }
 }
 
@@ -79,14 +82,14 @@ pub mod testing {
     use super::Pixels;
 
     /// Each letter of a drawing is a pixel: dark for `#`, and light for everything else.
-    pub fn drawn(rows: &[&str]) -> Pixels {
+    pub fn drawn(rows: &[&str]) -> Pixels<'static> {
         let shade = |letter| if letter == '#' { [20, 20, 20, 255] } else { [240, 240, 240, 255] };
         let bytes = rows.iter().flat_map(|row| row.chars().flat_map(shade)).collect();
         Pixels { width: rows[0].chars().count(), height: rows.len(), bytes }
     }
 
     /// The same with every pixel so many times as large.
-    pub fn enlarged(rows: &[&str], times: usize) -> Pixels {
+    pub fn enlarged(rows: &[&str], times: usize) -> Pixels<'static> {
         let wide = |row: &&str| row.chars().flat_map(|letter| std::iter::repeat_n(letter, times)).collect::<String>();
         let wide: Vec<String> = rows.iter().map(wide).collect();
         let all: Vec<&str> = wide.iter().flat_map(|row| std::iter::repeat_n(row.as_str(), times)).collect();

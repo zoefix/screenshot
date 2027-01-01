@@ -9,7 +9,7 @@ use windows::core::Result;
 
 use super::{App, CHANGED, Sendable};
 use crate::geometry::Area;
-use crate::history::{Capture, Keeper, Kind};
+use crate::history::{Capture, Details, Keeper, Kind};
 use crate::monitors;
 use crate::output::Parcel;
 use crate::report::now;
@@ -69,7 +69,7 @@ impl Finishing {
             marks: None,
             style: self.settings.get(&key::STYLE),
             source: &self.source,
-            programs: &programs,
+            programs: Some(&programs),
             preview: &finished.preview,
         };
         kept.capture = self.keeper.keep_png(&finished.original, &capture, &self.settings);
@@ -122,7 +122,9 @@ impl App {
         thread::spawn(move || {
             let tell = |news: News| mail.run(move |app| app.hear_roll(id, news));
             let style = Style::new(&finishing.settings, &finishing.surroundings, None);
-            let kept = match Kept::empty(&thumbnails, style, finishing.source.clone()) {
+            let programs = finishing.source.program.clone().map(|program| vec![program]);
+            let details = Details { programs, ..Details::new(Kind::Long, finishing.source.clone()) };
+            let kept = match Kept::empty(&thumbnails, style, details) {
                 Ok(kept) => kept,
                 Err(error) => return tell(News::Over(interrupted(&error))),
             };

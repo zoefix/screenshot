@@ -763,6 +763,8 @@ dependencies = [
  "screenshot-recording",
  "screenshot-settings",
  "screenshot-store",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde_json",
  "windows",
  "windows-collections",
@@ -787,7 +789,10 @@ dependencies = [
  "screenshot-marks",
  "screenshot-model",
  "screenshot-reading",
+ "screenshot-settings",
  "screenshot-store",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde",
  "serde_json",
  "windows",
@@ -847,6 +852,21 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "memmap2",
+]
+
+[[package]]
+name = "screenshot-lettering"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "screenshot-image",
+ "screenshot-reading",
+ "screenshot-translate",
+ "screenshot-translation",
+ "serde_json",
+ "windows",
+ "windows-core 0.101.0",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -924,8 +944,11 @@ dependencies = [
  "rten-tensor",
  "rxing",
  "screenshot-confinement",
+ "screenshot-lettering",
  "screenshot-reading",
  "screenshot-settings",
+ "screenshot-translation",
+ "screenshot-translator",
  "windows",
 ]
 
@@ -997,6 +1020,20 @@ dependencies = [
  "screenshot-reading",
  "screenshot-settings",
  "screenshot-translate",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "screenshot-translator"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "screenshot-codec",
+ "screenshot-image",
+ "screenshot-reading",
+ "screenshot-translate",
+ "screenshot-translation",
  "serde",
  "serde_json",
 ]

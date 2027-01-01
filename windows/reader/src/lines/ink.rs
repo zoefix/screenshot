@@ -12,7 +12,7 @@ pub struct Ink {
 }
 
 impl Ink {
-    pub fn of(strip: &Pixels) -> Self {
+    pub fn of(strip: &Pixels<'_>) -> Self {
         // Further up there may be parts of the line above, and further down an underline.
         let rows = strip.height / 8..(3 * strip.height).div_ceil(4);
         let ground = ground(rows.clone().flat_map(|y| strip.row(y).chunks_exact(4)));

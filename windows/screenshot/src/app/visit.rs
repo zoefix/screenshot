@@ -55,6 +55,8 @@ pub enum Purpose {
     Area,
     /// Whatever the user selects, to be read at once.
     Text,
+    /// The same, to be translated.
+    Translation,
     /// The same, to be recorded.
     Record,
     /// The window that is clicked, at once.
@@ -69,6 +71,7 @@ impl Purpose {
     pub fn hint(self) -> Option<Text> {
         match self {
             Self::Text => Some(texts::READ_HINT),
+            Self::Translation => Some(texts::TRANSLATE_HINT),
             Self::Record => Some(texts::RECORD_HINT),
             _ => None,
         }
@@ -266,6 +269,7 @@ impl App {
             Command::Screen => (Purpose::Monitor, None),
             Command::Window => (Purpose::Window, None),
             Command::Text => (Purpose::Text, None),
+            Command::Translate => (Purpose::Translation, None),
             Command::Record => (Purpose::Record, None),
             _ => (Purpose::Area, None),
         };
@@ -357,7 +361,7 @@ impl App {
         let curtain = &self.slots[index].curtain;
         let Some(visit) = &self.visit else { return };
         let is_wanted = match visit.purpose {
-            Purpose::Area | Purpose::Text | Purpose::Record | Purpose::Window => true,
+            Purpose::Area | Purpose::Text | Purpose::Translation | Purpose::Record | Purpose::Window => true,
             Purpose::Monitor | Purpose::Again(_) => visit.active == index,
         };
         if !is_wanted || curtain.is_shown() {
@@ -391,7 +395,7 @@ impl App {
         let at_once = match visit.purpose {
             Purpose::Monitor => Some(whole),
             Purpose::Again(area) => Some(area),
-            Purpose::Area | Purpose::Text | Purpose::Record | Purpose::Window => None,
+            Purpose::Area | Purpose::Text | Purpose::Translation | Purpose::Record | Purpose::Window => None,
         };
         if let Some(area) = at_once {
             let pixels = pixels(&self.easel.gpu, &picture, area);
@@ -422,9 +426,7 @@ impl App {
     fn welcome(&mut self) -> Result<()> {
         let wanted = self.visit.as_ref().and_then(|visit| Some((visit.active, visit.purpose, visit.purpose.hint()?)));
         if let Some((active, purpose, hint)) = wanted {
-            if purpose == Purpose::Text {
-                self.desk.prepare();
-            }
+            self.prepare_for(purpose);
             return self.slots[active].curtain.say(&self.easel, Some((hint.get(), "")));
         }
         let shown = self.settings.get(&key::HINTS_SHOWN);
@@ -433,6 +435,15 @@ impl App {
             self.show_sheet(Some(Sheet::Few))?;
         }
         Ok(())
+    }
+
+    /// Whoever is going to work on what is selected can get ready meanwhile.
+    pub(super) fn prepare_for(&self, purpose: Purpose) {
+        match purpose {
+            Purpose::Text => self.desk.prepare(),
+            Purpose::Translation => self.translation.prepare(&self.settings),
+            _ => {}
+        }
     }
 
     /// Finds the boxes in a frozen picture. Until that is done, only windows light up under the pointer.
@@ -523,7 +534,7 @@ impl App {
                         let place = self.slots[monitor].curtain.monitor.place;
                         let origin = other.moved(place.left, place.top);
                         let marks = self.drawn_marks(other).filter(|_| monitor == index);
-                        let delivery = Delivery { wish, monitor, origin, thumbnail: None };
+                        let delivery = Delivery::new(wish, monitor, origin);
                         self.deliver(delivery, Captured { shot, marks, window: None, kind: Kind::Selection, style });
                     }
                 }
@@ -531,7 +542,7 @@ impl App {
             let (width, height) = (area.width() as u32, area.height() as u32);
             let shot = Shot { pixels, width, height, scale: scale.into(), is_shaped: false };
             let marks = self.drawn_marks(area);
-            let delivery = Delivery { wish, monitor: index, origin, thumbnail: None };
+            let delivery = Delivery::new(wish, index, origin);
             self.deliver(delivery, Captured { shot, marks, window, kind, style });
             self.settings.set(&key::LAST_AREA, Some([origin.left, origin.top, origin.width(), origin.height()]));
             self.save_settings();

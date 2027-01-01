@@ -62,6 +62,10 @@ impl Area {
         Size { width: self.width(), height: self.height() }
     }
 
+    pub fn middle(self) -> Point {
+        Point { x: self.left + self.width() / 2, y: self.top + self.height() / 2 }
+    }
+
     pub fn is_empty(self) -> bool {
         self.right <= self.left || self.bottom <= self.top
     }
@@ -121,6 +125,7 @@ mod tests {
             assert_eq!(Area::between(Point::new(a.0, a.1), Point::new(b.0, b.1)), area);
         }
         assert_eq!(area.size(), Size { width: 100, height: 50 });
+        assert_eq!(area.middle(), Point::new(60, 45));
         assert!(area.contains(Point::new(10, 20)) && !area.contains(Point::new(110, 70)));
     }
 

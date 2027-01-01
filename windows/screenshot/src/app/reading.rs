@@ -7,10 +7,8 @@ use screenshot_output::Shot;
 use screenshot_reading::{Problem, Reading, for_clipboard};
 use screenshot_settings::key;
 use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::UI::WindowsAndMessaging::{
-    MSG, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-};
-use windows::core::{BOOL, Error, Result};
+use windows::Win32::UI::WindowsAndMessaging::MSG;
+use windows::core::{Error, Result};
 
 use super::{AGAIN, App, MOST_TRIES};
 use crate::geometry::Area;
@@ -18,6 +16,7 @@ use crate::notice::Notice;
 use crate::output::copy_text;
 use crate::reading::{Action, Card, Manner, open_page};
 use crate::report::now;
+use crate::resident::is_listening;
 use crate::texts;
 
 /// Whoever waits longer than this wants to know why.
@@ -145,12 +144,4 @@ impl App {
         });
         Ok(())
     }
-}
-
-/// Whether a program reads the screen to the user.
-fn is_listening() -> bool {
-    let mut is_listening = BOOL(0);
-    let (place, flags) = (Some((&raw mut is_listening).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-    // SAFETY: The system writes a BOOL.
-    unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, place, flags).is_ok() && is_listening.as_bool() }
 }

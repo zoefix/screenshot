@@ -76,6 +76,7 @@ impl Menu {
         list.nest(texts::DELAYED.get(), &seconds)?;
         list.divide();
         list.add(Command::Text, texts::MENU_TEXT.get());
+        list.add(Command::Translate, texts::SELECTION_TRANSLATE.get());
         if self.filming.is_none() {
             list.add(Command::Record, texts::MENU_RECORD.get());
         }
@@ -97,6 +98,7 @@ impl Menu {
         let clipboard = [
             (Command::ClipboardEdit, texts::SELECTION_EDIT),
             (Command::ClipboardText, texts::SELECTION_READ),
+            (Command::ClipboardTranslate, texts::SELECTION_TRANSLATE),
             (Command::ClipboardPin, texts::SELECTION_PIN),
         ];
         list.nest(texts::MENU_CLIPBOARD.get(), &clipboard.map(|(command, text)| (command, text.get().to_owned())))?;

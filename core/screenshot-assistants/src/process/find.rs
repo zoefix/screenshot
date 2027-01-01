@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 #[cfg(windows)]
-pub(super) use here::node;
+pub(super) use here::runner;
 
 use crate::Assistant;
 

@@ -19,7 +19,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_C, VK_CONTROL, VK_ESCAPE, VK_O};
 use windows::core::PWSTR;
 
-use self::page::{Page, Words, words};
+pub(super) use self::page::{Page, WIDTH};
+use self::page::{Words, words};
 use super::hand::{chord, drag, move_to, press, press_hot_key};
 use super::stage;
 use super::watched::Watched;
@@ -30,17 +31,22 @@ use crate::report::{milliseconds, now};
 
 type Done<T = ()> = Result<T, String>;
 
-const READER: &str = "screenshot-reader.exe";
+pub(super) const READER: &str = "screenshot-reader.exe";
 /// The program that reads ends ten seconds after the last picture, and everybody else may need some time as well.
 const LONGEST_END: Duration = Duration::from_secs(30);
 
+/// The program that reads, if it is there with everything that it needs.
+pub(super) fn reader() -> Done<Option<PathBuf>> {
+    let program = env::current_exe().map_err(|error| error.to_string())?.with_file_name(READER);
+    Ok(Some(program).filter(|program| program.exists() && program.with_file_name("Models").exists()))
+}
+
 /// `index` is the number of the monitor. Without `copies` the clipboard stays as it is.
 pub fn check(index: usize, monitor: &Monitor, app: &Watched, pictures: Option<&Path>, copies: bool) -> Done {
-    let program = env::current_exe().map_err(|error| error.to_string())?.with_file_name(READER);
-    if !program.exists() || !program.with_file_name("Models").exists() {
+    let Some(program) = reader()? else {
         println!("there is nothing that could read next to this program");
         return Ok(());
-    }
+    };
     let page = Page::open(monitor)?;
     let keep = |name: &str| -> Done {
         let Some(folder) = pictures else { return Ok(()) };
@@ -143,7 +149,7 @@ fn compare() -> Done {
     Ok(())
 }
 
-fn copied_text() -> Option<String> {
+pub(super) fn copied_text() -> Option<String> {
     // Some programs look at everything that was copied, and nobody else gets to the clipboard meanwhile.
     let is_open = (0..20).any(|_| {
         // SAFETY: It is closed again below.

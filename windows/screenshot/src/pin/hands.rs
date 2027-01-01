@@ -5,9 +5,8 @@ use std::ops::ControlFlow;
 use screenshot_reading::Pointed;
 use windows::Win32::Foundation::{HWND, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    ReleaseCapture, SendInput, SetCapture, VIRTUAL_KEY, VK_0, VK_ADD, VK_C, VK_CONTROL, VK_DOWN, VK_E, VK_ESCAPE,
-    VK_LEFT, VK_MENU, VK_NUMPAD0, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_RIGHT, VK_SHIFT, VK_SUBTRACT, VK_UP, VK_W,
+    ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_0, VK_ADD, VK_C, VK_CONTROL, VK_DOWN, VK_E, VK_ESCAPE, VK_LEFT,
+    VK_MENU, VK_NUMPAD0, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_RIGHT, VK_SHIFT, VK_SUBTRACT, VK_T, VK_UP, VK_W,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, LoadCursorW, MSG, SetCursor, WHEEL_DELTA,
@@ -25,6 +24,7 @@ use super::pose::nearest;
 use super::reading::place_of;
 use crate::canvas::Easel;
 use crate::geometry::Point;
+use crate::keyboard::{hush_alt, is_down, is_held_down};
 use crate::monitors;
 
 /// What a notch of the wheel does to the size, and to how transparent it is.
@@ -32,31 +32,6 @@ const LARGER: f64 = 1.1;
 const FAINTER: f32 = 0.1;
 /// The left button is down, among the other things that a message about the mouse tells.
 const LEFT: usize = 1;
-/// A key that no keyboard has.
-const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
-
-pub fn is_down(key: VIRTUAL_KEY) -> bool {
-    // SAFETY: Only asks.
-    unsafe { GetKeyState(key.0.into()) < 0 }
-}
-
-/// Whether a key is down right now, whatever program has the keyboard.
-fn is_held_down(key: VIRTUAL_KEY) -> bool {
-    // SAFETY: Only asks.
-    unsafe { GetAsyncKeyState(key.0.into()) < 0 }
-}
-
-/// Alt alone opens the menu of the program in front as soon as it is let go. Another key in between says that it was
-/// meant for something else.
-fn hush_alt() {
-    let stroke = |flags: KEYBD_EVENT_FLAGS| {
-        let input = KEYBDINPUT { wVk: NO_KEY, dwFlags: flags, ..Default::default() };
-        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
-    };
-    let strokes = [stroke(KEYBD_EVENT_FLAGS(0)), stroke(KEYEVENTF_KEYUP)];
-    // SAFETY: The structures are complete.
-    unsafe { SendInput(&strokes, size_of::<INPUT>() as i32) };
-}
 
 impl Board {
     /// Returns what somebody else has to do.
@@ -129,6 +104,7 @@ impl Board {
             // Once more ends it.
             Entry::Read if self.pins[index].words.take().is_some() => Ok(None),
             Entry::Read => Ok(Some(Deed::Read)),
+            Entry::Translate => Ok(Some(Deed::Translate)),
             Entry::Edit => Ok(Some(Deed::Edit)),
             Entry::Reset => {
                 self.pins[index].set_opacity(1.0)?;
@@ -307,6 +283,7 @@ impl Board {
         let entry = match (key, is_down(VK_CONTROL)) {
             (VK_C, true) => Entry::Copy,
             (VK_O, false) => Entry::Read,
+            (VK_T, false) => Entry::Translate,
             (VK_E, false) => Entry::Edit,
             (VK_0 | VK_NUMPAD0, true) => Entry::Reset,
             (VK_ESCAPE, _) | (VK_W, true) => Entry::Close,

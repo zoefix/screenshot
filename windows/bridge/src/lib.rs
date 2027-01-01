@@ -13,6 +13,7 @@ mod editor;
 mod history;
 mod reading;
 mod reply;
+mod translation;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -32,6 +33,7 @@ const LONGEST: usize = 64 << 20;
 #[serde(rename_all = "kebab-case")]
 enum Question {
     History(history::Call),
+    Translation(translation::Call),
 }
 
 /// Answers any bytes, also those that make no sense.
@@ -40,6 +42,7 @@ fn answer(question: &[u8]) -> Vec<u8> {
         let question: Question = serde_json::from_slice(question).map_err(|_| Problem::Nonsense)?;
         match question {
             Question::History(call) => call.answer(),
+            Question::Translation(call) => call.answer(),
         }
     };
     // A panic must not reach C#, which knows nothing about it.

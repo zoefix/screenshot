@@ -13,7 +13,7 @@ use windows::core::Result;
 
 use super::{App, Sendable};
 use crate::geometry::{Area, Size};
-use crate::history::copy_files;
+use crate::history::{Details, Kind, copy_files};
 use crate::recorder::{self, Insight};
 use crate::recording::{Workshop, bring, conversion, forgetting, left_behind, length, remembering};
 use crate::report::now;
@@ -180,7 +180,7 @@ impl App {
         let size = Size { width: reel.movie.width as i32, height: reel.movie.height as i32 };
         let card = Card {
             picture,
-            kept: Kept::movie(None, style, reel.source.clone()),
+            kept: Kept::movie(None, style, Details::new(Kind::Selection, reel.source.clone())),
             monitor: reel.monitor,
             scale: monitor.scale,
             clip: Some(Clip { length: length(reel.movie.seconds), size, percent: Some(0) }),
