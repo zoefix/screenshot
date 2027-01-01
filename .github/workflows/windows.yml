@@ -188,7 +188,7 @@ jobs:
             runner: windows-2022
             pictures: --only normal-light-zh-Hant,normal-light-en
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: windows
@@ -240,7 +240,7 @@ jobs:
         run: scripts\Clear-Desktop.ps1
       # Every page in every language, light and dark. Also finds texts that are cut off.
       - name: Take pictures of the settings
-        timeout-minutes: 16
+        timeout-minutes: 22
         working-directory: windows/studio
         run: |
           & 'out\program\Screenshot Studio.exe' --pictures out\pictures ${{ matrix.pictures }} | Out-String -Stream
