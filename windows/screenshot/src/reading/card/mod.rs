@@ -8,24 +8,23 @@ use std::fmt;
 
 use screenshot_reading::Reading;
 use windows::UI::Composition::{CompositionDrawingSurface, SpriteVisual};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_C,
     VK_CONTROL, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_W,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, MF_STRING, MSG, SetForegroundWindow, SetTimer,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
+    MSG, SetTimer, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
 };
-use windows::core::{HSTRING, Result};
+use windows::core::Result;
 
 use self::face::{WORDS, labels};
 use super::frame::Frame;
 use super::layout::{self, Button, Form, INNER, Layout, WIDTH};
 use super::rows::{Row, rows};
 use super::stay::Stay;
-use super::text_box::TextBox;
+use super::text_box::{Look, TextBox};
+use super::text_menu::ask_about;
 use crate::canvas::Easel;
 use crate::geometry::{Area, Point, Size};
 use crate::monitors::{self, Monitor};
@@ -109,8 +108,8 @@ impl Card {
         let scale = monitor.scale;
         let texts = [reading.text(), reading.layout()];
         let narrow = Size { width: pixels(WIDTH, scale), height: 1 };
-        let frame = Frame::new(easel, narrow, manner.is_secret, manner.is_calm)?;
-        let text = if texts[0].is_empty() { None } else { Some(TextBox::new(frame.window, scale)?) };
+        let frame = Frame::new(easel, texts::READ_COPIED.get(), narrow, manner.is_secret, manner.is_calm)?;
+        let text = if texts[0].is_empty() { None } else { Some(TextBox::new(frame.window, scale, Look::PLAIN)?) };
         let face = easel.sprite(&frame.target.as_ref().expect("a new window has one").root)?;
         let mut card = Self {
             frame,
@@ -313,35 +312,9 @@ impl Card {
         Ok(None)
     }
 
-    /// The control has no menu of its own.
     fn menu(&mut self) -> Option<Action> {
-        const COPY: usize = 1;
-        const SELECT_ALL: usize = 2;
         self.stay.keep();
-        let text = self.text.as_ref()?;
-        // SAFETY: The menu lives until its choice is known.
-        let chosen = unsafe {
-            let list = CreatePopupMenu().ok()?;
-            for (number, words) in [(COPY, texts::COPY), (SELECT_ALL, texts::READ_SELECT_ALL)] {
-                let _ = AppendMenuW(list, MF_STRING, number, &HSTRING::from(words.get()));
-            }
-            let mut place = POINT::default();
-            let _ = GetCursorPos(&mut place);
-            let _ = SetForegroundWindow(self.frame.window);
-            let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON;
-            let chosen = TrackPopupMenu(list, flags, place.x, place.y, None, self.frame.window, None);
-            let _ = DestroyMenu(list);
-            chosen.0 as usize
-        };
-        text.focus();
-        match chosen {
-            COPY => Some(Action::Copy(text.chosen())),
-            SELECT_ALL => {
-                text.select_all();
-                None
-            }
-            _ => None,
-        }
+        ask_about(self.frame.window, self.text.as_ref()?).map(Action::Copy)
     }
 
     /// Time has gone by.

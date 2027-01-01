@@ -23,6 +23,7 @@ use super::words::{About, Words};
 use crate::canvas::{Easel, vector};
 use crate::floating::{Floating, Touch};
 use crate::geometry::{Area, Point, Size};
+use crate::history::Details;
 use crate::output::Original;
 use crate::texts;
 
@@ -46,6 +47,7 @@ pub struct New {
     pub screen: Screen,
     /// Of the image that gets to the clipboard.
     pub style: Style,
+    pub details: Details,
     /// The one in the history.
     pub capture: Option<String>,
     pub accent: [u8; 3],
@@ -69,6 +71,7 @@ pub struct Pin {
     edge: Edge,
     pub original: Original,
     pub style: Style,
+    pub details: Details,
     pub capture: Option<String>,
     /// The editor has the capture as well.
     pub is_shared: bool,
@@ -132,7 +135,7 @@ fn outline(easel: &Easel, parent: &ContainerVisual, size: Size, radius: f32, lin
 impl Pin {
     /// Exactly where the image was. `looks` are those that `wanted` asks for.
     pub fn new(easel: &Easel, id: u32, new: New, pose: Pose, edge: Edge, looks: &Looks) -> Result<Self> {
-        let New { original, style, capture, accent, is_secret, is_calm, .. } = new;
+        let New { original, style, details, capture, accent, is_secret, is_calm, .. } = new;
         let place = pose.place();
         let (halo, shade) = sheet(easel, "", place, Touch::None, is_secret)?;
         // Made later, so it lies above its shadow.
@@ -149,6 +152,7 @@ impl Pin {
             edge,
             original,
             style,
+            details,
             capture,
             is_shared: false,
             opacity: 1.0,
@@ -387,7 +391,7 @@ pub fn wanted(original: &Original, pose: &Pose, edge: Edge) -> Wanted {
 }
 
 /// A shadow for images of any size: only its middle and the middle of its edges get longer.
-fn stretched(easel: &Easel, halo: &Halo) -> Result<CompositionNineGridBrush> {
+pub fn stretched(easel: &Easel, halo: &Halo) -> Result<CompositionNineGridBrush> {
     let source = easel.brush(&easel.upload_transparent(&halo.pixels, halo.size)?)?;
     source.SetStretch(CompositionStretch::Fill)?;
     let brush = easel.compositor.CreateNineGridBrush()?;

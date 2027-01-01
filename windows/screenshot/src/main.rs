@@ -22,6 +22,8 @@ mod history;
 #[cfg(windows)]
 mod home;
 #[cfg(windows)]
+mod keyboard;
+#[cfg(windows)]
 mod monitors;
 #[cfg(windows)]
 mod notice;
@@ -51,6 +53,7 @@ mod studio;
 mod texts;
 #[cfg(windows)]
 mod thumbnail;
+mod translation;
 
 /// Of the app, from the file `VERSION`.
 pub const VERSION: &str = env!("SCREENSHOT_VERSION");

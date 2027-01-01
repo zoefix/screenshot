@@ -6,6 +6,7 @@ mod layout;
 mod rows;
 mod stay;
 mod text_box;
+mod text_menu;
 
 use screenshot_output::Shot;
 use screenshot_reading::{Client, Picture, Problem, Reading, Ticket, Urgency};
@@ -15,7 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 pub use self::card::{Action, Card, Manner};
-pub use self::frame::CLASS as CARD;
+pub use self::frame::{CLASS as CARD, Frame, GROUND};
+pub use self::layout::Form;
+pub use self::text_box::{Look, Role, TYPED, TextBox};
+pub use self::text_menu::ask_about;
 use crate::app::{App, Mailbox};
 use crate::notice::Notice;
 

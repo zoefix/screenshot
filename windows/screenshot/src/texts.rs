@@ -13,6 +13,8 @@ include!(concat!(env!("OUT_DIR"), "/texts.rs"));
 pub struct Text([&'static str; 4]);
 
 const ENGLISH: usize = 2;
+/// BCP 47, in the same order.
+const TAGS: [&str; 4] = ["zh-Hant", "zh-Hans", "en", "ja"];
 /// Which of them is shown.
 static CURRENT: AtomicUsize = AtomicUsize::new(ENGLISH);
 
@@ -24,6 +26,11 @@ pub fn use_language(language: Language) {
     CURRENT.store(index, Ordering::Relaxed);
 }
 
+/// BCP 47: the language that is shown.
+pub fn language() -> &'static str {
+    TAGS[CURRENT.load(Ordering::Relaxed)]
+}
+
 impl Text {
     pub fn get(self) -> &'static str {
         self.0[CURRENT.load(Ordering::Relaxed)]
@@ -31,9 +38,19 @@ impl Text {
 
     /// Puts something in the place of the first `%@` or `%d`.
     pub fn with(self, part: &str) -> String {
-        let text = self.get();
-        let place = [text.find("%@"), text.find("%d")].into_iter().flatten().min();
-        place.map_or_else(|| text.to_owned(), |at| format!("{}{part}{}", &text[..at], &text[at + 2..]))
+        self.with_all(&[part])
+    }
+
+    /// The same for several of them, one after the other. What is put in is never looked at again.
+    pub fn with_all(self, parts: &[&str]) -> String {
+        let (mut text, mut rest) = (String::new(), self.get());
+        for part in parts {
+            let Some(at) = [rest.find("%@"), rest.find("%d")].into_iter().flatten().min() else { break };
+            text.push_str(&rest[..at]);
+            text.push_str(part);
+            rest = &rest[at + 2..];
+        }
+        text + rest
     }
 
     /// The one with this key, for what other programs report.
@@ -57,7 +74,7 @@ fn index(language: &str) -> Option<usize> {
 }
 
 /// The languages that the user prefers for the interface, the best one first.
-fn preferred() -> Vec<String> {
+pub fn preferred() -> Vec<String> {
     let (mut count, mut length) = (0, 0);
     // SAFETY: The second call gets a buffer of the length that the first one has asked for.
     let units = unsafe {
@@ -90,5 +107,8 @@ mod tests {
         assert_eq!(COPY.0[ENGLISH], "Copy");
         assert_eq!(Text::by_key("action.copy"), Some(COPY));
         assert_eq!(COLOR_COPIED.with("#FFFFFF"), "Copied #FFFFFF");
+        assert_eq!(COPY.with("nothing"), "Copy");
+        let both = TRANSLATE_WAITING.with_all(&["%d", "5"]);
+        assert!(both.contains("%d") && both.contains('5') && !both.contains("%@"), "{both}");
     }
 }

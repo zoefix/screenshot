@@ -2,12 +2,13 @@
 
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{ERROR_SUCCESS, TRUE};
+use windows::Win32::Globalization::GetUserDefaultGeoName;
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW, SetDefaultDllDirectories,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETSCREENREADER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{BOOL, PCSTR, w};
 
@@ -54,6 +55,23 @@ pub fn is_calm() -> bool {
         )
     };
     result.is_ok() && moves == BOOL(0)
+}
+
+/// Whether a program reads the screen to the user.
+pub fn is_listening() -> bool {
+    let mut is_listening = BOOL(0);
+    let (place, flags) = (Some((&raw mut is_listening).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    // SAFETY: The system writes a BOOL.
+    unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, place, flags).is_ok() && is_listening.as_bool() }
+}
+
+/// Where the user lives, as two letters such as `TW`. Empty when nobody knows.
+pub fn country() -> String {
+    let mut name = [0; 8];
+    // SAFETY: Only fills in the name.
+    let length = unsafe { GetUserDefaultGeoName(&mut name) };
+    // It counts the zero at the end.
+    String::from_utf16_lossy(&name[..usize::try_from(length).unwrap_or(0).saturating_sub(1)])
 }
 
 pub fn has_light_taskbar() -> bool {
