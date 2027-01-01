@@ -18,6 +18,7 @@ public static class Key
     public static Setting<HotKey?> WindowKey { get; } = Keys("shortcut.window", null);
     public static Setting<HotKey?> RepeatKey { get; } = Keys("shortcut.repeat", null);
     public static Setting<HotKey?> DelayedKey { get; } = Keys("shortcut.delayed", null);
+    public static Setting<HotKey?> TextKey { get; } = Keys("shortcut.text", null);
 
     /// <summary>Print Screen belongs to this app instead of the Snipping Tool.</summary>
     public static Setting<bool> ReplaceSystemKeys { get; } = Flag("shortcut.replaceSystem", false);
@@ -59,6 +60,25 @@ public static class Key
     public static Setting<ImageScale> Scale { get; } = Choice("output.scale", Choices.Scales);
     public static Setting<bool> CopyWhenSaving { get; } = Flag("output.copyWhenSaving", true);
 
+    /// <summary>How each tool of the editor was used last, as JSON in a text. Nobody changes it by hand, so no page shows it.</summary>
+    public static Setting<string> EditorMarkStyles { get; } = Text("editor.marks.styles", "");
+
+    // History
+    public static Setting<bool> KeepsHistory { get; } = Flag("history.enabled", true);
+
+    /// <summary>0 for no limit, as for the next one.</summary>
+    public static Setting<int> HistoryDays { get; } = Whole("history.days", 30, 0, 36_500);
+    public static Setting<int> HistoryGigabytes { get; } = Whole("history.gigabytes", 2, 0, 100_000);
+
+    /// <summary>Whether new captures are read, so that they can be found by what is written in them.</summary>
+    public static Setting<bool> HistoryReadsText { get; } = Flag("history.readsText", false);
+
+    /// <summary>For <c>ExcludedPrograms</c>: an identifier on each line.</summary>
+    public static Setting<string> HistoryExcludedApps { get; } = Text("history.excludedApps", "");
+
+    /// <summary>Whether there is a question before captures are deleted.</summary>
+    public static Setting<bool> HistoryAsks { get; } = Flag("history.asksBeforeDeleting", true);
+
     // Updates
     public static Setting<bool> CheckForUpdates { get; } = Flag("updates.automatic", true);
 
@@ -69,10 +89,11 @@ public static class Key
     public static IReadOnlyList<Setting> All { get; } =
     [
         Language, LaunchAtLogin, ShowThumbnail, ThumbnailSide, ThumbnailSeconds,
-        CaptureKey, ScreenKey, WindowKey, RepeatKey, DelayedKey, ReplaceSystemKeys,
+        CaptureKey, ScreenKey, WindowKey, RepeatKey, DelayedKey, TextKey, ReplaceSystemKeys,
         DetectElements, ExcludeOwnWindows, HideDesktopIcons, ShowCursor, Delay, ColorFormat, SaveFolder, FileName, FolderPerApp,
         Style, FollowSystemCorners, CornerRadius, Shadow, ShadowRoom, Backdrop, BackdropColor, BackdropPicture, BackdropPadding, Ratio,
-        Watermark, Presets, Format, Quality, Scale, CopyWhenSaving,
+        Watermark, Presets, Format, Quality, Scale, CopyWhenSaving, EditorMarkStyles,
+        KeepsHistory, HistoryDays, HistoryGigabytes, HistoryReadsText, HistoryExcludedApps, HistoryAsks,
         CheckForUpdates, LastUpdateCheck,
     ];
 

@@ -5,16 +5,22 @@ using Windows.Graphics.Imaging;
 
 namespace Screenshot.Studio.Desktop;
 
-/// <summary>Reads the pictures that can lie behind an image.</summary>
+/// <summary>Reads pictures, with no more pixels than somebody is going to see.</summary>
 internal static class PictureLoader
 {
     /// <summary>In pixels. Larger ones would take more memory than a preview is worth.</summary>
     private const uint LongestSide = 20_000;
 
+    /// <summary>Of what this app has written itself, where long images can be longer.</summary>
+    private const uint LongestCapture = 40_000;
+
     private static int s_pending;
 
     /// <summary>Somebody still waits for a picture.</summary>
     public static bool IsBusy => s_pending > 0;
+
+    /// <summary>Somebody waits for a picture that nobody has begun to read yet. Ends when the result is disposed of.</summary>
+    public static IDisposable Expect() => new Expectation();
 
     /// <summary>The file with the picture of a backdrop. Null when it is gone, or when the backdrop is made of colors.</summary>
     public static string? FileOf(Backdrop? backdrop, ToStudio.About about)
@@ -68,7 +74,53 @@ internal static class PictureLoader
         }
     }
 
+    /// <summary>
+    /// A picture that this app has written, or null when nobody can read it or wants it any more. Whoever gets it disposes of it.
+    /// </summary>
+    /// <param name="share">Gets its width and height in pixels, and tells how much of them is enough, from 0 to 1.</param>
+    public static async Task<SoftwareBitmap?> LoadCapture(string file, Func<int, int, double> share, CancellationToken token)
+    {
+        s_pending++;
+        try
+        {
+            // Whoever deletes the capture in the meantime must not have to wait for this.
+            const FileShare everything = FileShare.ReadWrite | FileShare.Delete;
+            using var source = new FileStream(file, FileMode.Open, FileAccess.Read, everything);
+            using var stream = source.AsRandomAccessStream();
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var (wide, high) = (decoder.PixelWidth, decoder.PixelHeight);
+            if (wide == 0 || high == 0 || Math.Max(wide, high) > LongestCapture || token.IsCancellationRequested) return null;
+            var transform = new BitmapTransform { InterpolationMode = BitmapInterpolationMode.Fant };
+            var wanted = share((int)wide, (int)high);
+            // A few pixels less would only make it soft.
+            if (wanted < 0.98)
+            {
+                transform.ScaledWidth = Math.Max((uint)Math.Round(wide * wanted), 1);
+                transform.ScaledHeight = Math.Max((uint)Math.Round(high * wanted), 1);
+            }
+            return await decoder.GetSoftwareBitmapAsync(
+                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform, ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage);
+        }
+        catch (Exception error)
+        {
+            Trouble.Note(error);
+            return null;
+        }
+        finally
+        {
+            s_pending--;
+        }
+    }
+
     /// <summary>The other program has written it. The name becomes part of a path, so nothing but an identifier may pass.</summary>
     private static string? Own(string name, string folder) =>
         Guid.TryParseExact(name, "D", out _) ? Path.Combine(folder, $"{name}.jpg") : null;
+
+    private sealed class Expectation : IDisposable
+    {
+        public Expectation() => s_pending++;
+
+        public void Dispose() => s_pending--;
+    }
 }

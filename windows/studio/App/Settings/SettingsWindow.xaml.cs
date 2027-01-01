@@ -108,7 +108,7 @@ public sealed partial class SettingsWindow : Window, IStudioWindow
             Pane.Shortcuts => new ShortcutsPage(_desk),
             Pane.Capture => new CapturePage(_desk, _frame),
             Pane.Style => new StylePage(_desk, _frame),
-            Pane.Privacy => new PrivacyPage(_desk),
+            Pane.Privacy => new PrivacyPage(_desk, _frame),
             Pane.About => new AboutPage(_desk),
             _ => new GeneralPage(_desk),
         };

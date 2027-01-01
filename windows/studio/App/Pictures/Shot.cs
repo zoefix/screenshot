@@ -8,6 +8,12 @@ namespace Screenshot.Studio.Pictures;
 /// <param name="Arrange">Brings the window into the state that the picture shows.</param>
 internal sealed record Shot(string Name, WindowKind Window, Action<Subject> Arrange)
 {
+    /// <summary>What can only be done after everything was read from files that the window shows by then.</summary>
+    public Action<Subject>? Then { get; init; }
+
+    /// <summary>Somebody has not captured anything yet.</summary>
+    public bool HasNoCaptures { get; init; }
+
     /// <summary>Settings that are different from the usual ones.</summary>
     public IReadOnlyList<(Setting Setting, object? Value)> Changes { get; init; } = [];
 

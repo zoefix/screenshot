@@ -120,6 +120,32 @@ public static class Catalogue
         new(Pane.Privacy, "studio.privacy.pictures") { Texts = ["studio.privacy.pictures.note"] },
         new(Pane.Privacy, "studio.privacy.nobody") { Texts = ["studio.privacy.nobody.note"] },
         new(Pane.Privacy, "studio.privacy.network") { Texts = ["studio.privacy.network.note"], Words = ["GitHub"] },
+        new(Pane.Privacy, "history.pane.keep")
+        {
+            Settings = [Key.KeepsHistory], Texts = ["studio.pane.history", "history.pane.keep.note", "history.pane.redacted"],
+        },
+        new(Pane.Privacy, "history.pane.days")
+        {
+            Settings = [Key.HistoryDays], Texts = ["studio.pane.history", "history.pane.days.forever", "history.pane.days.year"],
+        },
+        new(Pane.Privacy, "history.pane.size")
+        {
+            Settings = [Key.HistoryGigabytes], Texts = ["studio.pane.history", "history.pane.size.none"], Words = ["GB"],
+        },
+        new(Pane.Privacy, "history.pane.text")
+        {
+            Settings = [Key.HistoryReadsText], Texts = ["studio.pane.history", "history.pane.text.note"],
+        },
+        new(Pane.Privacy, "history.pane.excluded")
+        {
+            Settings = [Key.HistoryExcludedApps],
+            Texts = ["studio.pane.history", "history.pane.excluded.note", "history.pane.excluded.add"],
+        },
+        new(Pane.Privacy, "history.pane.used")
+        {
+            Texts = ["studio.pane.history", "history.pane.show", "history.pane.deleteAll"],
+        },
+        new(Pane.Privacy, "history.pane.asks") { Settings = [Key.HistoryAsks], Texts = ["studio.pane.history"] },
         new(Pane.Privacy, "studio.updates.automatic") { Settings = [Key.CheckForUpdates], Texts = ["studio.updates.automatic.note"] },
 
         new(Pane.About, "studio.updates.check") { Settings = [Key.LastUpdateCheck], Texts = ["studio.updates.window"] },

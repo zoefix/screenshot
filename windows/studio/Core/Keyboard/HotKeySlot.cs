@@ -10,12 +10,15 @@ public enum HotKeySlot
     Screen,
     Repeat,
     Delayed,
+
+    /// <summary>What is written in an area goes to the clipboard.</summary>
+    Text,
 }
 
 public static class HotKeySlots
 {
     public static IReadOnlyList<HotKeySlot> All { get; } =
-        [HotKeySlot.Capture, HotKeySlot.Window, HotKeySlot.Screen, HotKeySlot.Repeat, HotKeySlot.Delayed];
+        [HotKeySlot.Capture, HotKeySlot.Window, HotKeySlot.Screen, HotKeySlot.Repeat, HotKeySlot.Delayed, HotKeySlot.Text];
 
     public static Setting<HotKey?> Setting(this HotKeySlot slot) => slot switch
     {
@@ -24,6 +27,7 @@ public static class HotKeySlots
         HotKeySlot.Screen => Key.ScreenKey,
         HotKeySlot.Repeat => Key.RepeatKey,
         HotKeySlot.Delayed => Key.DelayedKey,
+        HotKeySlot.Text => Key.TextKey,
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null),
     };
 
@@ -35,6 +39,7 @@ public static class HotKeySlots
         HotKeySlot.Screen => "studio.shortcut.screen",
         HotKeySlot.Repeat => "studio.shortcut.repeat",
         HotKeySlot.Delayed => "studio.shortcut.delayed",
+        HotKeySlot.Text => "studio.shortcut.text",
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null),
     };
 

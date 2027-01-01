@@ -51,9 +51,10 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
         Win32.SetCursorPos(0, 0);
         var samples = Path.Combine(folder, "samples");
         var resident = new PretendResident(samples);
-        foreach (var kind in Shots.All.GroupBy(shot => shot.Window))
+        foreach (var kind in Shots.All.GroupBy(shot => (shot.Window, shot.HasNoCaptures)))
         {
-            if (kind.Any(shot => Variants(shot).Any())) await TakeWindow(kind.Key, [.. kind], resident);
+            resident.HasCaptures = !kind.Key.HasNoCaptures;
+            if (kind.Any(shot => Variants(shot).Any())) await TakeWindow(kind.Key.Window, [.. kind], resident);
         }
         await Task.WhenAll(_writing);
         Directory.Delete(samples, recursive: true);
@@ -87,7 +88,13 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             // Windows take up another language a moment later.
             if (variant.Language != before?.Language) await Frames.Next();
             before = variant;
+            await Frames.Quiet(MostFrames);
             shot.Arrange(subject);
+            if (shot.Then is { } then)
+            {
+                await Frames.Quiet(MostFrames);
+                then(subject);
+            }
             _step = $"{variant.NameOf(shot)}, being taken";
             await Take(shot, variant, subject);
         }

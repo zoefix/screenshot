@@ -27,18 +27,22 @@ public static class MessageReader
     private static ToStudio? Read(JsonElement message) => Text(message, "type") switch
     {
         "about" => new ToStudio.About(
-            Text(message, "version"), Text(message, "saveFolder"), Text(message, "backdrops"), TextOrNull(message, "wallpaper")),
+            Text(message, "version"), Text(message, "saveFolder"), Text(message, "backdrops"), TextOrNull(message, "wallpaper"),
+            Text(message, "history")),
         "settings" => new ToStudio.Settings(Values(message.GetProperty("values"))),
         "show" => Window(Text(message, "window")) is { } window
-            ? new ToStudio.Show(window, TextOrNull(message, "pane") is { } pane ? PaneNamed(pane) : null)
+            ? new ToStudio.Show(window, TextOrNull(message, "pane") is { } pane ? PaneNamed(pane) : null, TextOrNull(message, "capture"))
             : null,
-        "taken-keys" => new ToStudio.TakenKeys([.. message.GetProperty("names").EnumerateArray().Select(Text)]),
+        "taken-keys" => new ToStudio.TakenKeys(Texts(message, "names")),
         "update" => State(message) is { } state ? new ToStudio.Update(state) : null,
         // One that this version does not know cannot be chosen anyway.
         "formats" => new ToStudio.Formats(
-            [.. message.GetProperty("names").EnumerateArray().Select(Text).Select(Choices.Formats.Find).OfType<ImageFormat>()]),
+            [.. Texts(message, "names").Select(Choices.Formats.Find).OfType<ImageFormat>()]),
         "problem" => new ToStudio.Problem(Text(message, "problem")),
         "tried" => new ToStudio.Tried(),
+        "used" => CaptureActions.Names.Find(Text(message, "action")) is { } action
+            ? new ToStudio.Used(Texts(message, "captures"), action, Texts(message, "files"))
+            : null,
         "close" => new ToStudio.Close(),
         _ => null,
     };
@@ -89,6 +93,8 @@ public static class MessageReader
         "settings" => WindowKind.Settings,
         "guide" => WindowKind.Guide,
         "update" => WindowKind.Update,
+        "history" => WindowKind.History,
+        "editor" => WindowKind.Editor,
         _ => null,
     };
 
@@ -106,6 +112,9 @@ public static class MessageReader
     private static string Text(JsonElement message, string name) => Text(message.GetProperty(name));
 
     private static string Text(JsonElement value) => value.GetString() ?? throw new FormatException("a text is missing");
+
+    private static IReadOnlyList<string> Texts(JsonElement message, string name) =>
+        [.. message.GetProperty(name).EnumerateArray().Select(Text)];
 
     private static string? TextOrNull(JsonElement message, string name) =>
         message.TryGetProperty(name, out var value) ? value.GetString() : null;

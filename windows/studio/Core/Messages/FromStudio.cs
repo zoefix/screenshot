@@ -27,4 +27,11 @@ public abstract record FromStudio
     public sealed record InstallUpdate : FromStudio;
 
     public sealed record SkipVersion(string Version) : FromStudio;
+
+    /// <summary>The answer is <see cref="ToStudio.Used"/> or <see cref="ToStudio.Problem"/>.</summary>
+    /// <param name="Captures">The identifiers of captures in the history.</param>
+    public sealed record Use(IReadOnlyList<string> Captures, CaptureAction Action) : FromStudio;
+
+    /// <summary>Files with pictures from elsewhere. Each becomes a capture and opens in the editor.</summary>
+    public sealed record Import(IReadOnlyList<string> Paths) : FromStudio;
 }

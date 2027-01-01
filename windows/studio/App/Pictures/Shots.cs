@@ -6,7 +6,7 @@ using Screenshot.Studio.Settings.Pages;
 
 namespace Screenshot.Studio.Pictures;
 
-/// <summary>Every page of the settings, every step of the guide and every state of an update.</summary>
+/// <summary>Every page of the settings, every step of the guide, every state of an update and everything of the history.</summary>
 internal static class Shots
 {
     private static readonly News s_news = new(
@@ -50,6 +50,9 @@ internal static class Shots
             ((StylePage)subject.Settings.Page).Presets.Keep();
         }) with { IsCovered = true },
         Page("privacy", Pane.Privacy),
+        // One that is there on most computers, and one that is not there any more.
+        Page("privacy-open", Pane.Privacy, Expand) with { Changes = [(Key.HistoryExcludedApps, "msedge.exe\nkeepass.exe"), (Key.HistoryDays, 90)] },
+        Page("privacy-off", Pane.Privacy) with { Changes = [(Key.KeepsHistory, false)] },
         Page("about", Pane.About),
         Page("about-available", Pane.About, subject => Tell(subject, new UpdateState.Available(s_news))),
         Page("about-checking", Pane.About, subject => Tell(subject, new UpdateState.Checking())) with { IsRestless = true },
@@ -78,6 +81,8 @@ internal static class Shots
         State("installing", new UpdateState.Installing(s_news)) with { IsRestless = true },
         State("failed", new UpdateState.Failed(s_news, "update.failed.checksum")),
         State("check-failed", new UpdateState.Failed(null, "update.failed.server")),
+
+        .. HistoryShots.All,
     ];
 
     /// <summary>Two looks that somebody could have kept, the way the other program stores them.</summary>
