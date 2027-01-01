@@ -1,11 +1,7 @@
 //! The graphics cards.
 
 use windows::Win32::Foundation::LUID;
-use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IDXGIAdapter1, IDXGIFactory1,
-    IDXGIFactory6,
-};
-use windows::core::Interface;
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIFactory1};
 
 use crate::failure::{At, Outcome};
 
@@ -49,22 +45,14 @@ fn shows(object: &IDXGIAdapter1, display: &str) -> bool {
 }
 
 impl Adapter {
-    /// All that have a chip, the best one first.
+    /// All that have a chip. The one that shows the desktop comes first: in computers with two of them, the encoder of
+    /// NVIDIA refuses to start on the other one.
     pub fn all() -> Outcome<Vec<Self>> {
         let step = "look for graphics cards";
         // SAFETY: Returns an object that belongs to the caller.
         let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.at(step)?;
-        let ranked = factory.cast::<IDXGIFactory6>();
-        let object = |index| {
-            // SAFETY: Fails when there are no more.
-            unsafe {
-                match &ranked {
-                    Ok(factory) => factory.EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE),
-                    Err(_) => factory.EnumAdapters1(index),
-                }
-            }
-            .ok()
-        };
+        // SAFETY: Fails when there are no more.
+        let object = |index| unsafe { factory.EnumAdapters1(index) }.ok();
         Ok((0..MOST).map_while(object).filter_map(Self::new).collect())
     }
 
@@ -76,7 +64,7 @@ impl Adapter {
         (!is_software).then_some(Self { luid: about.AdapterLuid, object })
     }
 
-    /// The one that this display belongs to, or else the best one. None if there are only such without a chip.
+    /// The one that this display belongs to, or else the first one. None if there are only such without a chip.
     pub fn choose(display: Option<&str>) -> Option<Self> {
         let mut all = Self::all().ok()?;
         let place = display.and_then(|display| all.iter().position(|adapter| adapter.shows(display))).unwrap_or(0);

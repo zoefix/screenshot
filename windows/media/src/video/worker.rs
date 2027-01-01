@@ -14,7 +14,7 @@ use windows::Win32::Media::MediaFoundation::{
 use super::{Encoded, Encoder};
 use crate::failure::{At, Failure, Outcome};
 use crate::shared::Shared;
-use crate::system::Urgent;
+use crate::system::{ShortWaits, Urgent};
 
 /// An encoder that owes something and does not say anything for this long will never say anything again.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -116,7 +116,7 @@ fn spawn<T: Send + 'static>(name: &str, work: impl FnOnce() -> T + Send + 'stati
 }
 
 fn work(encoder: &Encoder, inbox: &Receiver<Message>, mut deliver: Deliver) -> Outcome<()> {
-    let _urgent = Urgent::begin();
+    let (_urgent, _waits) = (Urgent::begin(), ShortWaits::begin());
     encoder.start()?;
     if encoder.events().is_some() { answer(encoder, inbox, &mut deliver) } else { call(encoder, inbox, &mut deliver) }
 }
