@@ -38,6 +38,9 @@ internal sealed record Shot(string Name, WindowKind Window, Action<Subject> Arra
     /// <summary>What happens to the movie, if it is about one.</summary>
     public MovieFate Fate { get; init; }
 
+    /// <summary>What happens when somebody connects a service, if it is about that.</summary>
+    public ModelFate Models { get; init; }
+
     /// <summary>Settings that are different from the usual ones.</summary>
     public IReadOnlyList<(Setting Setting, object? Value)> Changes { get; init; } = [];
 

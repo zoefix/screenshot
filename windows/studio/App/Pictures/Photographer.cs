@@ -106,7 +106,7 @@ internal sealed class Photographer(string folder, IReadOnlyList<string> only)
             _step = $"{variant.NameOf(shot)}, being arranged";
             if (variant.Size != before?.Size) frame.Resize(SizeOf(variant.Size, frame));
             frame.Root.RequestedTheme = variant.Theme == Dark ? ElementTheme.Dark : ElementTheme.Light;
-            SampleMovie.Fate = shot.Fate;
+            (SampleMovie.Fate, SampleModels.Fate) = (shot.Fate, shot.Models);
             subject.Begin(variant.Language, [.. shot.Changes]);
             // Windows take up another language a moment later.
             if (variant.Language != before?.Language) await Frames.Next();
