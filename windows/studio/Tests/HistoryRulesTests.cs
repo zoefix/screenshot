@@ -1,6 +1,5 @@
 using Screenshot.Studio.History;
 using Screenshot.Studio.Looks;
-using Screenshot.Studio.Messages;
 using Screenshot.Studio.Preferences;
 using Screenshot.Studio.Wording;
 using Xunit;

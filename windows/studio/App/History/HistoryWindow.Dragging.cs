@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Screenshot.Studio.Controls;
 using Screenshot.Studio.Desktop;
 using Screenshot.Studio.Messages;
 using Windows.ApplicationModel.DataTransfer;

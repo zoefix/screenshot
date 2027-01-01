@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Screenshot.Studio.Controls;
-using Screenshot.Studio.Desktop;
 using Windows.Foundation;
 using static Screenshot.Studio.Controls.Parts;
 

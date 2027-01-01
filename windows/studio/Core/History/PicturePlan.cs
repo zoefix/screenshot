@@ -1,5 +1,4 @@
 using Screenshot.Studio.Looks;
-using Screenshot.Studio.Preferences;
 
 namespace Screenshot.Studio.History;
 
