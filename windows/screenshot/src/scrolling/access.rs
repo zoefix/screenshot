@@ -114,7 +114,7 @@ impl Panel {
             self.take_keyboard();
             self.focus(easel, state, Some(button))?;
         }
-        Ok(Some(button).filter(|_| deed == Deed::Press))
+        Ok((deed == Deed::Press).then_some(button))
     }
 
     /// It is on the screen now, so it says what to do first.

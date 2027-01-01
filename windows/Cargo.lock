@@ -752,6 +752,7 @@ name = "screenshot"
 version = "0.1.0"
 dependencies = [
  "png",
+ "screenshot-access",
  "screenshot-codec",
  "screenshot-editor",
  "screenshot-image",
@@ -768,6 +769,7 @@ dependencies = [
  "serde_json",
  "windows",
  "windows-collections",
+ "windows-core 0.101.0",
  "windows-numerics",
  "windows-reference",
  "windows-time",

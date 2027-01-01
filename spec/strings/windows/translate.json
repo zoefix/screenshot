@@ -29,5 +29,6 @@
   "translate.problem.signedOut.note": { "zh-Hant": "請先打開它登入，再試一次。", "zh-Hans": "请先打开它登录，再试一次。", "en": "Open it and sign in, then try again.", "ja": "先に開いてサインインしてから、もう一度お試しください。" },
   "translate.problem.tooOld.note": { "zh-Hant": "新版才能在不碰你檔案的情況下翻譯。", "zh-Hans": "新版本才能在不访问你文件的情况下翻译。", "en": "Only newer versions can translate without access to your files.", "ja": "新しいバージョンでないと、ファイルにアクセスせずに翻訳できません。" },
   "translate.problem.strange.note": { "zh-Hant": "這個版本的運作方式和預期不同，為了安全沒有使用它。請檢查更新。", "zh-Hans": "此版本的运行方式与预期不同，出于安全考虑未使用。请检查更新。", "en": "This version works in a way that is not known yet, so it was not used. Look for updates.", "ja": "このバージョンは想定と異なる動作をするため、安全のため使用しませんでした。更新プログラムを確認してください。" },
-  "translate.problem.other.note": { "zh-Hant": "可以再試一次。", "zh-Hans": "可以再试一次。", "en": "You can try again.", "ja": "もう一度お試しください。" }
+  "translate.problem.other.note": { "zh-Hant": "可以再試一次。", "zh-Hans": "可以再试一次。", "en": "You can try again.", "ja": "もう一度お試しください。" },
+  "translate.guest": { "zh-Hant": "有其他程式想翻譯剪貼簿裡的圖片，圖片會送給 %@。", "zh-Hans": "有其他程序想翻译剪贴板里的图片，图片会发送给 %@。", "en": "Another program wants the image on the clipboard translated. %@ would see it.", "ja": "別のアプリがクリップボードの画像の翻訳を求めています。画像は%@に送られます。" }
 }

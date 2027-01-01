@@ -36,7 +36,7 @@ impl IUIAutomationNotificationEventHandler_Impl for Ear_Impl {
         _: &BSTR,
     ) -> Result<()> {
         // Nobody may be listening any more.
-        let _ = self.0.send(words.to_string());
+        let _ = self.0.send(words.display().to_string());
         Ok(())
     }
 }
@@ -68,7 +68,12 @@ impl Found {
         let (name, key, place) =
             unsafe { (element.CurrentName()?, element.CurrentAcceleratorKey()?, element.CurrentBoundingRectangle()?) };
         let RECT { left, top, right, bottom } = place;
-        Ok(Self { name: name.to_string(), key: key.to_string(), place: Area { left, top, right, bottom }, element })
+        Ok(Self {
+            name: name.display().to_string(),
+            key: key.display().to_string(),
+            place: Area { left, top, right, bottom },
+            element,
+        })
     }
 
     pub fn has_key(&self, key: &str) -> Done {
@@ -103,7 +108,7 @@ impl Reader {
     pub fn name_of(&self, window: HWND) -> Done<String> {
         // SAFETY: Only asks.
         let name = unsafe { self.automation.ElementFromHandle(window).and_then(|root| root.CurrentName()) };
-        name.map(|name| name.to_string()).map_err(problem)
+        name.map(|name| name.display().to_string()).map_err(problem)
     }
 
     fn parts(&self, window: HWND) -> Result<Vec<Found>> {
@@ -136,7 +141,7 @@ impl Reader {
         for _ in 0..LOOKS {
             // SAFETY: Only asks.
             let focused = unsafe { self.automation.GetFocusedElement().and_then(|element| element.CurrentName()) };
-            last = focused.map(|name| name.to_string()).unwrap_or_default();
+            last = focused.map(|name| name.display().to_string()).unwrap_or_default();
             if last == name {
                 return Ok(());
             }

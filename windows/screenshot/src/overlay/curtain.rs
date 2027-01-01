@@ -410,6 +410,11 @@ impl Curtain {
         self.palette.pick_at(at)
     }
 
+    /// The same for the one with this number.
+    pub fn pick(&self, choice: usize) -> Option<Pick> {
+        self.palette.pick(choice)
+    }
+
     pub fn hover(&mut self, easel: &Easel, at: Point) -> Result<()> {
         self.palette.hover(easel, at)?;
         self.bar.hover(easel, self.bar.button_at(at))
