@@ -6,7 +6,7 @@ use std::time::Duration;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_RETURN, VK_SHIFT};
 
 use super::Times;
-use super::hand::{chord, click, drag, move_to, press};
+use super::hand::{chord, click, drag, hold, move_to, press};
 use super::picture::Picture;
 use super::stage;
 use super::tour::{Done, Tour};
@@ -150,6 +150,50 @@ pub fn undo(tour: &Tour<'_>) -> Done {
     }
     press(VK_ESCAPE);
     tour.app.wait("hidden").map(|_| ())
+}
+
+/// Shift adds another area, and each of them becomes an image.
+pub fn several(tour: &Tour<'_>) -> Done {
+    let page = tour.page();
+    let size = Size { width: page.width() / 4, height: page.height() / 4 };
+    let first = Area::new(at(page, 0.1, 0.1), size);
+    let second = Area::new(at(page, 0.55, 0.1), size);
+    let corner = |area: Area| Point::new(area.right, area.bottom);
+    tour.begin(first.origin())?;
+    drag(first.origin(), corner(first), || Ok(()))?;
+    sleep(Duration::from_millis(40));
+    hold(VK_SHIFT, || drag(second.origin(), corner(second), || Ok(())))?;
+    sleep(Duration::from_millis(40));
+    tour.keep("several areas")?;
+    stage::wait_for_keyboard(CLASS)?;
+    press(VK_RETURN);
+    for _ in 0..2 {
+        // Shift also gives an area that is being drawn four equal sides.
+        let image = tour.image()?;
+        if image.size.width < size.height || image.size.height < size.height {
+            return Err(format!("one of the images is {:?}", image.size));
+        }
+    }
+    Ok(())
+}
+
+/// The space between two edges, in pixels.
+pub fn ruler(tour: &Tour<'_>) -> Done {
+    let card = stage::card(tour.page());
+    tour.begin(at(card, 0.5, 0.5))?;
+    press(key(b'M'));
+    sleep(Duration::from_millis(60));
+    tour.keep("the ruler")?;
+    press(key(b'C'));
+    let words = tour.app.wait_for_words("color ")?;
+    let sides: Vec<i32> = words.split('×').filter_map(|side| side.trim().parse().ok()).collect();
+    let is_near = |found: i32, wanted: i32| (found - wanted).abs() <= tour.pixels(4.0);
+    match sides[..] {
+        [width, height] if is_near(width, card.width()) && is_near(height, card.height()) => {
+            tour.app.wait("hidden").map(|_| ())
+        }
+        _ => Err(format!("the card is \"{words}\" instead of {:?}", card.size())),
+    }
 }
 
 /// The mean difference of all channels, and the share of pixels that are clearly off.

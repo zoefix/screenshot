@@ -33,7 +33,7 @@ const PANEL: &str = "ApplicationFrameWindow";
 /// `index` is the number of the monitor. Takes only the steps with `only` in their name.
 pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>, only: &str) -> Done {
     let tour = Tour { index, monitor, app, pictures };
-    let steps: [(&str, Step<'a>); 14] = [
+    let steps: [(&str, Step<'a>); 16] = [
         ("a part of a window", Tour::element),
         ("a window", Tour::window),
         ("the whole monitor", Tour::screen),
@@ -46,6 +46,8 @@ pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: 
         ("a size that was typed", Tour::size),
         ("every kind of mark", super::marks::draw),
         ("undoing them", super::marks::undo),
+        ("several areas", super::marks::several),
+        ("the ruler", super::marks::ruler),
         ("an open menu", Tour::menu),
         ("a few seconds later", Tour::later),
     ];

@@ -29,6 +29,15 @@ pub fn chord(keys: &[VIRTUAL_KEY]) {
     send(&down.chain(up).collect::<Vec<_>>());
 }
 
+/// The key goes up again whatever happens meanwhile.
+pub fn hold(key: VIRTUAL_KEY, meanwhile: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    send(&[stroke(key, KEYBD_EVENT_FLAGS(0))]);
+    sleep(Duration::from_millis(20));
+    let result = meanwhile();
+    send(&[stroke(key, KEYEVENTF_KEYUP)]);
+    result
+}
+
 pub fn press(key: VIRTUAL_KEY) {
     chord(&[key]);
 }
