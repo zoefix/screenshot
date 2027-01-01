@@ -1,5 +1,7 @@
 //! Every setting: its name in the file, what it is as long as nobody has changed it, and what it may be.
 
+use std::sync::LazyLock;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -36,13 +38,14 @@ macro_rules! keys {
         pub mod key {
             #![allow(clippy::redundant_closure)]
             use super::*;
+            pub use super::families::*;
             use crate::*;
 
             $(pub const $constant: Key<$type> =
                 Key { name: $name, standard: || $standard, tidy: keys!(@tidy $($tidy)?) };)*
         }
 
-        const ALL: &[AnyKey] = &[$(AnyKey {
+        const SINGLE: &[AnyKey] = &[$(AnyKey {
             name: $name,
             is_public: keys!(@public $visibility),
             standard: || serde_json::to_value((key::$constant.standard)()).expect("a simple value"),
@@ -82,6 +85,7 @@ keys! {
     user REPEAT_KEY: Option<HotKey> = "shortcut.repeat", None, usable;
     user DELAYED_KEY: Option<HotKey> = "shortcut.delayed", None, usable;
     user TEXT_KEY: Option<HotKey> = "shortcut.text", None, usable;
+    user TRANSLATE_KEY: Option<HotKey> = "shortcut.translate", None, usable;
     user RECORD_KEY: Option<HotKey> = "shortcut.record", Some(HotKey::new(CONTROL_SHIFT, 0x32)), usable;
     user REPLAY_KEY: Option<HotKey> = "shortcut.replay", None, usable;
     // Print Screen opens this app instead of the Snipping Tool.
@@ -153,6 +157,21 @@ keys! {
         _ => 60,
     };
 
+    // Translation. Languages are BCP 47: empty for the one of the app, and for one that suits the first.
+    user TRANSLATE_TARGET: String = "translate.target", String::new(), short;
+    user TRANSLATE_SECOND: String = "translate.second", String::new(), short;
+    user TRANSLATE_ENGINE: TranslationEngine = "translate.engine", TranslationEngine::System;
+    user TRANSLATE_VIEW: TranslationView = "translate.view", TranslationView::Translation;
+    // What the core calls the service, and the one that runs on this computer.
+    user CLOUD_SERVICE: String = "translate.cloud", "openai".to_owned(), service;
+    user LOCAL_SERVICE: String = "translate.local", "ollama".to_owned(), service;
+    user ASSISTANT: String = "translate.assistant", "codex".to_owned(), assistant;
+    // The computers and the assistants that may get pictures and texts, one on each line.
+    user MODEL_CONSENT: String = "translate.consent", String::new();
+    // JSON in a text.
+    user GLOSSARY: String = "translate.glossary", "[]".to_owned();
+    // Programs whose pictures never leave this computer, one on each line.
+    user MODEL_EXCLUDED_APPS: String = "translate.excludedApps", String::new();
     // Annotations: how each tool was used last, as JSON in a text.
     own MARK_STYLES: String = "marks.styles", String::new();
     // The same for the editor, which has a memory of its own.
@@ -186,6 +205,101 @@ keys! {
     own LAST_AREA: Option<[i32; 4]> = "state.lastArea", None;
 }
 
+/// The services that translate, as the core calls them.
+pub const SERVICES: &[&str] = &[
+    "openai",
+    "anthropic",
+    "gemini",
+    "deepseek",
+    "kimi",
+    "qwen",
+    "glm",
+    "minimax",
+    "grok",
+    "mistral",
+    "openrouter",
+    "custom",
+    "ollama",
+    "lmstudio",
+];
+const ASSISTANTS: &[&str] = &["codex", "agy", "dsh", "qwen"];
+
+fn service(name: String) -> String {
+    if SERVICES.contains(&name.as_str()) { name } else { "openai".to_owned() }
+}
+
+fn assistant(name: String) -> String {
+    if ASSISTANTS.contains(&name.as_str()) { name } else { "codex".to_owned() }
+}
+
+/// Settings that there are once for each service or assistant, such as `translate.openai.model`.
+mod families {
+    use std::sync::LazyLock;
+
+    use super::{ASSISTANTS, AnyKey, Key, SERVICES, short};
+
+    macro_rules! families {
+        ($($(#[$note:meta])* $function:ident($of:ident, $prefix:literal): $type:ty = $field:literal, $standard:expr
+            $(, $tidy:expr)?;)*) => {
+            $($(#[$note])*
+            pub fn $function(one: &str) -> Key<$type> {
+                Key { name: name($prefix, one, $field), standard: || $standard, tidy: families!(@tidy $($tidy)?) }
+            })*
+
+            pub(super) static ALL: LazyLock<Vec<AnyKey>> = LazyLock::new(|| {
+                let mut all = Vec::new();
+                $(for one in $of {
+                    all.push(AnyKey {
+                        // Once for as long as the program lives.
+                        name: Box::leak(format!("{}.{one}.{}", $prefix, $field).into_boxed_str()),
+                        is_public: true,
+                        standard: || serde_json::to_value(($function("").standard)()).expect("a simple value"),
+                        read: |value| serde_json::to_value($function("").read(value)?).ok(),
+                    });
+                })*
+                all
+            });
+        };
+        (@tidy) => { |value| value };
+        (@tidy $tidy:expr) => { $tidy };
+    }
+
+    /// Nothing for what nobody knows, and there is no setting with that name.
+    fn name(prefix: &str, one: &str, field: &str) -> &'static str {
+        let is_wanted = |name: &str| {
+            let rest = name.strip_prefix(prefix).and_then(|rest| rest.strip_prefix('.'));
+            rest.and_then(|rest| rest.strip_suffix(field)).and_then(|rest| rest.strip_suffix('.')) == Some(one)
+        };
+        if one.is_empty() { "" } else { ALL.iter().map(|key| key.name).find(|name| is_wanted(name)).unwrap_or("") }
+    }
+
+    families! {
+        /// Where the user has an account. None for what fits their country.
+        model_region(SERVICES, "translate"): Option<String> = "region", None;
+        /// None for the one that suits the service best.
+        model_protocol(SERVICES, "translate"): Option<String> = "protocol", None;
+        /// Another address than the usual one, such as that of a proxy. Empty if there is none.
+        model_endpoint(SERVICES, "translate"): String = "endpoint", String::new(), short;
+        /// With what is known about it, as JSON in a text. Empty as long as none was chosen.
+        model(SERVICES, "translate"): String = "model", String::new(), short;
+        /// How long it thinks. None leaves that to the app.
+        model_effort(SERVICES, "translate"): Option<String> = "effort", None;
+        model_temperature(SERVICES, "translate"): Option<f64> = "temperature", None,
+            |degree| degree.map(|degree| degree.clamp(0.0, 2.0));
+        /// The longest answer in tokens. Less is not enough for a full screen, and more does nobody offer.
+        model_limit(SERVICES, "translate"): Option<u32> = "limit", None,
+            |limit| limit.map(|limit| limit.clamp(1_000, 1_000_000));
+        model_sees_picture(SERVICES, "translate"): bool = "picture", true;
+        /// More fields for every request, as a JSON object.
+        model_extras(SERVICES, "translate"): String = "extras", String::new(), short;
+        /// What an assistant thinks with, and how hard. Empty for what is usual.
+        assistant_model(ASSISTANTS, "translate.assistant"): String = "model", String::new(), short;
+        assistant_effort(ASSISTANTS, "translate.assistant"): String = "effort", String::new(), short;
+    }
+}
+
+static ALL: LazyLock<Vec<AnyKey>> = LazyLock::new(|| SINGLE.iter().chain(families::ALL.iter()).copied().collect());
+
 pub fn all_keys() -> &'static [AnyKey] {
-    ALL
+    &ALL
 }

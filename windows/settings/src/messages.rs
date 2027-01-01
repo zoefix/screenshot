@@ -38,6 +38,8 @@ pub enum CaptureAction {
     Pin,
     /// What is written in them goes to the clipboard.
     Text,
+    /// Opens with its texts in another language. Only for a single one.
+    Translate,
     /// Files for dragging, which `Used` names.
     Export,
     /// A new capture with all of them next to each other.
@@ -55,6 +57,7 @@ pub enum Pane {
     Capture,
     Style,
     Recording,
+    Translation,
     Privacy,
     About,
 }
@@ -150,8 +153,34 @@ pub enum ToStudio {
         action: CaptureAction,
         files: Vec<String>,
     },
+    /// The answer to `ModelKey`, with the same number. A key that is kept never comes along.
+    ModelKey {
+        id: u32,
+        /// There is a key for the address now.
+        is_kept: bool,
+        /// A `ModelCheck` of `screenshot-translation`, only after `check`.
+        check: Option<Value>,
+    },
+    /// The answer to `LookAtAssistants`: an `AssistantReport` of `screenshot-translation` for each of them.
+    Assistants {
+        reports: Vec<Value>,
+    },
     /// Ends the program.
     Close,
+}
+
+/// What is to happen with the key of a service. Only the program that stays open gets to the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyAction {
+    /// Only says whether there is a key for the address.
+    Look,
+    /// Tries to reach the service, with the key that comes along or, when that is empty, with the one that is kept for this very
+    /// address.
+    Check,
+    /// Keeps the key that comes along for the address, in place of the one before.
+    Keep,
+    Forget,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +223,15 @@ pub enum FromStudio {
     Import {
         paths: Vec<String>,
     },
+    /// The answer is `ModelKey` with the same number. A new `check` takes the place of the one before.
+    ModelKey {
+        id: u32,
+        action: KeyAction,
+        /// A `ModelAccess` of `screenshot-translation`.
+        access: Value,
+    },
+    /// Which assistants there are on this computer, and what they can think with. The answer is `Assistants`.
+    LookAtAssistants,
 }
 
 fn as_it_is() -> f64 {

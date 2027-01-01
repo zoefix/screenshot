@@ -105,7 +105,7 @@ impl Workshop {
             },
             CaptureAction::Save => each(&|id| self.save(id, factor)).map(Made::Files),
             CaptureAction::Export => each(&|id| self.export(id, factor)).map(Made::Files),
-            CaptureAction::Pin | CaptureAction::Text => {
+            CaptureAction::Pin | CaptureAction::Text | CaptureAction::Translate => {
                 let image = |id: &String| -> Result<(String, Shot), Failure> { Ok((id.clone(), self.image(id)?)) };
                 captures.iter().map(image).collect::<Result<_, _>>().map(Made::Images)
             }

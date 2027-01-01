@@ -52,6 +52,12 @@ choices! {
 
     ColorFormat { Hex = "hex", Rgb = "rgb", Oklch = "oklch" }
 
+    /// Who translates what is on a picture. `System` asks nobody, and only turns one way of writing Chinese into the other.
+    TranslationEngine { System = "system", Cloud = "cloud", Local = "local", Assistant = "assistant" }
+
+    /// How a translation begins to be shown: in place of the original, or next to it.
+    TranslationView { Translation = "translation", Both = "both" }
+
     ThumbnailSide { Right = "right", Left = "left" }
 
     /// `Mp4` is H.264, which plays everywhere.

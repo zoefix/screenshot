@@ -194,6 +194,7 @@ impl App {
                 }
             }
             FromStudio::Import { paths } => self.import_files(paths.into_iter().map(PathBuf::from).collect())?,
+            FromStudio::ModelKey { .. } | FromStudio::LookAtAssistants => {}
         }
         Ok(())
     }
