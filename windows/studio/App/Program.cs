@@ -72,7 +72,8 @@ internal static class Program
         var desk = new Desk(link);
         var keeper = new WindowKeeper(desk);
         var isFinished = false;
-        keeper.Idle += Finish;
+        var shown = 0u;
+        keeper.Idle += Leave;
         await link.Deliver(Receive);
         Finish();
 
@@ -82,7 +83,11 @@ internal static class Program
             {
                 switch (message)
                 {
+                    // The other program notices that this one has not counted it.
+                    case ToStudio.Show when isFinished:
+                        break;
                     case ToStudio.Show show:
+                        shown++;
                         keeper.Show(show);
                         break;
                     case ToStudio.Close:
@@ -98,6 +103,13 @@ internal static class Program
             {
                 Trouble.Note(error);
             }
+        }
+
+        // Until the program is gone, the next one can already show what somebody wants to see.
+        void Leave()
+        {
+            if (!isFinished) desk.Send(new FromStudio.Leaving(shown));
+            Finish();
         }
 
         void Finish()

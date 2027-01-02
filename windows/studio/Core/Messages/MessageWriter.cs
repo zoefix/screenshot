@@ -78,6 +78,10 @@ public static class MessageWriter
             case FromStudio.LookAtAssistants:
                 writer.WriteString("type", "look-at-assistants");
                 break;
+            case FromStudio.Leaving leaving:
+                writer.WriteString("type", "leaving");
+                writer.WriteNumber("shown", leaving.Shown);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(message), message, null);
         }

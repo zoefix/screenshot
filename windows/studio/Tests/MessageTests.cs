@@ -266,6 +266,7 @@ public sealed class MessageTests
                 message.GetProperty("id").GetUInt32(), KeyActions.Names.Find(Text("action"))!.Value,
                 ModelJson.ReadAccess(message.GetProperty("access"))),
             "look-at-assistants" => new FromStudio.LookAtAssistants(),
+            "leaving" => new FromStudio.Leaving(message.GetProperty("shown").GetUInt32()),
             var type => throw new InvalidOperationException($"nobody here says {type}"),
         };
     }

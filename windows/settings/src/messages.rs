@@ -232,6 +232,10 @@ pub enum FromStudio {
     },
     /// Which assistants there are on this computer, and what they can think with. The answer is `Assistants`.
     LookAtAssistants,
+    /// It ends now and hears nothing any more, which may take a while on a busy computer. `shown` is how often it has heard `Show`.
+    Leaving {
+        shown: u32,
+    },
 }
 
 fn as_it_is() -> f64 {

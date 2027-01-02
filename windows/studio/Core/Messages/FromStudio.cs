@@ -77,4 +77,10 @@ public abstract record FromStudio
     /// Which assistants there are on this computer, and what they can think with. The answer is <see cref="ToStudio.Assistants"/>.
     /// </summary>
     public sealed record LookAtAssistants : FromStudio;
+
+    /// <summary>
+    /// This program ends now and hears nothing any more. Whatever was asked for after that is for the next one.
+    /// </summary>
+    /// <param name="Shown">How often it has heard <see cref="ToStudio.Show"/>.</param>
+    public sealed record Leaving(uint Shown) : FromStudio;
 }
