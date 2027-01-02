@@ -169,7 +169,8 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     // The stage would hide the taskbar.
     let result = result.and_then(|()| {
         if wishes.tours && "the icon".contains(wishes.only.as_deref().unwrap_or_default()) {
-            let app = Watched::start(&folder, wishes.options(&[]))?;
+            // It has something to tell at once.
+            let app = Watched::start(&folder, wishes.options(&["--update-failed"]))?;
             icon::check(&app, wishes.pictures.as_deref()).map_err(|problem| explain(problem, &app))
         } else {
             Ok(())

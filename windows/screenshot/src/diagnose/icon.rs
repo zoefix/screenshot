@@ -34,6 +34,7 @@ pub fn check(app: &Watched, pictures: Option<&Path>) -> Done {
     // SAFETY: This thread asks other programs about what they show, and nothing else.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     app.wait("prepared")?;
+    use_announcement(app)?;
     ask_for_menu(app)?;
     press(VK_ESCAPE);
     wait_for_menu(false).map_err(|_| "Escape does not close the menu of the icon")?;
@@ -67,6 +68,43 @@ pub fn check(app: &Watched, pictures: Option<&Path>) -> Done {
     open("from the menu of the icon", || stage::choose(texts::SETTINGS.get()))?;
     println!("the icon is right");
     app.quit()
+}
+
+/// The taskbar has to take what the program has to tell. Windows may still keep it to itself, such as in the first hour of a new
+/// user, or while nobody wants to be disturbed.
+fn use_announcement(app: &Watched) -> Done {
+    app.wait("announced 1").map_err(|problem| format!("the taskbar refuses an announcement: {problem}"))?;
+    if !patiently(|| studio::announcement().is_some()) {
+        println!("the taskbar has taken an announcement, and Windows does not show it here");
+        return Ok(());
+    }
+    // It slides in first.
+    sleep(MOMENT);
+    move_to(middle(studio::announcement().ok_or("the announcement has gone too early")?));
+    sleep(MOMENT);
+    let click = || {
+        click();
+        Ok(())
+    };
+    if let Some(program) = studio::program() {
+        let name = "the window of the updates after a click on an announcement";
+        studio::open(&program, name, app, None, click, |_| Ok(()))?;
+    } else {
+        click().and_then(|()| app.wait("no-studio"))?;
+    }
+    // It would lie above the icons behind the arrow.
+    if patiently(|| studio::announcement().is_none()) { Ok(()) } else { Err("an announcement stays".into()) }
+}
+
+/// Looks for some seconds whether something is as it should be.
+fn patiently(mut is_right: impl FnMut() -> bool) -> bool {
+    (0..40).any(|_| {
+        let is_right = is_right();
+        if !is_right {
+            sleep(Duration::from_millis(200));
+        }
+        is_right
+    })
 }
 
 /// The pointer is on the icon afterwards. Most people have it behind the arrow in the taskbar, which has to be opened first

@@ -12,6 +12,7 @@ use windows::core::Result;
 use super::arrivals::Arrival;
 use super::{App, Setup};
 use crate::commands::Command;
+use crate::monitors;
 use crate::report::{milliseconds, now};
 use crate::studio::{self, Studio, UpdateOrder};
 use crate::texts;
@@ -51,16 +52,18 @@ impl App {
             output::tidy_backdrops(&settings, &surroundings);
         });
         let _ = self.look_after_history();
-        if self.is_check {
-            return;
-        }
         match setup {
-            Some(Setup::Updated) => self.tray.announce(&texts::UPDATED.with(crate::VERSION), ""),
+            Some(Setup::Updated) => {
+                let _ = self.tell(&texts::UPDATED.with(crate::VERSION), self.monitor_at(monitors::pointer()));
+            }
             Some(Setup::Failed) => {
                 self.update = unknown_failure();
-                self.tray.announce(texts::UPDATE_FAILED.get(), texts::UPDATE_FAILED_BODY.get());
+                self.announce_in_windows(texts::UPDATE_FAILED.get(), texts::UPDATE_FAILED_BODY.get());
             }
             None => {}
+        }
+        if self.is_check {
+            return;
         }
         if !self.settings.get(&key::GUIDE_DONE) {
             let _ = self.show_studio(StudioWindow::Guide);
@@ -229,6 +232,13 @@ impl App {
 
     // MARK: New versions
 
+    /// Where Windows shows what programs have to say while nobody works with them.
+    fn announce_in_windows(&mut self, title: &str, body: &str) -> bool {
+        let is_taken = self.tray.announce(title, body);
+        self.report.say("announced", &[is_taken.into()]);
+        is_taken
+    }
+
     /// `is_wanted` stands for somebody who waits for the answer.
     pub(super) fn look_for_updates(&mut self, is_wanted: bool) {
         let last = self.settings.get(&key::LAST_UPDATE_CHECK);
@@ -277,10 +287,13 @@ impl App {
             if !is_asked && self.settings.get(&key::SKIPPED_VERSION) == news.version {
                 return;
             }
-            let is_known =
-                matches!(&self.update, UpdateState::Available { news: known } if known.version == news.version);
-            if !is_asked && !is_known {
-                self.tray.announce(&texts::UPDATE_TITLE.with(&news.version), texts::UPDATE_BODY.get());
+            let is_known = self.settings.get(&key::ANNOUNCED_VERSION) == news.version;
+            if !is_asked
+                && !is_known
+                && self.announce_in_windows(&texts::UPDATE_TITLE.with(&news.version), texts::UPDATE_BODY.get())
+            {
+                self.settings.set(&key::ANNOUNCED_VERSION, news.version.clone());
+                self.save_settings();
             }
         } else if !is_asked && matches!(state, UpdateState::Failed { news: None, .. }) {
             // Without a network there is nothing to say as long as nobody has asked.

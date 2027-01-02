@@ -158,7 +158,7 @@ fn watched(folder: &str, wishes: &[&str]) -> Result<(), String> {
         first: None,
         guest: None,
         is_by_hand: false,
-        setup: None,
+        setup: app::Setup::from_arguments(wishes),
     })
 }
 

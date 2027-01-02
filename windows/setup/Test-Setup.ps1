@@ -282,6 +282,13 @@ function Test-FirstStart {
     Confirm-That 'it shows its settings to whoever opens it' {
         Wait-For { ($window = Get-Studio) -and $window.MainWindowHandle -ne [IntPtr]::Zero }
     }
+    $null = (Get-Studio).CloseMainWindow()
+    $null = Wait-For { -not (Get-Studio) }
+    # Only Windows itself shows what becomes of an address on the way.
+    Start-Process 'screenshot://settings'
+    Confirm-That 'it shows them to whoever opens their address' {
+        Wait-For { ($window = Get-Studio) -and $window.MainWindowHandle -ne [IntPtr]::Zero }
+    }
     Start-Process "$app\Screenshot.exe" '--quit'
     Confirm-That '  and they end with it' { Wait-For { -not (Get-Resident) -and -not (Get-Studio) } }
 }

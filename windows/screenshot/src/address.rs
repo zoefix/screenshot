@@ -38,6 +38,8 @@ const OTHERS: [(&str, Command); 9] = [
 /// above.
 pub fn read(address: &str) -> Option<(Command, u32)> {
     let wish = address.strip_prefix(SCHEME)?;
+    // Windows takes an address with a single part for that of a server, and adds a slash on the way.
+    let wish = wish.strip_suffix('/').filter(|part| !part.contains('/')).unwrap_or(wish);
     let find =
         |list: &[(&str, Command)], wish: &str| list.iter().find(|(name, _)| *name == wish).map(|(_, command)| *command);
     if let Some(command) = find(&CAPTURES, wish).or_else(|| find(&OTHERS, wish)) {
@@ -88,6 +90,9 @@ mod tests {
         for (name, command) in CAPTURES.into_iter().chain(OTHERS) {
             assert_eq!(read(&format!("screenshot://{name}")), Some((command, 0)), "{name}");
         }
+        // As they arrive when somebody opens them.
+        assert_eq!(read("screenshot://settings/"), Some((Command::Settings, 0)));
+        assert_eq!(read("screenshot://history/"), Some((Command::History, 0)));
         assert_eq!(read("screenshot://capture/area?delay=3"), Some((Command::Capture, 3)));
         assert_eq!(read("screenshot://capture/translation?delay=60"), Some((Command::Translate, 60)));
     }
@@ -98,6 +103,7 @@ mod tests {
             "",
             "screenshot:",
             "screenshot://",
+            "screenshot:///",
             "screenshot:capture/area",
             "Screenshot://capture/area",
             "screenshot://capture/area/",
@@ -110,6 +116,10 @@ mod tests {
             "screenshot://capture/area?delay=3&delay=4",
             "screenshot://capture/recording?delay=3",
             "screenshot://settings?delay=3",
+            "screenshot://settings/?delay=3",
+            "screenshot://settings//",
+            "screenshot://capture/",
+            "screenshot://quit/",
             "screenshot://quit",
             "screenshot://capture/area\" --quit",
             "https://capture/area",

@@ -18,15 +18,16 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PW_RENDERFULLCONTENT, PostMessageW, WM_CLOSE,
+    EnumWindows, FindWindowExW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PW_RENDERFULLCONTENT,
+    PostMessageW, WM_CLOSE,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PWSTR, w};
 
 use super::stage::keep;
 use super::usage;
 use super::watched::Watched;
 use crate::commands::Command;
-use crate::geometry::Size;
+use crate::geometry::{Area, Size};
 use crate::report::{milliseconds, now};
 
 /// As long as people get to wait for a window, in milliseconds.
@@ -111,6 +112,25 @@ fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
         }
         sleep(Duration::from_millis(5));
     }
+}
+
+/// Where Windows shows an announcement, if it does.
+pub fn announcement() -> Option<Area> {
+    let mut last = None;
+    // They are not among the windows that `EnumWindows` knows.
+    // SAFETY: Only asks.
+    while let Ok(window) = unsafe { FindWindowExW(None, last, w!("Windows.UI.Core.CoreWindow"), None) } {
+        last = Some(window);
+        let mut place = RECT::default();
+        // SAFETY: The place belongs to this function.
+        let has_place = unsafe { GetWindowRect(window, &mut place).is_ok() };
+        let owner = process_of(window).and_then(|process| path_of(&process)).unwrap_or_default();
+        if has_place && place.bottom > place.top && is_shown(window) && owner.ends_with(r"\ShellExperienceHost.exe") {
+            let RECT { left, top, right, bottom } = place;
+            return Some(Area { left, top, right, bottom });
+        }
+    }
+    None
 }
 
 /// Whether people can see a window of this program.
