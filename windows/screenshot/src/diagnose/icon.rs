@@ -34,7 +34,7 @@ pub fn check(app: &Watched, pictures: Option<&Path>) -> Done {
     // SAFETY: This thread asks other programs about what they show, and nothing else.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     app.wait("prepared")?;
-    use_announcement(app)?;
+    use_announcement(app, pictures)?;
     ask_for_menu(app)?;
     press(VK_ESCAPE);
     wait_for_menu(false).map_err(|_| "Escape does not close the menu of the icon")?;
@@ -72,25 +72,33 @@ pub fn check(app: &Watched, pictures: Option<&Path>) -> Done {
 
 /// The taskbar has to take what the program has to tell. Windows may still keep it to itself, such as in the first hour of a new
 /// user, or while nobody wants to be disturbed.
-fn use_announcement(app: &Watched) -> Done {
+fn use_announcement(app: &Watched, pictures: Option<&Path>) -> Done {
     app.wait("announced 1").map_err(|problem| format!("the taskbar refuses an announcement: {problem}"))?;
     if !patiently(|| studio::announcement().is_some()) {
         println!("the taskbar has taken an announcement, and Windows does not show it here");
         return Ok(());
     }
-    // It slides in first.
-    sleep(MOMENT);
-    move_to(middle(studio::announcement().ok_or("the announcement has gone too early")?));
-    sleep(MOMENT);
-    let click = || {
-        click();
+    let use_it = || {
+        for _ in 0..5 {
+            let Some(place) = studio::announcement() else { break };
+            move_to(middle(place));
+            sleep(MOMENT);
+            // It slides in first, and takes no clicks before.
+            if studio::announcement() == Some(place) {
+                if let Some(folder) = pictures {
+                    stage::photograph(place, &folder.join("announcement.png"))?;
+                }
+                click();
+                sleep(MOMENT);
+            }
+        }
         Ok(())
     };
     if let Some(program) = studio::program() {
         let name = "the window of the updates after a click on an announcement";
-        studio::open(&program, name, app, None, click, |_| Ok(()))?;
+        studio::open(&program, name, app, None, use_it, |_| Ok(()))?;
     } else {
-        click().and_then(|()| app.wait("no-studio"))?;
+        use_it().and_then(|()| app.wait("no-studio"))?;
     }
     // It would lie above the icons behind the arrow.
     if patiently(|| studio::announcement().is_none()) { Ok(()) } else { Err("an announcement stays".into()) }
