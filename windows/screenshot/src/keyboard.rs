@@ -5,11 +5,11 @@ use std::cell::Cell;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetFocus, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_APPS, VK_F10, VK_SHIFT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_APPS, VK_ESCAPE, VK_F10, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, MSG, SetForegroundWindow, WM_KEYUP,
-    WM_SYSKEYDOWN, WS_EX_TOPMOST,
+    GWL_EXSTYLE, GetForegroundWindow, GetMessageExtraInfo, GetWindowLongPtrW, GetWindowThreadProcessId, MSG,
+    SetForegroundWindow, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WS_EX_TOPMOST,
 };
 
 use crate::monitors;
@@ -22,6 +22,18 @@ thread_local! {
 
 /// A key that no keyboard has.
 const NO_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+/// Comes along with the keys that this program presses for others.
+const OWN: usize = 0x5C4E_E457;
+/// What belongs to Windows itself: the start menu, the search and the announcements, the quick settings, the icons behind
+/// the arrow, and the overview of all windows. In Windows 11, and in those before it.
+const PANELS: [&str; 6] = [
+    "Windows.UI.Core.CoreWindow",
+    "ControlCenterWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+    "XamlExplorerHostIslandWindow",
+    "NotifyIconOverflowWindow",
+    "MultitaskingViewFrame",
+];
 
 /// Whether a key was down when the message came that is being handled.
 pub fn is_down(key: VIRTUAL_KEY) -> bool {
@@ -38,13 +50,24 @@ pub fn is_held_down(key: VIRTUAL_KEY) -> bool {
 /// Alt alone opens the menu of the program in front as soon as it is let go. Another key in between says that it was
 /// meant for something else.
 pub fn hush_alt() {
+    press(NO_KEY);
+}
+
+/// For whoever has the keyboard, and never for this program.
+fn press(key: VIRTUAL_KEY) {
     let stroke = |flags: KEYBD_EVENT_FLAGS| {
-        let input = KEYBDINPUT { wVk: NO_KEY, dwFlags: flags, ..Default::default() };
+        let input = KEYBDINPUT { wVk: key, dwFlags: flags, dwExtraInfo: OWN, ..Default::default() };
         INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } }
     };
     let strokes = [stroke(KEYBD_EVENT_FLAGS(0)), stroke(KEYEVENTF_KEYUP)];
     // SAFETY: The structures are complete.
     unsafe { SendInput(&strokes, size_of::<INPUT>() as i32) };
+}
+
+/// Whether the message that has just come is about a key that this program has pressed itself.
+pub fn is_own(message: &MSG) -> bool {
+    // SAFETY: Only asks about the last message of this thread.
+    matches!(message.message, WM_KEYDOWN | WM_KEYUP) && unsafe { GetMessageExtraInfo().0 } as usize == OWN
 }
 
 /// Whether somebody wants the menu that a click with the right button opens: with the key that many keyboards have for
@@ -60,6 +83,22 @@ pub fn asks_for_menu(message: &MSG) -> bool {
 }
 
 // MARK: Who has the keyboard
+
+/// Whether a window of this class is one of those with which Windows covers the windows of all programs.
+pub fn is_panel(class: &str) -> bool {
+    PANELS.iter().any(|name| class.starts_with(name))
+}
+
+/// Closes the panel of Windows that is in front, if there is one. As long as it is open, the system gives the keyboard to nobody
+/// else.
+pub fn close_panel() -> bool {
+    // SAFETY: Only asks.
+    let is_open = is_panel(&monitors::class(unsafe { GetForegroundWindow() }));
+    if is_open {
+        press(VK_ESCAPE);
+    }
+    is_open
+}
 
 /// Whether the keys come to a window of this thread, and not to something in it or anywhere else.
 pub fn is_at(window: HWND) -> bool {
@@ -92,15 +131,20 @@ pub fn borrow(window: HWND) -> bool {
     unsafe { GetForegroundWindow() == window || SetForegroundWindow(window).as_bool() }
 }
 
-/// While the menu of the icon is open, nobody can tell any more who had the keyboard before. It was the first window
-/// that does not stay above all others, and that one is going to get it back.
+/// While the menu of the icon is open, nobody can tell any more who had the keyboard before. It was the first usual window, and
+/// that one is going to get it back.
 pub fn remember_desktop() {
+    LENDER.set(first_usual());
+}
+
+/// The first window that does not stay above all others.
+pub fn first_usual() -> HWND {
     let is_usual = |window: &monitors::Window| {
         // SAFETY: Only asks.
         let style = unsafe { GetWindowLongPtrW(window.handle, GWL_EXSTYLE) } as u32;
         style & WS_EX_TOPMOST.0 == 0
     };
-    LENDER.set(monitors::windows().into_iter().find(is_usual).map_or_else(HWND::default, |window| window.handle));
+    monitors::windows().into_iter().find(is_usual).map_or_else(HWND::default, |window| window.handle)
 }
 
 /// Whether the keys come to a window of this thread, or to something in it.

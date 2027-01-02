@@ -62,6 +62,7 @@ use crate::contrast::Contrast;
 use crate::freeze::{Gpu, is_discreet};
 use crate::history::Keeper;
 use crate::home::Home;
+use crate::keyboard::is_own;
 use crate::notice::Notice;
 use crate::output::Parcel;
 use crate::overlay;
@@ -516,6 +517,9 @@ impl App {
     }
 
     fn take(&mut self, message: &MSG) -> Result<bool> {
+        if is_own(message) {
+            return Ok(true);
+        }
         let (first, second) = (message.wParam.0, message.lParam.0);
         if message.hwnd != self.window {
             if self.walks_on(message)? {

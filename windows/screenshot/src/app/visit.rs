@@ -1,7 +1,7 @@
 //! From the command to frozen monitors, and back to how everything was.
 
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use screenshot_image::{ElementMap, Image};
 use screenshot_output::Shot;
@@ -29,6 +29,7 @@ use crate::desktop_icons::HiddenIcons;
 use crate::freeze::{Session, photograph};
 use crate::geometry::Area;
 use crate::history::Kind;
+use crate::keyboard::{close_panel, first_usual, is_panel};
 use crate::monitors::{self, Monitor, Window};
 use crate::notice::Notice;
 use crate::overlay::{Curtain, Seen, Sheet, is_allowed, pixels};
@@ -38,6 +39,9 @@ use crate::selection::Selection;
 use crate::stride::Stride;
 use crate::texts::{self, Text};
 
+/// A panel of Windows takes its time to close.
+const BETWEEN_REQUESTS: Duration = Duration::from_millis(300);
+const MOST_REQUESTS: u32 = 4;
 /// The first few times there are hints about the keys.
 const HINTS: u32 = 3;
 /// The number of the hot key that stops the countdown. The others are smaller.
@@ -128,6 +132,8 @@ pub struct Visit {
     pub has_keyboard: bool,
     /// How often another program has taken it.
     pub losses: u32,
+    /// How often a panel of Windows was asked to let go of it, and when somebody has asked last.
+    pub requests: (u32, Option<Instant>),
     /// What can be told apart on each monitor.
     pub elements: Vec<Option<ElementMap>>,
     /// What lies under the pointer, smallest first, and which of it a click would take.
@@ -363,6 +369,7 @@ impl App {
             stride: None,
             has_keyboard: false,
             losses: 0,
+            requests: (0, None),
             elements,
             found: Vec::new(),
             level: 0,
@@ -544,9 +551,19 @@ impl App {
             return if visit.losses > MOST_LOSSES { self.end() } else { Ok(()) };
         }
         let curtain = &self.slots[visit.active].curtain;
-        if curtain.is_shown() && curtain.take_keyboard() {
+        if !curtain.is_shown() {
+            return Ok(());
+        }
+        if curtain.take_keyboard() {
             visit.has_keyboard = true;
             self.report.say("regained", &[now()]);
+            return Ok(());
+        }
+        // The frozen picture shows it already. One with a search in it needs more than one Escape.
+        let (requests, last) = visit.requests;
+        let is_time = last.is_none_or(|last| last.elapsed() > BETWEEN_REQUESTS);
+        if requests < MOST_REQUESTS && is_time && close_panel() {
+            visit.requests = (requests + 1, Some(Instant::now()));
         }
         Ok(())
     }
@@ -611,7 +628,9 @@ impl App {
             let _ = KillTimer(Some(self.window), KEYBOARD_TIMER);
             let _ = KillTimer(Some(self.window), LATE_TIMER);
             let _ = ReleaseCapture();
-            let _ = SetForegroundWindow(visit.before);
+            // A panel of Windows has closed by now, and the keys would go nowhere.
+            let is_gone = is_panel(&monitors::class(visit.before));
+            let _ = SetForegroundWindow(if is_gone { first_usual() } else { visit.before });
             SetTimer(Some(self.window), REST_TIMER, REST, None);
         }
         self.rests = RESTS;
