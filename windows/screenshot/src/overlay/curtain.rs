@@ -11,8 +11,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::Ime::{HIMC, ImmAssociateContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo, PostMessageW,
-    SW_HIDE, SW_SHOWNA, SetForegroundWindow, ShowWindow, WM_CANCELMODE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    SW_HIDE, SW_SHOWNA, ShowWindow, WM_CANCELMODE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 use windows_numerics::Vector3;
@@ -34,6 +34,7 @@ use crate::canvas::{Easel, Font, Mist, STEP, Target, Weight, vector, white};
 use crate::contrast::Contrast;
 use crate::freeze::Gpu;
 use crate::geometry::{Area, Point, Size};
+use crate::keyboard;
 use crate::monitors::Monitor;
 use crate::selection::{Place, Selection};
 use crate::texts;
@@ -192,8 +193,7 @@ impl Curtain {
     /// Returns whether the system has allowed it. That is so while this program is the one that got the last input, and no
     /// menu is open.
     pub fn take_keyboard(&self) -> bool {
-        // SAFETY: The window belongs to this thread.
-        let is_taken = unsafe { SetForegroundWindow(self.window).as_bool() };
+        let is_taken = keyboard::take(self.window);
         if !is_taken {
             close_menu();
         }

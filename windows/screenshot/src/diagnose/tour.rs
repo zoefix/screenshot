@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_ESCAPE, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    VIRTUAL_KEY, VK_ESCAPE, VK_LWIN, VK_OEM_2, VK_RETURN, VK_SHIFT, VK_TAB,
+};
 
 use super::hand::{chord, click, drag, move_to, press, press_hot_key, right_click};
 use super::picture::Picture;
@@ -13,6 +15,7 @@ use super::watched::Watched;
 use crate::app::CLASS;
 use crate::commands::Command;
 use crate::geometry::{Area, Point, Size};
+use crate::keyboard::is_panel;
 use crate::monitors::Monitor;
 use crate::texts;
 
@@ -31,13 +34,14 @@ const RECORDING: &str = "a recording";
 /// Once is enough, whatever the monitors are like.
 const SUDDEN_END: &str = "a recording after a sudden end";
 const LAST_SECONDS: &str = "a recording of the last seconds";
+const PANELS: &str = "the panels of Windows";
 /// The class of the window with the share panel.
 const PANEL: &str = "ApplicationFrameWindow";
 
 /// `index` is the number of the monitor. Takes only the steps with `only` in their name.
 pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: Option<&'a Path>, only: &str) -> Done {
     let tour = Tour { index, monitor, app, pictures };
-    let steps: [(&str, Step<'a>); 22] = [
+    let steps: [(&str, Step<'a>); 23] = [
         ("a part of a window", Tour::element),
         ("a window", Tour::window),
         ("the whole monitor", Tour::screen),
@@ -59,11 +63,12 @@ pub fn take<'a>(index: usize, monitor: &'a Monitor, app: &'a Watched, pictures: 
         (SUDDEN_END, |tour| super::recording::sudden::check(tour)),
         (LAST_SECONDS, |tour| super::recording::replay::check(tour)),
         ("an open menu", Tour::menu),
+        (PANELS, Tour::panels),
         ("a few seconds later", Tour::later),
     ];
     let can_record = super::recording::is_possible();
     let is_possible = |name: &str| {
-        let is_wanted = index == 0 || ![SUDDEN_END, LAST_SECONDS].contains(&name);
+        let is_wanted = index == 0 || ![SUDDEN_END, LAST_SECONDS, PANELS].contains(&name);
         is_wanted && (can_record || !name.starts_with(RECORDING))
     };
     steps
@@ -347,16 +352,54 @@ impl Tour<'_> {
         Ok(())
     }
 
+    /// Whoever captures the start menu or a panel of Windows needs no mouse for it, although these keep the keyboard.
+    fn panels(&self) -> Done {
+        let (a, n) = (VIRTUAL_KEY(b'A'.into()), VIRTUAL_KEY(b'N'.into()));
+        let mut count = 0;
+        for keys in [&[VK_LWIN][..], &[VK_LWIN, a], &[VK_LWIN, n]] {
+            chord(keys);
+            // Not every Windows has all of them.
+            let is_open = (0..30).any(|_| {
+                sleep(Duration::from_millis(50));
+                is_panel(&stage::class_in_front())
+            });
+            if !is_open {
+                continue;
+            }
+            sleep(Duration::from_millis(600));
+            if count > 0 {
+                self.app.wait("prepared")?;
+            }
+            press_hot_key();
+            self.app.wait(&format!("shown {} ", self.index))?;
+            (0..4).find_map(|_| stage::wait_for_keyboard(CLASS).ok()).ok_or_else(|| {
+                format!("with {} of them, a {} keeps the keyboard", count + 1, stage::class_in_front())
+            })?;
+            press(VK_ESCAPE);
+            self.app.wait("hidden")?;
+            sleep(Duration::from_millis(400));
+            count += 1;
+            if is_panel(&stage::class_in_front()) {
+                return Err(format!("number {count} gets the keyboard back, although it is closed"));
+            }
+        }
+        println!("monitor {}: {count} panels of Windows let go of the keyboard", self.index + 1);
+        Ok(())
+    }
+
     fn later(&self) -> Done {
         let place = self.monitor.place;
         move_to(Point::new(place.left + place.width() / 3, place.top + place.height() / 3));
         let start = Instant::now();
+        // Meanwhile somebody works with another program.
+        stage::leave_keyboard()?;
         self.app.ask(Command::Delayed(2))?;
         self.app.wait("counting 2")?;
         self.keep("countdown")?;
         self.app.wait("counting 1")?;
         self.app.wait(&format!("shown {} ", self.index))?;
         let waited = start.elapsed();
+        stage::wait_for_keyboard(CLASS)?;
         press(VK_ESCAPE);
         self.app.wait("hidden")?;
         if waited < Duration::from_millis(1900) { Err(format!("only {waited:?} have gone by")) } else { Ok(()) }

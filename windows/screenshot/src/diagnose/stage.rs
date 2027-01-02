@@ -28,11 +28,11 @@ use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
     FindWindowExW, FindWindowW, GA_ROOT, GWLP_USERDATA, GetAncestor, GetClientRect, GetForegroundWindow,
-    GetMenuItemCount, GetMenuItemRect, GetMenuStringW, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId, HMENU,
-    MF_BYPOSITION, MF_STRING, MN_GETHMENU, MSG, PostMessageW, PostThreadMessageW, RegisterClassW, SMTO_ABORTIFHUNG,
-    SW_SHOWNOACTIVATE, SendMessageTimeoutW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
-    TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND, WM_PAINT, WM_QUIT, WNDCLASSW,
-    WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetMenuItemCount, GetMenuItemRect, GetMenuStringW, GetMessageW, GetShellWindow, GetWindowLongPtrW,
+    GetWindowThreadProcessId, HMENU, MF_BYPOSITION, MF_STRING, MN_GETHMENU, MSG, PostMessageW, PostThreadMessageW,
+    RegisterClassW, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SendMessageTimeoutW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, ShowWindow, TPM_RETURNCMD, TrackPopupMenu, WM_APP, WM_CANCELMODE, WM_DROPFILES, WM_ERASEBKGND,
+    WM_PAINT, WM_QUIT, WNDCLASSW, WS_EX_ACCEPTFILES, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, HWND_TOPMOST, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WM_CLOSE,
@@ -41,6 +41,7 @@ use windows::core::{Error, PCWSTR, Result, w};
 
 use super::hand::{click, move_to};
 use crate::geometry::{Area, Point, Size};
+use crate::keyboard;
 use crate::monitors::{self, Monitor};
 use crate::report::now;
 
@@ -120,6 +121,13 @@ pub fn take_keyboard() -> std::result::Result<(), String> {
         let _ = AttachThreadInput(own, other, false);
         if is_taken { Ok(()) } else { Err("the system keeps the keyboard where it is".into()) }
     }
+}
+
+/// Gives the keyboard to the desktop, which belongs to another program.
+pub fn leave_keyboard() -> std::result::Result<(), String> {
+    // SAFETY: Only asks which one it is.
+    let desktop = unsafe { GetShellWindow() };
+    if keyboard::take(desktop) { Ok(()) } else { Err("the desktop does not take the keyboard".into()) }
 }
 
 /// Waits until the keys go to a window of this class, or to something in it.

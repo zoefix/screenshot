@@ -10,7 +10,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::WHEEL_DELTA;
 
-use super::hand::{click, drag, move_to, press, press_hot_key};
+use super::hand::{drag, move_to, press, press_hot_key};
 use super::stage;
 use super::watched::Watched;
 use crate::app::CLASS;
@@ -76,7 +76,7 @@ fn pin(index: usize, selected: Area, app: &Watched) -> Done<Area> {
 fn close(place: Area, app: &Watched) -> Done {
     move_to(middle(place));
     sleep(MOMENT);
-    click();
+    stage::click_for_keyboard(CLASS)?;
     sleep(MOMENT);
     press(VK_ESCAPE);
     app.wait("unpinned 0").map(|_| ())
