@@ -8,7 +8,7 @@ use windows::Win32::UI::Shell::{
     NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXSMICON,
+    DestroyIcon, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SM_CXICON, SM_CXSMICON, SYSTEM_METRICS_INDEX,
 };
 use windows::core::{PCWSTR, Result};
 
@@ -17,6 +17,7 @@ use super::touch::{Touch, Touches};
 
 const NUMBER: u32 = 1;
 /// The numbers of the icons in the resources of the program.
+const APP: usize = 1;
 const ON_DARK: usize = 2;
 const ON_LIGHT: usize = 3;
 const RECORDING: usize = 4;
@@ -38,6 +39,8 @@ pub struct Tray {
     window: HWND,
     message: u32,
     icon: HICON,
+    /// The icon of the app next to what it announces, as soon as there has been something.
+    portrait: Option<HICON>,
     look: Look,
     tip: String,
     /// Whether the taskbar says where something was done with the icon, as it does since Windows Vista.
@@ -45,16 +48,21 @@ pub struct Tray {
     touches: Touches,
 }
 
-fn load(look: Look) -> Result<HICON> {
+fn icon_for(look: Look) -> Result<HICON> {
     let number = match look {
         Look::Usual if has_light_taskbar() => ON_LIGHT,
         Look::Usual => ON_DARK,
         Look::Recording => RECORDING,
         Look::Paused => PAUSED,
     };
+    load(number, SM_CXSMICON)
+}
+
+/// `side` is the one of this kind of icons.
+fn load(number: usize, side: SYSTEM_METRICS_INDEX) -> Result<HICON> {
     // SAFETY: A number below 65536 stands for a resource with that number.
     unsafe {
-        let side = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+        let side = GetSystemMetricsForDpi(side, GetDpiForSystem());
         let name = PCWSTR(std::ptr::without_provenance(number));
         let handle = LoadImageW(Some(GetModuleHandleW(None)?.into()), name, IMAGE_ICON, side, side, LR_DEFAULTCOLOR)?;
         Ok(HICON(handle.0))
@@ -66,7 +74,7 @@ impl Tray {
     /// detour, so the message is never in the queue.
     pub fn new(window: HWND, message: u32) -> Result<Self> {
         let (look, tip, touches) = (Look::Usual, NAME.to_owned(), Touches::default());
-        Ok(Self { window, message, icon: load(look)?, look, tip, has_places: false, touches })
+        Ok(Self { window, message, icon: icon_for(look)?, portrait: None, look, tip, has_places: false, touches })
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
@@ -119,7 +127,7 @@ impl Tray {
 
     /// The colors of the taskbar may have changed.
     pub fn refresh(&mut self) -> Result<()> {
-        let old = std::mem::replace(&mut self.icon, load(self.look)?);
+        let old = std::mem::replace(&mut self.icon, icon_for(self.look)?);
         // SAFETY: The old icon is given up only when it is no longer shown.
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &self.data());
@@ -128,17 +136,24 @@ impl Tray {
         Ok(())
     }
 
-    /// Tells something in the corner of the screen. A click on it arrives as `NIN_BALLOONUSERCLICK`.
-    pub fn announce(&self, title: &str, body: &str) {
+    /// Tells something in the corner of the screen, and returns whether the taskbar has taken it. There has to be a `body`, or
+    /// nothing would be shown. A click on it arrives as `NIN_BALLOONUSERCLICK`.
+    pub fn announce(&mut self, title: &str, body: &str) -> bool {
+        if self.portrait.is_none() {
+            self.portrait = load(APP, SM_CXICON).ok();
+        }
         let mut data = self.data();
         data.uFlags |= NIF_INFO;
-        data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME;
+        data.dwInfoFlags = NIIF_RESPECT_QUIET_TIME;
+        // Without one of its own it would get the icon from the taskbar, which is refused for being too small.
+        if let Some(portrait) = self.portrait {
+            data.dwInfoFlags |= NIIF_USER | NIIF_LARGE_ICON;
+            data.hBalloonIcon = portrait;
+        }
         copy(title, &mut data.szInfoTitle);
         copy(body, &mut data.szInfo);
         // SAFETY: The structure is complete.
-        unsafe {
-            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
-        }
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data).as_bool() }
     }
 }
 
@@ -150,10 +165,12 @@ fn copy(text: &str, place: &mut [u16]) {
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        // SAFETY: Both were made by this object.
+        // SAFETY: All of them were made by this object.
         unsafe {
             let _ = Shell_NotifyIconW(NIM_DELETE, &self.data());
-            let _ = DestroyIcon(self.icon);
+            for icon in self.portrait.into_iter().chain([self.icon]) {
+                let _ = DestroyIcon(icon);
+            }
         }
     }
 }

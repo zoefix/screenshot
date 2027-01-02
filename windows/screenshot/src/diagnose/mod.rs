@@ -169,7 +169,8 @@ pub fn run(arguments: &[&str]) -> Result<(), String> {
     // The stage would hide the taskbar.
     let result = result.and_then(|()| {
         if wishes.tours && "the icon".contains(wishes.only.as_deref().unwrap_or_default()) {
-            let app = Watched::start(&folder, wishes.options(&[]))?;
+            // It has something to tell at once.
+            let app = Watched::start(&folder, wishes.options(&["--update-failed"]))?;
             icon::check(&app, wishes.pictures.as_deref()).map_err(|problem| explain(problem, &app))
         } else {
             Ok(())
@@ -226,12 +227,7 @@ fn check(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Path) ->
         tour::share(first, app, wishes.pictures.as_deref())?;
     }
     if wishes.tours {
-        let pictures = wishes.pictures.as_deref();
         take_tours(wishes, monitors, app, folder)?;
-        match studio::program() {
-            Some(program) => studio::check(&program, app, pictures)?,
-            None => println!("there are no settings to open next to this program"),
-        }
     }
 
     let part = |which: fn(&Waits) -> f64| Times::new(waits.iter().map(which).collect());
@@ -276,7 +272,16 @@ fn take_tours(wishes: &Wishes, monitors: &[Monitor], app: &Watched, folder: &Pat
     if "the translation of a page".contains(only) {
         translation::check(0, first, app, pictures, wishes.copies)?;
     }
-    if "the history".contains(only) { history::check(folder, 0, first, app, pictures) } else { Ok(()) }
+    if "the history".contains(only) {
+        history::check(folder, 0, first, app, pictures)?;
+    }
+    if "the settings".contains(only) {
+        match studio::program() {
+            Some(program) => studio::check(&program, app, pictures)?,
+            None => println!("there are no settings to open next to this program"),
+        }
+    }
+    Ok(())
 }
 
 /// From the hot key to the image on the clipboard.

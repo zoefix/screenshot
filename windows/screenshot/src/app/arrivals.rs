@@ -30,8 +30,8 @@ pub enum Arrival {
     Saved(Box<Delivery>, std::result::Result<Finished, Failure>),
     /// The file that the thumbnail in this window stands for, for the share panel.
     Shareable(Sendable<HWND>, Result<Sendable<StorageFile>>),
-    /// None when the program with the windows has ended.
-    Studio(Option<FromStudio>),
+    /// From the program with the windows that has this number, and None when it has ended.
+    Studio(u32, Option<FromStudio>),
     /// What the encoder can write here.
     Formats(Vec<ImageFormat>),
     /// None when the updater has ended.

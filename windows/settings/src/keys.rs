@@ -194,6 +194,8 @@ keys! {
     // Seconds since 1970.
     own LAST_UPDATE_CHECK: f64 = "updates.lastCheck", 0.0;
     own SKIPPED_VERSION: String = "updates.skipped", String::new(), short;
+    // The last new version that Windows has announced. Nobody hears twice about the same one.
+    own ANNOUNCED_VERSION: String = "updates.announced", String::new(), short;
 
     // What has happened so far
     own GUIDE_DONE: bool = "state.onboardingDone", false;

@@ -7,13 +7,17 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use screenshot_settings::{FromStudio, ToStudio, read_message, write_message};
+use screenshot_settings::{FromStudio, Pane, StudioWindow, ToStudio, read_message, write_message};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 #[derive(Debug)]
 pub struct Studio {
+    /// Tells it from those before, which may take their time to end.
+    number: u32,
     child: Child,
     sender: Sender<ToStudio>,
+    /// How often it was asked for a window.
+    wishes: u32,
 }
 
 /// A program of this app, wherever it was installed.
@@ -27,7 +31,7 @@ pub fn program(name: &str) -> io::Result<Command> {
 
 impl Studio {
     /// `tell` gets every message, on another thread, and None when the program has ended.
-    pub fn start(tell: impl Fn(Option<FromStudio>) + Send + 'static) -> io::Result<Self> {
+    pub fn start(number: u32, tell: impl Fn(Option<FromStudio>) + Send + 'static) -> io::Result<Self> {
         let mut child = program(r"Studio\Screenshot Studio.exe")?
             .arg("--child")
             .stdin(Stdio::piped())
@@ -53,7 +57,21 @@ impl Studio {
             }
             tell(None);
         });
-        Ok(Self { child, sender })
+        Ok(Self { number, child, sender, wishes: 0 })
+    }
+
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+
+    /// Whether it has been asked for more windows than these.
+    pub fn has_missed_some(&self, shown: u32) -> bool {
+        shown < self.wishes
+    }
+
+    pub fn show(&mut self, window: StudioWindow, pane: Option<Pane>, capture: Option<String>, movie: Option<String>) {
+        self.wishes += 1;
+        self.say(ToStudio::Show { window, pane, capture, movie });
     }
 
     pub fn say(&self, message: ToStudio) {

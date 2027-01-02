@@ -232,8 +232,10 @@ pub struct App {
     /// An image on its way to the clipboard, and how often that was tried.
     parcel: Option<(Parcel, u32)>,
     studio: Option<Studio>,
-    /// What it was asked to show last, and when, if it was there already.
-    asked: Option<(Wanted, i64)>,
+    /// How many of them there have been.
+    studios: u32,
+    /// What it was asked to show last.
+    asked: Option<Wanted>,
     update: UpdateState,
     is_updating: bool,
     mail: (Mailbox, Receiver<Arrival>),
@@ -368,6 +370,7 @@ impl App {
             home,
             parcel: None,
             studio: None,
+            studios: 0,
             asked: None,
             update: UpdateState::Unknown,
             is_updating: false,
@@ -653,7 +656,7 @@ impl App {
                         self.report.say("sharing", &[now()]);
                     }
                 }
-                Arrival::Studio(message) => self.hear_studio(message)?,
+                Arrival::Studio(number, message) => self.hear_studio(number, message)?,
                 Arrival::Formats(names) => {
                     if let Some(studio) = &self.studio {
                         studio.say(ToStudio::Formats { names });

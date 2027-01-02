@@ -380,6 +380,10 @@
     },
     {
       "type": "look-at-assistants"
+    },
+    {
+      "type": "leaving",
+      "shown": 2
     }
   ]
 }

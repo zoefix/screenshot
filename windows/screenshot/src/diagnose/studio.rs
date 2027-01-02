@@ -18,19 +18,22 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PW_RENDERFULLCONTENT, PostMessageW, WM_CLOSE,
+    EnumWindows, FindWindowExW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PW_RENDERFULLCONTENT,
+    PostMessageW, WM_CLOSE,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PWSTR, w};
 
 use super::stage::keep;
 use super::usage;
 use super::watched::Watched;
 use crate::commands::Command;
-use crate::geometry::Size;
+use crate::geometry::{Area, Size};
 use crate::report::{milliseconds, now};
 
 /// As long as people get to wait for a window, in milliseconds.
 const LONGEST_WAIT: f64 = 1000.0;
+/// Nobody sees a program that is about to end, and while everything else works hard that has taken 18 seconds.
+const LONGEST_END: Duration = Duration::from_secs(60);
 /// Nothing that is only a background and a title has so many.
 const FEWEST_COLORS: usize = 40;
 
@@ -47,6 +50,26 @@ pub fn check(program: &Path, app: &Watched, pictures: Option<&Path>) -> Result<(
         let name = format!("the window of the settings {time}");
         open(program, &name, app, picture, || app.ask(Command::Settings), |_| Ok(()))?;
     }
+    ask_again(program, app)
+}
+
+/// Whoever wants to see the settings gets to see them, even when the program has just lost its last window and is about to end. On a
+/// busy computer that takes a while.
+fn ask_again(program: &Path, app: &Watched) -> Result<(), String> {
+    for pause in [0, 1300, 1500, 1600, 2000] {
+        sleep(Duration::from_millis(pause));
+        app.ask(Command::Settings)?;
+        let (window, _) = wait_for(|| window_of(program))
+            .ok_or_else(|| format!("the settings do not open {pause} ms after they were closed"))?;
+        sleep(Duration::from_secs(1));
+        close(window)?;
+        wait_for(|| (!is_shown(window)).then_some(())).ok_or("the settings do not close")?;
+    }
+    let name = program.file_name().unwrap_or_default().to_string_lossy();
+    let is_gone = || app.helpers(&name).is_ok_and(|programs| programs.is_empty());
+    wait_up_to(LONGEST_END, || is_gone().then_some(())).ok_or("something is left of the settings")?;
+    app.forget();
+    println!("the settings open again at any time");
     Ok(())
 }
 
@@ -80,12 +103,22 @@ pub fn open(
     }
     work(window)?;
 
-    // SAFETY: Only asks it to close, as its user does.
-    unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string())? };
-    app.wait("studio-closed")?;
-    wait_for(|| process.has_ended().then_some(())).ok_or_else(|| format!("something is left of {name}"))?;
+    close(window)?;
+    app.wait("studio-closed").map_err(|problem| {
+        let window = if is_shown(window) { "still open" } else { "closed" };
+        let program = if process.has_ended() { "gone" } else { "still there" };
+        format!("{problem}. {name} is {window}, and its program is {program}")
+    })?;
+    let has_ended = || process.has_ended().then_some(());
+    wait_up_to(LONGEST_END, has_ended).ok_or_else(|| format!("something is left of {name}"))?;
     println!("nothing is left of it");
     Ok(())
+}
+
+/// Asks a window to close, as its user does.
+fn close(window: HWND) -> Result<(), String> {
+    // SAFETY: Only sends a message.
+    unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|error| error.to_string()) }
 }
 
 struct Process {
@@ -100,8 +133,12 @@ impl Process {
     }
 }
 
-fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
-    let deadline = Instant::now() + Duration::from_secs(20);
+fn wait_for<T>(look: impl FnMut() -> Option<T>) -> Option<T> {
+    wait_up_to(Duration::from_secs(20), look)
+}
+
+fn wait_up_to<T>(patience: Duration, mut look: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + patience;
     loop {
         if let Some(found) = look() {
             return Some(found);
@@ -111,6 +148,25 @@ fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
         }
         sleep(Duration::from_millis(5));
     }
+}
+
+/// Where Windows shows an announcement, if it does.
+pub fn announcement() -> Option<Area> {
+    let mut last = None;
+    // They are not among the windows that `EnumWindows` knows.
+    // SAFETY: Only asks.
+    while let Ok(window) = unsafe { FindWindowExW(None, last, w!("Windows.UI.Core.CoreWindow"), None) } {
+        last = Some(window);
+        let mut place = RECT::default();
+        // SAFETY: The place belongs to this function.
+        let has_place = unsafe { GetWindowRect(window, &mut place).is_ok() };
+        let owner = process_of(window).and_then(|process| path_of(&process)).unwrap_or_default();
+        if has_place && place.bottom > place.top && is_shown(window) && owner.ends_with(r"\ShellExperienceHost.exe") {
+            let RECT { left, top, right, bottom } = place;
+            return Some(Area { left, top, right, bottom });
+        }
+    }
+    None
 }
 
 /// Whether people can see a window of this program.

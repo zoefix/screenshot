@@ -12,14 +12,13 @@ use windows::core::Result;
 use super::arrivals::Arrival;
 use super::{App, Setup};
 use crate::commands::Command;
-use crate::report::{milliseconds, now};
+use crate::monitors;
+use crate::report::now;
 use crate::studio::{self, Studio, UpdateOrder};
 use crate::texts;
 
 /// How often to look for a new version, in seconds.
 const SOMETIMES: f64 = 6.0 * 60.0 * 60.0;
-/// The program with the windows stays for a longer time than this after it has shown one, in milliseconds.
-const SOONEST_END: f64 = 1000.0;
 
 /// What the program with the windows is asked to show.
 #[derive(Debug, Clone)]
@@ -51,16 +50,18 @@ impl App {
             output::tidy_backdrops(&settings, &surroundings);
         });
         let _ = self.look_after_history();
-        if self.is_check {
-            return;
-        }
         match setup {
-            Some(Setup::Updated) => self.tray.announce(&texts::UPDATED.with(crate::VERSION), ""),
+            Some(Setup::Updated) => {
+                let _ = self.tell(&texts::UPDATED.with(crate::VERSION), self.monitor_at(monitors::pointer()));
+            }
             Some(Setup::Failed) => {
                 self.update = unknown_failure();
-                self.tray.announce(texts::UPDATE_FAILED.get(), texts::UPDATE_FAILED_BODY.get());
+                self.announce_in_windows(texts::UPDATE_FAILED.get(), texts::UPDATE_FAILED_BODY.get());
             }
             None => {}
+        }
+        if self.is_check {
+            return;
         }
         if !self.settings.get(&key::GUIDE_DONE) {
             let _ = self.show_studio(StudioWindow::Guide);
@@ -95,10 +96,10 @@ impl App {
         if let Some(id) = &wanted.capture {
             self.keeper.hold(id);
         }
-        self.asked = self.studio.is_some().then(|| (wanted.clone(), now()));
         if self.studio.is_none() {
-            let mail = self.mail.0.clone();
-            match Studio::start(move |message| mail.post(Arrival::Studio(message))) {
+            self.studios += 1;
+            let (mail, number) = (self.mail.0.clone(), self.studios);
+            match Studio::start(number, move |message| mail.post(Arrival::Studio(number, message))) {
                 Ok(studio) => {
                     let surroundings = self.home.surroundings();
                     let text = |path: PathBuf| path.to_string_lossy().into_owned();
@@ -121,12 +122,13 @@ impl App {
                 }
             }
         }
-        if let Some(studio) = &self.studio {
+        if let Some(studio) = &mut self.studio {
             // Otherwise its window would stay behind the one that is in front.
             // SAFETY: Only names the process.
             let _ = unsafe { AllowSetForegroundWindow(studio.process()) };
-            let Wanted { window, pane, capture, movie } = wanted;
-            studio.say(ToStudio::Show { window, pane, capture, movie });
+            let Wanted { window, pane, capture, movie } = wanted.clone();
+            studio.show(window, pane, capture, movie);
+            self.asked = Some(wanted);
             self.report.say("studio", &[now()]);
         }
         Ok(())
@@ -148,21 +150,30 @@ impl App {
         }
     }
 
-    pub(super) fn hear_studio(&mut self, message: Option<FromStudio>) -> Result<()> {
-        let Some(message) = message else {
-            self.studio = None;
-            self.report.say("studio-closed", &[now()]);
-            // Nobody waits for an answer any more.
-            self.trial = None;
-            // Somebody may have been typing a new hot key.
-            self.register_keys();
-            // It was about to end when it was asked for another window, and has never heard of it.
-            return match self.asked.take() {
-                Some((wanted, time)) if milliseconds(time, now()) < SOONEST_END => self.ask_studio(wanted),
-                _ => self.return_to_translation(),
-            };
-        };
+    /// It ends. `shown` is how often it has heard that somebody wants to see something, if it was able to say that.
+    fn part_from_studio(&mut self, shown: Option<u32>) -> Result<()> {
+        let studio = self.studio.take();
+        self.report.say("studio-closed", &[now()]);
+        // Nobody waits for an answer any more.
+        self.trial = None;
+        // Somebody may have been typing a new hot key.
+        self.register_keys();
+        // The next one shows what it has missed. Nobody gets another one after it has come to a sudden end.
+        let has_missed_some = studio.zip(shown).is_some_and(|(studio, shown)| studio.has_missed_some(shown));
+        match self.asked.take().filter(|_| has_missed_some) {
+            Some(wanted) => self.ask_studio(wanted),
+            None => self.return_to_translation(),
+        }
+    }
+
+    pub(super) fn hear_studio(&mut self, number: u32, message: Option<FromStudio>) -> Result<()> {
+        if self.studio.as_ref().is_none_or(|studio| studio.number() != number) {
+            // One from before is gone at last.
+            return Ok(());
+        }
+        let Some(message) = message else { return self.part_from_studio(None) };
         match message {
+            FromStudio::Leaving { shown } => self.part_from_studio(Some(shown))?,
             FromStudio::Change { name, value } => {
                 let result = self.settings.change(&name, value.as_ref());
                 if result.is_ok() {
@@ -229,6 +240,13 @@ impl App {
 
     // MARK: New versions
 
+    /// Where Windows shows what programs have to say while nobody works with them.
+    fn announce_in_windows(&mut self, title: &str, body: &str) -> bool {
+        let is_taken = self.tray.announce(title, body);
+        self.report.say("announced", &[is_taken.into()]);
+        is_taken
+    }
+
     /// `is_wanted` stands for somebody who waits for the answer.
     pub(super) fn look_for_updates(&mut self, is_wanted: bool) {
         let last = self.settings.get(&key::LAST_UPDATE_CHECK);
@@ -277,10 +295,13 @@ impl App {
             if !is_asked && self.settings.get(&key::SKIPPED_VERSION) == news.version {
                 return;
             }
-            let is_known =
-                matches!(&self.update, UpdateState::Available { news: known } if known.version == news.version);
-            if !is_asked && !is_known {
-                self.tray.announce(&texts::UPDATE_TITLE.with(&news.version), texts::UPDATE_BODY.get());
+            let is_known = self.settings.get(&key::ANNOUNCED_VERSION) == news.version;
+            if !is_asked
+                && !is_known
+                && self.announce_in_windows(&texts::UPDATE_TITLE.with(&news.version), texts::UPDATE_BODY.get())
+            {
+                self.settings.set(&key::ANNOUNCED_VERSION, news.version.clone());
+                self.save_settings();
             }
         } else if !is_asked && matches!(state, UpdateState::Failed { news: None, .. }) {
             // Without a network there is nothing to say as long as nobody has asked.
