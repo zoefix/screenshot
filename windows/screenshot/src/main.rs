@@ -50,6 +50,7 @@ mod scrolling;
 mod selection;
 #[cfg(windows)]
 mod source;
+mod stride;
 #[cfg(windows)]
 mod studio;
 #[cfg(windows)]

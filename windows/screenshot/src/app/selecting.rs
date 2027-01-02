@@ -45,7 +45,10 @@ impl App {
         // The thirtieth bit says that the key was down before.
         let is_repeat = position & (1 << 30) != 0;
         match message.message {
-            WM_MOUSEMOVE => self.point(index, at),
+            WM_MOUSEMOVE => {
+                self.keep_pace();
+                self.point(index, at)
+            }
             WM_LBUTTONDOWN => self.press(index, at, 1),
             WM_LBUTTONUP => self.release(index, at),
             WM_LBUTTONDBLCLK => self.press(index, at, 2),

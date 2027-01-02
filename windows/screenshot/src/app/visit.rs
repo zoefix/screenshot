@@ -1,6 +1,7 @@
 //! From the command to frozen monitors, and back to how everything was.
 
 use std::thread;
+use std::time::Instant;
 
 use screenshot_image::{ElementMap, Image};
 use screenshot_output::Shot;
@@ -26,7 +27,7 @@ use crate::candidates::Candidate;
 use crate::commands::Command;
 use crate::desktop_icons::HiddenIcons;
 use crate::freeze::{Session, photograph};
-use crate::geometry::{Area, Point};
+use crate::geometry::Area;
 use crate::history::Kind;
 use crate::monitors::{self, Monitor, Window};
 use crate::notice::Notice;
@@ -34,6 +35,7 @@ use crate::overlay::{Curtain, Seen, Sheet, is_allowed, pixels};
 use crate::report::now;
 use crate::resident::{accent, is_calm, is_listening, wanted_contrast};
 use crate::selection::Selection;
+use crate::stride::Stride;
 use crate::texts::{self, Text};
 
 /// The first few times there are hints about the keys.
@@ -120,6 +122,8 @@ pub struct Visit {
     pub is_dragging: bool,
     /// The area is drawn without a mouse button.
     pub is_drawn_by_keys: bool,
+    /// What the arrow keys have done with the pointer last.
+    pub stride: Option<Stride>,
     /// Whether one of the curtains had the keyboard when somebody looked last.
     pub has_keyboard: bool,
     /// How often another program has taken it.
@@ -356,6 +360,7 @@ impl App {
             before,
             is_dragging: false,
             is_drawn_by_keys: false,
+            stride: None,
             has_keyboard: false,
             losses: 0,
             elements,
@@ -626,10 +631,22 @@ impl App {
     }
 
     /// Moves the pointer without a mouse.
-    pub(super) fn move_pointer(&self, dx: i32, dy: i32) {
-        let to = monitors::pointer().moved(dx, dy);
+    pub(super) fn move_pointer(&mut self, dx: i32, dy: i32) {
+        let Some(visit) = &mut self.visit else { return };
+        let (pointer, now) = (monitors::pointer(), Instant::now());
+        let from = visit.stride.and_then(|stride| stride.lost(pointer, now)).unwrap_or(pointer);
+        let to = from.moved(dx, dy);
         if self.slots.iter().any(|slot| slot.curtain.monitor.place.contains(to)) {
-            monitors::set_pointer(Point::new(to.x, to.y));
+            monitors::set_pointer(to);
+            visit.stride = Some(Stride::new(from, to, now));
+        }
+    }
+
+    /// The pointer has moved. If Windows has lost the last step of the keys on the way, it is made again.
+    pub(super) fn keep_pace(&self) {
+        let stride = self.visit.as_ref().and_then(|visit| visit.stride);
+        if let Some(to) = stride.and_then(|stride| stride.lost(monitors::pointer(), Instant::now())) {
+            monitors::set_pointer(to);
         }
     }
 }
