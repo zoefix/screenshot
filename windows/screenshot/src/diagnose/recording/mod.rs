@@ -228,10 +228,19 @@ fn open_window(tour: &Tour<'_>, seconds: f64) -> Done {
     let [left, top, right, bottom] = tour.app.wait("card ")?[..] else { return Err("the card has no place".into()) };
     let picture = tour.pictures.map(|folder| folder.join("movie window.png"));
     let open = || {
-        // The lower one of the two buttons in the middle.
-        move_to(Point::new((left + right) as i32 / 2, (top + bottom) as i32 / 2 + tour.pixels(20.0)));
-        sleep(Duration::from_millis(300));
-        click();
+        // The lower one of the two buttons in the middle. They appear with the pointer, which a slow computer takes its time for.
+        for _ in 0..3 {
+            move_to(Point::new((left + right) as i32 / 2, (top + bottom) as i32 / 2 + tour.pixels(20.0)));
+            sleep(Duration::from_millis(300));
+            click();
+            let opens = (0..50).any(|_| {
+                sleep(Duration::from_millis(100));
+                studio::is_open(&program)
+            });
+            if opens {
+                break;
+            }
+        }
         Ok(())
     };
     studio::open(&program, "the window for a movie", tour.app, picture, open, |window| save(tour, window, seconds))
