@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetFocus, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_APPS, VK_ESCAPE, VK_F10, VK_SHIFT,
+    GetAsyncKeyState, GetFocus, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,
+    KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_APPS, VK_ESCAPE, VK_F10, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetMessageExtraInfo, GetWindowLongPtrW, GetWindowThreadProcessId, MSG,
@@ -127,8 +127,21 @@ pub fn remember() {
 /// Gives the keyboard to a window of this thread, until `give_back`. Returns whether the system has allowed it.
 pub fn borrow(window: HWND) -> bool {
     remember();
-    // SAFETY: Only asks, and the window belongs to this thread.
-    unsafe { GetForegroundWindow() == window || SetForegroundWindow(window).as_bool() }
+    is_in_front(window) || take(window)
+}
+
+/// Puts a window in front, with the keyboard, and returns whether the system has allowed it. It only does that for the program that
+/// the last input was for, and after a countdown that is another one. What this program sends itself counts as well,
+/// even if it is a mouse that does not move.
+pub fn take(window: HWND) -> bool {
+    let nothing = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT::default() } };
+    // SAFETY: The structure is complete, and nothing happens if the window is gone.
+    unsafe {
+        SetForegroundWindow(window).as_bool() || {
+            SendInput(&[nothing], size_of::<INPUT>() as i32);
+            SetForegroundWindow(window).as_bool()
+        }
+    }
 }
 
 /// While the menu of the icon is open, nobody can tell any more who had the keyboard before. It was the first usual window, and

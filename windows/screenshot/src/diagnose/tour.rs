@@ -391,12 +391,15 @@ impl Tour<'_> {
         let place = self.monitor.place;
         move_to(Point::new(place.left + place.width() / 3, place.top + place.height() / 3));
         let start = Instant::now();
+        // Meanwhile somebody works with another program.
+        stage::leave_keyboard()?;
         self.app.ask(Command::Delayed(2))?;
         self.app.wait("counting 2")?;
         self.keep("countdown")?;
         self.app.wait("counting 1")?;
         self.app.wait(&format!("shown {} ", self.index))?;
         let waited = start.elapsed();
+        stage::wait_for_keyboard(CLASS)?;
         press(VK_ESCAPE);
         self.app.wait("hidden")?;
         if waited < Duration::from_millis(1900) { Err(format!("only {waited:?} have gone by")) } else { Ok(()) }
